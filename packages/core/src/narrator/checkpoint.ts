@@ -2,6 +2,7 @@ import type { Patch } from "immer";
 import type { LlmMessage, LlmUsage } from "../kernel/ports";
 import type { Command } from "../kernel/system";
 import type { WorldState } from "../kernel/world";
+import type { GenerationStep } from "../schemas/generation";
 import type { TurnInput, TurnStage } from "../schemas/turn";
 import type { PlannedTrip } from "../systems/travel";
 import type { Choice, ExtractShape } from "./block";
@@ -100,6 +101,7 @@ export interface TurnCheckpoint {
   readonly inputKey: string;
   readonly stage: TurnCheckpointStage;
   readonly updatedAt: string;
+  readonly generationSteps?: readonly GenerationStep[] | undefined;
   readonly prepared: PreparedCheckpointData;
   readonly narrated?: NarratedCheckpointData | undefined;
   readonly extracted?: ExtractedCheckpointData | undefined;
@@ -113,6 +115,7 @@ export interface TurnCheckpointSummary {
   readonly input: TurnInput;
   readonly narrativePreview?: string | undefined;
   readonly thoughtPreview?: string | undefined;
+  readonly generationSteps?: readonly GenerationStep[] | undefined;
   readonly updatedAt: string;
 }
 
@@ -132,6 +135,7 @@ export function checkpointSummaryOf(cp: TurnCheckpoint): TurnCheckpointSummary {
     input: cp.input,
     ...(preview !== undefined ? { narrativePreview: preview } : {}),
     ...(thoughtPreview !== undefined ? { thoughtPreview } : {}),
+    ...(cp.generationSteps !== undefined ? { generationSteps: cp.generationSteps } : {}),
     updatedAt: cp.updatedAt,
   };
 }
@@ -142,14 +146,14 @@ export function turnInputKey(input: TurnInput): string {
   return JSON.stringify(rest);
 }
 
-/** 在已保存阶段断点之后发生的失败：携带阶段标识与已完成步骤，供服务端提示玩家断点续跑 */
+/** 结构化阶段失败；尚未生成断点时不填 savedStage，不能将格式错误误报为安全拦截。 */
 export class NarratorStageError extends Error {
   override name = "NarratorStageError";
   constructor(
-    readonly stage: Extract<TurnStage, "narrate" | "extract">,
+    readonly stage: Extract<TurnStage, "judge" | "narrate" | "extract">,
     message: string,
     readonly retryable: boolean,
-    readonly savedStage: TurnCheckpointStage,
+    readonly savedStage?: TurnCheckpointStage,
   ) {
     super(message);
   }

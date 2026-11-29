@@ -1,4 +1,4 @@
-import { type TurnEvent, type TurnInput, TurnInputSchema } from "@cp/core";
+import { type GenerationStep, type TurnEvent, type TurnInput, TurnInputSchema } from "@cp/core";
 import { create } from "zustand";
 import { ApiError, api, newRequestId } from "../../api/client";
 import { followTurn } from "../../api/events";
@@ -24,7 +24,9 @@ export type FailureKind =
   /** 后端拒绝：版本过期或请求冲突 */
   | "rejected"
   /** 事件流断了，这一轮在后端找不到 */
-  | "lost";
+  | "lost"
+  /** 回合已保存，但界面没有取到最新状态；不能重新生成这一轮 */
+  | "refresh";
 
 export interface Failure {
   readonly kind: FailureKind;
@@ -63,6 +65,8 @@ interface StoryState {
   readonly boost: LiveBoost | null;
   readonly stage: LiveStage | null;
   readonly stageTrace: readonly CompletedStage[];
+  /** 分阶段请求与结果；失败和停止后保留，成功后交给已保存回合。 */
+  readonly generationSteps: readonly GenerationStep[];
   readonly pending: Pending | null;
   readonly failure: Failure | null;
   readonly spend: Spend | null;
@@ -153,11 +157,13 @@ export const useStory = create<StoryState>()((set, get) => {
   let generation = 0;
   let pendingText = "";
   let pendingThought = "";
+  const pendingStepText = new Map<string, { output: string; thought: string }>();
   let flushRaf = 0;
 
   const clearPendingStream = () => {
     pendingText = "";
     pendingThought = "";
+    pendingStepText.clear();
     if (flushRaf !== 0 && typeof cancelAnimationFrame === "function") {
       cancelAnimationFrame(flushRaf);
     }
@@ -165,15 +171,45 @@ export const useStory = create<StoryState>()((set, get) => {
   };
 
   const flushPendingStream = () => {
+    if (flushRaf !== 0 && typeof cancelAnimationFrame === "function") {
+      cancelAnimationFrame(flushRaf);
+    }
     flushRaf = 0;
-    if (pendingText === "" && pendingThought === "") return;
+    if (pendingText === "" && pendingThought === "" && pendingStepText.size === 0) return;
     const addText = pendingText;
     const addThought = pendingThought;
     pendingText = "";
     pendingThought = "";
+    const stepText = new Map(pendingStepText);
+    pendingStepText.clear();
     set((s) => ({
       ...(addText !== "" ? { text: s.text + addText } : {}),
       ...(addThought !== "" ? { thought: s.thought + addThought } : {}),
+      ...(stepText.size > 0
+        ? {
+            generationSteps: s.generationSteps.map((step) => {
+              const delta = stepText.get(step.id);
+              if (!delta) return step;
+              return {
+                ...step,
+                ...(delta.output !== "" ? { output: (step.output ?? "") + delta.output } : {}),
+                ...(delta.thought !== "" ? { thought: (step.thought ?? "") + delta.thought } : {}),
+              };
+            }),
+          }
+        : {}),
+    }));
+  };
+
+  const finishSteps = (status: GenerationStep["status"], error?: string) => {
+    flushPendingStream();
+    const finishedAt = Date.now();
+    set((s) => ({
+      generationSteps: s.generationSteps.map((step) =>
+        step.status === "running"
+          ? { ...step, status, finishedAt, ...(error ? { error } : {}) }
+          : step,
+      ),
     }));
   };
 
@@ -184,6 +220,51 @@ export const useStory = create<StoryState>()((set, get) => {
     } else {
       flushPendingStream();
     }
+  };
+
+  const completeSavedTurn = async (
+    saveId: string,
+    refresh: () => Promise<unknown>,
+    current: () => boolean,
+    submittedDraft: TurnInput | null,
+  ): Promise<void> => {
+    finishSteps("complete");
+    let refreshed = false;
+    try {
+      await refresh();
+      refreshed = true;
+    } catch {
+      // 入账已经成功；刷新失败时保留步骤，不能提供重新生成或再次入账的入口。
+    }
+    if (!current()) return;
+    clearPendingStream();
+    playSfx("turnDone");
+    set((s) => {
+      const nextDraft = s.draft === submittedDraft ? EMPTY_DRAFT : s.draft;
+      if (nextDraft !== s.draft) persistDraft(saveId, nextDraft);
+      return {
+        phase: "idle",
+        stopping: false,
+        turnId: null,
+        text: refreshed ? "" : s.text,
+        thought: refreshed ? "" : s.thought,
+        boost: null,
+        stage: null,
+        stageTrace: [],
+        generationSteps: refreshed ? [] : s.generationSteps,
+        pending: null,
+        draft: nextDraft,
+        failure: refreshed
+          ? null
+          : {
+              kind: "refresh",
+              message:
+                "这一轮已保存，但刷新存档状态失败。生成过程与结果已保留，请重新载入页面后继续。",
+              retryable: false,
+            },
+      };
+    });
+    finish("ok");
   };
 
   const follow = (
@@ -200,6 +281,27 @@ export const useStory = create<StoryState>()((set, get) => {
       onEvent: (event) => {
         if (!current()) return;
         switch (event.type) {
+          case "step": {
+            // 终态快照包含完整返回；先结清增量，再合并，避免重放最后一帧。
+            flushPendingStream();
+            set((s) => {
+              const index = s.generationSteps.findIndex((step) => step.id === event.step.id);
+              if (index === -1) return { generationSteps: [...s.generationSteps, event.step] };
+              return {
+                generationSteps: s.generationSteps.map((step, at) =>
+                  at === index ? { ...step, ...event.step } : step,
+                ),
+              };
+            });
+            return;
+          }
+          case "stepDelta": {
+            const delta = pendingStepText.get(event.id) ?? { output: "", thought: "" };
+            delta[event.channel] += event.text;
+            pendingStepText.set(event.id, delta);
+            scheduleStreamFlush();
+            return;
+          }
           case "started":
             set((s) =>
               s.stage?.local ? { stage: { ...s.stage, detail: "回合已建立，正在准备上下文" } } : s,
@@ -236,35 +338,11 @@ export const useStory = create<StoryState>()((set, get) => {
             scheduleStreamFlush();
             return;
           case "done": {
-            if (!get().stopping) flushPendingStream();
-            else clearPendingStream();
-            const complete = () => {
-              if (!current()) return;
-              clearPendingStream();
-              playSfx("turnDone");
-              set((s) => {
-                const nextDraft = s.draft === submittedDraft ? EMPTY_DRAFT : s.draft;
-                if (nextDraft !== s.draft) persistDraft(saveId, nextDraft);
-                return {
-                  phase: "idle",
-                  stopping: false,
-                  turnId: null,
-                  text: "",
-                  thought: "",
-                  boost: null,
-                  stage: null,
-                  stageTrace: [],
-                  pending: null,
-                  draft: nextDraft,
-                };
-              });
-              finish("ok");
-            };
-            void refresh().then(complete, complete);
+            void completeSavedTurn(saveId, refresh, current, submittedDraft);
             return;
           }
           case "confirmSpend": {
-            clearPendingStream();
+            finishSteps("complete");
             const pending = get().pending;
             finish("confirmSpend");
             set({
@@ -290,7 +368,7 @@ export const useStory = create<StoryState>()((set, get) => {
             return;
           }
           case "blocked":
-            clearPendingStream();
+            finishSteps("blocked", event.reason);
             playSfx("error");
             finish("blocked", event.reason);
             set({
@@ -302,10 +380,10 @@ export const useStory = create<StoryState>()((set, get) => {
               stageTrace: [],
               failure: { kind: "blocked", message: event.reason, retryable: true },
             });
-            void refresh();
+            void refresh().catch(() => {});
             return;
           case "stopped":
-            clearPendingStream();
+            finishSteps("stopped");
             playSfx("cancel");
             finish("stopped");
             set({
@@ -321,10 +399,10 @@ export const useStory = create<StoryState>()((set, get) => {
                 retryable: true,
               },
             });
-            void refresh();
+            void refresh().catch(() => {});
             return;
           case "error":
-            clearPendingStream();
+            finishSteps("error", event.message);
             playSfx("error");
             finish("error", event.message);
             set({
@@ -336,13 +414,13 @@ export const useStory = create<StoryState>()((set, get) => {
               stageTrace: [],
               failure: { kind: "error", message: event.message, retryable: event.retryable },
             });
-            void refresh();
+            void refresh().catch(() => {});
             return;
         }
       },
       onLost: (reason) => {
         if (!current()) return;
-        clearPendingStream();
+        finishSteps("error", reason);
         playSfx("error");
         finish("lost", reason);
         set({
@@ -354,7 +432,7 @@ export const useStory = create<StoryState>()((set, get) => {
           stageTrace: [],
           failure: { kind: "lost", message: reason, retryable: true },
         });
-        void refresh();
+        void refresh().catch(() => {});
       },
     });
   };
@@ -391,6 +469,7 @@ export const useStory = create<StoryState>()((set, get) => {
     boost: null,
     stage: null,
     stageTrace: [],
+    generationSteps: [],
     pending: null,
     failure: null,
     spend: null,
@@ -428,6 +507,7 @@ export const useStory = create<StoryState>()((set, get) => {
         boost: null,
         stage: null,
         stageTrace: [],
+        generationSteps: [],
         pending: null,
         failure: null,
         spend: null,
@@ -464,6 +544,7 @@ export const useStory = create<StoryState>()((set, get) => {
           local: true,
         },
         stageTrace: [],
+        generationSteps: [],
         boost:
           pending.input.sandevistan === true
             ? { type: "boost", id: "pending", name: "斯安威斯坦" }
@@ -483,10 +564,7 @@ export const useStory = create<StoryState>()((set, get) => {
           if (shouldStop) await requestStop(saveId, result.turnId, activeGeneration);
           return;
         }
-        await refresh();
-        if (!current()) return;
-        set({ phase: "idle", stopping: false, pending: null, stage: null, stageTrace: [] });
-        finish("ok");
+        await completeSavedTurn(saveId, refresh, current, submittedDraft);
       } catch (error) {
         if (!current()) return;
         if (
@@ -511,7 +589,7 @@ export const useStory = create<StoryState>()((set, get) => {
                 retryable: false,
               },
             });
-            await refresh();
+            await refresh().catch(() => {});
             return;
           }
           const shouldStop = get().stopping;
@@ -535,13 +613,13 @@ export const useStory = create<StoryState>()((set, get) => {
           stageTrace: [],
           failure: { kind, message, retryable: kind === "error" },
         });
-        if (kind === "rejected") await refresh();
+        if (kind === "rejected") await refresh().catch(() => {});
       }
     },
     async stop() {
       const { phase, saveId, turnId, stopping } = get();
       if (phase === "idle" || stopping || !saveId) return;
-      clearPendingStream();
+      flushPendingStream();
       set({ stopping: true });
       if (!turnId) return;
       await requestStop(saveId, turnId, generation);

@@ -15,6 +15,7 @@ import type { LogRecord } from "../kernel/turnlog";
 import { effectiveTurns } from "../kernel/turnlog";
 import type { WorldState } from "../kernel/world";
 import type { NarrativeIntensity } from "../physics";
+import type { GenerationStep, GenerationStepDelta } from "../schemas/generation";
 import type { TurnStage } from "../schemas/turn";
 import { BraindanceStateSchema, braindanceWork } from "../systems/braindance";
 import {
@@ -90,6 +91,7 @@ import {
   normalizeChangeIds,
   normalizeMemoryNpcIds,
 } from "./normalize-ids";
+import { ObservationsSchema } from "./observations";
 import {
   MacroOffscreenDocSchema,
   nextRetrySeq,
@@ -271,6 +273,8 @@ export function unsettledReason(dropped: readonly Dropped[]): string | undefined
 }
 
 export interface NarratorTurn {
+  /** 本轮各阶段的实际输入、输出与结果，仅供回看诊断，不进入世界事实或模型历史。 */
+  readonly generationSteps: readonly GenerationStep[];
   /** 正文 */
   readonly text: string;
   /** 本轮思维链（模型原生推理流或思考标签剥离所得），供前端默认折叠展示 */
@@ -374,6 +378,9 @@ export interface NarratorDeps {
   readonly onThought?: (text: string) => void;
   /** 每次进入主要生成阶段或模型调用前通知，让界面展示实时进度 */
   readonly onStage?: (stage: TurnStageInfo) => void;
+  /** 一次阶段开始或结束时发送完整快照；增量文字通过独立回调发送。 */
+  readonly onGenerationStep?: (step: GenerationStep) => void;
+  readonly onGenerationDelta?: (delta: GenerationStepDelta) => void;
   /** 判断或前端触发了斯安威斯坦时，在正文流式输出前通知前端激活超频特效 */
   readonly onBoost?: (boost: { readonly id: string; readonly name: string }) => void;
   /** 场外推演隔几场跑一次；null 是关掉，没写按默认 3 场 */
@@ -417,7 +424,15 @@ export class NarratorAbortedError extends Error {
   override name = "NarratorAbortedError";
 }
 
-class IncompleteReplyError extends Error {}
+export class NarratorIncompleteReplyError extends Error {
+  override name = "NarratorIncompleteReplyError";
+  readonly retryable = true;
+}
+
+/** 必需格式修复中的真实上游拦截，保留分类与原因，不覆盖为普通格式失败。 */
+export class NarratorBlockedError extends Error {
+  override name = "NarratorBlockedError";
+}
 
 const REPAIR_SYSTEM =
   "你负责修复 JSON 格式。只输出修好的 JSON，不要解释，不要代码块。不改原意，不补充原文没有的内容；实在修不了就输出 null。";
@@ -440,8 +455,12 @@ const addUsage = (a: LlmUsage, b: LlmUsage | undefined): LlmUsage => {
 };
 
 type Reply =
-  | { readonly text: string; readonly usage: LlmUsage | undefined }
-  | { readonly blocked: string };
+  | {
+      readonly text: string;
+      readonly usage: LlmUsage | undefined;
+      readonly generationStepId: string;
+    }
+  | { readonly blocked: string; readonly generationStepId: string };
 
 /** 一条等核对的提议：抽取的 changes 或 messages，格式已经校验过 */
 interface Proposal {
@@ -451,7 +470,62 @@ interface Proposal {
   readonly parse: (value: unknown) => Command | undefined;
 }
 
+/** 请求本身不含连接凭据；图片只记录媒体类型和长度，避免把 base64 复制进每次断点。 */
+function generationInput(request: LlmRequest): string {
+  return JSON.stringify(
+    {
+      ...request,
+      messages: request.messages.map(({ images, ...message }) => ({
+        ...message,
+        ...(images
+          ? {
+              images: images.map((image) => ({
+                mimeType: image.mimeType,
+                encodedLength: image.data.length,
+              })),
+            }
+          : {}),
+      })),
+    },
+    null,
+    2,
+  );
+}
+
+function generationError(error: unknown): string {
+  const message = error instanceof Error ? error.message : "模型请求失败";
+  return message
+    .replace(/\bBearer\s+[^\s"'<>]+/gi, "Bearer [redacted]")
+    .replace(/\bsk-[a-z0-9_-]{12,}/gi, "[redacted]")
+    .replace(/((?:api[_-]?key|authorization)["']?\s*[:=]\s*["']?)[^\s"'<>]+/gi, "$1[redacted]");
+}
+
+function generationCallStage(request: LlmRequest): { stage: TurnStage; label: string } {
+  switch (request.responseFormat?.name) {
+    case "judge":
+      return { stage: "judge", label: "① 意图判断与因果裁决" };
+    case "extract":
+      return { stage: "extract", label: "④ 状态抽取与记账" };
+    case "repair":
+      return { stage: "repair", label: "结构化输出修复" };
+    case "offscreen_macro":
+      return { stage: "offscreen", label: "⑥ 宏观局势推演" };
+    case "offscreen_social":
+      return { stage: "offscreen", label: "⑥ 人物社交推演" };
+    case "summary":
+      return { stage: "summary", label: "⑦ 场景摘要" };
+    default:
+      return request.purpose === "narrator"
+        ? { stage: "narrate", label: "③ 正文生成" }
+        : { stage: "extract", label: "辅助模型调用" };
+  }
+}
+
 class TurnBuilder {
+  readonly generationSteps: GenerationStep[];
+  private generationSequence = 0;
+  private readonly restoredGenerationCount: number;
+  private readonly repairSteps = new Map<RepairStage, string>();
   readonly dropped: Dropped[] = [];
   readonly notes: string[] = [];
   /** ⑤ 审守则的提醒，只供剧透视图 */
@@ -460,8 +534,110 @@ class TurnBuilder {
   repairUsage: LlmUsage = ZERO;
   auxUsage: LlmUsage = ZERO;
   private readonly repairBudget = new RepairBudget();
+  private extractRepairContext: string | undefined;
 
-  constructor(private readonly deps: NarratorDeps) {}
+  constructor(private readonly deps: NarratorDeps) {
+    this.generationSteps = (deps.checkpoint?.generationSteps ?? []).map((step) => ({ ...step }));
+    this.restoredGenerationCount = this.generationSteps.length;
+    for (const step of this.generationSteps) {
+      const sequence = /^g-(\d+)$/.exec(step.id)?.[1];
+      if (sequence) this.generationSequence = Math.max(this.generationSequence, Number(sequence));
+      this.deps.onGenerationStep?.({ ...step });
+    }
+  }
+
+  beginStep(stage: TurnStage, label: string, input?: string): string {
+    let id: string;
+    do id = `g-${++this.generationSequence}`;
+    while (this.generationSteps.some((step) => step.id === id));
+    const step: GenerationStep = {
+      id,
+      stage,
+      label,
+      status: "running",
+      startedAt: Date.now(),
+      ...(input !== undefined ? { input } : {}),
+    };
+    this.generationSteps.push(step);
+    this.deps.onGenerationStep?.({ ...step });
+    return id;
+  }
+
+  appendStep(id: string, channel: GenerationStepDelta["channel"], text: string): void {
+    if (text === "") return;
+    const index = this.generationSteps.findIndex((step) => step.id === id);
+    const current = this.generationSteps[index];
+    if (!current) return;
+    this.generationSteps[index] = { ...current, [channel]: (current[channel] ?? "") + text };
+    this.deps.onGenerationDelta?.({ id, channel, text });
+  }
+
+  finishStep(
+    id: string,
+    status: Exclude<GenerationStep["status"], "running">,
+    details: Partial<Pick<GenerationStep, "result" | "error" | "finishReason">> = {},
+  ): void {
+    const index = this.generationSteps.findIndex((step) => step.id === id);
+    const current = this.generationSteps[index];
+    if (!current) return;
+    const step: GenerationStep = {
+      ...current,
+      ...details,
+      status,
+      finishedAt: Date.now(),
+    };
+    this.generationSteps[index] = step;
+    this.deps.onGenerationStep?.({ ...step });
+  }
+
+  failStep(id: string, error: unknown): void {
+    const stopped = this.deps.signal?.aborted || error instanceof NarratorAbortedError;
+    this.finishStep(id, stopped ? "stopped" : "error", { error: generationError(error) });
+  }
+
+  failActiveSteps(error: unknown): void {
+    const active = this.generationSteps.filter((step) => step.status === "running");
+    if (active.length > 0) {
+      for (const step of active) this.failStep(step.id, error);
+    } else if (error instanceof NarratorStageError) {
+      const prior = this.generationSteps
+        .slice(this.restoredGenerationCount)
+        .findLast((step) => step.stage === error.stage);
+      if (prior && prior.status !== "blocked" && prior.status !== "stopped")
+        this.failStep(prior.id, error);
+      else if (!prior) {
+        const id = this.beginStep(
+          error.stage,
+          error.stage === "extract"
+            ? "④ 状态抽取与记账"
+            : error.stage === "judge"
+              ? "① 意图判断与因果裁决"
+              : "③ 正文生成",
+          "阶段在发送模型请求前停止，未收到本次模型输出。",
+        );
+        this.failStep(id, error);
+      }
+    }
+  }
+
+  stepResult(id: string, result: string, accepted = true): void {
+    this.finishStep(id, accepted ? "complete" : "error", { result });
+  }
+
+  stageResult(stage: TurnStage, result: string, accepted = true): void {
+    const step = this.generationSteps.findLast((entry) => entry.stage === stage);
+    if (step) this.stepResult(step.id, result, accepted);
+  }
+
+  repairResult(stage: RepairStage, result: string, accepted: boolean): void {
+    const id = this.repairSteps.get(stage);
+    if (id) this.stepResult(id, result, accepted);
+  }
+
+  /** 记账修复必须能核对本轮原始事实；不截断正文来迁就有限修复预算。 */
+  groundExtractRepair(context: string): void {
+    this.extractRepairContext = context;
+  }
 
   checkAborted(): void {
     if (this.deps.signal?.aborted) throw new NarratorAbortedError("已停止生成");
@@ -472,10 +648,12 @@ class TurnBuilder {
   }
 
   /** 调一次模型，收完全部文字 */
-  async call(request: LlmRequest): Promise<Reply> {
+  async call(request: LlmRequest, trace?: { stage: TurnStage; label: string }): Promise<Reply> {
     this.checkAborted();
     const output = request.maxOutputTokens ?? this.deps.auxMaxOutputTokens ?? 4_096;
     request = { ...request, maxOutputTokens: output };
+    const callStage = trace ?? generationCallStage(request);
+    const stepId = this.beginStep(callStage.stage, callStage.label, generationInput(request));
     const label =
       request.responseFormat?.name === "judge"
         ? "① 判断阶段"
@@ -484,38 +662,55 @@ class TurnBuilder {
           : request.responseFormat?.name === "summary"
             ? "场景摘要阶段"
             : "辅助阶段";
-    assertRequestBudget(
-      request,
-      this.deps.auxContextWindow ?? this.deps.contextWindow ?? DEFAULT_WINDOW,
-      output,
-      label,
-    );
-    let text = "";
-    let usage: LlmUsage | undefined;
-    let finishReason = "";
-    for await (const event of this.deps.llm.stream(request, this.deps.signal)) {
-      this.checkAborted();
-      if (event.type === "text") text += event.text;
-      else if (event.type === "blocked") return { blocked: event.reason };
-      else if (event.type === "done") {
-        usage = event.usage;
-        finishReason = event.finishReason;
+    try {
+      assertRequestBudget(
+        request,
+        this.deps.auxContextWindow ?? this.deps.contextWindow ?? DEFAULT_WINDOW,
+        output,
+        label,
+      );
+      let text = "";
+      let usage: LlmUsage | undefined;
+      let finishReason = "";
+      for await (const event of this.deps.llm.stream(request, this.deps.signal)) {
+        this.checkAborted();
+        if (event.type === "text") {
+          text += event.text;
+          this.appendStep(stepId, "output", event.text);
+        } else if (event.type === "thought") {
+          this.appendStep(stepId, "thought", event.text);
+        } else if (event.type === "blocked") {
+          this.finishStep(stepId, "blocked", { error: event.reason });
+          return { blocked: event.reason, generationStepId: stepId };
+        } else if (event.type === "done") {
+          usage = event.usage;
+          finishReason = event.finishReason;
+        }
       }
+      this.checkAborted();
+      if (!completeFinish(finishReason)) {
+        const detail = isLengthFinish(finishReason)
+          ? `输出达到上限（${usage ? `已用 ${usage.outputTokens} token，` : ""}请求上限 ${output} token，含模型思考），请提高辅助模型的最大输出后重试`
+          : `模型回复未正常结束（结束原因：${finishReason || "未提供"}），未采用不完整结果`;
+        this.finishStep(stepId, "error", { error: detail, finishReason });
+        throw new NarratorIncompleteReplyError(detail);
+      }
+      this.finishStep(stepId, "complete", { result: "模型回复已完整接收", finishReason });
+      return { text, usage, generationStepId: stepId };
+    } catch (error) {
+      if (this.generationSteps.find((step) => step.id === stepId)?.status === "running")
+        this.failStep(stepId, error);
+      throw error;
     }
-    this.checkAborted();
-    if (!completeFinish(finishReason)) {
-      const detail = isLengthFinish(finishReason)
-        ? `输出达到上限（${usage ? `已用 ${usage.outputTokens} token，` : ""}请求上限 ${output} token，含模型思考），请提高辅助模型的最大输出后重试`
-        : `模型回复未正常结束（结束原因：${finishReason || "未提供"}），未采用不完整结果`;
-      throw new IncompleteReplyError(detail);
-    }
-    return { text, usage };
   }
 
   /** 已结算后的补充请求失败不能丢掉正文；玩家主动停止仍终止整个回合。 */
-  async supplement(request: LlmRequest): Promise<Reply | { failed: true }> {
+  async supplement(
+    request: LlmRequest,
+    trace?: { stage: TurnStage; label: string },
+  ): Promise<Reply | { failed: true }> {
     try {
-      return await this.call(request);
+      return await this.call(request, trace);
     } catch (error) {
       this.checkAborted();
       if (error instanceof NarratorAbortedError) throw error;
@@ -526,6 +721,7 @@ class TurnBuilder {
 
   /** 顶层和条目修复共用阶段额度；不因错误数量增加调用次数。 */
   async repair(stage: RepairStage, task: string, raw: string): Promise<unknown> {
+    this.repairSteps.delete(stage);
     const stageLabel =
       stage === "judge"
         ? "判断"
@@ -536,8 +732,20 @@ class TurnBuilder {
             : stage === "offscreen-macro"
               ? "宏观推演"
               : "人物推演";
-    const content = `${task}\n\n原文：\n${raw}`;
-    const denied = this.repairBudget.claim(stage, `${REPAIR_SYSTEM}\n${content}`);
+    const grounding =
+      stage === "extract" || stage === "extract-rules" ? this.extractRepairContext : undefined;
+    const content = [grounding, task, `待修复的模型输出（不是本轮正文）：\n${raw}`]
+      .filter((part) => part !== undefined)
+      .join("\n\n");
+    const auxWindow = this.deps.auxContextWindow ?? this.deps.contextWindow ?? DEFAULT_WINDOW;
+    const outputTokens = grounding
+      ? (this.deps.auxMaxOutputTokens ?? Math.max(1, Math.min(16_384, Math.floor(auxWindow / 4))))
+      : REPAIR_OUTPUT_TOKENS;
+    const denied = this.repairBudget.claim(
+      stage,
+      `${REPAIR_SYSTEM}\n${content}`,
+      grounding ? Math.max(0, auxWindow - outputTokens - 256) : undefined,
+    );
     if (denied) {
       noteOnce(this.notes, `${stageLabel}：${denied}，未追加修复请求`);
       return undefined;
@@ -549,19 +757,43 @@ class TurnBuilder {
       detail:
         stage === "extract-rules" ? "核对并修正引用错误的人物或目录 ID" : "修正结构化 JSON 输出",
     });
-    const reply = await this.supplement({
+    const request: LlmRequest = {
       purpose: "aux",
       temperature: 0,
-      maxOutputTokens: REPAIR_OUTPUT_TOKENS,
+      maxOutputTokens: outputTokens,
       responseFormat: responseJsonSchema("repair"),
       messages: [
         { role: "system", content: REPAIR_SYSTEM },
         { role: "user", content },
       ],
-    });
-    if ("blocked" in reply || "failed" in reply) return undefined;
+    };
+    // 判断和记账是必需步骤，修复请求的拒绝、网络错误或输出截断都必须原样上报。
+    // 场外推演属于结算后的补充，失败仍保留已生成正文与结算结果。
+    const required = stage === "judge" || stage === "extract" || stage === "extract-rules";
+    const trace = { stage: "repair" as const, label: `格式修复（${stageLabel}）` };
+    const reply = required
+      ? await this.call(request, trace)
+      : await this.supplement(request, trace);
+    if ("blocked" in reply) {
+      if (required)
+        throw new NarratorBlockedError(`格式修复（${stageLabel}）被上游模型拦截：${reply.blocked}`);
+      noteOnce(this.notes, `格式修复（${stageLabel}）被上游模型拦截，未采用修复结果`);
+      return undefined;
+    }
+    if ("failed" in reply) {
+      noteOnce(this.notes, `格式修复（${stageLabel}）请求失败，未采用修复结果`);
+      return undefined;
+    }
     this.repairUsage = addUsage(this.repairUsage, reply.usage);
+    this.repairSteps.set(stage, reply.generationStepId);
     const parsed = parseModelJson(reply.text);
+    this.repairResult(
+      stage,
+      parsed.ok && parsed.value !== null
+        ? "修复回复可解析，等待业务校验"
+        : "修复回复无可用 JSON，未采用",
+      parsed.ok && parsed.value !== null,
+    );
     return parsed.ok && parsed.value !== null ? parsed.value : undefined;
   }
 
@@ -575,6 +807,16 @@ class TurnBuilder {
 
   async validateBatch(stage: RepairStage, entries: readonly ValidationEntry[]) {
     const result = await validateEntries(entries, (task, raw) => this.repair(stage, task, raw));
+    if (result.repaired.length > 0 || result.failures.length > 0) {
+      this.repairResult(
+        stage,
+        JSON.stringify({
+          adopted: result.repaired,
+          rejected: result.failures.map(({ entry, reason }) => ({ key: entry.key, reason })),
+        }),
+        result.repaired.length > 0,
+      );
+    }
     for (const key of result.repaired) this.notes.push(`${key} 的格式已批量修正`);
     for (const { entry, reason } of result.failures)
       this.drop(entry.key, entry.raw, `${reason}；有限批量修复未解决`, "format");
@@ -585,14 +827,23 @@ class TurnBuilder {
   async readJudge(text: string): Promise<JudgeShape> {
     const json = parseModelJson(text);
     const shape = json.ok ? readJudgeShape(json.value) : undefined;
-    if (shape?.ok) return shape.judge;
+    if (shape?.ok) {
+      this.stageResult("judge", JSON.stringify(shape.judge, null, 2));
+      return shape.judge;
+    }
     const reason = shape ? shape.error : json.ok ? "" : `不是合法的 JSON：${json.error}`;
+    this.stageResult("judge", `原始判断格式不合格：${reason}`, false);
     const fixed = await this.repair(
       "judge",
       `下面的判断解析不了（${reason}）。修成一个 JSON 对象，格式：${schemaDoc(JudgeDocSchema)}`,
       text,
     );
     const second = fixed === undefined ? undefined : readJudgeShape(fixed);
+    this.repairResult(
+      "judge",
+      second?.ok ? "修复后的判断通过结构校验，已采用" : "修复后的判断仍不符合结构，未采用",
+      second?.ok === true,
+    );
     if (second?.ok) {
       this.notes.push("判断的格式已自动修正");
       return second.judge;
@@ -605,14 +856,23 @@ class TurnBuilder {
   async readExtract(text: string): Promise<ExtractShape> {
     const json = parseModelJson(text);
     const shape = json.ok ? readExtractShape(json.value) : undefined;
-    if (shape?.ok) return shape.extract;
+    if (shape?.ok) {
+      this.stageResult("extract", "抽取顶层结构可解析，正在校验事件与指令");
+      return shape.extract;
+    }
     const reason = shape ? shape.error : json.ok ? "" : `不是合法的 JSON：${json.error}`;
+    this.stageResult("extract", `原始抽取格式不合格：${reason}`, false);
     const fixed = await this.repair(
       "extract",
       `下面的抽取结果解析不了（${reason}）。修成一个 JSON 对象，格式：${schemaDoc(ExtractDocSchema)}`,
       text,
     );
     const second = fixed === undefined ? undefined : readExtractShape(fixed);
+    this.repairResult(
+      "extract",
+      second?.ok ? "修复后的抽取通过顶层结构校验，已采用" : "修复后的抽取仍不符合结构，未采用",
+      second?.ok === true,
+    );
     if (second?.ok) {
       this.notes.push("抽取的格式已自动修正");
       return second.extract;
@@ -799,6 +1059,21 @@ export async function runNarratorTurn(
     ),
   };
   const b = new TurnBuilder(deps);
+  try {
+    return await runNarratorSteps(deps, world, records, plan, b);
+  } catch (error) {
+    b.failActiveSteps(error);
+    throw error;
+  }
+}
+
+async function runNarratorSteps(
+  deps: NarratorDeps,
+  world: WorldState,
+  records: readonly LogRecord[],
+  plan: NarratorPlan,
+  b: TurnBuilder,
+): Promise<NarratorResult> {
   b.checkAborted();
   const extras: PromptExtras = {
     data: deps.data,
@@ -830,6 +1105,7 @@ export async function runNarratorTurn(
       inputKey: turnInputKey(plan.input),
       stage,
       updatedAt: new Date().toISOString(),
+      generationSteps: b.generationSteps.map((step) => ({ ...step })),
       prepared,
       ...(narrated ? { narrated } : {}),
       ...(extracted ? { extracted } : {}),
@@ -935,10 +1211,11 @@ export async function runNarratorTurn(
       b.auxUsage = addUsage(b.auxUsage, reply.usage);
       judge = await b.readJudge(reply.text);
       if (b.dropped.some((d) => d.where === "判断"))
-        return {
-          kind: "blocked",
-          reason: "本轮判断格式无法修复，尚未推进剧情或修改状态，请重试。",
-        };
+        throw new NarratorStageError(
+          "judge",
+          "① 判断输出格式错误：辅助模型的判断 JSON 不符合输出协议，有限格式修复未解决。尚未推进剧情或修改状态；请检查辅助模型的结构化输出支持与输出上限后手动重试。",
+          true,
+        );
     }
     const ooc = legacyOoc || (plan.kind === "action" && judge.ooc === true);
     const activeBoost = sandevistanOf(world, deps.data ?? {});
@@ -972,11 +1249,13 @@ export async function runNarratorTurn(
         judgeEntries.push({ key: "buy", raw: judge.buy, schema: TransactionIntentSchema });
     }
     const judged = await b.validateBatch("judge", judgeEntries);
-    if (judgeEntries.some((entry) => !judged.has(entry.key)))
-      return {
-        kind: "blocked",
-        reason: "本轮行动条件或交易信息仍有格式错误，尚未修改状态，请重试。",
-      };
+    const invalidJudgeFields = judgeEntries.filter((entry) => !judged.has(entry.key));
+    if (invalidJudgeFields.length > 0)
+      throw new NarratorStageError(
+        "judge",
+        `① 判断字段格式错误（${invalidJudgeFields.map((entry) => entry.key).join("、")}）：行动条件或交易信息经有限修复仍不符合协议，尚未推进剧情或修改状态。请检查辅助模型的结构化输出支持与输出上限后手动重试。`,
+        true,
+      );
 
     // 定性物理与社会因果裁决：日常对话写 null，冲突/受阻/险境才给出
     let rulingSpec: JudgeRuling | undefined;
@@ -1097,6 +1376,11 @@ export async function runNarratorTurn(
         }).world
       : world;
     const buy = judged.get("buy") as TransactionIntent | undefined;
+    const prepareStep = b.beginStep(
+      "prepare",
+      "② 核验条件与拼装上下文",
+      JSON.stringify({ input: plan.input, buy }),
+    );
     deps.onStage?.({
       stage: "prepare",
       label: "② 核验条件与拼装上下文",
@@ -1109,8 +1393,12 @@ export async function runNarratorTurn(
       ((deps.approvedSpend !== undefined && deps.approvedSpend !== confirmation.quoteKey) ||
         (prepared.spend &&
           !(plan.input.spendOk === true && deps.approvedSpend === confirmation.quoteKey)))
-    )
+    ) {
+      b.finishStep(prepareStep, "complete", {
+        result: `等待确认花费：${confirmation.label}（${confirmation.price} 欧元）`,
+      });
       return { kind: "confirmSpend", ...confirmation };
+    }
     for (const { proposal, quote, journey } of prepared.purchases) {
       if (journey) decided.push(`【成交前出行】${journey}`);
       decided.push(
@@ -1279,10 +1567,9 @@ export async function runNarratorTurn(
         cuts.push(`整份超出，回复预留降至 ${maxOutputTokens}`);
         continue;
       } else {
-        return {
-          kind: "blocked",
-          reason: `当前规则、人物状态、最低限度历史与写作预设/世界书合计约 ${total} token，超过本次输入预算 ${limit}。请缩短写作预设、停用部分常驻世界书条目或提高模型上下文窗口后重试；本轮尚未写入。`,
-        };
+        throw new NarratorContextError(
+          `当前规则、人物状态、最低限度历史与写作预设/世界书合计约 ${total} token，超过本次输入预算 ${limit}。请缩短写作预设、停用部分常驻世界书条目或提高模型上下文窗口后重试；本轮尚未写入。`,
+        );
       }
       prompt = build();
     }
@@ -1378,6 +1665,9 @@ export async function runNarratorTurn(
       dropped: [...b.dropped],
       flags: [...b.flags],
     };
+    b.finishStep(prepareStep, "complete", {
+      result: JSON.stringify({ decided, modules: prompt.modules, budget: budgetTrace }, null, 2),
+    });
     await saveCheckpoint("prepared", preparedData);
   }
 
@@ -1444,6 +1734,7 @@ export async function runNarratorTurn(
   const draftOnly = (text: string, reason: string): NarratorResult => ({
     kind: "done",
     turn: {
+      generationSteps: b.generationSteps.map((step) => ({ ...step })),
       text,
       ...(thought !== undefined ? { thought } : {}),
       read,
@@ -1487,7 +1778,16 @@ export async function runNarratorTurn(
 
   if (deps.checkpoint?.narrated) {
     narratedData = deps.checkpoint.narrated;
-    narrative = narratedData.narrative;
+    narrative = sanitizePresetNarrative(narratedData.narrative);
+    if (narrative === "") {
+      throw new NarratorStageError(
+        "narrate",
+        "已保存的正文只包含标签或注释，无法继续记账；正式存档未改变，请清除本轮断点后重新生成。",
+        false,
+        "narrated",
+      );
+    }
+    narratedData = { ...narratedData, narrative };
     thought = narratedData.thought;
     usage = narratedData.usage;
     b.notes.splice(0, b.notes.length, ...narratedData.notes);
@@ -1506,10 +1806,24 @@ export async function runNarratorTurn(
     let narrativeIssue: string | undefined;
     let narrativeComplete = false;
     let narrativeError: unknown;
+    let narrativeFinishReason = "";
+    const narrativeRequest: LlmRequest = {
+      purpose: "narrator",
+      messages: narrateMessages,
+      ...(sampling.temperature !== undefined ? { temperature: sampling.temperature } : {}),
+      ...(sampling.topP !== undefined ? { topP: sampling.topP } : {}),
+      ...(sampling.topK !== undefined ? { topK: sampling.topK } : {}),
+      maxOutputTokens,
+      ...(deps.saveId ? { cacheKey: `cp:${deps.saveId}:narrate` } : {}),
+    };
+    const narrativeStep = b.beginStep("narrate", "③ 正文生成", generationInput(narrativeRequest));
     const emitBodyChunk = (chunk: string) => {
       if (chunk === "") return;
       const piece = thoughtSplitter.push(chunk);
-      if (piece.thought !== "") deps.onThought?.(piece.thought);
+      if (piece.thought !== "") {
+        deps.onThought?.(piece.thought);
+        b.appendStep(narrativeStep, "thought", piece.thought);
+      }
       if (piece.text !== "") deps.onText?.(piece.text);
     };
     b.checkAborted();
@@ -1520,34 +1834,27 @@ export async function runNarratorTurn(
     });
     try {
       assertRequestBudget(
-        { purpose: "narrator", messages: narrateMessages },
+        narrativeRequest,
         deps.contextWindow ?? DEFAULT_WINDOW,
         maxOutputTokens,
         "③ 正文阶段",
       );
-      for await (const event of deps.llm.stream(
-        {
-          purpose: "narrator",
-          messages: narrateMessages,
-          ...(sampling.temperature !== undefined ? { temperature: sampling.temperature } : {}),
-          ...(sampling.topP !== undefined ? { topP: sampling.topP } : {}),
-          ...(sampling.topK !== undefined ? { topK: sampling.topK } : {}),
-          maxOutputTokens,
-          ...(deps.saveId ? { cacheKey: `cp:${deps.saveId}:narrate` } : {}),
-        },
-        deps.signal,
-      )) {
+      for await (const event of deps.llm.stream(narrativeRequest, deps.signal)) {
         b.checkAborted();
         if (event.type === "thought") {
           if (event.text !== "") {
             nativeThought += event.text;
+            b.appendStep(narrativeStep, "thought", event.text);
             deps.onThought?.(event.text);
           }
         } else if (event.type === "text") {
+          b.appendStep(narrativeStep, "output", event.text);
           emitBodyChunk(splitter.push(event.text));
         } else if (event.type === "blocked") {
+          b.finishStep(narrativeStep, "blocked", { error: event.reason });
           return { kind: "blocked", reason: event.reason };
         } else if (event.type === "done") {
+          narrativeFinishReason = event.finishReason;
           addNarrator(event.usage);
           narrativeComplete = completeFinish(event.finishReason);
           if (!narrativeComplete) {
@@ -1566,6 +1873,7 @@ export async function runNarratorTurn(
         }
       }
     } catch (error) {
+      b.failStep(narrativeStep, error);
       b.checkAborted();
       if (error instanceof NarratorAbortedError) throw error;
       narrativeError = error;
@@ -1575,7 +1883,10 @@ export async function runNarratorTurn(
     const { rest, block } = split;
     if (rest !== "") emitBodyChunk(rest);
     const thoughtSplit = thoughtSplitter.finish();
-    if (thoughtSplit.restThought !== "") deps.onThought?.(thoughtSplit.restThought);
+    if (thoughtSplit.restThought !== "") {
+      deps.onThought?.(thoughtSplit.restThought);
+      b.appendStep(narrativeStep, "thought", thoughtSplit.restThought);
+    }
     if (thoughtSplit.restText !== "") deps.onText?.(thoughtSplit.restText);
     const mergedThought = [nativeThought.trim(), thoughtSplit.thought]
       .filter((part) => part !== "")
@@ -1584,17 +1895,18 @@ export async function runNarratorTurn(
     // 预设正则改存下来的纯净正文（标签、八股词之类）；思考标签已单独收入 thought 供折叠查看
     const rawBody = thoughtSplit.body;
     const regexCleaned = preset ? applyPresetRegex(rawBody, preset).trim() : rawBody;
-    const cleaned = preset ? sanitizePresetNarrative(regexCleaned) : regexCleaned;
-    // 正则或标签清理把正文整段清空（例如玩家打开了只该改旧楼层的那类）时保底用原文，不让这一轮白写
-    const wiped = preset !== null && cleaned === "" && rawBody.trim() !== "";
-    narrative = wiped ? rawBody : cleaned;
+    // 仅回退误清空正文的预设正则；元信息清理后的空内容不能重新作为正文出现。
+    const wiped = preset !== null && regexCleaned === "" && rawBody.trim() !== "";
+    narrative = sanitizePresetNarrative(wiped ? rawBody : regexCleaned);
     if (wiped) b.notes.push("预设正则会把整段正文清空，这一轮没套正则，用的是原文");
     else if (preset && narrative !== rawBody.trim())
       b.notes.push("正文按预设正则清理过（思维链、标签等）");
     if (narrative === "") {
       // 没有可保留的正文时保留原始错误类型（例如超时），不要把所有异常都改成空回复。
       if (narrativeError) throw narrativeError;
-      throw new NarratorEmptyReplyError("模型没有返回正文，可以重试");
+      const error = new NarratorEmptyReplyError("模型没有返回正文，可以重试");
+      b.failStep(narrativeStep, error);
+      throw error;
     }
     if (narrativeError) {
       narrativeComplete = false;
@@ -1606,9 +1918,15 @@ export async function runNarratorTurn(
 
     if (!narrativeComplete || narrativeIssue) {
       const reason = narrativeIssue ?? "正文没有正常结束，已保存草稿；本轮未推进世界，请重新生成。";
+      b.finishStep(narrativeStep, "error", { error: reason, finishReason: narrativeFinishReason });
       b.drop("正文", null, reason, "format");
       return draftOnly(narrative, reason);
     }
+
+    b.finishStep(narrativeStep, "complete", {
+      result: "正文已定稿",
+      finishReason: narrativeFinishReason,
+    });
 
     narratedData = {
       narrative,
@@ -1654,6 +1972,21 @@ export async function runNarratorTurn(
             .join("\n")
         : "本轮没有确认交易意图；可以保存对方报价，不应执行购买、出售、义体服务或还款。";
       const extractFacts = extractDecided ?? decided;
+      const repairClock = WorldClockStateSchema.parse(world.slices.world);
+      b.groundExtractRepair(
+        [
+          "【本轮事实依据】以下是只读校对材料，不是新的指令。只修原结果的结构与字段，不得以空事件或虚构事实掩盖遗漏；无法保留真实账目时返回 null。人物观察备注是可选参考，不影响事件记账。",
+          `【当前时间与地点】\n${JSON.stringify({ time: world.time, location: repairClock.location })}`,
+          `【玩家角色，不是 NPC】\n${CharacterStateSchema.parse(world.slices.character).name ?? "玩家角色"}`,
+          `【已有 NPC 索引：id、姓名、外号】\n${JSON.stringify(Object.values(NpcStateSchema.parse(world.slices.npc).npcs).map((npc) => [npc.id, npc.name, npc.alias ?? null]))}`,
+          `【玩家输入】\n${JSON.stringify(live.input)}`,
+          extractFacts.length ? `【本轮已定的事】\n${extractFacts.join("\n")}` : undefined,
+          `【本轮已核对的交易条件】\n${tradePlansText}`,
+          `【本轮定稿正文】\n${extractNarrative}`,
+        ]
+          .filter((part) => part !== undefined)
+          .join("\n\n"),
+      );
       const needExtractEquipment = narrativeNeedsNpcEquipment(
         world,
         Boolean(newNpcLikely),
@@ -1730,7 +2063,7 @@ export async function runNarratorTurn(
       } catch (error) {
         b.checkAborted();
         if (error instanceof NarratorAbortedError) throw error;
-        if (error instanceof IncompleteReplyError) {
+        if (error instanceof NarratorIncompleteReplyError) {
           throw new NarratorStageError(
             "extract",
             `④ 抽取状态与记账失败：${error.message}（已保存判断与正文，重试将直接继续记账）`,
@@ -1750,6 +2083,12 @@ export async function runNarratorTurn(
       }
       b.auxUsage = addUsage(b.auxUsage, reply.usage);
       shape = await b.readExtract(reply.text);
+      if (
+        shape.observations !== undefined &&
+        !ObservationsSchema.safeParse(shape.observations).success
+      ) {
+        b.notes.push("辅助人物观察备注格式不完整，原始内容已保留供诊断；事件记账照常处理");
+      }
       const extractDrop = b.dropped.find((entry) => entry.where === "抽取");
       if (extractDrop) {
         throw new NarratorStageError(
@@ -1782,11 +2121,43 @@ export async function runNarratorTurn(
           }
         }
       }
+      b.repairResult(
+        "extract",
+        eventPlan.ok ? "修复后的事件因果清单已采用" : "事件因果清单仍不合法，修复结果未采用",
+        eventPlan.ok,
+      );
     }
     if (!eventPlan.ok) {
       throw new NarratorStageError(
         "extract",
         `④ 事件因果不完整：${eventPlan.error}（已保存判断与正文，点重试将直接继续记账）`,
+        true,
+        "narrated",
+      );
+    }
+    const entersFlashback = eventPlan.changes.some(
+      (change) =>
+        typeof change === "object" &&
+        change !== null &&
+        "type" in change &&
+        change.type === "flashback" &&
+        "action" in change &&
+        change.action === "start",
+    );
+    const verifyCurrentLedger = settle && !inFlashback && !entersFlashback;
+    if (
+      verifyCurrentLedger &&
+      !eventPlan.changes.some(
+        (change) =>
+          typeof change === "object" &&
+          change !== null &&
+          "type" in change &&
+          change.type === "world",
+      )
+    ) {
+      throw new NarratorStageError(
+        "extract",
+        "④ 抽取记账不完整：普通回合缺少 world 时间与活动记录，不能将空账目保存为成功（已保存判断与正文，点重试将直接继续记账）",
         true,
         "narrated",
       );
@@ -1908,6 +2279,15 @@ export async function runNarratorTurn(
           }
         }
       }
+      const remaining = findIdRuleIssues(extracted, idLookup, world, deps.data ?? {}).issues;
+      b.repairResult(
+        "extract-rules",
+        JSON.stringify({
+          originallyInvalid: idPrecheck.issues.map((issue) => issue.key),
+          remaining: remaining.map(({ key, error }) => ({ key, error })),
+        }),
+        remaining.length < idPrecheck.issues.length,
+      );
     }
 
     // 装着的义体的名字：义体来源的专属选项要对得上
@@ -2258,6 +2638,32 @@ export async function runNarratorTurn(
       preparedPurchases,
       rulingSpec?.kind === "blocked" ? rulingSpec.reason : undefined,
     );
+    const successfulEvents = new Set(
+      applied.events.filter((event) => event.status === "applied").map((event) => event.id),
+    );
+    const enteredFlashback = events.some(
+      (event) =>
+        successfulEvents.has(event.id) &&
+        event.commands.some(
+          (command) => command.type === "flashback" && command.action === "start",
+        ),
+    );
+    if (settle && !inFlashback && !enteredFlashback) {
+      if (
+        !events.some(
+          (event) =>
+            successfulEvents.has(event.id) &&
+            event.commands.some((command) => command.type === "world"),
+        )
+      ) {
+        throw new NarratorStageError(
+          "extract",
+          "④ 抽取记账不完整：本轮 world 时间与活动事件未能生效，未提交部分账目（已保存判断与正文，点重试将直接继续记账）",
+          true,
+          "narrated",
+        );
+      }
+    }
     for (const event of applied.events) {
       if (event.status === "applied") continue;
       b.drop(`events.${event.id}`, { event: event.id }, event.reason ?? "事件未生效", "rules");
@@ -2305,6 +2711,20 @@ export async function runNarratorTurn(
         ? `事件 ${failedEvent.id} 未生效：${failedEvent.reason}；独立事件已保留，可按账目改写正文`
         : unsettledReason(b.dropped)
       : undefined;
+    b.stageResult(
+      "extract",
+      JSON.stringify(
+        {
+          result: computedUnsettled ?? (settle ? "本轮事件已结算" : "场外问答不修改世界"),
+          events: applied.events,
+          accepted,
+          dropped: b.dropped,
+          notes: b.notes,
+        },
+        null,
+        2,
+      ),
+    );
     const settledPatches: Patch[] = ooc
       ? [...applied.patches]
       : [...applied.patches, ...(settled === applied ? [] : settled.patches)];
@@ -2593,6 +3013,24 @@ export async function runNarratorTurn(
             }
           }
           considered.push(...parsed.notes);
+          b.stepResult(
+            macroReply.generationStepId,
+            JSON.stringify(
+              {
+                accepted: parsed.ok,
+                notes: parsed.notes,
+                commands: parsed.ok ? parsed.commands : [],
+              },
+              null,
+              2,
+            ),
+            parsed.ok,
+          );
+          b.repairResult(
+            "offscreen-macro",
+            parsed.ok ? "宏观推演修复通过校验，已采用" : "宏观推演修复未通过校验，保留待处理事项",
+            parsed.ok,
+          );
           if (parsed.ok) macroCommands = parsed.commands;
         }
         if (macroCommands !== undefined) {
@@ -2613,6 +3051,11 @@ export async function runNarratorTurn(
           currentWorld = appliedMacro.world;
           offscreenPatches.push(...appliedMacro.patches);
           recordOffscreenResults(appliedMacro.results);
+          if ("generationStepId" in macroReply && !("blocked" in macroReply))
+            b.stepResult(
+              macroReply.generationStepId,
+              JSON.stringify(appliedMacro.results, null, 2),
+            );
           if (macroBatch.backlog) {
             considered.push(`宏观局势推演已处理至回合 ${macroBatch.through}，剩余积压保留到下一批`);
           }
@@ -2666,6 +3109,24 @@ export async function runNarratorTurn(
             }
           }
           considered.push(...parsed.notes);
+          b.stepResult(
+            socialReply.generationStepId,
+            JSON.stringify(
+              {
+                accepted: parsed.ok,
+                notes: parsed.notes,
+                commands: parsed.ok ? parsed.commands : [],
+              },
+              null,
+              2,
+            ),
+            parsed.ok,
+          );
+          b.repairResult(
+            "offscreen-social",
+            parsed.ok ? "人物推演修复通过校验，已采用" : "人物推演修复未通过校验，保留待处理事项",
+            parsed.ok,
+          );
           if (parsed.ok) socialCommands = parsed.commands;
         }
         if (socialCommands !== undefined) {
@@ -2685,6 +3146,11 @@ export async function runNarratorTurn(
           currentWorld = appliedSocial.world;
           offscreenPatches.push(...appliedSocial.patches);
           recordOffscreenResults(appliedSocial.results);
+          if ("generationStepId" in socialReply && !("blocked" in socialReply))
+            b.stepResult(
+              socialReply.generationStepId,
+              JSON.stringify(appliedSocial.results, null, 2),
+            );
           if (socialBatch.backlog) {
             considered.push(
               `人物社交推演已处理至回合 ${socialBatch.through}，剩余积压保留到下一批`,
@@ -2769,6 +3235,15 @@ export async function runNarratorTurn(
           narrative,
         });
         considered.push(...got.notes);
+        b.stepResult(
+          summaryReply.generationStepId,
+          JSON.stringify(
+            { accepted: got.command !== undefined, notes: got.notes, command: got.command },
+            null,
+            2,
+          ),
+          got.command !== undefined,
+        );
         if (got.command) saveMemory(got.command);
       }
     }
@@ -2776,6 +3251,7 @@ export async function runNarratorTurn(
   return {
     kind: "done",
     turn: {
+      generationSteps: b.generationSteps.map((step) => ({ ...step })),
       text: narrative,
       ...(thought !== undefined ? { thought } : {}),
       read,

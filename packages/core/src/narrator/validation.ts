@@ -16,9 +16,9 @@ export const REPAIR_OUTPUT_TOKENS = 2_048;
 export class RepairBudget {
   private readonly used = new Set<RepairStage>();
 
-  claim(stage: RepairStage, input: string): string | undefined {
+  claim(stage: RepairStage, input: string, inputLimit = REPAIR_INPUT_TOKENS): string | undefined {
     if (this.used.has(stage)) return "本阶段的修复额度已用完";
-    if (estimateTokens(input) > REPAIR_INPUT_TOKENS) return "修复内容超出输入预算";
+    if (estimateTokens(input) > inputLimit) return "修复内容超出输入预算";
     this.used.add(stage);
     return undefined;
   }

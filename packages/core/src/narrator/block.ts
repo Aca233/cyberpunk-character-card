@@ -1,6 +1,7 @@
 import { z } from "zod";
 import { SceneMemoryUpdateSchema, SceneSummaryProposalSchema } from "../systems/memory/schema";
 import { EventPlanSchema } from "./event-plan";
+import { ObservationSchema } from "./observations";
 
 /** 旧格式的指令块标签：写正文的模型偶尔仍附上，拆分器把它从正文里拿掉 */
 export const STATE_OPEN = "<state>";
@@ -59,7 +60,13 @@ export const ExtractDocSchema = z.object({
   events: z
     .array(EventPlanSchema)
     .describe(
-      "必填事件清单，按发生顺序；每组直接内嵌同成同撤的 changes（以及可选 messages），依赖事件排在前面；每轮正常至少包含一条含 world 的事件，无任何事实条目时写 []",
+      "必填事件清单，按发生顺序；每组直接内嵌同成同撤的 changes（以及可选 messages），依赖事件排在前面。普通现实回合必须至少包含一条会成功结算的 world 事件；只有不结算当前现实且无其他待记事项的闪回才可写 []",
+    ),
+  observations: z
+    .array(ObservationSchema)
+    .optional()
+    .describe(
+      "可选的辅助人物观察备注，不参与结算成功判定。encounter 为现场人物，remote 为远程交流，mentioned 为仅提及，background 为背景路人；name 可用上下文称呼，evidence.quote 摘录相关正文。实际出场记账以 events 中的 npc/meet 指令为准",
     ),
   choices: z
     .array(ChoiceProposalSchema)
@@ -89,6 +96,7 @@ export const ExtractDocSchema = z.object({
 const ExtractShapeSchema = z.object({
   choices: z.array(z.unknown()).optional().catch(undefined),
   events: z.unknown().optional(),
+  observations: z.unknown().optional(),
   clutch: z.boolean().optional().catch(undefined),
   sceneEnd: z.boolean().optional().catch(undefined),
   sceneMemory: z.unknown().optional(),
@@ -178,7 +186,10 @@ export function readExtractShape(value: unknown): ShapeResult {
     return { ok: false, error: "抽取结果要是一个 JSON 对象" };
   }
   if (!("events" in value) || !Array.isArray(value.events)) {
-    return { ok: false, error: "抽取必须明确给出 events 事件数组；无事实条目写 []" };
+    return {
+      ok: false,
+      error: "抽取必须明确给出 events 事件数组；普通现实回合至少记一条 world，闪回才可为空",
+    };
   }
   const parsed = ExtractShapeSchema.safeParse(value);
   return parsed.success

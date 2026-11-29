@@ -243,6 +243,14 @@ export class TurnHub {
         const lastIndex = run.events.length - 1;
         const last = lastIndex >= next ? run.events[lastIndex] : undefined;
         if (last?.type === "stopped") {
+          // 停止后不回放正文动画，但仍让重连页面拿到各步骤的最后快照。
+          const steps = new Map<string, [number, Extract<TurnEvent, { type: "step" }>]>();
+          for (let index = next; index < lastIndex; index += 1) {
+            const event = run.events[index];
+            if (event?.type === "step") steps.set(event.step.id, [index, event]);
+          }
+          for (const step of [...steps.values()].sort(([left], [right]) => left - right))
+            yield step;
           yield [lastIndex, last];
           return;
         }

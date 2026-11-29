@@ -26,6 +26,8 @@ import {
   type Embedder,
   effectiveTurns,
   extractEdgeLedgerState,
+  extractThoughtFromText,
+  type GenerationStep,
   HISTORY_TURNS,
   isSnapshotValid,
   judgeCandidates,
@@ -36,8 +38,10 @@ import {
   logVersion,
   memoryPool,
   NarratorAbortedError,
+  NarratorBlockedError,
   NarratorContextError,
   NarratorEmptyReplyError,
+  NarratorIncompleteReplyError,
   type NarratorPlan,
   NarratorStageError,
   type NarratorTurn,
@@ -92,6 +96,7 @@ import type { CharacterStore } from "./characters";
 import { TurnCheckpointCorruptError, type TurnCheckpointStore } from "./checkpoints";
 import type { ConfigService } from "./config";
 import type { EmbeddingCacheStore } from "./embedding-cache";
+import { GenerationTrace } from "./generation";
 import type { ImageStore } from "./images";
 import { KeyedMutex } from "./mutex";
 import { SaveMovedError, type SaveStorage } from "./ports";
@@ -272,6 +277,7 @@ function addUsage(a: TurnUsage | undefined, b: TurnUsage): TurnUsage | undefined
  */
 export class GameService {
   private readonly locks = new KeyedMutex();
+  private readonly generationTraces = new Map<string, GenerationTrace>();
   /** 后台异步向量预热的取消句柄：新一轮提交时立即中止，避免争抢资源或阻塞 */
   private readonly prewarmControllers = new Map<string, AbortController>();
   /** 确认绑定本次输入、存档版本和完整报价；重启或状态改变后需重新确认。 */
@@ -515,6 +521,27 @@ export class GameService {
     }
   }
 
+  /** 未完成回合依赖当前世界版本；普通操作不能悄悄推进版本并清掉断点。 */
+  private async checkpointWriteBlock(id: string, version: number): Promise<Reply | undefined> {
+    const { checkpoint, checkpointError } = await this.checkpointState(id);
+    if (checkpointError) {
+      return {
+        status: 409,
+        body: { error: checkpointError, code: "checkpoint_corrupt", version },
+      };
+    }
+    if (checkpoint?.baseVersion !== version) return undefined;
+    return {
+      status: 409,
+      body: {
+        error:
+          "这一轮还有已保存的未完成进度，请先从断点继续，或主动清除断点后再操作；本次未更改存档。",
+        code: "checkpoint_pending",
+        version,
+      },
+    };
+  }
+
   async state(id: string): Promise<
     PlayerView & {
       readonly checkpoint?: TurnCheckpointSummary;
@@ -636,6 +663,8 @@ export class GameService {
       if (request.baseVersion !== version) {
         return { status: 409, body: { error: "存档已经更新过，请刷新后再操作", version } };
       }
+      const checkpointBlock = await this.checkpointWriteBlock(id, version);
+      if (checkpointBlock) return checkpointBlock;
       const result = applyPlayerAction(world, request.action, {
         rng: this.deps.rng,
         data: runtime.data,
@@ -688,6 +717,8 @@ export class GameService {
         });
         if (this.deps.hub.running(id)) return refuse("这一轮还在生成，等它结束再发消息");
         if (request.baseVersion !== version) return refuse("存档已经更新过，请刷新后再发");
+        const checkpointBlock = await this.checkpointWriteBlock(id, version);
+        if (checkpointBlock) return { reply: checkpointBlock };
         const target = validatePhoneChatTarget(world, request.contact);
         if (!target.ok) return refuse(target.reason);
         return { world, version, data: runtime.data };
@@ -742,6 +773,8 @@ export class GameService {
           body: { error: "等待回复期间存档已有新的变化，这次私信未写入，请重发", version: now },
         };
       }
+      const checkpointBlock = await this.checkpointWriteBlock(id, now);
+      if (checkpointBlock) return checkpointBlock;
       const record: ActionRecord = {
         kind: "action",
         seq: version,
@@ -1015,7 +1048,8 @@ export class GameService {
           },
         };
       }
-      const { unsettled: _unsettled, ...kept } = last;
+      // 改写后的正文不能沿用旧正文调用的过程记录。
+      const { unsettled: _unsettled, generationSteps: _generationSteps, ...kept } = last;
       const record: TurnRecord = {
         ...kept,
         seq: version,
@@ -1050,6 +1084,7 @@ export class GameService {
     run.controller.abort();
     // 尚未进入不可逆落盘前立即向事件流宣告停止，不让上游连接关闭延迟拖住前端
     if (!run.committing) {
+      this.generationTraces.get(run.turnId)?.finish("stopped");
       this.deps.hub.push(run, { type: "stopped" });
     }
     return { status: 202, body: { stopping: true } };
@@ -1226,6 +1261,7 @@ export class GameService {
           at: record.at,
           input: input.success ? input.data : null,
           text: record.text,
+          generationSteps: record.generationSteps ?? [],
           read: record.read ?? null,
           modules: record.replaces === undefined ? (record.modules ?? []) : [],
           commands: record.commands,
@@ -1444,6 +1480,17 @@ export class GameService {
         usage: t.usage ?? null,
         budget: t.budget ?? null,
         text: t.text,
+        ...(includePrompt && t.generationSteps !== undefined
+          ? {
+              generationSteps: t.generationSteps.map(({ thought, ...step }) => ({
+                ...step,
+                ...(!includeThought && step.output !== undefined
+                  ? { output: extractThoughtFromText(step.output).body }
+                  : {}),
+                ...(includeThought && thought !== undefined ? { thought } : {}),
+              })),
+            }
+          : {}),
         ...(includeThought && t.thought !== undefined ? { thought: t.thought } : {}),
       }));
 
@@ -1694,6 +1741,36 @@ export class GameService {
     const redact = await this.deps.config.redactor();
     const signal = run.controller.signal;
     let latestCheckpoint = checkpoint;
+    const trace = new GenerationTrace(await this.deps.config.secrets(), (event) =>
+      hub.push(run, event),
+    );
+    this.generationTraces.set(run.turnId, trace);
+    // 不推进断点阶段，只补存本次失败/停止前已经收到的过程。
+    const preserveTrace = async () => {
+      if (!latestCheckpoint || !this.deps.checkpoints || trace.values().length === 0) return;
+      try {
+        await this.locks.run(run.saveId, async () => {
+          const active = hub.running(run.saveId);
+          if (active && active !== run) return;
+          const stored = await this.deps.checkpoints?.get(run.saveId);
+          if (
+            !stored ||
+            stored.baseVersion !== run.baseVersion ||
+            stored.inputKey !== latestCheckpoint?.inputKey ||
+            stored.updatedAt !== latestCheckpoint?.updatedAt
+          )
+            return;
+          await this.deps.checkpoints?.save(run.saveId, {
+            ...stored,
+            generationSteps: trace.values(),
+          });
+        });
+      } catch (error) {
+        this.deps.log(
+          `生成过程补存失败，原有断点仍保留：${redact(error instanceof Error ? error.message : String(error))}`,
+        );
+      }
+    };
     run.restoredStage = checkpoint?.stage;
     try {
       const resolved = await this.deps.llm.resolve("narrator");
@@ -1719,6 +1796,12 @@ export class GameService {
             return undefined;
         }
       };
+      const snapshot = (step: GenerationStep) => {
+        if (run.finishedAt !== null) return;
+        const model = step.model ?? stageModel(step.stage);
+        trace.snapshot({ ...step, ...(model ? { model } : {}) });
+      };
+      for (const step of checkpoint?.generationSteps ?? []) snapshot(step);
       const inputKey = turnInputKey(plan.input);
       const pendingSpend = this.pendingSpends.get(run.saveId);
       const approvedSpend =
@@ -1766,13 +1849,18 @@ export class GameService {
           checkpoint,
           onCheckpoint: async (cp) => {
             if (signal.aborted) throw new NarratorAbortedError("已停止");
+            const safeCheckpoint = { ...cp, generationSteps: trace.values() };
             if (!this.deps.checkpoints) return;
             try {
-              await this.deps.checkpoints.save(run.saveId, cp);
+              await this.deps.checkpoints.save(run.saveId, safeCheckpoint);
             } catch {
               throw new CheckpointWriteError();
             }
-            latestCheckpoint = cp;
+            latestCheckpoint = safeCheckpoint;
+          },
+          onGenerationStep: snapshot,
+          onGenerationDelta: (delta) => {
+            if (run.finishedAt === null) trace.delta(delta);
           },
           onText: (text) => hub.push(run, { type: "text", text }),
           onThought: (text) => hub.push(run, { type: "thought", text }),
@@ -1788,6 +1876,8 @@ export class GameService {
       );
       if (signal.aborted) throw new NarratorAbortedError("已停止");
       if (result.kind === "blocked") {
+        trace.finish("blocked", result.reason);
+        await preserveTrace();
         hub.push(run, { type: "blocked", reason: redact(result.reason) });
         return;
       }
@@ -1809,7 +1899,15 @@ export class GameService {
         label: "⑤ 写入回合日志",
         detail: "保存世界状态与快照",
       });
-      const saved = await this.commit(run, plan, turn, usage, world, data);
+      const commitStep: GenerationStep = {
+        id: `commit-${run.turnId}`,
+        stage: "commit",
+        label: "⑤ 写入回合日志",
+        status: "running",
+        startedAt: Date.now(),
+      };
+      trace.snapshot(commitStep);
+      const saved = await this.commit(run, plan, turn, usage, world, data, trace);
       this.pendingSpends.delete(run.saveId);
       if (turn.repairs > 0) {
         this.deps.log(`存档 ${run.saveId} 第 ${saved.seq} 轮修了 ${turn.repairs} 次指令格式`);
@@ -1830,6 +1928,15 @@ export class GameService {
         void this.prewarmEmbeddings(run.saveId, embedder, turn.world, records);
       }
     } catch (error) {
+      trace.finish(
+        signal.aborted || error instanceof NarratorAbortedError || error instanceof AbortedError
+          ? "stopped"
+          : error instanceof NarratorBlockedError
+            ? "blocked"
+            : "error",
+        error instanceof Error ? error.message : String(error),
+      );
+      await preserveTrace();
       const savedHint = latestCheckpoint
         ? `（最近成功保存：${latestCheckpoint.stage === "extracted" ? "抽取结算" : latestCheckpoint.stage === "narrated" ? "完整正文" : "判断与上下文"}阶段；可从该断点继续）`
         : "";
@@ -1837,6 +1944,7 @@ export class GameService {
         !signal.aborted &&
         (error instanceof UpstreamError ||
           error instanceof NarratorStageError ||
+          error instanceof NarratorIncompleteReplyError ||
           error instanceof NarratorContextError)
       ) {
         this.deps.log(`生成失败（${run.lastStage ?? "未知阶段"}）：${redact(error.message)}`);
@@ -1849,10 +1957,18 @@ export class GameService {
         hub.push(run, { type: "stopped" });
       } else if (error instanceof CheckpointWriteError) {
         hub.push(run, { type: "error", message: `${error.message}${savedHint}`, retryable: false });
-      } else if (error instanceof NarratorStageError) {
+      } else if (error instanceof NarratorBlockedError) {
+        hub.push(run, { type: "blocked", reason: `${redact(error.message)}${savedHint}` });
+      } else if (
+        error instanceof NarratorStageError ||
+        error instanceof NarratorIncompleteReplyError
+      ) {
         hub.push(run, {
           type: "error",
-          message: redact(error.message),
+          message:
+            error instanceof NarratorIncompleteReplyError
+              ? `${redact(error.message)}${savedHint}`
+              : redact(error.message),
           retryable: error.retryable,
         });
       } else if (error instanceof NarratorContextError) {
@@ -1886,6 +2002,8 @@ export class GameService {
           retryable: latestCheckpoint !== undefined,
         });
       }
+    } finally {
+      this.generationTraces.delete(run.turnId);
     }
   }
 
@@ -1896,6 +2014,7 @@ export class GameService {
     usage: TurnUsage | undefined,
     before: WorldState,
     data: Readonly<Record<string, unknown>>,
+    trace: GenerationTrace,
   ): Promise<{ seq: number; version: number }> {
     const { saves } = this.deps;
     return this.locks.run(run.saveId, async () => {
@@ -1927,6 +2046,16 @@ export class GameService {
         commands: [...turn.commands],
         dropped: [...turn.dropped],
         text: turn.text,
+        generationSteps: trace.values().map((step) =>
+          step.stage === "commit" && step.status === "running"
+            ? {
+                ...step,
+                status: "complete",
+                finishedAt: Date.now(),
+                result: `回合 ${seq} 已保存`,
+              }
+            : step,
+        ),
         ...(turn.thought ? { thought: turn.thought } : {}),
         ...(media.length ? { media } : {}),
         ...(imageContext ? { imageContext } : {}),
@@ -1984,6 +2113,9 @@ export class GameService {
       };
       run.committing = true;
       await saves.appendAt(run.saveId, seq, serializeRecord(record));
+      for (const step of record.generationSteps ?? []) {
+        if (step.stage === "commit" && step.id === `commit-${run.turnId}`) trace.snapshot(step);
+      }
       await this.clearCheckpointBestEffort(run.saveId);
       const version = seq + 1;
       await this.maybeSnapshot(run.saveId, version);

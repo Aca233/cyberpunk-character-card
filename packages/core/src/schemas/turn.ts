@@ -1,5 +1,6 @@
 import { z } from "zod";
 import { EncounterPaceSchema, TravelRequestSchema } from "../systems/travel/schema";
+import type { GenerationStep, GenerationStepDelta } from "./generation";
 
 /** 旧存档里的输入方式：做、说、想、出戏。新输入只有一个文本框，由叙事模型自己判断 */
 export const InputModeSchema = z.enum(["do", "say", "think", "ooc"]);
@@ -83,6 +84,9 @@ export type TurnEvent =
       readonly model?: string;
       readonly detail?: string;
     }
+  /** 当前模型调用的完整观察记录，以及与之对应的输出增量；均非终止事件。 */
+  | { readonly type: "step"; readonly step: GenerationStep }
+  | ({ readonly type: "stepDelta" } & GenerationStepDelta)
   /** 确认检定后先掷骰并写进日志，再请叙事模型写结果；不是终止事件 */
   | {
       readonly type: "rolled";
@@ -122,11 +126,10 @@ export type TerminalTurnEvent = Extract<
 
 export function isTerminalEvent(event: TurnEvent): event is TerminalTurnEvent {
   return (
-    event.type !== "started" &&
-    event.type !== "stage" &&
-    event.type !== "rolled" &&
-    event.type !== "boost" &&
-    event.type !== "thought" &&
-    event.type !== "text"
+    event.type === "done" ||
+    event.type === "blocked" ||
+    event.type === "confirmSpend" ||
+    event.type === "stopped" ||
+    event.type === "error"
   );
 }

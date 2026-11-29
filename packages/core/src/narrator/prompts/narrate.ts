@@ -68,7 +68,8 @@ export const DEFAULT_NARRATE_STYLE = `【默认正文表达】
 - 避免空泛套话、重复修辞和段末说教。【最近用过的写法】只作修辞参考；事实、玩家原话、人物惯用语与物件名称保持准确。`;
 
 /** L3：纯文本 */
-export const NARRATE_OUTPUT = "【输出】\n只输出正文本身：纯文本，不加标题、标签、JSON 和编号选项。";
+export const NARRATE_OUTPUT =
+  "【输出】\n只输出正文本身：纯文本，不加标题（包括“### 正文”等 Markdown 标题）、标签、JSON 和编号选项。";
 
 const narrateCore = new Map<boolean, string>();
 let narrateStaticModulesText: string | undefined;

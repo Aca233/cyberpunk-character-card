@@ -344,6 +344,11 @@ export function StoryScreen() {
     () => client.refetchQueries({ queryKey: ["state", saveId], exact: true }),
     [client, saveId],
   );
+  const refreshTurn = useCallback(
+    () =>
+      client.refetchQueries({ queryKey: ["state", saveId], exact: true }, { throwOnError: true }),
+    [client, saveId],
+  );
 
   // 新的一轮写进存档后，和上一次看到的状态比，在右侧常驻列出变化通知，点一下即收起
   const [toasts, setToasts] = useState<readonly Toast[]>([]);
@@ -912,12 +917,12 @@ export function StoryScreen() {
       const r = await api.regenerate(saveId, version);
       cancelTurnImagesFrom(r.voided);
       await refresh();
-      await submitStory(saveId, r.version, r.pending, refresh);
+      await submitStory(saveId, r.version, r.pending, refreshTurn);
     } catch (error) {
       warn("regenerate", error);
       await refresh();
     }
-  }, [saveId, version, cancelTurnImagesFrom, refresh, warn, submitStory]);
+  }, [saveId, version, cancelTurnImagesFrom, refresh, refreshTurn, warn, submitStory]);
 
   // 删楼：撤回指定回合及之后所有有效记录，并把被删那一楼的原输入填回输入框便于修改重发
   const undoTurn = useCallback(
@@ -1014,12 +1019,25 @@ export function StoryScreen() {
     setAtMap(false);
     setExpand((cur) => (cur === id ? null : id));
   }, []);
-  // 只在具体某个会话被打开时按联系人粒度标已读；并发触发时排队合并，避免切联系人吞掉已读请求
+  // 只在实际打开内容时标已读；生成或等待断点恢复期间仅排队，避免已读操作使已保存正文失效。
   const readPhoneFeed = useCallback(
     (feed: readonly string[]) => {
       if (saveContextRef.current !== saveContext) return;
       for (const id of feed) saveContext.readFeed.add(id);
       if (saveContext.readingPromise !== null || saveContext.readFeed.size === 0) return;
+      const shouldDefer = () => {
+        const currentStory = useStory.getState();
+        const currentView = client.getQueryData<View>(["state", saveId]);
+        return (
+          currentStory.saveId !== saveId ||
+          currentStory.phase !== "idle" ||
+          !currentView ||
+          client.getQueryState(["state", saveId])?.fetchStatus !== "idle" ||
+          Boolean(currentView.checkpointError) ||
+          currentView.checkpoint?.baseVersion === currentView.version
+        );
+      };
+      if (shouldDefer()) return;
       saveContext.readError = null;
       const drain = async () => {
         let nextVersion = Math.max(
@@ -1029,6 +1047,7 @@ export function StoryScreen() {
         );
         let retriedConflict = false;
         while (saveContextRef.current === saveContext && saveContext.readFeed.size > 0) {
+          if (shouldDefer()) return;
           nextVersion = Math.max(
             nextVersion,
             client.getQueryData<View>(["state", saveId])?.version ?? nextVersion,
@@ -1046,6 +1065,14 @@ export function StoryScreen() {
             saveContext.readVersion = result.version;
           } catch (error) {
             for (const id of batch) saveContext.readFeed.add(id);
+            if (
+              error instanceof ApiError &&
+              error.status === 409 &&
+              (error.body.code === "checkpoint_pending" || error.body.code === "checkpoint_corrupt")
+            ) {
+              await refresh();
+              return;
+            }
             const currentVersion = error instanceof ApiError ? error.body.version : undefined;
             if (
               error instanceof ApiError &&
@@ -1080,6 +1107,14 @@ export function StoryScreen() {
     },
     [client, saveId, saveContext, version, refresh, warn],
   );
+  const deferReadFeed =
+    busy ||
+    query.fetchStatus !== "idle" ||
+    Boolean(view?.checkpointError) ||
+    view?.checkpoint?.baseVersion === version;
+  useEffect(() => {
+    if (!deferReadFeed) readPhoneFeed([]);
+  }, [deferReadFeed, readPhoneFeed]);
   const readThread = useCallback(
     (unreadIds: readonly number[]) => readPhoneFeed(unreadIds.map((id) => `phone:message:${id}`)),
     [readPhoneFeed],
@@ -1139,11 +1174,11 @@ export function StoryScreen() {
   // 切到消息页的新闻栏：把新闻播报和听说过的街头传闻一并标成已读
   const unreadNews = view?.phone.feedUnread.news;
   const unreadStreet = view?.phone.feedUnread.street;
-  const readNews = useCallback(async () => {
+  const readNews = useCallback(() => {
     const ids = [...(unreadNews ?? []), ...(unreadStreet ?? [])];
     if (ids.length === 0) return;
-    await act({ type: "readMessages", feed: ids }, "news");
-  }, [act, unreadNews, unreadStreet]);
+    readPhoneFeed(ids);
+  }, [readPhoneFeed, unreadNews, unreadStreet]);
   // 买公寓：先关闭确认框，再提交操作；失败时提示原因
   const homeAction = useCallback(
     async (id: string) => {
@@ -1156,9 +1191,9 @@ export function StoryScreen() {
   const send = useCallback(
     (input: TurnInput) => {
       if (!view) return;
-      void submitStory(saveId, version, { kind: "input", input }, refresh);
+      void submitStory(saveId, version, { kind: "input", input }, refreshTurn);
     },
-    [submitStory, saveId, version, view, refresh],
+    [submitStory, saveId, version, view, refreshTurn],
   );
   const retry = useCallback(() => {
     const pending =
@@ -1167,8 +1202,8 @@ export function StoryScreen() {
         ? ({ kind: "input", input: view.checkpoint.input } as const)
         : null);
     dismissStory();
-    if (pending) void submitStory(saveId, version, pending, refresh);
-  }, [story.pending, dismissStory, submitStory, saveId, version, refresh, view?.checkpoint]);
+    if (pending) void submitStory(saveId, version, pending, refreshTurn);
+  }, [story.pending, dismissStory, submitStory, saveId, version, refreshTurn, view?.checkpoint]);
   const clearCheckpoint = useCallback(async () => {
     await api.clearCheckpoint(saveId);
     await refresh();
@@ -1182,8 +1217,17 @@ export function StoryScreen() {
     dismissStory();
     await api.clearCheckpoint(saveId);
     await refresh();
-    if (pending) void submitStory(saveId, version, pending, refresh);
-  }, [story.pending, dismissStory, submitStory, saveId, version, refresh, view?.checkpoint]);
+    if (pending) void submitStory(saveId, version, pending, refreshTurn);
+  }, [
+    story.pending,
+    dismissStory,
+    submitStory,
+    saveId,
+    version,
+    refresh,
+    refreshTurn,
+    view?.checkpoint,
+  ]);
 
   const inputRef = useRef<HTMLTextAreaElement>(null);
   const focusInputEnd = useCallback(() => {
@@ -1924,19 +1968,23 @@ export function StoryScreen() {
           {failure &&
             (failure.kind === "stopped" ||
               failure.kind === "rejected" ||
-              failure.kind === "lost") && (
+              failure.kind === "lost" ||
+              failure.kind === "refresh") && (
               <div className={styles.notice} data-kind={failure.kind} role="status">
                 <span>
                   {failure.message}
-                  {activeCheckpoint
+                  {failure.kind !== "refresh" && activeCheckpoint
                     ? `（已保存：${activeCheckpoint.completedLabels.join("、")}）`
                     : ""}
                 </span>
-                {(failure.retryable || activeCheckpoint) && (
+                {failure.kind !== "refresh" && (failure.retryable || activeCheckpoint) && (
                   <Button onClick={retry}>{activeCheckpoint ? "从断点重试" : "重试"}</Button>
                 )}
-                {activeCheckpoint && (
+                {failure.kind !== "refresh" && activeCheckpoint && (
                   <Button onClick={() => void clearCheckpoint()}>丢弃断点</Button>
+                )}
+                {failure.kind === "refresh" && (
+                  <Button onClick={() => window.location.reload()}>重新载入</Button>
                 )}
                 <Button onClick={story.dismiss}>知道了</Button>
               </div>
@@ -1965,7 +2013,7 @@ export function StoryScreen() {
                     saveId,
                     version,
                     { kind: "input", input: activeCheckpoint.input },
-                    refresh,
+                    refreshTurn,
                   )
                 }
               >

@@ -980,11 +980,12 @@ function computePlayerView(
         sandevistan: input.sandevistan === true || boosted,
         text: t.text,
         thought: t.thought ?? null,
+        ...(t.generationSteps !== undefined ? { generationSteps: t.generationSteps } : {}),
         media: t.media ?? [],
         imageContext: t.imageContext ?? null,
         draft: t.draft === true,
         dice: t.dice,
-        /** 被丢弃的指令条数；大于 0 时界面提示“本轮有数值没结算” */
+        /** 未采用的生成内容或记忆引用条数，不代表本轮数值未结算。 */
         dropped: t.dropped.length,
         /** 未定稿的原因：正文和账目对不上，界面提示并给“重新生成” */
         unsettled: t.unsettled ?? null,

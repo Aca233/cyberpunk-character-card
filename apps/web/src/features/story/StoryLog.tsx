@@ -1,6 +1,9 @@
 import {
   buildTurnSegmentPromptInput,
   extractThoughtFromText,
+  type GenerationStep,
+  sanitizePresetNarrative,
+  type TurnCheckpointSummary,
   type TurnImagePromptInput,
 } from "@cp/core";
 import { useQuery } from "@tanstack/react-query";
@@ -30,6 +33,7 @@ import { useSpoilerView } from "../settings/SpoilerBadge";
 import { ContentMediaList } from "./ContentMedia";
 import mediaStyles from "./content-media.module.css";
 import { type DialoguePart, dialogueParagraphs as paragraphs } from "./dialogue";
+import { GenerationSteps } from "./GenerationSteps";
 import { buildGearMatcher, type GearMatcher, type InlineGearItem, splitGear } from "./inlineGear";
 import { LiveStageBar } from "./LiveStageBar";
 import { OpeningGuide, type OpeningGuideActions } from "./OpeningGuide";
@@ -58,7 +62,34 @@ function splitDisplayThought(
   const thought = [savedThought?.trim() ?? "", inline.thought]
     .filter((part) => part !== "")
     .join("\n\n");
-  return { body: inline.body, thought };
+  return { body: sanitizePresetNarrative(inline.body), thought };
+}
+
+const EMPTY_GENERATION_STEPS: readonly GenerationStep[] = [];
+
+/** 高频步骤增量只更新这个面板，不让请求全文变化带着历史正文重绘。 */
+function CurrentGenerationSteps({
+  saveId,
+  checkpoint,
+}: {
+  readonly saveId: string;
+  readonly checkpoint?: TurnCheckpointSummary | undefined;
+}) {
+  const live = useStory(
+    useShallow((s) => ({
+      saveId: s.saveId,
+      phase: s.phase,
+      steps: s.generationSteps,
+    })),
+  );
+  const steps = useMemo(() => {
+    const saved = checkpoint?.generationSteps ?? EMPTY_GENERATION_STEPS;
+    if (live.saveId !== saveId) return saved;
+    if (live.phase !== "idle") return live.steps;
+    // 恢复时后端会重放完整断点步骤；本地有结果就直接展示，避免同输入的新回合混入旧步骤。
+    return live.steps.length > 0 ? live.steps : saved;
+  }, [checkpoint, live, saveId]);
+  return <GenerationSteps steps={steps} />;
 }
 
 /** 黑话术语表只取一次；select 是模块级函数，react-query 会缓存编好的正则 */
@@ -570,6 +601,7 @@ const TurnBlock = memo(function TurnBlock({
           {attachedMedia}
         </>
       )}
+      <GenerationSteps steps={turn.generationSteps ?? EMPTY_GENERATION_STEPS} />
       {autoPending && (
         <div className={styles.turnIllusPending} role="status">
           <span>
@@ -738,8 +770,11 @@ const TurnBlock = memo(function TurnBlock({
             </button>
           )}
         {turn.dropped > 0 && !turn.unsettled && (
-          <span className={styles.dropped} title="本轮部分指令未能通过系统校验，已自动舍弃">
-            本轮数值未结算（{turn.dropped} 条）
+          <span
+            className={styles.dropped}
+            title="部分生成内容或旧记忆引用未通过系统校验，已跳过；实际结算以已保存的账目为准"
+          >
+            本轮有内容未采用（{turn.dropped} 条）
           </span>
         )}
         <ContextLink saveId={saveId} seq={turn.seq} />
@@ -1112,6 +1147,10 @@ export function StoryLog({
             onContentUpdate={handleLiveUpdate}
             articleRef={liveArticleRef}
             suppressed={liveSuppressed}
+          />
+          <CurrentGenerationSteps
+            saveId={saveId}
+            checkpoint={view.checkpoint?.baseVersion === view.version ? view.checkpoint : undefined}
           />
         </div>
       </div>

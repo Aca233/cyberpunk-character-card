@@ -82,10 +82,11 @@ export function isHtmlUiRegex(regex: Pick<PresetRegex, "replace">): boolean {
 
 /** 预设常见的辅助元信息块（选项、摘要、注释、导演评论、IDE 追踪等），不应混入纯文本正文和记账抽取 */
 const PRESET_META_BLOCKS: readonly RegExp[] = [
+  // 流式尚未闭合的注释也先隐藏；后续 token 到达时会用完整文本重新清理。
+  /<!--[\s\S]*?(?:-->|$)/g,
   /<!doctype\s+html[\s\S]*?<\/html>/gi,
   /<script(?:\s[^>]*)?>[\s\S]*?<\/script>/gi,
   /<style(?:\s[^>]*)?>[\s\S]*?<\/style>/gi,
-  /<!--\s*\[IDE_AST_TRACE\][\s\S]*?-->/gi,
   /<<<\|catgodml\|[\s\S]*?>>>/gi,
   /<(options|choices|summary|sumUp|pose|comment|talk|background|run_tool_replacement)(?:\s[^>]*)?>[\s\S]*?<\/\1\s*>/gi,
   /<\|(?:sep|merge)\|>/gi,
@@ -94,10 +95,14 @@ const PRESET_META_BLOCKS: readonly RegExp[] = [
 /** 预设常见的正文外层容器标签：保留内部正文，剥去壳标签 */
 const PRESET_WRAPPER_TAG_RE = /<\/?(?:game|content|hidden|story|body)(?:\s[^>]*)?>/gi;
 
+/** 模型照搬预设的通用正文标题时，不把 Markdown 标记显示为剧情；具体章节名原样保留。 */
+const NARRATIVE_HEADING_RE =
+  /^(?:[ \t]*#{1,6}[ \t]+(?:正文|故事正文|叙事正文|narrative|content)[ \t]*(?:#{1,6}[ \t]*)?(?:\r?\n|$))+/i;
+
 /**
  * 清理酒馆预设输出里残留的界面 HTML、脚本、AST 追踪、选项/总结元标签与外层壳标签，
  * 避免污染存档正文，也避免把几十 KB 冗余标签或脚本送入第 ④ 步抽取导致超时/断连。
- * 若清理后整段变空，保底返回原文（不丢剧情）。
+ * 清理后只有元信息时返回空串，不把注释或界面模板重新当成剧情。
  */
 export function sanitizePresetNarrative(input: string): string {
   let out = input;
@@ -107,7 +112,7 @@ export function sanitizePresetNarrative(input: string): string {
   out = out.replace(PRESET_WRAPPER_TAG_RE, "");
   // 去掉因剥离块级标签产生的连续空行
   out = out.replace(/\n{3,}/g, "\n\n").trim();
-  return out !== "" ? out : input.trim();
+  return out.replace(NARRATIVE_HEADING_RE, "").trim();
 }
 
 /** 读预设：条目取 prompt_order 里条目最多的那一份（酒馆里 100001 是默认那份），

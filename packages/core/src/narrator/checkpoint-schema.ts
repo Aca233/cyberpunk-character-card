@@ -1,5 +1,6 @@
 import { z } from "zod";
 import type { LlmMessage } from "../kernel/ports";
+import { GenerationStepSchema } from "../schemas/generation";
 import { TurnInputSchema } from "../schemas/turn";
 import { QuoteTermsSchema } from "../systems/commerce/schema";
 import { ImportanceSchema } from "../systems/memory/schema";
@@ -311,6 +312,7 @@ const ExtractShapeSchema = ExtractDocSchema.partial()
   .extend({
     choices: z.array(z.unknown()).optional(),
     events: z.unknown().optional(),
+    observations: z.unknown().optional(),
     sceneMemory: z.unknown().optional(),
     summary: z.unknown().optional(),
     dropped: z.array(z.unknown()).optional(),
@@ -340,6 +342,7 @@ const ExtractedSchema: z.ZodType<ExtractedCheckpointData> = z
   }));
 
 const base = {
+  generationSteps: z.array(GenerationStepSchema).optional(),
   saveId: z.string().regex(/^[a-z0-9][a-z0-9-]{0,63}$/),
   baseVersion: count,
   input: TurnInputSchema,

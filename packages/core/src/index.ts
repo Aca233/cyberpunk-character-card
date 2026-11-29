@@ -40,6 +40,7 @@ export {
 export * from "./schemas/board";
 export * from "./schemas/character";
 export * from "./schemas/content-media";
+export * from "./schemas/generation";
 export * from "./schemas/image";
 export * from "./schemas/lore";
 export * from "./schemas/presented-content-media";

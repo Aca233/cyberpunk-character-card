@@ -1,0 +1,135 @@
+.panel {
+  margin: 0.7rem 0;
+  border: 1px solid rgb(94 246 255 / 18%);
+  background: var(--cp-surface-inset);
+  color: var(--cp-text-dim);
+  font-family: var(--font-mono);
+  font-size: 0.8rem;
+}
+
+.summary,
+.stepSummary {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 0.4rem 0.65rem;
+  padding: 0.55rem 0.7rem;
+  cursor: var(--cp-cursor-hand);
+  list-style: none;
+}
+
+.summary::-webkit-details-marker,
+.stepSummary::-webkit-details-marker {
+  display: none;
+}
+
+.summary {
+  color: var(--cp-cyan);
+}
+
+.summary:hover,
+.stepSummary:hover {
+  background: rgb(94 246 255 / 5%);
+}
+
+.summary:focus-visible,
+.stepSummary:focus-visible {
+  outline: 1px solid var(--cp-cyan);
+  outline-offset: -2px;
+}
+
+.arrow {
+  color: var(--cp-cyan-dim);
+}
+
+.panel[open] > .summary > .arrow,
+.step[open] > .stepSummary > .arrow {
+  transform: rotate(90deg);
+}
+
+.count,
+.hint,
+.duration,
+.finishReason,
+.empty {
+  color: var(--cp-text-faint);
+  font-size: 0.73rem;
+}
+
+.hint,
+.duration {
+  margin-left: auto;
+}
+
+.steps {
+  border-top: 1px dashed rgb(94 246 255 / 18%);
+}
+
+.step + .step {
+  border-top: 1px solid rgb(94 246 255 / 10%);
+}
+
+.label {
+  color: var(--cp-text);
+}
+
+.status {
+  color: var(--cp-cyan-dim);
+  font-size: 0.72rem;
+}
+
+.step[data-status="error"] .status,
+.step[data-status="blocked"] .status {
+  color: var(--cp-red, #ff536b);
+}
+
+.step[data-status="stopped"] .status {
+  color: var(--cp-yellow, #f7dc69);
+}
+
+.model {
+  max-width: min(26rem, 100%);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 0.72rem;
+  color: var(--cp-text-faint);
+}
+
+.stepBody {
+  padding: 0.2rem 0.75rem 0.7rem;
+}
+
+.field + .field {
+  margin-top: 0.6rem;
+}
+
+.fieldLabel {
+  margin: 0 0 0.25rem;
+  color: var(--cp-text-dim);
+  font-size: 0.73rem;
+  font-weight: 500;
+}
+
+.text {
+  max-height: 24rem;
+  overflow: auto;
+  margin: 0;
+  padding: 0.55rem 0.65rem;
+  border-left: 1px solid rgb(94 246 255 / 22%);
+  background: rgb(0 0 0 / 16%);
+  color: var(--cp-text-dim);
+  font-family: var(--font-mono);
+  font-size: 0.76rem;
+  line-height: 1.65;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  scrollbar-width: thin;
+  scrollbar-color: rgb(94 246 255 / 26%) transparent;
+}
+
+.finishReason,
+.empty {
+  margin: 0.5rem 0 0;
+  overflow-wrap: anywhere;
+}

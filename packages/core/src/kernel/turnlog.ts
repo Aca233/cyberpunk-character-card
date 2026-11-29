@@ -1,5 +1,6 @@
 import { applyPatches, enablePatches, type Patch } from "immer";
 import { z } from "zod";
+import { GenerationStepSchema } from "../schemas/generation";
 import { ImageSceneContextSchema } from "../schemas/image";
 import { PresentedContentMediaSchema } from "../schemas/presented-content-media";
 import type { Snapshot, WorldState } from "./world";
@@ -45,6 +46,8 @@ const TurnRecordSchema = z.object({
   text: z.string(),
   /** 本轮思维链（模型原生推理流或思考标签提取），仅用于界面默认折叠展示，不进入记账与历史上下文。 */
   thought: z.string().optional(),
+  /** 各次模型调用的输入、输出与完成状态；只用于生成过程回看。 */
+  generationSteps: z.array(GenerationStepSchema).optional(),
   /** 本轮实际读取或看片时展示的附件；只回看此快照，不展开未来材料。 */
   media: z.array(PresentedContentMediaSchema).optional(),
   /** 没有视觉资料时只按本轮正文配图，禁止借用当前世界状态。 */
