@@ -590,7 +590,7 @@ export const ItemCommandSchema = z
     slot: z.number().int().min(1).max(3).optional(),
   })
   .describe(
-    "物品：gain 获得、lose 失去、use 使用、equip 穿戴、unequip 脱下。目录外物件首次 gain 写 definition 和 origin，此后始终复用同一 id。use 只消耗一次性物品；用钥匙、工具等不发 use。",
+    "物品：gain 获得、lose 失去、use 使用；equip/unequip 仅穿脱服装或切换治疗品/手雷快捷栏。武器与胸挂、携行包等 misc 物品随身即可取用或生效，不发装备指令；离身按实际去向记录 itemPlace 留置或 lose 交付。目录外物件首次 gain 写 definition 和 origin，此后始终复用同一 id。use 只消耗一次性物品；用钥匙、工具等不发 use。",
   );
 export type ItemCommand = z.infer<typeof ItemCommandSchema>;
 

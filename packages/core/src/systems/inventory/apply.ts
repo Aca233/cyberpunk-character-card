@@ -758,6 +758,14 @@ function equip(draft: Inventory, def: ItemDef): ApplyOutcome {
   const quick = quickSlotFor(def.kind);
   if (quick) return equipQuick(draft, def, quick);
   if (def.clothingSlot) return wear(draft, def, def.clothingSlot);
+  // 胸挂、携行包和工具等杂物随身即可取用或生效；重复确认不移动实物，也不叠加效果。
+  if (def.kind === "misc") {
+    const object = draft.objects[def.id];
+    if ((draft.backpack[def.id] ?? 0) < 1 || (object && object.holder !== "player")) {
+      return fail(`随身没有 ${def.name}`);
+    }
+    return ok(`${def.name} 已随身携带，可按实际动作取用，无需单独装备`);
+  }
   if (def.kind !== "weapon") return fail(`${def.name} 不能装到装备栏`);
   if (!hasCarriedWeapon(draft, def.id)) return fail(`背包里没有 ${def.name}`);
   return ok();
