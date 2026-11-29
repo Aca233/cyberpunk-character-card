@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { DamageTierSchema } from "../dice";
+import { DamageTierSchema } from "../../shared/physical";
 
 /** 正常、倒下、濒死、死亡 */
 export const ConditionSchema = z.enum(["up", "down", "dying", "dead"]);

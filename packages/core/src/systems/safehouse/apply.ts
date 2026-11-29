@@ -1,8 +1,8 @@
 import type { Draft } from "immer";
 import { settleHousingRentBill } from "../../district-laws";
 import type { ApplyOutcome, SystemContext, TimeSpan } from "../../kernel/system";
+import { rulingFact } from "../../shared/physical";
 import { type CyberwareState, cyberwareCatalog } from "../cyberware";
-import { rulingFact } from "../dice";
 import type { EconomyState } from "../economy";
 import { type InventoryState, itemCatalog, type PlacedKind, placedHolderTag } from "../inventory";
 import type { NpcState } from "../npc";

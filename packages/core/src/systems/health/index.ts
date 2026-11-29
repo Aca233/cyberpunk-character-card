@@ -1,5 +1,5 @@
 import { defineSystem } from "../../kernel/system";
-import { rulingFact } from "../dice";
+import { rulingFact } from "../../shared/physical";
 import {
   applyCondition,
   applyDamage,

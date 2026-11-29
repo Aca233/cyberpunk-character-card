@@ -1,7 +1,7 @@
 import type { Draft } from "immer";
 import type { ApplyOutcome, SystemContext } from "../../kernel/system";
+import { rulingFact } from "../../shared/physical";
 import { CyberwareStateSchema, cyberwareCatalog } from "../cyberware";
-import { rulingFact } from "../dice";
 import { InventoryStateSchema, itemCatalog } from "../inventory";
 import {
   formatDuration,

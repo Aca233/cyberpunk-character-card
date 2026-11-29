@@ -1,6 +1,6 @@
 import type { Draft } from "immer";
 import type { ApplyOutcome, Command, SystemContext } from "../../kernel/system";
-import { rulingFact } from "../dice";
+import { rulingFact } from "../../shared/physical";
 import { FALLOUT_RECENT, type FalloutKind, type FalloutRecord, type FalloutState } from "./schema";
 
 const NOTICED_EVENTS = new Set(["kill", "publicViolence", "theft", "vandalism", "publicHack"]);

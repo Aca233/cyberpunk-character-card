@@ -1,4 +1,4 @@
-import { type diceRules, economyRules, inventoryRules } from "@cp/core";
+import { economyRules, inventoryRules, type WeaponConcealment } from "@cp/core";
 import { useState } from "react";
 import { ActionButton } from "../../ui/ActionButton";
 import { Button } from "../../ui/Button";
@@ -28,7 +28,7 @@ const DEFAULT_PRICE_BY_RARITY: Readonly<Record<economyRules.Rarity, number>> = {
 };
 
 const CONCEALMENT_OPTIONS: readonly {
-  readonly id: "" | diceRules.WeaponConcealment;
+  readonly id: "" | WeaponConcealment;
   readonly label: string;
 }[] = [
   { id: "", label: "按武器类别自动判断" },
@@ -72,7 +72,7 @@ export function CustomItemForm({
   const [weaponType, setWeaponType] = useState<inventoryRules.WeaponType>(
     initial?.weaponType ?? "power",
   );
-  const [concealment, setConcealment] = useState<"" | diceRules.WeaponConcealment>(
+  const [concealment, setConcealment] = useState<"" | WeaponConcealment>(
     initial?.concealment ?? "",
   );
   const [grantsSmartLink, setGrantsSmartLink] = useState(Boolean(initial?.grantsSmartLink));
@@ -329,7 +329,7 @@ export function CustomItemForm({
             <FrameBox className={styles.compactBox}>
               <select
                 value={concealment}
-                onChange={(e) => setConcealment(e.target.value as "" | diceRules.WeaponConcealment)}
+                onChange={(e) => setConcealment(e.target.value as "" | WeaponConcealment)}
               >
                 {CONCEALMENT_OPTIONS.map((opt) => (
                   <option key={opt.id || "auto"} value={opt.id}>

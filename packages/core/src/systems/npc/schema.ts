@@ -1,11 +1,11 @@
 import { z } from "zod";
+import { DamageTierSchema } from "../../shared/physical";
 import {
   BehaviorChipStateSchema,
   BehaviorChipTermsSchema,
   CyberwareDefSchema,
   // biome-ignore lint/style/noRestrictedImports: cyberware 入口经 health/inventory 反向加载人物 schema，固定设备结构需避开入口初始化循环。
 } from "../cyberware/schema";
-import { DamageTierSchema } from "../dice";
 // biome-ignore lint/style/noRestrictedImports: health 入口经 inventory 反向加载本文件；定义结构时只读取独立 schema，避免初始化循环。
 import { BodyPartSchema, ConditionSchema, InjurySchema } from "../health/schema";
 import { NeuralSymptomSchema } from "../humanity";

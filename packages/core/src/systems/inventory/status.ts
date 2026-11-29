@@ -1,6 +1,6 @@
 import type { StatusContext, SystemStatus } from "../../kernel/system";
+import type { WeaponConcealment } from "../../shared/physical";
 import type { cyberwareView } from "../cyberware";
-import type { WeaponConcealment } from "../dice";
 import { type namesView, summarizeAbility } from "./names";
 import type { shopsView } from "./shops";
 import type { inventoryView } from "./view";

@@ -1,7 +1,6 @@
 export * from "./actions";
 export * from "./authoring";
 export * from "./content-media-presentation";
-export * from "./dice";
 export * from "./game";
 export * from "./image-context";
 export * from "./kernel/ports";
@@ -36,7 +35,7 @@ export {
   type PhysicsLockInput,
   type PhysicsLockResult,
   resolveDynamicWordCountBudget,
-} from "./pipeline";
+} from "./physics";
 export * from "./schemas/board";
 export * from "./schemas/character";
 export * from "./schemas/content-media";
@@ -47,7 +46,7 @@ export * from "./schemas/presented-content-media";
 export * from "./schemas/save";
 export * from "./schemas/turn";
 export * from "./schemas/workshop";
-export * from "./state";
+export * from "./shared/physical";
 export * as arcRules from "./systems/arcs";
 export * as braindanceRules from "./systems/braindance";
 export * as characterRules from "./systems/character";
@@ -61,7 +60,6 @@ export * as cityRules from "./systems/city";
 export * as combatRules from "./systems/combat";
 export * as commerceRules from "./systems/commerce";
 export * as cyberwareRules from "./systems/cyberware";
-export * as diceRules from "./systems/dice";
 export * as economyRules from "./systems/economy";
 export * as factionsRules from "./systems/factions";
 export * as falloutRules from "./systems/fallout";
@@ -82,10 +80,11 @@ export * as safehouseRules from "./systems/safehouse";
 export * as shardsRules from "./systems/shards";
 export * as sidegigRules from "./systems/sidegigs";
 export * as stealthRules from "./systems/stealth";
+export * as tensionRules from "./systems/tension";
+export * from "./systems/tension";
 export * as traumaRules from "./systems/trauma";
 export * as travelRules from "./systems/travel";
 export * as worldRules from "./systems/world";
-export * from "./tension";
 export * from "./ui-actions";
 export {
   type DistrictLawRule,

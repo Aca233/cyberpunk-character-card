@@ -5,7 +5,7 @@ import {
   type RentSettlementResult,
   settleHousingRentBill,
 } from "./district-laws";
-import type { WeaponConcealment } from "./systems/dice";
+import type { WeaponConcealment } from "./shared/physical";
 
 export {
   type DistrictLawRule,

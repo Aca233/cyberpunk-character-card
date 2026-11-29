@@ -1,5 +1,9 @@
 import { z } from "zod";
-import { type WeaponConcealment, WeaponConcealmentSchema, type WeaponNoise } from "../dice";
+import {
+  type WeaponConcealment,
+  WeaponConcealmentSchema,
+  type WeaponNoise,
+} from "../../shared/physical";
 import { MONEY_CAP, RaritySchema, ServiceSchema } from "../economy";
 
 export const ItemKindSchema = z.enum([

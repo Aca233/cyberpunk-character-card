@@ -1,4 +1,5 @@
 import type { ApplyOutcome } from "../../kernel/system";
+import type { DamageTier } from "../../shared/physical";
 import {
   type CyberwareDef,
   checkCyberwareInstall,
@@ -6,7 +7,6 @@ import {
   cyberwareConflicts,
   SLOT_LABELS,
 } from "../cyberware";
-import type { DamageTier } from "../dice";
 import { RARITY_LABELS, type Rarity } from "../economy";
 import { BODY_PART_LABELS, type BodyPart, INJURY_HEAL_MINUTES } from "../health";
 import { neuralDisplay, neuralStage, STAGE_LABELS } from "../humanity";

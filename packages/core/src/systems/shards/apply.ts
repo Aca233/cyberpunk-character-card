@@ -1,7 +1,7 @@
 import type { Draft } from "immer";
 import type { ApplyOutcome, Command, SystemContext } from "../../kernel/system";
+import { rulingFact } from "../../shared/physical";
 import { type CyberwareState, cyberwareCatalog } from "../cyberware";
-import { rulingFact } from "../dice";
 import type { HackingState } from "../hacking";
 import type { HealthState } from "../health";
 import { type InventoryState, type ItemDef, itemCatalog } from "../inventory";

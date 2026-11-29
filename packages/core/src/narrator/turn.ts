@@ -17,6 +17,7 @@ import type { WorldState } from "../kernel/world";
 import type { NarrativeIntensity } from "../physics";
 import type { GenerationStep, GenerationStepDelta } from "../schemas/generation";
 import type { TurnStage } from "../schemas/turn";
+import { rulingFactFrom } from "../shared/physical";
 import { BraindanceStateSchema, braindanceWork } from "../systems/braindance";
 import {
   CharacterStateSchema,
@@ -27,7 +28,6 @@ import {
 import { CityStateSchema, OFFSCREEN_SCENES } from "../systems/city";
 import { CombatStateSchema } from "../systems/combat";
 import { CyberwareStateSchema, cyberwareCatalog, sandevistanOf } from "../systems/cyberware";
-import { rulingFactFrom } from "../systems/dice";
 import { falloutKinds } from "../systems/fallout";
 import { quickhackCatalog } from "../systems/hacking";
 import { HealthStateSchema } from "../systems/health";

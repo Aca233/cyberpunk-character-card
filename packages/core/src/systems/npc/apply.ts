@@ -1,7 +1,7 @@
 import type { Draft } from "immer";
 import type { ApplyOutcome } from "../../kernel/system";
+import { memberDeathBlocked } from "../../shared/physical";
 import { applyBehaviorChip, cyberwareCatalog, isActiveBehaviorMode } from "../cyberware";
-import { memberDeathBlocked } from "../dice";
 import { locationCatalog } from "../world";
 import { applyNpcBody, bodyProblems, EMPTY_NPC_BODY, sanitizeNpcBody } from "./body";
 import {

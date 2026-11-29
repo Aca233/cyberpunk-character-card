@@ -25,7 +25,6 @@ import {
   commerceRules,
   type Embedder,
   effectiveTurns,
-  extractEdgeLedgerState,
   extractThoughtFromText,
   type GenerationStep,
   HISTORY_TURNS,
@@ -1649,12 +1648,6 @@ export class GameService {
         typeof (world.slices.economy as { eddies?: unknown } | undefined)?.eddies === "number"
           ? (world.slices.economy as { eddies: number }).eddies
           : 0;
-      let edgeLedger: unknown = null;
-      try {
-        edgeLedger = extractEdgeLedgerState(world, runtime.data);
-      } catch {
-        edgeLedger = null;
-      }
 
       return {
         meta: {
@@ -1688,7 +1681,6 @@ export class GameService {
           ended: view.ended !== null,
           sliceKeys: Object.keys(world.slices).sort(),
         },
-        edgeLedger,
         checkpoint,
         checkpointError: checkpointError ?? null,
         reliability: this.deps.hub.diagnostics(id),

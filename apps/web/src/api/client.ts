@@ -1034,7 +1034,6 @@ export interface RuntimeDiagnosticsReport {
       readonly ended: boolean;
       readonly sliceKeys?: readonly string[];
     };
-    readonly edgeLedger?: unknown;
     readonly checkpoint: TurnCheckpointSummary | null;
     readonly commerce: {
       readonly activeQuotes: readonly Record<string, unknown>[];

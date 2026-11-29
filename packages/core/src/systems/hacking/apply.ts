@@ -1,5 +1,6 @@
 import type { Draft } from "immer";
 import type { ApplyOutcome, Command, SystemContext, TimeSpan } from "../../kernel/system";
+import { npcHackRulingFact, rulingFact } from "../../shared/physical";
 import type { CombatState } from "../combat";
 import {
   type CyberwareDef,
@@ -7,7 +8,6 @@ import {
   cyberwareCatalog,
   type DeckTrait,
 } from "../cyberware";
-import { npcHackRulingFact, rulingFact } from "../dice";
 import type { HealthState } from "../health";
 import {
   type InventoryState,

@@ -1,7 +1,7 @@
 import type { Draft } from "immer";
 import type { ApplyOutcome, Command, SystemContext, TimeSpan } from "../../kernel/system";
+import { rulingFact } from "../../shared/physical";
 import type { CityState } from "../city";
-import { rulingFact } from "../dice";
 import {
   type Attitude,
   attitudeLabel,
