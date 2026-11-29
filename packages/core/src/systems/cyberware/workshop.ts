@@ -1,8 +1,8 @@
 import type { Draft } from "immer";
 import type { ApplyOutcome, SystemContext } from "../../kernel/system";
-import type { CityState } from "../city";
+import { findCityEvent } from "../city";
 import { tradeEvidence } from "../commerce";
-import { LogisticsStateSchema, routeBlocked } from "../logistics";
+import { advanceSupplyTransport, LogisticsStateSchema } from "../logistics";
 import { locationForTravel, merchantAt, type WorldClockState } from "../world";
 import { cyberwareCatalog, ripperdocList } from "./apply";
 import type { CyberwareState } from "./schema";
@@ -14,22 +14,32 @@ export function advanceSupplies(draft: Draft<CyberwareState>, now: number, ctx: 
   const routes = LogisticsStateSchema.parse(ctx.read("logistics"));
   for (const supply of Object.values(draft.supplies)) {
     if (supply.status === "arrived" || supply.status === "cancelled") continue;
-    const blocked = routeBlocked(routes, supply.route);
-    if (blocked && (supply.status === "blocked" || blocked.at <= supply.due)) {
-      if (supply.status !== "blocked")
-        supply.remaining = Math.max(1, supply.due - Math.max(supply.checkedAt, blocked.at));
+    const transport = advanceSupplyTransport(
+      {
+        dueAt: supply.due,
+        remainingMinutes: supply.remaining,
+        paused: supply.status === "blocked",
+        progressAt: supply.checkedAt,
+        resumeFloor: 0,
+      },
+      now,
+      routes,
+      supply.route,
+    );
+    if (transport.kind === "blocked") {
+      if (supply.status !== "blocked") supply.remaining = transport.remainingMinutes;
       supply.status = "blocked";
-      supply.reason = blocked.reason;
+      supply.reason = transport.reason;
       supply.checkedAt = now;
       continue;
     }
-    if (supply.status === "blocked") {
-      supply.due = now + supply.remaining;
+    if (transport.kind === "resumed") {
+      supply.due = transport.dueAt;
       supply.status = "pending";
       supply.reason = "路线恢复，继续剩余运输";
     }
     supply.checkedAt = now;
-    if (now < supply.due) continue;
+    if (!transport.ready) continue;
     const doc = ripperdocList(ctx.data).find((d) => d.id === supply.doc);
     if (!doc) continue;
     const clinic = ensureClinic(draft, doc, now);
@@ -50,7 +60,7 @@ export function applyWorkshop(
   if (command.type === "cyberware.service") return applyService(draft, command, ctx);
   const event =
     command.type === "cyberware.clinic" && command.sourceEvent
-      ? ctx.read<CityState>("city").events.find((e) => e.id === command.sourceEvent)
+      ? findCityEvent(ctx.read("city"), command.sourceEvent)
       : undefined;
   const evidenceFacts = event ? { tradeNarrative: `${event.title}\n${event.body}` } : ctx.facts;
   if (command.type === "cyberware.clinic" && command.sourceEvent && !event)

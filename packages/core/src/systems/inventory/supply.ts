@@ -1,7 +1,7 @@
 import type { Draft } from "immer";
 import type { ApplyOutcome, SystemContext } from "../../kernel/system";
 import { tradeEvidence } from "../commerce";
-import { type LogisticsState, routeBlocked } from "../logistics";
+import { advanceSupplyTransport, type LogisticsState } from "../logistics";
 import { formatGameTime, merchantAt, type WorldClockState } from "../world";
 import { itemCatalog, shopList, stockOf } from "./apply";
 import { ensureMerchant, shopUnavailable } from "./merchants";
@@ -81,22 +81,32 @@ export function progressSupplies(
 ): void {
   for (const order of Object.values(draft.supplyOrders)) {
     if (order.status !== "pending" && order.status !== "delayed") continue;
-    const blocked = routeBlocked(routes, order.route);
-    if (blocked && (order.status === "delayed" || blocked.at <= order.dueAt)) {
-      if (order.status === "pending")
-        order.remainingMinutes = Math.max(1, order.dueAt - Math.max(order.createdAt, blocked.at));
+    const transport = advanceSupplyTransport(
+      {
+        dueAt: order.dueAt,
+        remainingMinutes: order.remainingMinutes,
+        paused: order.status === "delayed",
+        progressAt: order.createdAt,
+        resumeFloor: 1,
+      },
+      now,
+      routes,
+      order.route,
+    );
+    if (transport.kind === "blocked") {
+      if (order.status === "pending") order.remainingMinutes = transport.remainingMinutes;
       order.status = "delayed";
-      order.delayReason = `${blocked.location}：${blocked.reason}`;
+      order.delayReason = `${transport.location}：${transport.reason}`;
       continue;
     }
-    if (order.status === "delayed") {
+    if (transport.kind === "resumed") {
       order.status = "pending";
-      order.dueAt = now + Math.max(1, order.remainingMinutes);
+      order.dueAt = transport.dueAt;
       order.delayReason = null;
       continue;
     }
-    order.remainingMinutes = Math.max(0, order.dueAt - now);
-    if (order.dueAt > now) continue;
+    order.remainingMinutes = transport.remainingMinutes;
+    if (!transport.ready) continue;
     const merchant = draft.merchants[order.shop];
     if (!merchant) continue;
     // 若同名模板后来被确认为独立实物，不让供货把它复制出来。

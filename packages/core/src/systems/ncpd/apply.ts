@@ -1,7 +1,7 @@
 import type { Draft } from "immer";
 import type { ApplyOutcome, Command, SystemContext, TimeSpan } from "../../kernel/system";
 import { rulingFact } from "../../shared/physical";
-import type { CityState } from "../city";
+import { cityEventDistricts } from "../city";
 import {
   type Attitude,
   attitudeLabel,
@@ -69,12 +69,7 @@ function post(draft: Draft<NcpdState>, at: number, ctx: SystemContext): void {
   );
   if (places.length === 0) return;
   // 正在升温的城中局势所在城区给予 2x 权重加成，让街头治安与城中动荡产生呼应
-  const hotDistricts = new Set(
-    ctx
-      .read<CityState>("city")
-      .events.filter((e) => e.status === "heating" && e.district !== undefined)
-      .map((e) => e.district as string),
-  );
+  const hotDistricts = cityEventDistricts(ctx.read("city"), "heating");
   const place =
     pickWeighted(
       places.map((p) => ({ place: p, weight: hotDistricts.has(p.district) ? 2 : 1 })),

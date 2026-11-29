@@ -1,5 +1,5 @@
 import { defineSystem } from "../../kernel/system";
-import type { CityState } from "../city";
+import { findCityEvent } from "../city";
 import { normalizeEvidenceText } from "../commerce";
 import { locationForTravel, merchantSites } from "../world";
 import {
@@ -34,7 +34,7 @@ export const logistics = defineSystem<LogisticsState, RouteCommand>({
     if (!locationForTravel(ctx.data, command.location))
       return { ok: false, reason: "物流封锁必须指向已经登记的具体地点" };
     const event = command.sourceEvent
-      ? ctx.read<CityState>("city").events.find((e) => e.id === command.sourceEvent)
+      ? findCityEvent(ctx.read("city"), command.sourceEvent)
       : undefined;
     if (command.sourceEvent && !event)
       return { ok: false, reason: "没有这条城市事件，不能凭空改变供货路线" };
@@ -80,3 +80,4 @@ export const logistics = defineSystem<LogisticsState, RouteCommand>({
   ],
 });
 export * from "./schema";
+export { advanceSupplyTransport } from "./transport";

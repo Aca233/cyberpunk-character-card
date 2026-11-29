@@ -1,7 +1,7 @@
 import type { Draft } from "immer";
 import type { ApplyOutcome, SystemContext } from "../../kernel/system";
 import type { WorldState } from "../../kernel/world";
-import type { CityState } from "../city";
+import { findCityEvent } from "../city";
 import { tradeEvidence } from "../commerce";
 import type { NpcState } from "../npc";
 import { merchantAt, type WorldClockState } from "../world";
@@ -84,7 +84,7 @@ export function applyShopBusiness(
   ctx: SystemContext,
 ): ApplyOutcome {
   const event = command.sourceEvent
-    ? ctx.read<CityState>("city").events.find((e) => e.id === command.sourceEvent)
+    ? findCityEvent(ctx.read("city"), command.sourceEvent)
     : undefined;
   if (command.sourceEvent && !event) return { ok: false, reason: "经营变化引用的城市事件不存在" };
   const facts = event ? { tradeNarrative: `${event.title}\n${event.body}` } : ctx.facts;
