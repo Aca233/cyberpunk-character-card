@@ -23,6 +23,15 @@ export const DiceRollSchema = z.object({
 
 const seq = z.number().int().min(0);
 
+/** 已提交回合的待办；任务与正文同一条日志原子落盘，刷新后仍能恢复。 */
+export const DeferredWorldTasksSchema = z.strictObject({
+  macro: z.boolean(),
+  social: z.boolean(),
+  summary: z.boolean(),
+  offscreenEvery: z.number().int().min(1).nullable(),
+});
+export type DeferredWorldTasks = z.infer<typeof DeferredWorldTasksSchema>;
+
 /** 特写卡：接到大单、首领现身、拿到不朽物品时弹一张；每个场景最多一张 */
 export const CloseupSchema = z.object({
   kind: z.enum(["bigJob", "boss", "iconic"]),
@@ -94,6 +103,8 @@ const TurnRecordSchema = z.object({
   offscreenSkip: z.string().optional(),
   /** 场景摘要发出的用户消息和原始回复；只供剧透视图 */
   summary: z.object({ prompt: z.string(), reply: z.string() }).optional(),
+  /** 网络补充工作在正文提交后执行；本地滚动记忆仍随正文同步保存。 */
+  background: DeferredWorldTasksSchema.optional(),
   /** 写正文之前代码定下的事；旧存档没有，上下文查看器重建时用 */
   decided: z.array(z.string()).optional(),
   /** 判断调出的旧记忆：标题和当时的正文 */
@@ -189,6 +200,8 @@ const BackgroundRecordSchema = z.object({
   sceneId: z.string(),
   /** 后台任务类型：场景摘要、传闻、人物卡补全、日记…… */
   task: z.string(),
+  /** 派生结果依赖的已提交回合；撤销或改写源回合时一同失效。 */
+  sourceSeq: seq.optional(),
   payload: z.unknown(),
   patches: z.array(PatchSchema),
 });
@@ -289,6 +302,12 @@ function validateLogSemantics(records: readonly LogRecord[]): void {
     if (record.seq !== index) {
       throw new LogCorruptError(`回合日志第 ${index + 1} 行的 seq 是 ${record.seq}，应为 ${index}`);
     }
+    if (record.kind === "background" && record.sourceSeq !== undefined) {
+      const source = records[record.sourceSeq];
+      if (record.sourceSeq >= record.seq || source?.kind !== "turn" || voided.has(source.seq)) {
+        throw new LogCorruptError(`回合日志第 ${index + 1} 行的后台任务缺少有效源回合`);
+      }
+    }
     const target = voidTarget(record);
     if (target === undefined) continue;
     if (!Number.isInteger(target) || target < 0 || target >= record.seq) {
@@ -315,6 +334,15 @@ export function voidedSeqs(records: readonly LogRecord[]): ReadonlySet<number> {
   for (const record of records) {
     const target = voidTarget(record);
     if (target !== undefined) voided.add(target);
+  }
+  for (const record of records) {
+    if (
+      record.kind === "background" &&
+      record.sourceSeq !== undefined &&
+      voided.has(record.sourceSeq)
+    ) {
+      voided.add(record.seq);
+    }
   }
   return voided;
 }

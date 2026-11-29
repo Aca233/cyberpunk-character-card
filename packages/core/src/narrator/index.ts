@@ -11,6 +11,7 @@ export * from "./lore";
 export * from "./modules";
 export * from "./offscreen";
 export * from "./pending";
+export { runDeferredWorldTasks } from "./pipeline/postturn-stage";
 export * from "./preset";
 export * from "./prompts";
 export * from "./prose";

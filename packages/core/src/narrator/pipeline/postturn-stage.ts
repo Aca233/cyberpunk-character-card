@@ -1,16 +1,21 @@
 import type { Patch } from "immer";
 import type { LlmMessage } from "../../kernel/ports";
 import type { AppliedCommand, Command } from "../../kernel/system";
-import type { LogRecord } from "../../kernel/turnlog";
+import type { DeferredWorldTasks, LogRecord, TurnRecord } from "../../kernel/turnlog";
 import type { WorldState } from "../../kernel/world";
+import { TurnInputSchema } from "../../schemas/turn";
 import { CityStateSchema, OFFSCREEN_SCENES } from "../../systems/city";
 import { HealthStateSchema } from "../../systems/health";
-import { MESSAGES_PER_TURN } from "../../systems/phone";
+import { withWorldObjects } from "../../systems/inventory/apply";
+import { InventoryStateSchema } from "../../systems/inventory/schema";
+import { MemoryStateSchema } from "../../systems/memory";
+import { MESSAGES_PER_TURN, PhoneStateSchema } from "../../systems/phone";
 import { registry } from "../../systems/registry";
 import { WorldClockStateSchema } from "../../systems/world";
 import type { ExtractedCheckpointData } from "../checkpoint";
 import { responseJsonSchema } from "../doc";
 import {
+  currentTurnSeq,
   MacroOffscreenDocSchema,
   nextRetrySeq,
   OFFSCREEN_TEMPERATURE,
@@ -26,8 +31,8 @@ import {
 import type { NarratorPlan, PromptExtras } from "../prompts";
 import { readSceneMemory, summaryFromExtract } from "../scene-memory";
 import { buildSummaryPrompt, readSummary, SUMMARY_TEMPERATURE, SummaryDocSchema } from "../summary";
-import type { TurnBuilder } from "./builder";
-import { addUsage, type NarratorDeps, type Reply } from "./types";
+import { TurnBuilder } from "./builder";
+import { addUsage, type NarratorDeps, type Reply, ZERO_USAGE } from "./types";
 
 export interface PostTurnContext {
   readonly deps: NarratorDeps;
@@ -35,11 +40,22 @@ export interface PostTurnContext {
   readonly records: readonly LogRecord[];
   readonly plan: NarratorPlan;
   readonly extras: PromptExtras;
-  readonly extractedData: ExtractedCheckpointData;
+  readonly extractedData: Pick<
+    ExtractedCheckpointData,
+    "shape" | "accepted" | "settledWorld" | "facts" | "unsettled" | "considered"
+  >;
   readonly narrative: string;
   readonly settle: boolean;
   readonly inFlashback: boolean;
   readonly b: TurnBuilder;
+  /** 后台始终基于最新状态重算；当前正文只传一次，历史前缀不包含这条正文。 */
+  readonly background?: {
+    readonly tasks: DeferredWorldTasks;
+    readonly before: WorldState;
+    readonly records: readonly LogRecord[];
+    readonly narrative: string;
+    readonly messagesSent: number;
+  };
 }
 
 export interface PostTurnResult {
@@ -50,6 +66,10 @@ export interface PostTurnResult {
   readonly offscreenTrace: { readonly prompt: string; readonly reply: string } | undefined;
   readonly offscreenSkip: string | undefined;
   readonly summaryTrace: { readonly prompt: string; readonly reply: string } | undefined;
+  readonly background?: DeferredWorldTasks;
+  readonly remaining: DeferredWorldTasks;
+  readonly errors: readonly string[];
+  readonly blocked: boolean;
 }
 
 /** ⑥ 场外演化（宏观 + 社交）与 ⑦ 场景记忆/摘要收尾；支持 deferOffscreen 延迟到后台异步执行 */
@@ -57,6 +77,12 @@ export async function runPostTurnStage(ctx: PostTurnContext): Promise<PostTurnRe
   const { deps, world, records, plan, extras, extractedData, narrative, settle, inFlashback, b } =
     ctx;
   const { shape, accepted, settledWorld, facts: savedFacts, unsettled } = extractedData;
+  const background = ctx.background;
+  const offscreenRecords = background?.records ?? records;
+  const offscreenNarrative = background?.narrative ?? narrative;
+  const offscreenBefore = background?.before ?? world;
+  const errors: string[] = [];
+  let blocked = false;
   const considered = [...extractedData.considered];
   const applyCtx = {
     rng: deps.rng,
@@ -73,21 +99,28 @@ export async function runPostTurnStage(ctx: PostTurnContext): Promise<PostTurnRe
   let offscreenCapacityReason: string | undefined;
   const every = deps.offscreen === undefined ? OFFSCREEN_SCENES : deps.offscreen;
   const offscreenEligible =
-    deps.deferOffscreen !== true &&
-    settle &&
-    !inFlashback &&
-    !dead &&
-    unsettled === undefined &&
-    every !== null;
-  const dueOpts = { every: every ?? OFFSCREEN_SCENES, records, accepted };
-  const macroDue =
-    offscreenEligible && trackOffscreenDue(world, settledWorld, { track: "macro", ...dueOpts });
-  const socialDue =
-    offscreenEligible && trackOffscreenDue(world, settledWorld, { track: "social", ...dueOpts });
+    settle && !inFlashback && !dead && unsettled === undefined && every !== null;
+  const dueOpts = { every: every ?? OFFSCREEN_SCENES, records: offscreenRecords, accepted };
+  const cursor = CityStateSchema.parse(settledWorld.slices.city ?? {});
+  const hasPendingTrack = (track: "macro" | "social") =>
+    cursor[track].backlog || cursor[track].processedThrough < currentTurnSeq(offscreenRecords);
+  const macroRequested =
+    offscreenEligible &&
+    (background
+      ? background.tasks.macro && hasPendingTrack("macro")
+      : trackOffscreenDue(world, settledWorld, { track: "macro", ...dueOpts }));
+  const socialRequested =
+    offscreenEligible &&
+    (background
+      ? background.tasks.social && hasPendingTrack("social")
+      : trackOffscreenDue(world, settledWorld, { track: "social", ...dueOpts }));
+  const macroDue = deps.deferOffscreen !== true && macroRequested;
+  const socialDue = deps.deferOffscreen !== true && socialRequested;
+  const remaining = { macro: false, social: false, summary: false, offscreenEvery: every ?? null };
 
   // 先在内存预览本轮场景记忆与抽取摘要是否合格，确定是否需要回退发起 ⑦ 整理场景摘要
   const workingMemory =
-    settle && !inFlashback && unsettled === undefined
+    !background && settle && !inFlashback && unsettled === undefined
       ? readSceneMemory(shape.sceneMemory, world, settledWorld, plan.input, narrative)
       : undefined;
   const memoryPreviewWorld = workingMemory?.command
@@ -96,18 +129,24 @@ export async function runPostTurnStage(ctx: PostTurnContext): Promise<PostTurnRe
   let summarySkipNote: string | undefined;
   let mergedSummary: ReturnType<typeof summaryFromExtract> | undefined;
   let fallbackSummaryMessages: LlmMessage[] | undefined;
-  if (settle && after.scene !== before.scene) {
+  let summaryRequested = false;
+  if (settle && (background ? background.tasks.summary : after.scene !== before.scene)) {
     if (inFlashback) summarySkipNote = "场景摘要：闪回里不写";
     else if (unsettled !== undefined) summarySkipNote = "场景摘要：这一轮没结算干净，不写";
     else {
-      mergedSummary = summaryFromExtract(
-        shape.summary,
-        memoryPreviewWorld,
-        before.scene,
-        before.location,
-        { input: plan.input, narrative },
-      );
-      if (!mergedSummary.command && deps.deferOffscreen !== true) {
+      const savedMemory = MemoryStateSchema.parse(memoryPreviewWorld.slices.memory ?? {});
+      const alreadyArchived =
+        background &&
+        (savedMemory.scenes.some((scene) => scene.scene === before.scene) ||
+          savedMemory.corrections[String(before.scene)] !== undefined);
+      mergedSummary = alreadyArchived
+        ? undefined
+        : summaryFromExtract(shape.summary, memoryPreviewWorld, before.scene, before.location, {
+            input: plan.input,
+            narrative,
+          });
+      summaryRequested = !alreadyArchived && !mergedSummary?.command;
+      if (summaryRequested && deps.deferOffscreen !== true) {
         fallbackSummaryMessages = buildSummaryPrompt(
           world,
           memoryPreviewWorld,
@@ -120,7 +159,8 @@ export async function runPostTurnStage(ctx: PostTurnContext): Promise<PostTurnRe
     }
   }
 
-  const present = macroDue || socialDue ? presentNpcs(world, settledWorld) : new Set<string>();
+  const present =
+    macroDue || socialDue ? presentNpcs(offscreenBefore, settledWorld) : new Set<string>();
   let macroBatch: ReturnType<typeof prepareMacroOffscreenBatch> | undefined;
   let socialBatch: ReturnType<typeof prepareSocialOffscreenBatch> | undefined;
 
@@ -132,10 +172,23 @@ export async function runPostTurnStage(ctx: PostTurnContext): Promise<PostTurnRe
         : { maxOutputTokens: deps.auxMaxOutputTokens }),
     };
     macroBatch = macroDue
-      ? prepareMacroOffscreenBatch(settledWorld, records, extras, narrative, capacity)
+      ? prepareMacroOffscreenBatch(
+          settledWorld,
+          offscreenRecords,
+          extras,
+          offscreenNarrative,
+          capacity,
+        )
       : undefined;
     socialBatch = socialDue
-      ? prepareSocialOffscreenBatch(settledWorld, records, extras, narrative, present, capacity)
+      ? prepareSocialOffscreenBatch(
+          settledWorld,
+          offscreenRecords,
+          extras,
+          offscreenNarrative,
+          present,
+          capacity,
+        )
       : undefined;
     const blockedReasons: string[] = [];
     const blockedTracks: ("macro" | "social")[] = [];
@@ -143,14 +196,18 @@ export async function runPostTurnStage(ctx: PostTurnContext): Promise<PostTurnRe
       blockedReasons.push(macroBatch.reason);
       blockedTracks.push("macro");
       considered.push(macroBatch.reason);
+      errors.push(macroBatch.reason);
+      remaining.macro = true;
     }
     if (socialBatch?.kind === "blocked") {
       blockedReasons.push(socialBatch.reason);
       blockedTracks.push("social");
       considered.push(socialBatch.reason);
+      errors.push(socialBatch.reason);
+      remaining.social = true;
     }
     if (blockedTracks.length > 0) {
-      const blockedRetrySeq = nextRetrySeq(records);
+      const blockedRetrySeq = nextRetrySeq(offscreenRecords);
       const backoff = registry.applyCommands(
         currentWorld,
         blockedTracks.map((track) => ({
@@ -277,7 +334,7 @@ export async function runPostTurnStage(ctx: PostTurnContext): Promise<PostTurnRe
         }
       };
 
-      const retrySeq = nextRetrySeq(records);
+      const retrySeq = nextRetrySeq(offscreenRecords);
 
       if (macroBatch?.kind === "ready" && macroReply !== undefined) {
         tracePrompts.push(
@@ -287,8 +344,11 @@ export async function runPostTurnStage(ctx: PostTurnContext): Promise<PostTurnRe
         let macroCommands: Command[] | undefined;
         if ("failed" in macroReply) {
           considered.push("宏观局势推演请求失败，保留待处理事项");
+          errors.push("宏观局势推演请求失败，待处理事实已保留");
         } else if ("blocked" in macroReply) {
           considered.push(`宏观局势推演被辅助模型拒答：${macroReply.blocked}`);
+          errors.push(`宏观局势推演被辅助模型拒答：${macroReply.blocked}`);
+          blocked = true;
         } else {
           b.auxUsage = addUsage(b.auxUsage, macroReply.usage);
           let parsed = readMacroOffscreen(macroReply.text, currentWorld, {
@@ -355,9 +415,14 @@ export async function runPostTurnStage(ctx: PostTurnContext): Promise<PostTurnRe
               JSON.stringify(appliedMacro.results, null, 2),
             );
           if (macroBatch.backlog) {
+            remaining.macro = true;
             considered.push(`宏观局势推演已处理至回合 ${macroBatch.through}，剩余积压保留到下一批`);
           }
         } else {
+          remaining.macro = true;
+          if (!errors.some((message) => message.startsWith("宏观"))) {
+            errors.push("宏观局势推演未通过校验，待处理事实已保留");
+          }
           const failedMacro = registry.applyCommands(
             currentWorld,
             [{ type: "city.failed", track: "macro", retrySeq }],
@@ -375,16 +440,21 @@ export async function runPostTurnStage(ctx: PostTurnContext): Promise<PostTurnRe
         );
         traceReplies.push(`【通道 B：人物社交推演】\n${formatReplyText(socialReply)}`);
         let socialCommands: Command[] | undefined;
-        const sent = accepted.filter((c) => c.type === "phone.receive").length;
+        const sent =
+          background?.messagesSent ??
+          accepted.filter((c) => c.type === "phone.receive" || c.type === "phone.call").length;
         if ("failed" in socialReply) {
           considered.push("人物社交推演请求失败，保留待处理事项");
+          errors.push("人物社交推演请求失败，待处理事实已保留");
         } else if ("blocked" in socialReply) {
           considered.push(`人物社交推演被辅助模型拒答：${socialReply.blocked}`);
+          errors.push(`人物社交推演被辅助模型拒答：${socialReply.blocked}`);
+          blocked = true;
         } else {
           b.auxUsage = addUsage(b.auxUsage, socialReply.usage);
           let parsed = readSocialOffscreen(socialReply.text, currentWorld, {
             present,
-            messages: MESSAGES_PER_TURN - sent,
+            messages: Math.max(0, MESSAGES_PER_TURN - sent),
             data: extras.data ?? {},
           });
           if (!parsed.ok && parsed.fatal) {
@@ -396,7 +466,7 @@ export async function runPostTurnStage(ctx: PostTurnContext): Promise<PostTurnRe
             if (fixed !== undefined) {
               const second = readSocialOffscreen(JSON.stringify(fixed), currentWorld, {
                 present,
-                messages: MESSAGES_PER_TURN - sent,
+                messages: Math.max(0, MESSAGES_PER_TURN - sent),
                 data: extras.data ?? {},
               });
               if (second.ok) {
@@ -449,11 +519,16 @@ export async function runPostTurnStage(ctx: PostTurnContext): Promise<PostTurnRe
               JSON.stringify(appliedSocial.results, null, 2),
             );
           if (socialBatch.backlog) {
+            remaining.social = true;
             considered.push(
               `人物社交推演已处理至回合 ${socialBatch.through}，剩余积压保留到下一批`,
             );
           }
         } else {
+          remaining.social = true;
+          if (!errors.some((message) => message.startsWith("人物"))) {
+            errors.push("人物社交推演未通过校验，待处理事实已保留");
+          }
           const failedSocial = registry.applyCommands(
             currentWorld,
             [{ type: "city.failed", track: "social", retrySeq }],
@@ -477,7 +552,7 @@ export async function runPostTurnStage(ctx: PostTurnContext): Promise<PostTurnRe
   const cityAfter = CityStateSchema.parse(currentWorld.slices.city ?? {});
   const retrying = cityAfter.macro.retryAt !== null || cityAfter.social.retryAt !== null;
   const offscreenSkip =
-    deps.deferOffscreen === true
+    deps.deferOffscreen === true && (macroRequested || socialRequested)
       ? "场外推演已转入后台异步执行"
       : (offscreenCapacityReason ??
         (offscreenTrace === undefined
@@ -495,13 +570,14 @@ export async function runPostTurnStage(ctx: PostTurnContext): Promise<PostTurnRe
   let ended = currentWorld;
   const memoryPatches: Patch[] = [];
   let summaryTrace: { prompt: string; reply: string } | undefined;
-  const saveMemory = (command: Command): void => {
+  const saveMemory = (command: Command): boolean => {
     const done = registry.applyCommands(ended, [command], applyCtx);
     for (const { result } of done.results) {
       if (!result.ok) considered.push(`场景记忆没记上：${result.reason}`);
     }
     ended = done.world;
     memoryPatches.push(...done.patches);
+    return done.results.every(({ result }) => result.ok);
   };
   if (workingMemory !== undefined) {
     considered.push(...workingMemory.notes);
@@ -512,7 +588,10 @@ export async function runPostTurnStage(ctx: PostTurnContext): Promise<PostTurnRe
   } else if (mergedSummary !== undefined) {
     considered.push(...mergedSummary.notes);
     if (mergedSummary.command) {
-      saveMemory(mergedSummary.command);
+      if (!saveMemory(mergedSummary.command)) {
+        remaining.summary = true;
+        errors.push("场景摘要未能保存，完整提要与记忆锚点已保留");
+      }
     } else if (fallbackSummaryMessages !== undefined && summaryReply !== undefined) {
       summaryTrace = {
         prompt: fallbackSummaryMessages[fallbackSummaryMessages.length - 1]?.content ?? "",
@@ -525,8 +604,13 @@ export async function runPostTurnStage(ctx: PostTurnContext): Promise<PostTurnRe
       };
       if ("failed" in summaryReply) {
         considered.push("场景摘要请求失败，保留完整场景提要与记忆锚点");
+        remaining.summary = true;
+        errors.push("场景摘要请求失败，完整场景提要与记忆锚点已保留");
       } else if ("blocked" in summaryReply) {
         considered.push(`场景摘要被辅助模型拒答：${summaryReply.blocked}`);
+        remaining.summary = true;
+        errors.push(`场景摘要被辅助模型拒答：${summaryReply.blocked}`);
+        blocked = true;
       } else {
         b.auxUsage = addUsage(b.auxUsage, summaryReply.usage);
         const got = readSummary(summaryReply.text, ended, before.scene, before.location, {
@@ -543,7 +627,15 @@ export async function runPostTurnStage(ctx: PostTurnContext): Promise<PostTurnRe
           ),
           got.command !== undefined,
         );
-        if (got.command) saveMemory(got.command);
+        if (got.command) {
+          if (!saveMemory(got.command)) {
+            remaining.summary = true;
+            errors.push("场景摘要未能保存，完整提要与记忆锚点已保留");
+          }
+        } else {
+          remaining.summary = true;
+          errors.push("场景摘要未通过质量检查，完整提要与记忆锚点已保留");
+        }
       }
     }
   }
@@ -556,5 +648,86 @@ export async function runPostTurnStage(ctx: PostTurnContext): Promise<PostTurnRe
     offscreenTrace,
     offscreenSkip,
     summaryTrace,
+    ...(deps.deferOffscreen === true &&
+    (macroRequested || socialRequested || summaryRequested || remaining.summary)
+      ? {
+          background: {
+            macro: macroRequested,
+            social: socialRequested,
+            summary: summaryRequested || remaining.summary,
+            offscreenEvery: every ?? null,
+          },
+        }
+      : {}),
+    remaining,
+    errors,
+    blocked,
+  };
+}
+
+/** 只运行提交后的网络补充，不重复应用正文指令、现金或滚动记忆。 */
+export async function runDeferredWorldTasks(
+  deps: NarratorDeps,
+  context: {
+    readonly source: TurnRecord;
+    readonly beforeSource: WorldState;
+    readonly world: WorldState;
+    readonly records: readonly LogRecord[];
+    readonly tasks: DeferredWorldTasks;
+    readonly latest: TurnRecord;
+    readonly beforeLatest: WorldState;
+  },
+) {
+  const { source, beforeSource, world, records, tasks, latest, beforeLatest } = context;
+  const input = TurnInputSchema.parse(source.input);
+  deps = {
+    ...deps,
+    data: withWorldObjects(
+      deps.data ?? {},
+      InventoryStateSchema.parse(world.slices.inventory).objects,
+    ),
+  };
+  const b = new TurnBuilder(deps);
+  const phoneBefore = PhoneStateSchema.parse(beforeLatest.slices.phone);
+  const phone = PhoneStateSchema.parse(world.slices.phone);
+  const messagesSent =
+    phone.messages.filter((message) => message.id >= phoneBefore.nextId && message.sender === "npc")
+      .length + phone.calls.filter((call) => call.id >= phoneBefore.nextCall).length;
+  const post = await runPostTurnStage({
+    deps: { ...deps, deferOffscreen: false, offscreen: tasks.offscreenEvery },
+    world: beforeSource,
+    records: records.slice(0, source.seq),
+    plan: { kind: "action", input },
+    extras: { data: deps.data, startTime: deps.startTime },
+    extractedData: {
+      shape: {},
+      accepted: latest.commands.filter(
+        (command): command is Command =>
+          typeof command === "object" &&
+          command !== null &&
+          "type" in command &&
+          typeof command.type === "string",
+      ),
+      settledWorld: world,
+      facts: {},
+      unsettled: undefined,
+      considered: [],
+    },
+    narrative: source.text,
+    settle: true,
+    inFlashback: false,
+    b,
+    background: {
+      tasks,
+      before: beforeLatest,
+      records: records.slice(0, latest.seq),
+      narrative: latest.text,
+      messagesSent,
+    },
+  });
+  return {
+    ...post,
+    generationSteps: b.generationSteps,
+    usage: addUsage(addUsage(ZERO_USAGE, b.auxUsage), b.repairUsage),
   };
 }

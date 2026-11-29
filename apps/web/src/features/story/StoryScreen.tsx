@@ -296,6 +296,10 @@ export function StoryScreen() {
     queryFn: () => api.state(saveId),
     enabled: saveId !== "",
     retry: (count, error) => !(error instanceof ApiError && error.status === 404) && count < 2,
+    refetchInterval: (state) => {
+      const status = state.state.data?.background?.status;
+      return status === "pending" || status === "running" ? 1000 : false;
+    },
   });
   const view = query.data;
   useMemo(() => {
@@ -597,6 +601,25 @@ export function StoryScreen() {
     const toast: Toast = { key: `${key}-${Date.now()}`, icon: "notify.warning", text, tone: "bad" };
     setToasts((t) => [...t, toast].slice(-6));
   }, []);
+
+  const [retryingBackground, setRetryingBackground] = useState(false);
+  const retryBackground = useCallback(async () => {
+    const context = saveContextRef.current;
+    if (!context || context.saveId !== saveId) return;
+    setRetryingBackground(true);
+    try {
+      await api.retryBackground(saveId);
+      if (saveContextRef.current === context) await refreshTurn();
+    } catch (error) {
+      if (saveContextRef.current === context) warn("background-retry", error);
+    } finally {
+      if (saveContextRef.current === context) setRetryingBackground(false);
+    }
+  }, [saveId, refreshTurn, warn]);
+  useEffect(() => {
+    void saveId;
+    setRetryingBackground(false);
+  }, [saveId]);
 
   const clearAutoTurnState = useCallback((seq: number) => {
     setPendingTurnSeqs((prev) => {
@@ -1943,6 +1966,32 @@ export function StoryScreen() {
         <main className={styles.column}>
           {/* 横幅：潜网、闪回、神经异常，同时只出一个 */}
           <Banner view={view} />
+          {view.background && view.background.status !== "idle" && (
+            <div
+              className={styles.notice}
+              data-kind={
+                view.background.status === "error" || view.background.status === "blocked"
+                  ? "rejected"
+                  : "background"
+              }
+              role="status"
+            >
+              <span>
+                {view.background.status === "error" || view.background.status === "blocked"
+                  ? `城市动态与场景记忆未更新：${view.background.error ?? "请稍后重试"}`
+                  : "城市动态与场景记忆更新中，可以继续行动。"}
+              </span>
+              {(view.background.status === "error" || view.background.status === "blocked") && (
+                <Button
+                  small
+                  disabled={busy || retryingBackground}
+                  onClick={() => void retryBackground()}
+                >
+                  {retryingBackground ? "正在重试…" : "重试更新"}
+                </Button>
+              )}
+            </div>
+          )}
           <StoryLog
             view={view}
             saveId={saveId}

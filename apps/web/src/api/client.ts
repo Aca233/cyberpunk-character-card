@@ -13,7 +13,6 @@ import type {
   Loadout,
   npcRules,
   PhoneChatRequest,
-  PlayerView,
   ProseBlock,
   ProseMode,
   TurnCheckpointSummary,
@@ -24,7 +23,7 @@ import type {
 } from "@cp/core";
 
 import { offscreenPace, spoilersOn } from "../features/settings/prefs";
-import type { Gloss } from "../features/story/view";
+import type { Gloss, View } from "../features/story/view";
 import { recordClientApiTrace, recordClientDiagnosticError } from "./diagnostics";
 import { apiFetch } from "./transport";
 
@@ -1294,13 +1293,9 @@ export const api = {
   deleteSave: (saveId: string) =>
     request<{ ok: true }>("DELETE", `/saves/${encodeURIComponent(saveId)}`),
   glossary: () => request<{ glossary: Gloss[] }>("GET", "/glossary").then((r) => r.glossary),
-  state: (saveId: string) =>
-    request<
-      PlayerView & {
-        readonly checkpoint?: TurnCheckpointSummary;
-        readonly checkpointError?: string;
-      }
-    >("GET", `/saves/${saveId}/state`),
+  state: (saveId: string) => request<View>("GET", `/saves/${saveId}/state`),
+  retryBackground: (saveId: string) =>
+    request<{ pending: number }>("POST", `/saves/${saveId}/background/retry`),
   clearCheckpoint: (saveId: string) =>
     request<{ cleared: boolean }>("DELETE", `/saves/${saveId}/checkpoint`),
   async submit(saveId: string, body: TurnBody): Promise<SubmitResult> {

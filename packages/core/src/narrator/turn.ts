@@ -348,6 +348,7 @@ async function runNarratorSteps(
       offscreen: post.offscreenTrace,
       offscreenSkip: post.offscreenSkip,
       summary: post.summaryTrace,
+      ...(post.background ? { background: post.background } : {}),
       notes: b.notes,
       flags: b.flags,
       world: post.world,

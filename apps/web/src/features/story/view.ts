@@ -13,6 +13,11 @@ import { baseWeaponIdOf } from "./art";
 export type View = PlayerView & {
   readonly checkpoint?: TurnCheckpointSummary;
   readonly checkpointError?: string;
+  readonly background?: {
+    readonly status: "pending" | "running" | "error" | "blocked" | "idle";
+    readonly pending: number;
+    readonly error?: string;
+  };
 };
 export type Turn = View["turns"][number];
 export type Choice = View["offers"]["choices"][number];

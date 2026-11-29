@@ -9,6 +9,7 @@ import type {
   Rng,
 } from "../../kernel/ports";
 import type { Command } from "../../kernel/system";
+import type { DeferredWorldTasks } from "../../kernel/turnlog";
 import type { WorldState } from "../../kernel/world";
 import type { GenerationStep, GenerationStepDelta } from "../../schemas/generation";
 import type { TurnStage } from "../../schemas/turn";
@@ -121,6 +122,7 @@ export interface NarratorTurn {
   readonly offscreenSkip: string | undefined;
   /** ⑦ 场景摘要跑了时：发出的用户消息和原始回复，只供剧透视图 */
   readonly summary: { readonly prompt: string; readonly reply: string } | undefined;
+  readonly background?: DeferredWorldTasks;
   readonly notes: readonly string[];
   /** 历史提醒字段，只供剧透视图 */
   readonly flags: readonly string[];
