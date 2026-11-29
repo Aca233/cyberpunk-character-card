@@ -11,7 +11,6 @@ import {
   CyberwareStateSchema,
   cyberwareCatalog,
   cyberwareLoadProfile,
-  cyberwareSection,
 } from "../../systems/cyberware";
 import { EconomyStateSchema } from "../../systems/economy/schema";
 import { consequenceSection } from "../../systems/fallout";
@@ -29,7 +28,6 @@ import {
 import { HackingStateSchema } from "../../systems/hacking/schema";
 import { HealthStateSchema } from "../../systems/health";
 import {
-  catalogSection,
   itemCatalog,
   summarizeAbility,
   weaponDisplayNames,
@@ -177,7 +175,7 @@ export interface PromptExtras {
   readonly intensity?: NarrativeIntensity | undefined;
   /** 可选的新人物装备参考；超出输入预算时先撤下，不挤占记忆与历史。 */
   readonly includeNpcEquipment?: boolean | undefined;
-  /** 可选的抽取期长能力展开块；辅助模型窗口紧张时可撤下，系统层仍保留完整 ID 基表。 */
+  /** 可选的抽取期长能力展开块；窗口紧张时可撤下，本轮相关实体索引仍保留。 */
   readonly includeCatalogDetails?: boolean | undefined;
 }
 
@@ -231,14 +229,6 @@ export interface NarratorPrompt {
 
 /** 判断只看最近几轮的原文 */
 export const JUDGE_TURNS = 4;
-
-/** 抽取核对 ID 的完整紧凑简表；长能力说明与委托模板按本轮相关性放入用户消息，创作参考不进记账。 */
-export function tablesOf(_view: PlayerView, extras: PromptExtras): string[] {
-  if (!extras.data) return [];
-  return [catalogSection(extras.data, false), cyberwareSection(extras.data, false)].filter(
-    (s): s is string => s !== undefined,
-  );
-}
 
 /** 委托类型模板（1.2K）：仅在输入/正文出现派单或委托语境时动态挂载给抽取，避免常态占满系统缓存。 */
 export function jobTemplatesForExtract(

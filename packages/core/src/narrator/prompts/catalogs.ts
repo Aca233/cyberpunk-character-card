@@ -1,7 +1,7 @@
 import type { PlayerView } from "../../game";
 import type { WorldState } from "../../kernel/world";
 import { CombatStateSchema } from "../../systems/combat";
-import { cyberwareCatalog } from "../../systems/cyberware";
+import { CyberwareStateSchema, cyberwareCatalog, ripperdocList } from "../../systems/cyberware";
 import {
   CATEGORY_LABELS,
   HACK_LOAD_LABELS,
@@ -13,11 +13,14 @@ import {
   formatWeaponWithMods,
   InventoryStateSchema,
   itemCatalog,
+  shopList,
   summarizeAbility,
+  withMerchants,
   withWorldObjects,
 } from "../../systems/inventory";
 import { NpcStateSchema, onStage } from "../../systems/npc";
 import { WorldClockStateSchema } from "../../systems/world";
+import { catalogNameAliases, foldEntityAlias } from "../entity-aliases";
 
 /**
  * 已登记到世界的独立物件/自定义改装物件简要索引（放在用户消息侧，避免污染系统层的静态物品基表缓存）。
@@ -51,30 +54,26 @@ export function extractCatalogData(
   return withWorldObjects(data, InventoryStateSchema.parse(world.slices.inventory).objects);
 }
 
-function normalize(text: string): string {
-  return text
-    .normalize("NFKC")
-    .toLowerCase()
-    .replace(/[\s\p{P}]/gu, "");
-}
-
-/** 匹配只负责展开长说明；即使昵称没匹配，完整名称/ID 索引仍可供抽取核对。 */
+/** 匹配只负责展开长说明；同时支持按全名或末段常用短名（如「莱克星顿」「螳螂刀」）命中目录项。 */
 function mentioned(text: string, ...names: readonly (string | undefined)[]): boolean {
-  return names.some((name) => {
-    const key = name ? normalize(name) : "";
-    return key.length >= 2 && text.includes(key);
-  });
+  return names.some(
+    (name) =>
+      name &&
+      catalogNameAliases(name).some((alias) => {
+        const key = foldEntityAlias(alias);
+        return key.length >= 2 && text.includes(key);
+      }),
+  );
 }
 
-/** 抽取不负责创作：只按简短摘要展开随身、战利品、在场人物提及或本轮明确谈及物件的能力；未提及的整店货架不展开。 */
-export function extractCatalogDetails(
+/** 物件索引与能力说明共享相关性，不让无能力长文的物件从 ID 候选中消失。 */
+function relevantCatalog(
   world: WorldState,
   view: PlayerView,
   data: Readonly<Record<string, unknown>>,
   text: string,
-  hackingActive = false,
-): string | undefined {
-  const query = normalize(text);
+) {
+  const query = foldEntityAlias(text);
   const inventory = InventoryStateSchema.parse(world.slices.inventory);
   const itemIds = new Set(Object.keys(view.inventory.details));
   for (const detail of Object.values(view.inventory.details)) {
@@ -89,6 +88,7 @@ export function extractCatalogDetails(
   for (const npc of Object.values(NpcStateSchema.parse(world.slices.npc).npcs)) {
     if (!onStage(npc, stage) && !mentioned(query, npc.id, npc.name, npc.alias)) continue;
     for (const id of npc.body?.gear ?? []) itemIds.add(id);
+    for (const id of npc.body?.cyberware ?? []) chromeIds.add(id);
   }
 
   const combat = CombatStateSchema.safeParse(world.slices.combat);
@@ -128,8 +128,17 @@ export function extractCatalogDetails(
     }
   }
 
-  const catalog = itemCatalog(data);
-  for (const id of [...itemIds]) {
+  const catalog = itemCatalog(extractCatalogData(world, data));
+  const chrome = cyberwareCatalog(data);
+  for (const item of catalog.values()) {
+    if (mentioned(query, item.id, item.name)) itemIds.add(item.id);
+  }
+  for (const part of chrome.values()) {
+    if (mentioned(query, part.id, part.name)) chromeIds.add(part.id);
+  }
+  for (const id of itemIds) {
+    const baseId = inventory.objects[id]?.baseId;
+    if (baseId) itemIds.add(baseId);
     const ws = inventory.objects[id]?.weaponState;
     if (ws) {
       itemIds.add(ws.baseId);
@@ -145,12 +154,107 @@ export function extractCatalogDetails(
     }
   }
 
+  return { inventory, catalog, chrome, itemIds, chromeIds, clock, query };
+}
+
+/** 本轮候选只列 ID 与名字；商家相关库存使用已落盘现货，不把缺货目录当作持有事实。 */
+export function extractCatalogLookup(
+  world: WorldState,
+  view: PlayerView,
+  data: Readonly<Record<string, unknown>>,
+  text: string,
+  hackingActive = false,
+): string | undefined {
+  const { inventory, catalog, chrome, itemIds, chromeIds, clock, query } = relevantCatalog(
+    world,
+    view,
+    data,
+    text,
+  );
+  const cyber = CyberwareStateSchema.parse(world.slices.cyberware);
+  for (const shop of shopList(withMerchants(data, inventory.merchants))) {
+    if (shop.location !== clock.location && !mentioned(query, shop.id, shop.name, shop.keeper))
+      continue;
+    const stock = inventory.merchants[shop.id]?.stock;
+    for (const id of stock
+      ? Object.keys(stock).filter((id) => (stock[id] ?? 0) > 0)
+      : shop.shelf.filter((id) => (shop.initialStock?.[id] ?? 1) > 0))
+      itemIds.add(id);
+  }
+  for (const doc of ripperdocList(data, cyber)) {
+    if (doc.location !== clock.location && !mentioned(query, doc.id, doc.name)) continue;
+    const stock = cyber.clinics[doc.id]?.stock;
+    for (const id of stock
+      ? Object.keys(stock).filter((id) => (stock[id] ?? 0) > 0)
+      : doc.shelf.filter((id) => (doc.initialStock?.[id] ?? 1) > 0))
+      chromeIds.add(id);
+  }
+  // 货架上带预装配件或实例状态的武器同样保留其基础型号与全部配件身份。
+  for (const id of itemIds) {
+    const baseId = inventory.objects[id]?.baseId;
+    if (baseId) itemIds.add(baseId);
+    const ws = inventory.objects[id]?.weaponState;
+    if (ws) {
+      itemIds.add(ws.baseId);
+      for (const mod of Object.values(ws.mods)) if (mod) itemIds.add(mod);
+    }
+    for (const mod of Object.values(catalog.get(id)?.preInstalledMods ?? {}))
+      if (mod) itemIds.add(mod);
+  }
+  const sections: string[] = [];
+  if (itemIds.size > 0) {
+    const lines = [...itemIds].sort().map((id) => {
+      const name = catalog.get(id)?.name;
+      const base = inventory.objects[id]?.weaponState?.baseId ?? inventory.objects[id]?.baseId;
+      return `- ${id}${name ? ` ${name}` : ""}${base ? `（基础型号 ${base}）` : ""}`;
+    });
+    sections.push(
+      `【本轮物件候选索引】（名字相同须按已有身份核对，不凭名字认定持有）\n${lines.join("\n")}`,
+    );
+  }
+  if (chromeIds.size > 0) {
+    sections.push(
+      `【本轮义体候选索引】\n${[...chromeIds]
+        .sort()
+        .map((id) => `- ${id}${chrome.get(id)?.name ? ` ${chrome.get(id)?.name}` : ""}`)
+        .join("\n")}`,
+    );
+  }
+  const hacking = HackingStateSchema.safeParse(world.slices.hacking ?? {});
+  if (
+    hackingActive ||
+    (hacking.success && (hacking.data.dive !== null || hacking.data.thermal.heat > 0)) ||
+    mentionsHacking(text)
+  ) {
+    const programs = [...quickhackCatalog(data).values()].map(
+      (hack) => `- ${hack.id} ${hack.name}`,
+    );
+    if (programs.length > 0) sections.push(`【快速破解程序候选索引】\n${programs.join("\n")}`);
+  }
+  return sections.length > 0 ? sections.join("\n\n") : undefined;
+}
+
+/** 抽取不负责创作：只按简短摘要展开随身、战利品、在场人物提及或本轮明确谈及物件的能力；未提及的整店货架不展开。 */
+export function extractCatalogDetails(
+  world: WorldState,
+  view: PlayerView,
+  data: Readonly<Record<string, unknown>>,
+  text: string,
+  hackingActive = false,
+): string | undefined {
+  const { inventory, catalog, chrome, itemIds, chromeIds } = relevantCatalog(
+    world,
+    view,
+    data,
+    text,
+  );
+
   const details: string[] = [];
   for (const item of catalog.values()) {
     const obj = inventory.objects[item.id];
     const ws = obj?.weaponState;
     const displayName = ws ? formatWeaponWithMods(item.name, ws, catalog) : item.name;
-    const isRelevant = itemIds.has(item.id) || mentioned(query, item.id, item.name);
+    const isRelevant = itemIds.has(item.id);
     if (!isRelevant) continue;
     if (obj?.kind === "customized" && ws) {
       const baseDef = catalog.get(ws.baseId);
@@ -164,8 +268,8 @@ export function extractCatalogDetails(
       details.push(`- ${item.id} ${displayName}：${summary}`);
     }
   }
-  for (const part of cyberwareCatalog(data).values()) {
-    if (chromeIds.has(part.id) || mentioned(query, part.id, part.name)) {
+  for (const part of chrome.values()) {
+    if (chromeIds.has(part.id)) {
       const summary = summarizeAbility(part.ability, 48);
       if (summary) details.push(`- ${part.id} ${part.name}：${summary}`);
     }

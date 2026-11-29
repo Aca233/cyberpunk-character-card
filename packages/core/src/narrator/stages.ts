@@ -274,6 +274,28 @@ export const JudgeDocSchema = z.object({
     .describe(
       "幕后导演便笺（只给写正文一步看）：一两句话点出本轮哪位在场人物的哪条诉求、底线、人情债、旧事或隐藏秘密被玩家触动及潜台词算盘，帮助正文写活人物但不直接说破秘密；无在场人物或普通赶路写 null",
     ),
+  beat: z
+    .string()
+    .max(180)
+    .nullable()
+    .optional()
+    .describe(
+      "本轮回应的事实落点与玩家下一次决定之前的停笔边界；只回应已有意图，不替玩家选择后续行动，不强加悬念、文风、篇幅或节奏；无特别落点写 null",
+    ),
+  voiceCues: z
+    .array(z.string().trim().min(1).max(120))
+    .max(4)
+    .optional()
+    .describe(
+      "最多 4 条本轮相关人物的辨识线索，每条含姓名与已有人物卡里的说话特点、小动作或被触动的心事；只选贴合本轮的既有特点，不捏造新习惯、不要求机械重复口癖；无则 []",
+    ),
+  continuityPins: z
+    .array(z.string().trim().min(1).max(160))
+    .max(3)
+    .optional()
+    .describe(
+      "最多 3 条本轮必须守住的既定连续性事实，如当前持械、创口、现场破损、物品归属与未兑现承诺；必须来自当前状态或已有原文，不创造事实，不把念头变台词；无则 []",
+    ),
   newNpcLikely: z
     .boolean()
     .optional()
@@ -288,6 +310,28 @@ export const JudgeDocSchema = z.object({
     ),
 });
 
+/** 闲聊只调度意图与人物记忆；任何需要裁决的线索都交回完整判断，不在轻量结构里猜结果。 */
+export const FastJudgeDocSchema = JudgeDocSchema.pick({
+  read: true,
+  ooc: true,
+  recall: true,
+  foes: true,
+  npcPulse: true,
+  beat: true,
+  voiceCues: true,
+  continuityPins: true,
+  newNpcLikely: true,
+})
+  .required()
+  .extend({
+    needsFullJudge: z
+      .boolean()
+      .describe(
+        "只在无实际行动、无物理阻碍、无交易且不触及人物利益或底线的日常交流时写 false；当前状态、近期原文或本轮语义涉及代价、安保、伤情恶化、武装冲突、黑客反制、实际交易、移动或对抗时写 true，交完整判断裁决。拿不准也写 true",
+      ),
+  })
+  .strict();
+
 const JudgeShapeSchema = z.object({
   read: z.string().nullable().optional().catch(undefined),
   ooc: z.boolean().optional().catch(undefined),
@@ -297,6 +341,9 @@ const JudgeShapeSchema = z.object({
   recall: z.array(z.unknown()).optional().catch(undefined),
   foes: z.string().nullable().optional().catch(undefined),
   npcPulse: z.string().nullable().optional().catch(undefined),
+  beat: z.string().nullable().optional().catch(undefined),
+  voiceCues: z.array(z.string()).optional().catch(undefined),
+  continuityPins: z.array(z.string()).optional().catch(undefined),
   newNpcLikely: z.boolean().optional().catch(undefined),
   sandevistan: z.boolean().optional().catch(undefined),
 });

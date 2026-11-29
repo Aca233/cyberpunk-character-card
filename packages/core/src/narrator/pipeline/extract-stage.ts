@@ -1,5 +1,5 @@
 import type { Patch } from "immer";
-import type { z } from "zod";
+import { z } from "zod";
 import type { Command } from "../../kernel/system";
 import type { LogRecord } from "../../kernel/turnlog";
 import type { WorldState } from "../../kernel/world";
@@ -20,14 +20,14 @@ import { NpcStateSchema } from "../../systems/npc";
 import { IncomingMessageSchema, MESSAGES_PER_TURN } from "../../systems/phone";
 import { registry } from "../../systems/registry";
 import { tripFact } from "../../systems/travel";
-import { WorldClockStateSchema, WorldCommandSchema } from "../../systems/world";
+import { WorldClockStateSchema } from "../../systems/world";
 import {
   type Choice,
   ChoiceProposalSchema,
   type ExtractShape,
-  ExtractWireSchema,
   MAX_CHOICES,
   normalizeChoiceProposal,
+  parseModelJson,
 } from "../block";
 import { DEFAULT_WINDOW, requestInputTokens } from "../budget";
 import { cashSettlementIssue } from "../cash-settlement";
@@ -36,7 +36,7 @@ import {
   NarratorStageError,
   type PreparedCheckpointData,
 } from "../checkpoint";
-import { responseJsonSchema, schemaDoc } from "../doc";
+import { responseJsonSchema } from "../doc";
 import { readEventPlan } from "../event-plan";
 import { applyEventCommands, type SettlementEvent } from "../event-settlement";
 import {
@@ -54,8 +54,10 @@ import {
   type PromptExtras,
 } from "../prompts";
 import { sceneTitle } from "../scene";
+import { TURN_DELTA_META_SCHEMA, turnDeltaDoc } from "../turn-delta";
 import type { ValidationEntry } from "../validation";
 import type { TurnBuilder } from "./builder";
+import { compileTurnDelta } from "./compile-delta";
 import { narrativeNeedsNpcEquipment } from "./prepare-stage";
 import {
   addUsage,
@@ -246,87 +248,186 @@ export async function runExtractAndSettleStage(
       Boolean(newNpcLikely),
       extractNarrative,
     );
-    let extract = buildExtractPrompt(
-      world,
-      records,
-      live,
-      { ...extras, decided: extractFacts, includeNpcEquipment: needExtractEquipment },
-      extractNarrative,
-      tradePlansText,
-    );
+    const routeHints = {
+      newNpcLikely: Boolean(newNpcLikely),
+      hasTradePlans: preparedPurchases.length > 0,
+      requestedDomains: [] as string[],
+    };
     const auxWindow = deps.auxContextWindow ?? deps.contextWindow ?? DEFAULT_WINDOW;
     const auxOutput =
       deps.auxMaxOutputTokens ?? Math.max(1, Math.min(16_384, Math.floor(auxWindow / 4)));
     const auxBudget = Math.max(0, auxWindow - auxOutput);
-    const extractResponseFormat = responseJsonSchema("extract", ExtractWireSchema);
     const estimateExtract = (p: ReturnType<typeof buildExtractPrompt>) =>
       requestInputTokens({
         purpose: "aux",
         messages: p.messages,
-        responseFormat: extractResponseFormat,
+        responseFormat: responseJsonSchema("extract", p.contract.schema, { descriptions: false }),
       });
-    if (estimateExtract(extract) > auxBudget) {
-      if (needExtractEquipment) {
-        extract = buildExtractPrompt(
+    let includeNpcEquipment = needExtractEquipment;
+    let includeCatalogDetails = extras.includeCatalogDetails !== false;
+    const makeExtract = () => {
+      const build = () =>
+        buildExtractPrompt(
           world,
           records,
           live,
-          { ...extras, decided: extractFacts, includeNpcEquipment: false },
+          { ...extras, decided: extractFacts, includeNpcEquipment, includeCatalogDetails },
           extractNarrative,
           tradePlansText,
+          routeHints,
         );
+      let prompt = build();
+      if (estimateExtract(prompt) > auxBudget && includeNpcEquipment) {
+        includeNpcEquipment = false;
+        prompt = build();
         noteOnce(b.notes, "抽取窗口不足，撤下可选新人物装备参考；完整正文与世界事实保留");
       }
-      if (estimateExtract(extract) > auxBudget) {
-        extract = buildExtractPrompt(
-          world,
-          records,
-          live,
-          {
-            ...extras,
-            decided: extractFacts,
-            includeNpcEquipment: false,
-            includeCatalogDetails: false,
-          },
-          extractNarrative,
-          tradePlansText,
-        );
-        noteOnce(b.notes, "抽取窗口不足，撤下可选物件能力展开；完整正文与 ID 基表保留");
+      if (estimateExtract(prompt) > auxBudget && includeCatalogDetails) {
+        includeNpcEquipment = false;
+        includeCatalogDetails = false;
+        prompt = build();
+        noteOnce(b.notes, "抽取窗口不足，撤下可选物件能力展开；完整正文与相关实体索引保留");
       }
-    }
-    let reply: Reply;
-    try {
-      reply = await b.call({
-        purpose: "aux",
-        temperature: EXTRACT_TEMPERATURE,
-        maxOutputTokens: auxOutput,
-        responseFormat: extractResponseFormat,
-        messages: extract.messages,
-        ...(deps.saveId ? { cacheKey: `cp:${deps.saveId}:extract` } : {}),
-      });
-    } catch (error) {
-      b.checkAborted();
-      if (error instanceof NarratorAbortedError) throw error;
-      if (error instanceof NarratorIncompleteReplyError) {
+      return prompt;
+    };
+    const domainRequestError = (reason: string): never => {
+      throw new NarratorStageError(
+        "extract",
+        `④ 抽取领域请求未解决：${reason}（已保存判断与正文，重试将直接继续记账）`,
+        true,
+        "narrated",
+      );
+    };
+    const requestedDomains = (text: string): string[] => {
+      const json = parseModelJson(text);
+      if (
+        !json.ok ||
+        typeof json.value !== "object" ||
+        json.value === null ||
+        Array.isArray(json.value) ||
+        !("domainRequests" in json.value)
+      )
+        return [];
+      if (!(TURN_DELTA_META_SCHEMA instanceof z.ZodObject))
+        return domainRequestError("当前协议缺少领域请求结构，未采用账目");
+      const parsed = TURN_DELTA_META_SCHEMA.shape.domainRequests.safeParse(
+        json.value.domainRequests,
+      );
+      if (!parsed.success) return domainRequestError("领域名称或事实引文不符合当前协议");
+      const requests = parsed.data as { readonly domain: string; readonly evidence: string }[];
+      if (requests.some((request) => !extractNarrative.includes(request.evidence)))
+        return domainRequestError("请求依据必须逐字引用本轮定稿正文，未采用无法核对的请求");
+      return [...new Set(requests.map((request) => request.domain))];
+    };
+    const callExtract = async (prompt: ReturnType<typeof buildExtractPrompt>) => {
+      let reply: Reply;
+      try {
+        reply = await b.call({
+          purpose: "aux",
+          temperature: EXTRACT_TEMPERATURE,
+          maxOutputTokens: auxOutput,
+          responseFormat: responseJsonSchema("extract", prompt.contract.schema, {
+            descriptions: false,
+          }),
+          messages: prompt.messages,
+          ...(deps.saveId ? { cacheKey: `cp:${deps.saveId}:extract` } : {}),
+        });
+      } catch (error) {
+        b.checkAborted();
+        if (error instanceof NarratorAbortedError) throw error;
+        if (error instanceof NarratorIncompleteReplyError) {
+          throw new NarratorStageError(
+            "extract",
+            `④ 抽取状态与记账失败：${error.message}（已保存判断与正文，重试将直接继续记账）`,
+            true,
+            "narrated",
+          );
+        }
+        throw error;
+      }
+      if ("blocked" in reply) {
         throw new NarratorStageError(
           "extract",
-          `④ 抽取状态与记账失败：${error.message}（已保存判断与正文，重试将直接继续记账）`,
+          `④ 抽取被辅助模型拦截：${reply.blocked}（已保存判断与正文）`,
           true,
           "narrated",
         );
       }
-      throw error;
-    }
-    if ("blocked" in reply) {
-      throw new NarratorStageError(
+      b.auxUsage = addUsage(b.auxUsage, reply.usage);
+      if (reply.text.trim() === "") {
+        throw new NarratorStageError(
+          "extract",
+          "④ 抽取返回空回复，未采用任何账目（已保存判断与正文）",
+          true,
+          "narrated",
+        );
+      }
+      return reply;
+    };
+    let extract = makeExtract();
+    let reply = await callExtract(extract);
+    const missingDomains = requestedDomains(reply.text);
+    if (missingDomains.length > 0) {
+      b.stageResult(
         "extract",
-        `④ 抽取被辅助模型拦截：${reply.blocked}（已保存判断与正文）`,
-        true,
-        "narrated",
+        `首轮请求补充记账领域 ${missingDomains.join("、")}；未采用首轮账目，正在按完整领域重新抽取`,
       );
+      routeHints.requestedDomains.push(...missingDomains);
+      const expanded = makeExtract();
+      const existingCommands = new Set(extract.contract.commandTypes);
+      if (!expanded.contract.commandTypes.some((type) => !existingCommands.has(type)))
+        domainRequestError("所请求的领域与子指令已经启用，没有可补充的记账协议");
+      extract = expanded;
+      noteOnce(b.notes, `按正文事实补充抽取领域：${missingDomains.join("、")}`);
+      reply = await callExtract(extract);
+      if (requestedDomains(reply.text).length > 0)
+        domainRequestError("补充领域后的抽取仍请求更多领域，已停止本轮记账");
     }
-    b.auxUsage = addUsage(b.auxUsage, reply.usage);
-    shape = await b.readExtract(reply.text);
+    shape = await b.readExtract(reply.text, {
+      doc: turnDeltaDoc(extract.contract),
+      decode: (value) => {
+        const compiled = compileTurnDelta(value, extract.contract);
+        if (!compiled.ok) return compiled;
+        const facts = (value as { readonly facts: readonly { readonly evidence: string }[] }).facts;
+        for (const [index, fact] of facts.entries()) {
+          const quote = fact.evidence.trim();
+          if (quote === "" || !extractNarrative.includes(quote)) {
+            return {
+              ok: false,
+              error: `facts[${index}].evidence 必须逐字引用本轮定稿正文；当前引文无法核对，不能采用对应账目`,
+            };
+          }
+        }
+        const events = readEventPlan(compiled.extract.events);
+        if (!events.ok) return { ok: false, error: events.error };
+        const enteringFlashback = events.changes.some(
+          (change) =>
+            typeof change === "object" &&
+            change !== null &&
+            "type" in change &&
+            change.type === "flashback" &&
+            "action" in change &&
+            change.action === "start",
+        );
+        if (
+          !inFlashback &&
+          !enteringFlashback &&
+          !events.changes.some(
+            (change) =>
+              typeof change === "object" &&
+              change !== null &&
+              "type" in change &&
+              change.type === "world",
+          )
+        ) {
+          return {
+            ok: false,
+            error: "普通现实回合缺少 world.advance 时间与活动事实，不能保存为空账目",
+          };
+        }
+        return compiled;
+      },
+    });
     if (
       shape.observations !== undefined &&
       !ObservationsSchema.safeParse(shape.observations).success
@@ -345,33 +446,7 @@ export async function runExtractAndSettleStage(
   }
 
   const considered: string[] = settle ? readConsidered(shape.dropped) : [];
-  let eventPlan = readEventPlan(settle ? shape.events : []);
-  if (!eventPlan.ok && settle) {
-    const fixedEvents = await b.repair(
-      "extract",
-      `下面的 events 事件清单校验失败（${eventPlan.error}）。请修成合法 JSON 对象 {"events":[...]}：每个事件含 id（本轮唯一小写英文数字连字符）、requires（仅引用排在前面的事件 id 或 "$action"，独立事件写 []）、changes（指令数组）与可选 messages，不能有空事件；不增删原文事实。`,
-      JSON.stringify(shape.events ?? []),
-    );
-    if (fixedEvents !== undefined) {
-      const candidate = Array.isArray(fixedEvents)
-        ? fixedEvents
-        : typeof fixedEvents === "object" && fixedEvents !== null && "events" in fixedEvents
-          ? (fixedEvents as { events?: unknown }).events
-          : undefined;
-      if (candidate !== undefined) {
-        const secondPlan = readEventPlan(candidate);
-        if (secondPlan.ok) {
-          eventPlan = secondPlan;
-          b.notes.push("事件因果清单格式已自动修正");
-        }
-      }
-    }
-    b.repairResult(
-      "extract",
-      eventPlan.ok ? "修复后的事件因果清单已采用" : "事件因果清单仍不合法，修复结果未采用",
-      eventPlan.ok,
-    );
-  }
+  const eventPlan = readEventPlan(settle ? shape.events : []);
   if (!eventPlan.ok) {
     throw new NarratorStageError(
       "extract",
@@ -379,78 +454,6 @@ export async function runExtractAndSettleStage(
       true,
       "narrated",
     );
-  }
-  const entersFlashback = eventPlan.changes.some(
-    (change) =>
-      typeof change === "object" &&
-      change !== null &&
-      "type" in change &&
-      change.type === "flashback" &&
-      "action" in change &&
-      change.action === "start",
-  );
-  const verifyCurrentLedger = settle && !inFlashback && !entersFlashback;
-  if (
-    verifyCurrentLedger &&
-    !eventPlan.changes.some(
-      (change) =>
-        typeof change === "object" &&
-        change !== null &&
-        "type" in change &&
-        change.type === "world",
-    )
-  ) {
-    const fixedWorld = await b.repair(
-      "extract",
-      `普通现实回合必须在 events 中至少包含一条 world 活动与时间记录（格式：${schemaDoc(WorldCommandSchema)}）。请只补回缺失的 world 事件并保留其余事件，返回合法 JSON 对象 {"events":[...]}，不增删原文事实。`,
-      JSON.stringify({ events: shape.events ?? [] }),
-    );
-    if (fixedWorld !== undefined) {
-      const candidate = Array.isArray(fixedWorld)
-        ? fixedWorld
-        : typeof fixedWorld === "object" && fixedWorld !== null && "events" in fixedWorld
-          ? (fixedWorld as { events?: unknown }).events
-          : undefined;
-      if (candidate !== undefined) {
-        const secondPlan = readEventPlan(candidate);
-        const hasWorld =
-          secondPlan.ok &&
-          secondPlan.changes.some(
-            (change) =>
-              typeof change === "object" &&
-              change !== null &&
-              "type" in change &&
-              change.type === "world",
-          );
-        if (secondPlan.ok && hasWorld) {
-          eventPlan = secondPlan;
-          b.notes.push("缺失的 world 时间与活动记录已自动补齐");
-        }
-        b.repairResult(
-          "extract",
-          hasWorld ? "补齐 world 记录后的事件清单已采用" : "修复后仍缺少合法 world 记录，未采用",
-          hasWorld,
-        );
-      } else {
-        b.repairResult("extract", "修复回复未包含 events 数组，未采用", false);
-      }
-    }
-    if (
-      !eventPlan.changes.some(
-        (change) =>
-          typeof change === "object" &&
-          change !== null &&
-          "type" in change &&
-          change.type === "world",
-      )
-    ) {
-      throw new NarratorStageError(
-        "extract",
-        "④ 抽取记账不完整：普通回合缺少 world 时间与活动记录，不能将空账目保存为成功（已保存判断与正文，点重试将直接继续记账）",
-        true,
-        "narrated",
-      );
-    }
   }
   const owner = new Map(eventPlan.events.flatMap((e) => e.entries.map((entry) => [entry, e.id])));
 

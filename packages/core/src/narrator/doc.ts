@@ -124,17 +124,65 @@ export function commandDoc(type: string, schema: z.ZodType): string {
   return description ? `${line}\n  ${description}` : line;
 }
 
+/** 只移除 schema 节点上的说明，保留名为 description 的业务字段。 */
+function withoutDescriptions(schema: Record<string, unknown>): Record<string, unknown> {
+  const maps = new Set(["properties", "$defs", "definitions", "patternProperties"]);
+  const children = new Set([
+    "items",
+    "additionalProperties",
+    "contains",
+    "not",
+    "if",
+    "then",
+    "else",
+    "propertyNames",
+  ]);
+  const arrays = new Set(["anyOf", "oneOf", "allOf", "prefixItems"]);
+  const output: Record<string, unknown> = {};
+  for (const [key, value] of Object.entries(schema)) {
+    if (key === "description") continue;
+    if (maps.has(key) && typeof value === "object" && value !== null && !Array.isArray(value)) {
+      output[key] = Object.fromEntries(
+        Object.entries(value).map(([name, child]) => [
+          name,
+          typeof child === "object" && child !== null && !Array.isArray(child)
+            ? withoutDescriptions(child as Record<string, unknown>)
+            : child,
+        ]),
+      );
+    } else if (
+      children.has(key) &&
+      typeof value === "object" &&
+      value !== null &&
+      !Array.isArray(value)
+    ) {
+      output[key] = withoutDescriptions(value as Record<string, unknown>);
+    } else if (arrays.has(key) && Array.isArray(value)) {
+      output[key] = value.map((child) =>
+        typeof child === "object" && child !== null && !Array.isArray(child)
+          ? withoutDescriptions(child as Record<string, unknown>)
+          : child,
+      );
+    } else output[key] = value;
+  }
+  return output;
+}
+
 /** 构造传给模型供应商的原生 JSON 输出约束；不传 schema 时仅约束返回合法 JSON */
-export function responseJsonSchema(name: string, schema?: z.ZodType): LlmResponseFormat {
+export function responseJsonSchema(
+  name: string,
+  schema?: z.ZodType,
+  options: { readonly descriptions?: boolean } = {},
+): LlmResponseFormat {
+  const nativeSchema = schema
+    ? (z.toJSONSchema(schema, { io: "input", unrepresentable: "any" }) as Record<string, unknown>)
+    : undefined;
   return {
     type: "json",
     name,
-    ...(schema
+    ...(nativeSchema
       ? {
-          schema: z.toJSONSchema(schema, {
-            io: "input",
-            unrepresentable: "any",
-          }) as Record<string, unknown>,
+          schema: options.descriptions === false ? withoutDescriptions(nativeSchema) : nativeSchema,
         }
       : {}),
   };

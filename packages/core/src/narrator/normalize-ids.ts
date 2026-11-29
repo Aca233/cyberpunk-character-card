@@ -1,15 +1,24 @@
 import type { Command } from "../kernel/system";
 import type { WorldState } from "../kernel/world";
-import { cyberwareCatalog } from "../systems/cyberware";
+import { CommerceStateSchema } from "../systems/commerce";
+import { CyberwareStateSchema, cyberwareCatalog, ripperdocList } from "../systems/cyberware";
 import { FactionCatalogSchema } from "../systems/factions/schema";
-import { itemCatalog } from "../systems/inventory";
+import {
+  InventoryStateSchema,
+  itemCatalog,
+  shopList,
+  withMerchants,
+  withWorldObjects,
+} from "../systems/inventory";
 import { NO_FACTION, NpcStateSchema, onStage } from "../systems/npc";
 import { withSavedPlaces } from "../systems/world/places";
 import { locationCatalog, WorldClockStateSchema } from "../systems/world/schema";
+import { catalogNameAliases, foldEntityAlias } from "./entity-aliases";
 
 interface NameIndex {
   readonly ids: ReadonlySet<string>;
   readonly exactToId: ReadonlyMap<string, string>;
+  readonly foldedToId: ReadonlyMap<string, string>;
 }
 
 export interface IdLookup {
@@ -18,20 +27,35 @@ export interface IdLookup {
   readonly factions: NameIndex;
   readonly items: NameIndex;
   readonly cyberware: NameIndex;
+  readonly clinics: NameIndex;
+  readonly shops: NameIndex;
+  readonly providers: NameIndex;
 }
 
-/** 建立严格唯一精确映射：大小写不同的 id、或全表唯一精确名称/外号 -> 规范 id；重名不映射，绝不猜模糊匹配。 */
+/**
+ * 建立严格唯一精确映射：
+ * - 大小写不同的 id
+ * - 全表唯一精确名称 / 外号
+ * - 去标点与空格后的规范中文/英文名（如 "大卫·马丁内斯" 与 "大卫马丁内斯"、"M-10AF 莱克星顿" 与 "M10AF莱克星顿"）
+ * 重名绝不猜测映射。
+ */
 function buildNameIndex(
   entries: readonly { id: string; aliases?: readonly string[] }[],
 ): NameIndex {
   const ids = new Set<string>();
-  const candidate = new Map<string, string | null>();
+  const exact = new Map<string, string | null>();
+  const folded = new Map<string, string | null>();
+  const add = (index: Map<string, string | null>, key: string, id: string) => {
+    if (!index.has(key)) index.set(key, id);
+    else if (index.get(key) !== id) index.set(key, null);
+  };
   const register = (key: string, id: string) => {
     const trimmed = key.trim();
     if (!trimmed) return;
     const lowered = trimmed.toLowerCase();
-    if (!candidate.has(lowered)) candidate.set(lowered, id);
-    else if (candidate.get(lowered) !== id) candidate.set(lowered, null);
+    add(exact, lowered, id);
+    const keyFolded = foldEntityAlias(trimmed);
+    if (keyFolded.length >= 2) add(folded, keyFolded, id);
   };
 
   for (const entry of entries) {
@@ -40,18 +64,18 @@ function buildNameIndex(
     for (const alias of entry.aliases ?? []) register(alias, entry.id);
   }
 
-  const exactToId = new Map<string, string>();
-  for (const [lowered, id] of candidate) {
-    if (id !== null) exactToId.set(lowered, id);
-  }
-  return { ids, exactToId };
+  const unique = (index: ReadonlyMap<string, string | null>) =>
+    new Map([...index].flatMap(([key, id]) => (id === null ? [] : [[key, id] as const])));
+  return { ids, exactToId: unique(exact), foldedToId: unique(folded) };
 }
 
 function resolveUnique(value: unknown, index: NameIndex): string | undefined {
   if (typeof value !== "string") return undefined;
   const trimmed = value.trim();
   if (!trimmed || index.ids.has(trimmed)) return undefined;
-  return index.exactToId.get(trimmed.toLowerCase());
+  return (
+    index.exactToId.get(trimmed.toLowerCase()) ?? index.foldedToId.get(foldEntityAlias(trimmed))
+  );
 }
 
 /** 收集当前世界 + 静态目录 + 本轮新创建实体的规范 id 索引，用于确定性归一与落盘前规则预检。 */
@@ -79,8 +103,8 @@ export function buildIdLookup(
     names.add(rec.name.trim().toLowerCase());
     plannedNames.set(id, names);
   }
-  const newItemIds = new Set<string>();
-  const newLocationIds = new Set<string>();
+  const newItemEntries: { id: string; aliases: readonly string[] }[] = [];
+  const newLocationEntries: { id: string; aliases: readonly string[] }[] = [];
   for (const item of plannedChanges) {
     if (typeof item !== "object" || item === null) continue;
     const rec = item as Record<string, unknown>;
@@ -114,22 +138,28 @@ export function buildIdLookup(
           alias: typeof rec.alias === "string" ? rec.alias : undefined,
         });
       }
-    } else if (
-      rec.type === "item" &&
-      typeof rec.id === "string" &&
-      rec.id.trim() &&
-      rec.definition
-    ) {
-      newItemIds.add(rec.id.trim());
+    } else if ((rec.type === "item" || rec.type === "itemPlace") && rec.definition) {
+      const id = rec.type === "item" ? rec.id : rec.item;
+      if (typeof id !== "string" || !id.trim()) continue;
+      const definition = rec.definition as { name?: unknown };
+      newItemEntries.push({
+        id: id.trim(),
+        aliases: typeof definition.name === "string" ? catalogNameAliases(definition.name) : [],
+      });
+    } else if (rec.type === "cyberware.part" && typeof rec.part === "string" && rec.part.trim()) {
+      newItemEntries.push({ id: rec.part.trim(), aliases: [] });
     } else if (rec.type === "world.place" && typeof rec.id === "string" && rec.id.trim()) {
-      newLocationIds.add(rec.id.trim());
+      newLocationEntries.push({
+        id: rec.id.trim(),
+        aliases: typeof rec.name === "string" ? [rec.name] : [],
+      });
     }
   }
 
   const locCatalog = locationCatalog(withSavedPlaces(data, world));
   const locationEntries = [
     ...[...locCatalog.values()].map((loc) => ({ id: loc.id, aliases: [loc.name] })),
-    ...[...newLocationIds].map((id) => ({ id })),
+    ...newLocationEntries,
   ];
 
   const parsedFactions = FactionCatalogSchema.safeParse(data.factions);
@@ -140,17 +170,36 @@ export function buildIdLookup(
     { id: NO_FACTION, aliases: ["无", "无势力"] },
   ];
 
-  const items = itemCatalog(data);
+  const inventory = InventoryStateSchema.parse(world.slices.inventory);
+  const cyber = CyberwareStateSchema.parse(world.slices.cyberware);
+  const items = itemCatalog(withWorldObjects(data, inventory.objects));
   const itemEntries = [
-    ...[...items.values()].map((it) => ({ id: it.id, aliases: [it.name] })),
-    ...[...newItemIds].map((id) => ({ id })),
+    ...[...items.values()].map((it) => ({ id: it.id, aliases: catalogNameAliases(it.name) })),
+    ...newItemEntries,
+    // 实物 ID 与型号属于不同命名空间；留置零件时保留其独立身份。
+    ...Object.keys(cyber.parts).map((id) => ({ id })),
   ];
 
   const chrome = cyberwareCatalog(data);
   const chromeEntries = [...chrome.values()].map((part) => ({
     id: part.id,
-    aliases: [part.name],
+    aliases: catalogNameAliases(part.name),
   }));
+  const clinics = ripperdocList(data, cyber);
+  const shops = shopList(withMerchants(data, inventory.merchants));
+  const keeperNames = (id: string | undefined): readonly string[] => {
+    const npc = knownNpcs.find((npc) => npc.id === id);
+    return npc ? [npc.name, ...(npc.alias ? [npc.alias] : [])] : [];
+  };
+  const clinicEntries = clinics.map((doc) => ({
+    id: doc.id,
+    aliases: [doc.name],
+  }));
+  const shopEntries = shops.map((shop) => ({
+    id: shop.id,
+    aliases: [shop.name],
+  }));
+  const parties = CommerceStateSchema.parse(world.slices.commerce).parties;
 
   return {
     npcs: buildNameIndex(npcEntries),
@@ -158,6 +207,24 @@ export function buildIdLookup(
     factions: buildNameIndex(factionEntries),
     items: buildNameIndex(itemEntries),
     cyberware: buildNameIndex(chromeEntries),
+    clinics: buildNameIndex(
+      clinics.map((doc) => ({
+        id: doc.id,
+        aliases: [doc.name, ...keeperNames(doc.keeperNpc ?? doc.id)],
+      })),
+    ),
+    shops: buildNameIndex(
+      shops.map((shop) => ({
+        id: shop.id,
+        aliases: [shop.name, shop.keeper, ...keeperNames(shop.keeperNpc)],
+      })),
+    ),
+    providers: buildNameIndex([
+      ...npcEntries,
+      ...clinicEntries,
+      ...shopEntries,
+      ...Object.values(parties).map((party) => ({ id: party.id, aliases: [party.name] })),
+    ]),
   };
 }
 
@@ -208,6 +275,18 @@ export function normalizeChangeIds(
     next[field] = mapped;
     notes.push(`已将 ${type}.${field}「${before}」归一为${label} id ${mapped}`);
   };
+  const replaceNestedField = (parent: string, field: string, index: NameIndex, label: string) => {
+    const value = (next ?? src)[parent];
+    if (typeof value !== "object" || value === null || Array.isArray(value)) return;
+    const object = value as Record<string, unknown>;
+    const mapped = resolveUnique(object[field], index);
+    if (!mapped) return;
+    if (!next) next = { ...src };
+    next[parent] = { ...object, [field]: mapped };
+    notes.push(
+      `已将 ${type}.${parent}.${field}「${String(object[field])}」归一为${label} id ${mapped}`,
+    );
+  };
   const replaceNpcRows = (field: string) => {
     const rows = src[field];
     if (!Array.isArray(rows)) return;
@@ -236,7 +315,19 @@ export function normalizeChangeIds(
   }
   replaceField("npc", lookup.npcs, "人物");
   if (type === "jobOffer") replaceField("fixer", lookup.npcs, "人物");
-  if (type === "trade" || type.startsWith("commerce.")) replaceField("seller", lookup.npcs, "人物");
+  if (type === "trade") replaceField("with", lookup.providers, "交易方");
+  if (type === "commerce.offer" || type === "commerce.service") {
+    replaceField("seller", lookup.providers, "交易方");
+  }
+  if (type === "commerce.offer") {
+    if (src.kind === "item" || src.kind === "gunsmith") {
+      replaceField("target", lookup.items, "物品");
+    } else if (src.kind === "cyberware") {
+      replaceField("target", lookup.cyberware, "义体");
+      replaceField("replace", lookup.cyberware, "义体");
+    }
+    replaceNestedField("party", "location", lookup.locations, "地点");
+  }
   if (type.startsWith("phone.")) {
     replaceField("from", lookup.npcs, "人物");
     replaceField("to", lookup.npcs, "人物");
@@ -258,6 +349,44 @@ export function normalizeChangeIds(
   if (type === "npc" || type === "npcUpdate") {
     replaceField("faction", lookup.factions, "势力");
     replaceField("home", lookup.locations, "地点");
+    const body = (next ?? src).body;
+    if (typeof body === "object" && body !== null && !Array.isArray(body)) {
+      const b = body as Record<string, unknown>;
+      let bodyChanged = false;
+      let nextBody: Record<string, unknown> | undefined;
+      if (Array.isArray(b.gear)) {
+        const mappedGear = b.gear.map((g) => {
+          const mapped = resolveUnique(g, lookup.items);
+          if (mapped) {
+            bodyChanged = true;
+            notes.push(`已将 ${type}.body.gear「${String(g)}」归一为物品 id ${mapped}`);
+            return mapped;
+          }
+          return g;
+        });
+        if (bodyChanged) nextBody = { ...b, gear: mappedGear };
+      }
+      if (Array.isArray(b.cyberware)) {
+        let chromeChanged = false;
+        const mappedChrome = b.cyberware.map((c) => {
+          const mapped = resolveUnique(c, lookup.cyberware);
+          if (mapped) {
+            chromeChanged = true;
+            notes.push(`已将 ${type}.body.cyberware「${String(c)}」归一为义体 id ${mapped}`);
+            return mapped;
+          }
+          return c;
+        });
+        if (chromeChanged) {
+          bodyChanged = true;
+          nextBody = { ...(nextBody ?? b), cyberware: mappedChrome };
+        }
+      }
+      if (bodyChanged && nextBody) {
+        if (!next) next = { ...src };
+        next.body = nextBody;
+      }
+    }
   }
   if (type === "world" || type === "meet" || type === "doing" || type === "tension") {
     replaceField("location", lookup.locations, "地点");
@@ -285,8 +414,38 @@ export function normalizeChangeIds(
   if (type === "npcChrome") {
     replaceField("cyberware", lookup.cyberware, "义体");
   }
-  if (type === "cyberware" || type === "cyberware.service") {
+  if (type === "cyberware") {
     replaceField("id", lookup.cyberware, "义体");
+    replaceField("replace", lookup.cyberware, "义体");
+    replaceField("doc", lookup.clinics, "诊所");
+  }
+  if (type === "cyberware.service") {
+    replaceNestedField("request", "id", lookup.cyberware, "义体");
+    replaceNestedField("request", "replace", lookup.cyberware, "义体");
+    replaceNestedField("request", "doc", lookup.clinics, "诊所");
+  }
+  if (type === "cyberware.part") {
+    replaceField("model", lookup.cyberware, "义体");
+    replaceField("location", lookup.locations, "地点");
+    if (src.action === "takeStock") replaceField("from", lookup.clinics, "诊所");
+  }
+  if (type === "cyberware.clinic" || type === "cyberware.supply") {
+    replaceField("doc", lookup.clinics, "诊所");
+  }
+  if (type === "gunsmith") {
+    replaceField("weapon", lookup.items, "物品");
+    replaceField("mod", lookup.items, "物品");
+    replaceField("replace", lookup.items, "物品");
+    replaceField("shop", lookup.shops, "商店");
+  }
+  if (type === "itemPlace") {
+    replaceField("item", lookup.items, "物品");
+  }
+  if (type === "home") {
+    replaceField("location", lookup.locations, "地点");
+  }
+  if (type === "jobOffer") {
+    replaceField("location", lookup.locations, "地点");
   }
 
   return { value: next ?? raw, notes };

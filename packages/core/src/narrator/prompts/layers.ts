@@ -44,8 +44,12 @@ export const BOOKKEEPING_BASE = `你在帮一个《赛博朋克 2077》夜之城
 export const MODULE_NOTE =
   "下面的场景规则随当前状态激活，用以约束对应局面的事实、因果与人物表现；状态记账由后续步骤独立完成。";
 
-/** 规则模块按阶段取一半：判断拿 judge，写正文拿 narrate，显式写空串 "" 时本阶段省略；还没拆的给全文；抽取拿全文和指令说明 */
-export function moduleSection(module: RuleModule, stage: PromptStage): string | undefined {
+/** 规则模块按阶段取一半：判断拿 judge，写正文拿 narrate，显式写空串 "" 时本阶段省略；还没拆的给全文；抽取拿全文和指令说明（可按过滤集排除低频子指令） */
+export function moduleSection(
+  module: RuleModule,
+  stage: PromptStage,
+  excludeCommands?: ReadonlySet<string>,
+): string | undefined {
   const text =
     stage === "judge"
       ? (module.judge ?? module.text)
@@ -55,12 +59,16 @@ export function moduleSection(module: RuleModule, stage: PromptStage): string | 
   if (text.trim() === "") return undefined;
   const commands =
     stage === "extract"
-      ? (module.commands ?? []).map((type) =>
-          commandDoc(
-            type,
-            registry.commandSchema(type) as NonNullable<ReturnType<typeof registry.commandSchema>>,
-          ),
-        )
+      ? (module.commands ?? [])
+          .filter((type) => !excludeCommands?.has(type))
+          .map((type) =>
+            commandDoc(
+              type,
+              registry.commandSchema(type) as NonNullable<
+                ReturnType<typeof registry.commandSchema>
+              >,
+            ),
+          )
       : [];
   return [
     `【规则：${module.title}】`,
@@ -84,9 +92,10 @@ export function systemMessage(
 export function modulesBlock(
   stage: PromptStage,
   modules: readonly RuleModule[] = [],
+  excludeCommands?: ReadonlySet<string>,
 ): string | undefined {
   const rendered = modules
-    .map((m) => moduleSection(m, stage))
+    .map((m) => moduleSection(m, stage, excludeCommands))
     .filter((s): s is string => s !== undefined);
   if (rendered.length === 0) return undefined;
   const note = stage !== "extract" ? [MODULE_NOTE] : [];

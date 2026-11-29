@@ -1,11 +1,13 @@
-/**
- * 仅供模型模拟测试使用：将顶层平铺的 changes / messages 包装成独立内嵌事件，保持原顺序。
- * 涉及共同成败或前置依赖的用例应显式提供 events；坏的顶层输入保持原样。
- */
+import { encodeTurnDeltaFixture } from "./pipeline/compile-delta";
+import { buildTurnDeltaContract } from "./turn-delta";
+
+/** 将离线模拟用的内核指令夹具编码为当前 TurnDelta 协议；生产入口不接受该夹具格式。 */
 export function withIndependentEvents(value: unknown): unknown {
   if (typeof value !== "object" || value === null) return value;
   const shape = value as Record<string, unknown>;
-  if ("events" in shape || !Array.isArray(shape.changes)) return value;
+  const contract = buildTurnDeltaContract();
+  if (Array.isArray(shape.events)) return encodeTurnDeltaFixture(shape, contract);
+  if (!Array.isArray(shape.changes)) return value;
   const { changes, messages, ...rest } = shape;
   const events: { id: string; requires: string[]; changes: unknown[]; messages?: unknown[] }[] = [];
   for (const item of changes) {
@@ -25,5 +27,5 @@ export function withIndependentEvents(value: unknown): unknown {
       });
     }
   }
-  return { ...rest, events };
+  return encodeTurnDeltaFixture({ ...rest, events }, contract);
 }

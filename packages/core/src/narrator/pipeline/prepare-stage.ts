@@ -8,9 +8,8 @@ import { CombatStateSchema } from "../../systems/combat";
 import { sandevistanOf } from "../../systems/cyberware";
 import { memoryRecords } from "../../systems/memory";
 import { NPC_UNDECIDED_PREFIX, NpcStateSchema, onStage } from "../../systems/npc";
-import { registry } from "../../systems/registry";
 import { currentTension } from "../../systems/tension";
-import { type PlannedTrip, planTrip, tripFact, tripText, tripWorldOf } from "../../systems/travel";
+import { type PlannedTrip, tripText } from "../../systems/travel";
 import { locationCatalog, WorldClockStateSchema, withSavedPlaces } from "../../systems/world";
 import { pendingUiActions } from "../../ui-actions";
 import {
@@ -30,16 +29,13 @@ import {
   stepDownHistory,
 } from "../budget";
 import { NarratorStageError, type PreparedCheckpointData } from "../checkpoint";
-import { responseJsonSchema } from "../doc";
 import { lookupLore } from "../lore";
 import { preparePurchases } from "../merchant-settlement";
 import { applyExpandedPreset, presetMessages } from "../preset";
 import {
-  buildJudgePrompt,
   buildNarratorPrompt,
   HISTORY_TURNS,
   hardHackBlockReason,
-  JUDGE_TEMPERATURE,
   type NarratorPlan,
   type PromptExtras,
 } from "../prompts";
@@ -58,7 +54,6 @@ import {
   type CounterHackRuling,
   CounterHackRulingSchema,
   counterHackText,
-  JudgeDocSchema,
   type JudgeRuling,
   JudgeRulingSchema,
   type JudgeShape,
@@ -71,7 +66,9 @@ import {
 import type { ValidationEntry } from "../validation";
 import { applyWorldbookDepth, resolveWorldbooks, worldbookDynamicSection } from "../worldbook";
 import type { TurnBuilder } from "./builder";
-import { addUsage, NarratorAbortedError, type NarratorDeps } from "./types";
+import { runJudgeStage } from "./judge-stage";
+import { preflightTravel } from "./preflight-stage";
+import { NarratorAbortedError, type NarratorDeps } from "./types";
 
 const FOES_CHARS = 160;
 const RULING_CHARS = 200;
@@ -249,28 +246,18 @@ export async function runPrepareStage(ctx: PrepareStageContext): Promise<Prepare
       : [];
 
   if (plan.kind === "action" && !legacyOoc) {
-    deps.onStage?.({
-      stage: "judge",
-      label: "① 意图判断与因果裁决",
-      detail: "调度记忆并核对物理与局势条件",
+    const result = await runJudgeStage({
+      deps,
+      world,
+      records,
+      plan,
+      extras,
+      memories,
+      allowFast: !inFlashback,
+      b,
     });
-    const prompt = buildJudgePrompt(world, records, plan, extras, memories);
-    const reply = await b.call({
-      purpose: "aux",
-      temperature: JUDGE_TEMPERATURE,
-      responseFormat: responseJsonSchema("judge", JudgeDocSchema),
-      messages: prompt.messages,
-      ...(deps.saveId ? { cacheKey: `cp:${deps.saveId}:judge` } : {}),
-    });
-    if ("blocked" in reply) return { kind: "blocked", reason: reply.blocked };
-    b.auxUsage = addUsage(b.auxUsage, reply.usage);
-    judge = await b.readJudge(reply.text);
-    if (b.dropped.some((d) => d.where === "判断"))
-      throw new NarratorStageError(
-        "judge",
-        "① 判断输出格式错误：辅助模型的判断 JSON 不符合输出协议，有限格式修复未解决。尚未推进剧情或修改状态；请检查辅助模型的结构化输出支持与输出上限后手动重试。",
-        true,
-      );
+    if (result.kind === "blocked") return result;
+    judge = result.judge;
   }
 
   const ooc = legacyOoc || (plan.kind === "action" && judge.ooc === true);
@@ -384,6 +371,17 @@ export async function runPrepareStage(ctx: PrepareStageContext): Promise<Prepare
   // ② 核验条件与拼装上下文
   const decided: string[] = [];
   if (ooc) decided.push("场外提问：跳出角色，用一两句话直接回答，不推进剧情");
+  if (
+    plan.kind === "action" &&
+    !ooc &&
+    !inFlashback &&
+    activeBoost === null &&
+    accelerationRequested(plan.input)
+  ) {
+    decided.push(
+      "【加速义体未启动】当前没有已安装且完好的加速义体，不能写成开启了斯安威斯坦或获得加速效果；其余行动仍按正常身体与装备条件判断。",
+    );
+  }
   if (!ooc && !inFlashback) {
     const uiActions = pendingUiActions(records);
     if (uiActions.length > 0) {
@@ -392,29 +390,44 @@ export async function runPrepareStage(ctx: PrepareStageContext): Promise<Prepare
       );
     }
   }
-  if (rulingSpec) decided.push(rulingText(rulingSpec));
   if (counterHackSpec) decided.push(counterHackText(counterHackSpec));
 
   let trip: PlannedTrip | undefined;
+  let quoteWorld = world;
+  let travelFailure: string | undefined;
   if (plan.kind === "action" && plan.input.travel !== undefined && !ooc && !inFlashback) {
-    const planned = planTrip(
-      tripWorldOf(world),
-      withSavedPlaces(deps.data ?? {}, world),
-      plan.input.travel,
-      { rng: deps.rng, factor: deps.encounters ?? 1 },
-    );
+    const planned = preflightTravel(world, deps.data ?? {}, plan.input.travel, {
+      rng: deps.rng,
+      factor: deps.encounters ?? 1,
+    });
     if (planned.ok) {
       trip = planned.trip;
+      quoteWorld = planned.world;
       decided.push(tripText(planned.trip));
-    } else b.notes.push(`出行没成：${planned.reason}`);
+    } else {
+      travelFailure = planned.reason;
+      b.notes.push(`出行没成：${planned.reason}`);
+      decided.push(
+        `【本次出行不能成立】${planned.reason}；尚未抵达，不能写成已到达或按抵达后的条件成交。`,
+      );
+      if (rulingSpec?.kind !== "blocked") {
+        rulingSpec = {
+          ...rulingSpec,
+          kind: "blocked",
+          outcome: [rulingSpec?.outcome, `本次出行不能成立：${planned.reason}`]
+            .filter(Boolean)
+            .join("；")
+            .slice(0, RULING_CHARS),
+          harm: rulingSpec?.harm ?? "none",
+          reason: [rulingSpec?.reason, planned.reason]
+            .filter(Boolean)
+            .join("；")
+            .slice(0, RULING_CHARS),
+        };
+      }
+    }
   }
-  const quoteWorld: WorldState = trip
-    ? registry.applyCommands(world, [{ type: "travel", to: trip.to.id, mode: trip.route.mode }], {
-        rng: { roll: () => 1 },
-        data: withSavedPlaces(deps.data ?? {}, world),
-        facts: { travel: tripFact(trip) },
-      }).world
-    : world;
+  if (rulingSpec) decided.push(rulingText(rulingSpec));
   const buy = judged.get("buy") as TransactionIntent | undefined;
   const prepareStep = b.beginStep(
     "prepare",
@@ -426,7 +439,12 @@ export async function runPrepareStage(ctx: PrepareStageContext): Promise<Prepare
     label: "② 核验条件与拼装上下文",
     detail: buy ? "核对交易报价与库存" : "裁剪记忆、规则与设定资料",
   });
-  const prepared = preparePurchases(quoteWorld, deps.data ?? {}, buy);
+  const prepared = preparePurchases(
+    quoteWorld,
+    deps.data ?? {},
+    buy,
+    travelFailure ? { blockedJourney: travelFailure } : {},
+  );
   const confirmation = prepared.confirmation;
   if (
     confirmation &&
@@ -462,6 +480,21 @@ export async function runPrepareStage(ctx: PrepareStageContext): Promise<Prepare
     decided.push(
       `【人物潜台词便笺（幕后导演参考：自然融入对方神态、停顿、话外音与反应中，切勿直接说破隐藏秘密）】${npcPulse}`,
     );
+  }
+  if (!ooc && !inFlashback) {
+    const beat = judge.beat?.trim().slice(0, 180);
+    if (beat) decided.push(`【本轮回应落点（保留玩家后续决定）】${beat}`);
+    const voiceCues = (judge.voiceCues ?? [])
+      .map((cue) => cue.trim().slice(0, 120))
+      .filter(Boolean)
+      .slice(0, 4);
+    if (voiceCues.length > 0) decided.push(`【本轮人物辨识线索】${voiceCues.join("；")}`);
+    const continuityPins = (judge.continuityPins ?? [])
+      .map((pin) => pin.trim().slice(0, 160))
+      .filter(Boolean)
+      .slice(0, 3);
+    if (continuityPins.length > 0)
+      decided.push(`【本轮连续性核对（只核对已有事实）】${continuityPins.join("；")}`);
   }
   const newNpcLikely = !ooc && !inFlashback && judge.newNpcLikely === true;
   const ruling = rulingSpec

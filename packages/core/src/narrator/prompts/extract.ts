@@ -4,11 +4,20 @@ import type { WorldState } from "../../kernel/world";
 import { memoryRecords } from "../../systems/memory";
 import { registry } from "../../systems/registry";
 import { staticPlacesSection } from "../../systems/world";
-import { ExtractDocSchema } from "../block";
-import { COMMAND_DOC_LEGEND, commandDoc, schemaDoc } from "../doc";
-import { extractCatalogData, extractCatalogDetails, worldObjectsIndexSection } from "./catalogs";
+import { COMMAND_DOC_LEGEND } from "../doc";
 import {
-  ALWAYS_ON_MODULE_IDS,
+  EXTRACT_CORE_MODULE_IDS,
+  NPC_BODY_COMMANDS,
+  routeExtractDomains,
+} from "../pipeline/router";
+import { buildTurnDeltaContract, turnDeltaDoc } from "../turn-delta";
+import {
+  extractCatalogData,
+  extractCatalogDetails,
+  extractCatalogLookup,
+  worldObjectsIndexSection,
+} from "./catalogs";
+import {
   activeOpening,
   CORE_COMMANDS,
   formatInput,
@@ -19,7 +28,6 @@ import {
   situation,
   stageModules,
   staticBaseData,
-  tablesOf,
 } from "./context";
 import { BOOKKEEPING_BASE, modulesBlock, systemMessage, userMessage } from "./layers";
 import { npcEquipmentReference } from "./npc-equipment";
@@ -29,7 +37,8 @@ export const EXTRACT_TEMPERATURE = 0;
 
 /** L1：只说明记账边界与因果原则；结构与枚举规则由 schema 与指令文档一次性声明。 */
 export const EXTRACT_STAGE = `【这一步：抽取】
-读玩家输入和定稿正文，将已经发生的状态变化抽成事件提议，并给出建议选项。正文已经定稿，你不改写，也不补剧情。
+读玩家输入和定稿正文，将已经发生的事实写进 facts，并给出建议选项。正文已经定稿，你不改写，也不补剧情。按本轮 TurnDelta 格式填写语义字段；规则中提到的内部指令由代码编译，不输出 type、事件 id 或 requires。
+若正文有本轮格式尚未开放的领域事实，在 domainRequests 中填写对应规则域及原句 evidence；代码补齐该域后重新抽取，不能把事实塞进不相干的域或从账目中省略。域已齐全时 domainRequests 写 []。
 
 【只抽已经发生的事】
 - 计划、打算、未兑现威胁不算；玩家台词和决定只认玩家输入，正文替玩家补写的不算。（注：中间人或熟人向玩家开口派单属于既成事实，须立刻发 jobOffer 入账为待接委托，等玩家明确答应再发 jobAccept。）
@@ -40,18 +49,20 @@ export const EXTRACT_STAGE = `【这一步：抽取】
 - 照正文写实不夸大：擦碰是 graze，贯通中枪或重击是 heavy；只花钱没拿到货就不写 item gain。
 - 唯有 npc 建卡或用 npcUpdate 首次定型「还没定」旧识时，按身份、势力、财力与现场表现补齐真实 body：gear 含穿着衣物、武器与随身小物；cyberware 按夜之城常态推演（多数市民、商贩、雇员、帮派与佣兵常配 1–3 件贴合身份的常见义体，按人物特点错开部位，仅正文明确无植入、信仰排斥或极端拮据才留空；扫描结果照实保留）。npcUpdate 不覆盖已定型人物的 body，后续变化用 npcChrome / npcGear。
 
-【changes】
+【事实中的状态变化】
 - 每轮须有一条 world：activity 写本轮主要事项；time 按正文经过写本轮结束的绝对时刻（不早于【当前状态】；未交代时按场面估算，台词里的未来约定不算已过时间）；换地点写 location。超梦 progress/scan/stop(finished) 与 commerce.service 已自动计分钟，同事件不再用 phases 重复加时；先看片、暂停聊天、再继续按真实先后分事件各自记分钟。
 - 非战斗受伤写 damage，按最终实际创口定档（护甲/掩体已在前置裁决计入，不再额外降档），标明部位 part 与具体致伤经过 reason；仅当正文写明当场断肢且存在刀刃/霰弹/爆炸/重机械致命重创时写 limb。
-- id 用小写英文和连字符，已有物品/义体/地点/人物复用现有 id；目录外新物件通过 item 的 definition 与 origin 登记一次并保持同一 id。
+- 已有人物、物品、义体、地点复用索引中的 id；也可填写唯一的准确中文名称，由代码解析，不猜英文 id。目录外新物件通过物品记录的 definition 与 origin 登记一次并保持同一身份。
 - weaponHold 只记录本轮已确定发生的持用变化（拔出、换持、首次开火持用、收起/丢失），weapons 写结束时实际持用的完整列表（最多两件，全部收起写 []）；持用未变、仅询问假设或正文擅自替玩家换枪的不发。新获得后立即持用时，先取得再 weaponHold 并声明依赖。
 - 跨地点行动里的 tension 须写 location 指向事发地点；未写时沿用本轮起点。场外提问轮次不会交给你。
 
-【events：按事件分组与因果依赖】
-- 同组条目全成或全撤，只把不可拆分的同一件事放同一组；独立事件拆成不同组（人物出场/定型 meet、npcUpdate、doing 与局势风声 threadTold、传闻/记忆不要硬绑同一组）。
-- 本轮主行动成功才会获得的钱、物品、权限或其他成果必须 requires: ["$action"]，后续依赖成果同时列前序事件 id；尝试失败仍发生的耗时、伤害、费用、报警或独立来款不依赖 "$action"。
-- 事后确认消息放在同一组 messages 或单列一组 requires 对应事件；无关消息单独分组（changes 写 []）。
-- world 纯时间推进可独立成组；location 代表实际抵达，须放在抵达事件中或依赖成功抵达（若取决于主行动成功还须声明 "$action"）。
+【facts：事实与成功前提】
+- 按实际发生顺序列事实，同一事实中的变化同成同撤；独立事实分开。人物出场、关系、记忆与独立来信不要绑在交易或战斗收益里。
+- dependsOnMainAction：只有本轮主行动成功才获得的钱、物品、权限、抵达等成果写 true；失败仍发生的耗时、伤害、费用、报警或独立来款写 false。
+- afterPrevious：本事实必须等前一事实成功才成立时写 true；独立事实写 false。atomicWithPrevious 仅用于与前一事实不可拆分、须共同回滚的同一件事。
+- evidence 摘录这件事实的正文原句；依赖非相邻事实时，causedBy 逐字引用该前序事实的 evidence。没有前序条件写 []。
+- 代码生成事件编号与实体先决条件。不要把已知失败的结果、未来打算或无证据的收益当成既成事实。
+- 事后确认消息归入所确认的事实；无关消息单列事实。world 的纯时间推进可独立记录；location 代表实际抵达，须与抵达事实保持相同成功前提。
 
 【人物出场与场景记忆】
 - 实际现场互动的已有卡人物写 meet，有实质互动或推动剧情的新人物写 npc；仅被提及、远程联系、出现在屏幕照片里不记现场见面，普通背景路人无需建卡。observations 为可选备注，不影响结算。
@@ -68,8 +79,9 @@ let extractStaticModulesText: string | undefined;
 
 function staticExtractModules(): string | undefined {
   if (extractStaticModulesText === undefined) {
-    const fixed = registry.rules.filter((m) => ALWAYS_ON_MODULE_IDS.has(m.id));
-    extractStaticModulesText = modulesBlock("extract", fixed) ?? "";
+    const fixed = registry.rules.filter((m) => EXTRACT_CORE_MODULE_IDS.has(m.id));
+    extractStaticModulesText =
+      modulesBlock("extract", fixed, new Set(registry.commandTypes())) ?? "";
   }
   return extractStaticModulesText === "" ? undefined : extractStaticModulesText;
 }
@@ -83,16 +95,10 @@ export function extractRules(): string {
     ]);
     const missing = registry.commandTypes().filter((t) => !documented.has(t));
     if (missing.length > 0) throw new Error(`这些指令没有写进任何规则模块：${missing.join("、")}`);
-    const commands = CORE_COMMANDS.map((type) => {
-      const schema = registry.commandSchema(type);
-      if (!schema) throw new Error(`常驻核心说明的 ${type} 不是模型可用的指令`);
-      return commandDoc(type, schema);
-    });
     extractCore = [
       BOOKKEEPING_BASE,
       EXTRACT_STAGE,
-      `【输出格式】\n只输出一个 JSON 对象，不要解释，不要代码块。\n${schemaDoc(ExtractDocSchema)}\n${COMMAND_DOC_LEGEND}`,
-      `changes 可用的指令：\n${commands.join("\n")}`,
+      `【输出格式】\n只输出一个符合本轮 TurnDelta 格式的 JSON 对象，不要解释，不要代码块。\n${COMMAND_DOC_LEGEND}`,
     ].join("\n\n");
   }
   return extractCore;
@@ -106,12 +112,44 @@ export function buildExtractPrompt(
   extras: PromptExtras,
   narrative: string,
   tradePlans?: string,
-): NarratorPrompt {
+  routeHints: {
+    readonly newNpcLikely?: boolean;
+    readonly hasTradePlans?: boolean;
+    readonly requestedDomains?: readonly string[];
+  } = {},
+): NarratorPrompt & { readonly contract: ReturnType<typeof buildTurnDeltaContract> } {
   const opening = activeOpening(records, extras.opening);
   records = memoryRecords(world, records);
   const view = projectState(world, records, extras.data);
   const data = extractCatalogData(world, extras.data ?? {});
-  const modules = stageModules(world, plan.input, extras, narrative);
+  const route = routeExtractDomains(
+    world,
+    plan.input,
+    stageModules(world, plan.input, extras, narrative),
+    narrative,
+    { data, ...routeHints },
+  );
+  const modules = route.modules;
+  const commandTypes = new Set<string>([
+    ...CORE_COMMANDS,
+    ...modules.flatMap((module) => module.commands ?? []),
+  ]);
+  if (!route.includeNpcCreate) {
+    commandTypes.delete("npc");
+  }
+  if (!route.includeNpcProfile) commandTypes.delete("npcUpdate");
+  if (!route.includeNpcBody) {
+    for (const type of NPC_BODY_COMMANDS) commandTypes.delete(type);
+  }
+  const contract = buildTurnDeltaContract([...commandTypes]);
+  const lookup = route.includeCatalogLookup
+    ? extractCatalogLookup(
+        world,
+        view,
+        data,
+        `${plan.input.text}\n${narrative}\n${tradePlans ?? ""}`,
+      )
+    : undefined;
   const details =
     extras.includeCatalogDetails === false
       ? undefined
@@ -123,9 +161,13 @@ export function buildExtractPrompt(
           modules.some((m) => m.id === "hacking"),
         );
   // 常驻抽取模块放在可缓存 system 层；只有本轮按状态动态激活的模块才放进 user 层
-  const dynamicModules = modules.filter((m) => !ALWAYS_ON_MODULE_IDS.has(m.id));
+  const dynamicModules = modules.filter((m) => !EXTRACT_CORE_MODULE_IDS.has(m.id));
   const staticModulesText = staticExtractModules();
-  const dynamicModulesText = modulesBlock("extract", dynamicModules);
+  const dynamicModulesText = modulesBlock(
+    "extract",
+    dynamicModules,
+    new Set(registry.commandTypes()),
+  );
   const worldObjectIndex = worldObjectsIndexSection(world);
   const npcEquipment =
     extras.includeNpcEquipment === false
@@ -145,6 +187,8 @@ export function buildExtractPrompt(
     ),
     input: `【玩家输入】\n${formatInput(plan.input)}`,
     after: [
+      `【本轮 TurnDelta 格式】\n${turnDeltaDoc(contract)}`,
+      lookup,
       jobTemplates,
       npcEquipment,
       worldObjectIndex,
@@ -155,8 +199,7 @@ export function buildExtractPrompt(
     ],
     reminder: "（只输出抽取的 JSON 对象。）",
   });
-  // 系统层放纯静态抽取规则 + 纯静态常驻模块 + 纯静态基础目录表（物品/义体/固定地点），
-  // 让抽取系统提示词跨回合稳定命中提示缓存，并把每轮未缓存的用户消息压到最小。
+  // 系统层只保留稳定规则与固定地点；按域协议和相关物件候选放 user，避免静态全目录挤占窗口。
   const staticData = staticBaseData(extras.data);
   const staticPlaces = staticPlacesSection(staticData);
   const staticRules = systemMessage("extract", [
@@ -164,15 +207,12 @@ export function buildExtractPrompt(
     ...(staticModulesText ? [staticModulesText] : []),
   ]);
   return {
+    contract,
     rules: staticRules.length + (dynamicModulesText?.length ?? 0),
     messages: [
       {
         role: "system",
-        content: [
-          staticRules,
-          ...tablesOf(view, { ...extras, data: staticData }),
-          ...(staticPlaces ? [staticPlaces] : []),
-        ].join("\n\n"),
+        content: [staticRules, ...(staticPlaces ? [staticPlaces] : [])].join("\n\n"),
       },
       { role: "user", content },
     ],

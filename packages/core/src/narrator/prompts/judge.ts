@@ -8,7 +8,7 @@ import { registry } from "../../systems/registry";
 import { staticPlacesSection } from "../../systems/world";
 import { historyTurns } from "../budget";
 import { schemaDoc } from "../doc";
-import { JudgeDocSchema, type Memory } from "../stages";
+import { FastJudgeDocSchema, JudgeDocSchema, type Memory } from "../stages";
 import {
   ALWAYS_ON_MODULE_IDS,
   activeOpening,
@@ -60,6 +60,10 @@ export const JUDGE_STAGE = `【这一步：判断】
 const JUDGE_RECALL_CANDIDATES = 24;
 const JUDGE_RECALL_SNIPPET = 28;
 
+const FAST_JUDGE_STAGE = `【这一步：日常交流判断】
+理解玩家实际说出口的内容、动作与念头，调度相关旧记忆，给后续正文保留人物诉求、底线、人情债与潜台词。你不写正文，也不替玩家添加意图。
+本轮已由代码初筛为平常交流；仍须结合当前状态、近期原文与场景记忆核对。只要发现实际行动、交易、人物对抗、物理限制或真实后果需要裁决，就写 needsFullJudge:true，由完整判断处理；不在这里省略或自行作出裁决。`;
+
 function briefRecallLine(m: Memory): string {
   const flat = m.text.replace(/\s+/g, " ").trim();
   const snippet =
@@ -98,14 +102,40 @@ export function buildJudgePrompt(
   extras: PromptExtras,
   memories: readonly Memory[],
 ): NarratorPrompt {
+  return buildJudgmentPrompt(world, records, plan, extras, memories, false);
+}
+
+/** 轻量判断保留同一份人物、场景与原文事实，只撤下本轮无需执行的重型裁决规则与 schema。 */
+export function buildFastJudgePrompt(
+  world: WorldState,
+  records: readonly LogRecord[],
+  plan: NarratorPlan,
+  extras: PromptExtras,
+  memories: readonly Memory[],
+): NarratorPrompt {
+  return buildJudgmentPrompt(world, records, plan, extras, memories, true);
+}
+
+function buildJudgmentPrompt(
+  world: WorldState,
+  records: readonly LogRecord[],
+  plan: NarratorPlan,
+  extras: PromptExtras,
+  memories: readonly Memory[],
+  fast: boolean,
+): NarratorPrompt {
   const opening = activeOpening(records, extras.opening);
   records = memoryRecords(world, records);
   const view = projectState(world, records, extras.data);
   const modules = stageModules(world, plan.input, extras);
   const isOoc = plan.input.mode === "ooc";
-  const staticModules = isOoc ? undefined : staticJudgeModules();
-  const staticPlaces = isOoc ? undefined : staticPlacesSection(staticBaseData(extras.data));
-  const dynamicModules = isOoc ? modules : modules.filter((m) => !ALWAYS_ON_MODULE_IDS.has(m.id));
+  const staticModules = isOoc || fast ? undefined : staticJudgeModules();
+  const staticPlaces = isOoc || fast ? undefined : staticPlacesSection(staticBaseData(extras.data));
+  const dynamicModules = fast
+    ? []
+    : isOoc
+      ? modules
+      : modules.filter((m) => !ALWAYS_ON_MODULE_IDS.has(m.id));
   const judgeHot = historyTurns(records, JUDGE_HISTORY_TOKENS, JUDGE_HISTORY_MAX);
   const recentTurns = judgeHot > 0 ? view.turns.slice(-judgeHot) : [];
   const recap = recapFor(world, records, judgeHot);
@@ -126,13 +156,22 @@ export function buildJudgePrompt(
   // 系统层保持 100% 静态可缓存前缀（核心守则 + 常驻模块 + 固定地点表）；
   // 【前情】与步长对齐的【最近几轮】各自拆作独立 system 前缀块（不污染 assistant 角色，避免弱模型放弃 JSON 输出），
   // 让 OpenAI / Gemini / Anthropic 都能跨多轮命中静态规则、前情与近期原文前缀缓存。
-  const staticRules = systemMessage("judge", [
-    BASE_RULES,
-    JUDGE_STAGE,
-    CARRY_AND_WEAPON_RULES,
-    judgeOutput(),
-    ...(staticModules ? [staticModules] : []),
-  ]);
+  const staticRules = systemMessage(
+    "judge",
+    fast
+      ? [
+          BASE_RULES,
+          FAST_JUDGE_STAGE,
+          `【输出格式】\n只输出一个 JSON 对象，不要解释，不要 markdown 代码块。\n${schemaDoc(FastJudgeDocSchema)}`,
+        ]
+      : [
+          BASE_RULES,
+          JUDGE_STAGE,
+          CARRY_AND_WEAPON_RULES,
+          judgeOutput(),
+          ...(staticModules ? [staticModules] : []),
+        ],
+  );
   const system = staticPlaces ? `${staticRules}\n\n${staticPlaces}` : staticRules;
   const messages: LlmMessage[] = [{ role: "system", content: system }];
   if (recap) messages.push({ role: "system", content: recap });
@@ -147,6 +186,6 @@ export function buildJudgePrompt(
   return {
     rules: staticRules.length + (activeModulesText?.length ?? 0),
     messages,
-    modules: modules.map((m) => m.id),
+    modules: fast ? [] : modules.map((m) => m.id),
   };
 }

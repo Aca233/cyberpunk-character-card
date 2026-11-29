@@ -6,6 +6,7 @@ import { autoMove, tripFact, tripWorldOf } from "../systems/travel";
 import {
   formatDuration,
   formatGameTime,
+  locationForTravel,
   WorldClockStateSchema,
   withSavedPlaces,
 } from "../systems/world";
@@ -99,7 +100,7 @@ function atDestination(
   world: WorldState,
   data: Readonly<Record<string, unknown>>,
   raw: string,
-): WorldState {
+): ApplyBatchResult {
   return applyMovement(
     world,
     { type: "world", location: raw, activity: "travel" },
@@ -107,7 +108,7 @@ function atDestination(
       rng: { roll: () => 1 },
       data,
     },
-  ).world;
+  );
 }
 
 /** 按指令原有先后移动，不能把第二家店的出行挪到第一笔交易之前。 */
@@ -125,8 +126,25 @@ function applyMovement(world: WorldState, command: Command, ctx: ApplyContext): 
   if (!target) return registry.applyCommands(world, [command], ctx);
   const newlySaved = locatedClock.places.find((p) => p.id === target && !beforePlaces.has(p.id));
   const data = withSavedPlaces(ctx.data ?? {}, located.world);
-  const move = autoMove(tripWorldOf(world), data, target);
-  if (move.kind === "none") return registry.applyCommands(world, [command], ctx);
+  const tripWorld = tripWorldOf(world);
+  const move = autoMove(tripWorld, data, target);
+  if (move.kind === "none") {
+    const knownData = withSavedPlaces(ctx.data ?? {}, world);
+    if (
+      tripWorld.inCombat &&
+      tripWorld.location !== null &&
+      target !== tripWorld.location &&
+      locationForTravel(knownData, tripWorld.location) !== undefined &&
+      locationForTravel(knownData, target) !== undefined
+    ) {
+      return {
+        world,
+        patches: [],
+        results: [{ command, result: { ok: false, reason: "战斗中走不开，不能先抵达异地成交" } }],
+      };
+    }
+    return registry.applyCommands(world, [command], ctx);
+  }
   const statedAt = typeof command.time === "number" ? command.time : world.time;
   if (move.kind === "near")
     return registry.applyCommands(
@@ -181,6 +199,7 @@ export function preparePurchases(
   world: WorldState,
   data: Readonly<Record<string, unknown>>,
   intent: TransactionIntent | undefined,
+  options: { readonly blockedJourney?: string } = {},
 ): {
   purchases: PreparedPurchase[];
   spend: BigSpend | undefined;
@@ -193,7 +212,27 @@ export function preparePurchases(
     let journey: string | undefined;
     if (proposal.destination) {
       const before = preview;
-      preview = atDestination(preview, data, proposal.destination);
+      const arrival = atDestination(preview, data, proposal.destination);
+      const failed = arrival.results.find((result) => !result.result.ok)?.result;
+      if (failed && !failed.ok) {
+        purchases.push({
+          proposal,
+          quote: { ok: false, reason: `成交前出行不能成立：${failed.reason}` },
+        });
+        continue;
+      }
+      if (
+        options.blockedJourney &&
+        WorldClockStateSchema.parse(before.slices.world).location !==
+          WorldClockStateSchema.parse(arrival.world.slices.world).location
+      ) {
+        purchases.push({
+          proposal,
+          quote: { ok: false, reason: `成交前出行不能成立：${options.blockedJourney}` },
+        });
+        continue;
+      }
+      preview = arrival.world;
       if (
         WorldClockStateSchema.parse(before.slices.world).location !==
         WorldClockStateSchema.parse(preview.slices.world).location

@@ -2,13 +2,7 @@ import type { z } from "zod";
 import type { LlmRequest, LlmUsage } from "../../kernel/ports";
 import type { GenerationStep, GenerationStepDelta } from "../../schemas/generation";
 import type { TurnStage } from "../../schemas/turn";
-import {
-  ExtractDocSchema,
-  type ExtractShape,
-  issueText,
-  parseModelJson,
-  readExtractShape,
-} from "../block";
+import { type ExtractShape, issueText, parseModelJson, type ShapeResult } from "../block";
 import { assertRequestBudget, DEFAULT_WINDOW, NarratorContextError } from "../budget";
 import { NarratorStageError } from "../checkpoint";
 import { completeFinish, isLengthFinish } from "../completion";
@@ -158,7 +152,13 @@ export class TurnBuilder {
 
   failStep(id: string, error: unknown): void {
     const stopped = this.deps.signal?.aborted || error instanceof NarratorAbortedError;
-    this.finishStep(id, stopped ? "stopped" : "error", { error: generationError(error) });
+    this.finishStep(
+      id,
+      stopped ? "stopped" : error instanceof NarratorBlockedError ? "blocked" : "error",
+      {
+        error: generationError(error),
+      },
+    );
   }
 
   failActiveSteps(error: unknown): void {
@@ -279,7 +279,8 @@ export class TurnBuilder {
       return await this.call(request, trace);
     } catch (error) {
       this.checkAborted();
-      if (error instanceof NarratorAbortedError) throw error;
+      if (error instanceof NarratorAbortedError || error instanceof NarratorBlockedError)
+        throw error;
       if (error instanceof NarratorContextError) noteOnce(this.notes, error.message);
       return { failed: true };
     }
@@ -417,9 +418,12 @@ export class TurnBuilder {
   }
 
   /** ④ 抽取的顶层结构；有限修复仍失败则不接收模型账目，正文标为未定稿。 */
-  async readExtract(text: string): Promise<ExtractShape> {
+  async readExtract(
+    text: string,
+    contract: { readonly doc: string; readonly decode: (value: unknown) => ShapeResult },
+  ): Promise<ExtractShape> {
     const json = parseModelJson(text);
-    const shape = json.ok ? readExtractShape(json.value) : undefined;
+    const shape = json.ok ? contract.decode(json.value) : undefined;
     if (shape?.ok) {
       this.stageResult("extract", "抽取顶层结构可解析，正在校验事件与指令");
       return shape.extract;
@@ -428,10 +432,10 @@ export class TurnBuilder {
     this.stageResult("extract", `原始抽取格式不合格：${reason}`, false);
     const fixed = await this.repair(
       "extract",
-      `下面的抽取结果解析不了（${reason}）。修成一个 JSON 对象，格式：${schemaDoc(ExtractDocSchema)}`,
+      `下面的抽取结果解析不了（${reason}）。只按本轮 TurnDelta 格式修正事实，不改写为内核事件或指令，不删事实：${contract.doc}`,
       text,
     );
-    const second = fixed === undefined ? undefined : readExtractShape(fixed);
+    const second = fixed === undefined ? undefined : contract.decode(fixed);
     this.repairResult(
       "extract",
       second?.ok ? "修复后的抽取通过顶层结构校验，已采用" : "修复后的抽取仍不符合结构，未采用",
