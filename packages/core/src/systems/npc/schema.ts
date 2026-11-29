@@ -121,7 +121,7 @@ const NpcIdSchema = z
 const ExistingNpcIdSchema = z
   .string()
   .regex(/^[a-z0-9][a-z0-9-]*$/, "人物 id 用小写英文、数字和连字符，例如 judy")
-  .describe("已有的人物卡 id（如 royce，勿填事件 slug）");
+  .describe("已有卡人物 id");
 
 /** 装备与植入物记录上限。 */
 export const NPC_GEAR_MAX = 12;
@@ -148,9 +148,13 @@ export const NpcBodyCardSchema = z
      * gear 里指向的自建武器/物品定义快照：改写过装备的人物卡自包含，
      * 脱离本地缓存与官方目录也能进新档、重放与分享；只放 gear 实际引用的定义
      */
-    itemDefs: z.array(ItemDefSchema).max(NPC_GEAR_MAX).optional(),
+    itemDefs: z.array(ItemDefSchema).max(NPC_GEAR_MAX).optional().meta({ hideFromModelDoc: true }),
     /** cyberware 里指向的自建义体定义快照：同上，只放 cyberware 实际引用的定义 */
-    cyberwareDefs: z.array(CyberwareDefSchema).max(NPC_CHROME_MAX).optional(),
+    cyberwareDefs: z
+      .array(CyberwareDefSchema)
+      .max(NPC_CHROME_MAX)
+      .optional()
+      .meta({ hideFromModelDoc: true }),
   })
   .superRefine((b, ctx) => {
     if (new Set(b.gear).size !== b.gear.length)

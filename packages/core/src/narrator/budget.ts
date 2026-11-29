@@ -6,7 +6,8 @@ import type { Memory } from "./stages";
 
 /**
  * 上下文预算（规格“记忆与上下文”）：按叙事模型方案的 contextWindow 给写正文那一步的各部分分额度，
- * 32K 和 128K 两档之间按窗口线性插值，32K 以下按比例缩，128K 以上按 128K 那档。
+ * 32K → 128K → 512K 分段线性插值（大上下文窗口延迟历史压缩与摘要裁剪，保护缓存与细节），
+ * 32K 以下按比例缩，512K 以上按 512K 档。
  * 含写作预设的最终请求超出时，从低优先级裁起：扩展层 → 【前情】 → 设定资料 → 原文（最少留 MIN_HISTORY 轮）。
  * 必需内容不截断；仍超出时在正文生成前停止本轮，避免发送已知超预算的请求。
  */
@@ -53,8 +54,20 @@ const LARGE: Readonly<Record<BudgetPart, number>> = {
   history: 40000,
   reply: 16000,
 };
+/** 512K–1M 超大窗口档：充分保留近期原文、前情与召回记忆，推迟摘要压缩与前缀滑窗重置 */
+const XLARGE: Readonly<Record<BudgetPart, number>> = {
+  rules: 16000,
+  world: 10000,
+  character: 4000,
+  hot: 20000,
+  expanded: 24000,
+  recap: 20000,
+  history: 160000,
+  reply: 32000,
+};
 const SMALL_WINDOW = 32_000;
 const LARGE_WINDOW = 128_000;
+const XLARGE_WINDOW = 512_000;
 /** 没拿到方案时按 32K 算 */
 export const DEFAULT_WINDOW = SMALL_WINDOW;
 
@@ -101,10 +114,14 @@ export function contextBudget(window: number = DEFAULT_WINDOW): ContextBudget {
   for (const key of Object.keys(SMALL) as BudgetPart[]) {
     const small = SMALL[key];
     const large = LARGE[key];
+    const xlarge = XLARGE[key];
     const value =
       w <= SMALL_WINDOW
         ? (small * w) / SMALL_WINDOW
-        : small + (large - small) * Math.min(1, (w - SMALL_WINDOW) / (LARGE_WINDOW - SMALL_WINDOW));
+        : w <= LARGE_WINDOW
+          ? small + (large - small) * ((w - SMALL_WINDOW) / (LARGE_WINDOW - SMALL_WINDOW))
+          : large +
+            (xlarge - large) * Math.min(1, (w - LARGE_WINDOW) / (XLARGE_WINDOW - LARGE_WINDOW));
     parts[key] = Math.round(value);
   }
   return { window: w, parts };
@@ -128,12 +145,16 @@ export function turnTokens(input: unknown, text: string): number {
 /** 对话历史分块滑窗默认步长：超过上限后按块推进起始轮次，让连续多轮共享完全一致的历史前缀以命中 KV 缓存 */
 export const HISTORY_STRIDE = 4;
 
-/** 大窗口（≥128K）采用更宽的滑窗步长与上限，拉高历史前缀缓存命中周期（75% → 83.3%）并保留更长原文记忆 */
+/** 按窗口档位拉宽滑窗步长与上限：128K 步长 6/上限 16，256K 步长 8/上限 24，512K+ 步长 12/上限 36，延迟前缀重置并保留更长原文 */
 export function historyStrideFor(window: number = DEFAULT_WINDOW): number {
+  if (window >= XLARGE_WINDOW) return 12;
+  if (window >= 256_000) return 8;
   return window >= LARGE_WINDOW ? 6 : HISTORY_STRIDE;
 }
 
 export function historyMaxFor(window: number = DEFAULT_WINDOW, baseMax = 12): number {
+  if (window >= XLARGE_WINDOW) return Math.max(baseMax, 36);
+  if (window >= 256_000) return Math.max(baseMax, 24);
   return window >= LARGE_WINDOW ? Math.max(baseMax, 16) : baseMax;
 }
 

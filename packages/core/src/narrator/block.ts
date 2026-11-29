@@ -1,5 +1,6 @@
 import { z } from "zod";
 import { SceneMemoryUpdateSchema, SceneSummaryProposalSchema } from "../systems/memory/schema";
+import { CashSettlementSchema } from "./cash-settlement";
 import { EventPlanSchema } from "./event-plan";
 import { ObservationSchema } from "./observations";
 
@@ -62,6 +63,7 @@ export const ExtractDocSchema = z.object({
     .describe(
       "必填事件清单，按发生顺序；每组直接内嵌同成同撤的 changes（以及可选 messages），依赖事件排在前面。普通现实回合必须至少包含一条会成功结算的 world 事件；只有不结算当前现实且无其他待记事项的闪回才可写 []",
     ),
+  cashSettlement: CashSettlementSchema,
   observations: z
     .array(ObservationSchema)
     .optional()
@@ -92,10 +94,24 @@ export const ExtractDocSchema = z.object({
     .describe("考虑过但没抽的，每条写上原因，例如“只是打算，没发生”；没有写 []"),
 });
 
+/**
+ * 给 OpenAI 兼容端点发送原生 `json_schema` 时的安全结构：
+ * 顶层所有固定字段都受严格 schema 约束，事件内的 `changes` 允许任意带 `type` 字段的指令对象（`additionalProperties: true`）。
+ * 注：Gemini 的 `responseSchema` 会把只声明 `{ type }` 的 OBJECT 裁成仅允许 `type` 键，因此 Gemini 对带开放 `additionalProperties` 的 schema 会跳过 `responseSchema` 仅保留 `responseMimeType: "application/json"`。
+ */
+export const ExtractWireSchema = ExtractDocSchema.extend({
+  events: z.array(
+    EventPlanSchema.extend({
+      changes: z.array(z.looseObject({ type: z.string() })),
+    }),
+  ),
+});
+
 /** 顶层字段只看类型；choices 与 events 内的每条指令再单独校验 */
 const ExtractShapeSchema = z.object({
   choices: z.array(z.unknown()).optional().catch(undefined),
   events: z.unknown().optional(),
+  cashSettlement: z.unknown().optional(),
   observations: z.unknown().optional(),
   clutch: z.boolean().optional().catch(undefined),
   sceneEnd: z.boolean().optional().catch(undefined),
@@ -164,17 +180,166 @@ export type JsonResult =
   | { readonly ok: true; readonly value: unknown }
   | { readonly ok: false; readonly error: string };
 
-/** 解析模型写的 JSON：去掉代码块围栏，取第一个 { 或 [ 到最后一个 } 或 ] */
-export function parseModelJson(raw: string): JsonResult {
-  const text = raw.replace(/```(?:json)?/gi, "").trim();
-  const start = text.search(/[{[]/);
-  const end = Math.max(text.lastIndexOf("}"), text.lastIndexOf("]"));
-  if (start < 0 || end < start) return { ok: false, error: "找不到 JSON" };
-  try {
-    return { ok: true, value: JSON.parse(text.slice(start, end + 1)) };
-  } catch (error) {
-    return { ok: false, error: error instanceof Error ? error.message : String(error) };
+/**
+ * 去掉 JSON 文本里的纯语法瑕疵（不影响字段值语义）：
+ * - 转义字符串字面量内的裸换行/回车（弱模型常在长字符串里直接回车）
+ * - 去掉 `}` / `]` 之前的尾随逗号
+ */
+function sanitizeJsonSyntax(raw: string): string {
+  let out = "";
+  let inString = false;
+  let escaped = false;
+  for (let i = 0; i < raw.length; i += 1) {
+    const ch = raw.charAt(i);
+    if (inString) {
+      if (escaped) {
+        out += ch;
+        escaped = false;
+      } else if (ch === "\\") {
+        out += ch;
+        escaped = true;
+      } else if (ch === '"') {
+        out += ch;
+        inString = false;
+      } else if (ch === "\n") {
+        out += "\\n";
+      } else if (ch === "\r") {
+        out += "\\r";
+      } else {
+        out += ch;
+      }
+      continue;
+    }
+    if (ch === '"') {
+      inString = true;
+      out += ch;
+      continue;
+    }
+    if (ch === ",") {
+      let j = i + 1;
+      while (j < raw.length && /\s/.test(raw.charAt(j))) j += 1;
+      if (raw[j] === "}" || raw[j] === "]") continue;
+    }
+    out += ch;
   }
+  return out;
+}
+
+/** 扫描文本中所有顶层括号配对的 `{...}` / `[...]` 候选切片（跳过字符串字面量内部符号）。 */
+function balancedJsonCandidates(text: string): string[] {
+  const candidates: string[] = [];
+  for (let i = 0; i < text.length; i += 1) {
+    const open = text[i];
+    if (open !== "{" && open !== "[") continue;
+    const stack: string[] = [open === "{" ? "}" : "]"];
+    let inString = false;
+    let escaped = false;
+    for (let j = i + 1; j < text.length; j += 1) {
+      const ch = text.charAt(j);
+      if (inString) {
+        if (escaped) escaped = false;
+        else if (ch === "\\") escaped = true;
+        else if (ch === '"') inString = false;
+        continue;
+      }
+      if (ch === '"') {
+        inString = true;
+      } else if (ch === "{") {
+        stack.push("}");
+      } else if (ch === "[") {
+        stack.push("]");
+      } else if (ch === "}" || ch === "]") {
+        if (stack[stack.length - 1] !== ch) break;
+        stack.pop();
+        if (stack.length === 0) {
+          candidates.push(text.slice(i, j + 1));
+          i = j;
+          break;
+        }
+      }
+    }
+  }
+  return candidates;
+}
+
+function tryParseJson(candidate: string): JsonResult {
+  const trimmed = candidate.trim();
+  try {
+    return { ok: true, value: JSON.parse(trimmed) };
+  } catch (firstError) {
+    const cleaned = sanitizeJsonSyntax(trimmed);
+    if (cleaned !== trimmed) {
+      try {
+        return { ok: true, value: JSON.parse(cleaned) };
+      } catch {
+        // 仍不合法，沿用原始解析错误提示
+      }
+    }
+    return {
+      ok: false,
+      error: firstError instanceof Error ? firstError.message : String(firstError),
+    };
+  }
+}
+
+/**
+ * 解析模型写的 JSON（兼容强/弱模型常见包裹方式）：
+ * 1. 先直解析整段文本或明确的代码块（优先带 ```json 的块）；
+ * 2. 若前后夹杂解释文字、思考标签或多个花括号片段，按括号配对扫描顶层候选，
+ *    优先取唯一合法 JSON 对象（或最后一个合法对象，避免把解释里提到的 `{ooc}` 当正文）；
+ * 3. 兼容字符串内裸换行与尾随逗号等纯语法瑕疵，绝不臆造字段内容。
+ */
+export function parseModelJson(raw: string): JsonResult {
+  const trimmed = raw.trim();
+  if (trimmed === "") return { ok: false, error: "找不到 JSON" };
+
+  // 1. 直接就是合法 JSON（强模型零额外开销路径）
+  if (trimmed.startsWith("{") || trimmed.startsWith("[")) {
+    const direct = tryParseJson(trimmed);
+    if (direct.ok) return direct;
+  }
+
+  // 2. 优先解析 markdown 代码块内的内容（若存在多个，倒序取最后一个合法块）
+  const fenced: string[] = [];
+  for (const match of raw.matchAll(/```(?:json)?\s*\n?([\s\S]*?)```/gi)) {
+    if (match[1]?.trim()) fenced.push(match[1].trim());
+  }
+  for (let i = fenced.length - 1; i >= 0; i -= 1) {
+    const block = fenced[i];
+    if (!block) continue;
+    const parsed = tryParseJson(block);
+    if (parsed.ok) return parsed;
+  }
+
+  // 3. 去掉残留围栏标记与前缀思考标签，做括号配对扫描
+  const stripped = raw
+    .replace(/<think>[\s\S]*?<\/think>/gi, "")
+    .replace(/```(?:json)?/gi, "")
+    .trim();
+  const candidates = balancedJsonCandidates(stripped);
+  let lastError = "找不到 JSON";
+  const valid: unknown[] = [];
+  for (const candidate of candidates) {
+    const parsed = tryParseJson(candidate);
+    if (parsed.ok) valid.push(parsed.value);
+    else lastError = parsed.error;
+  }
+  if (valid.length > 0) {
+    // 优先取最后一个对象（弱模型常先在解释里举例再给最终 JSON）
+    for (let i = valid.length - 1; i >= 0; i -= 1) {
+      const item = valid[i];
+      if (typeof item === "object" && item !== null && !Array.isArray(item)) {
+        return { ok: true, value: item };
+      }
+    }
+    return { ok: true, value: valid[valid.length - 1] };
+  }
+
+  // 4. 最后回退到首个 {/[ 到末尾 }/] 的宽切片，保留真实语法报错给定向修复用
+  const start = stripped.search(/[{[]/);
+  const end = Math.max(stripped.lastIndexOf("}"), stripped.lastIndexOf("]"));
+  if (start < 0 || end < start) return { ok: false, error: lastError };
+  return tryParseJson(stripped.slice(start, end + 1));
 }
 
 export type ShapeResult =
@@ -185,13 +350,40 @@ export function readExtractShape(value: unknown): ShapeResult {
   if (typeof value !== "object" || value === null || Array.isArray(value)) {
     return { ok: false, error: "抽取结果要是一个 JSON 对象" };
   }
-  if (!("events" in value) || !Array.isArray(value.events)) {
+  // 弱模型偶尔把事件直接写在顶层 changes 数组中，确定性包成单事件外壳（不改任何字段语义）
+  const record = value as Record<string, unknown>;
+  const normalizedValue =
+    !("events" in record) && Array.isArray(record.changes)
+      ? {
+          ...record,
+          events:
+            record.changes.length > 0 ||
+            (Array.isArray(record.messages) && record.messages.length > 0)
+              ? [
+                  {
+                    id: "turn",
+                    requires: [],
+                    changes: record.changes,
+                    ...(Array.isArray(record.messages) && record.messages.length > 0
+                      ? { messages: record.messages }
+                      : {}),
+                  },
+                ]
+              : [],
+        }
+      : value;
+  if (
+    typeof normalizedValue !== "object" ||
+    normalizedValue === null ||
+    !("events" in normalizedValue) ||
+    !Array.isArray((normalizedValue as { events?: unknown }).events)
+  ) {
     return {
       ok: false,
       error: "抽取必须明确给出 events 事件数组；普通现实回合至少记一条 world，闪回才可为空",
     };
   }
-  const parsed = ExtractShapeSchema.safeParse(value);
+  const parsed = ExtractShapeSchema.safeParse(normalizedValue);
   return parsed.success
     ? { ok: true, extract: parsed.data }
     : { ok: false, error: `抽取字段格式不正确：${issueText(parsed.error)}` };

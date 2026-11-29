@@ -123,6 +123,17 @@ export function geminiStreamUrl(profile: Profile): string {
   return base.toString();
 }
 
+/** 检查 schema 内部是否包含需要保留开放扩展字段的对象（如抽取指令 `changes[]`），Gemini 的 responseSchema 不支持 additionalProperties: true。 */
+function hasOpenObject(raw: unknown, depth = 0): boolean {
+  if (!raw || typeof raw !== "object" || depth > 12) return false;
+  if (Array.isArray(raw)) return raw.some((v) => hasOpenObject(v, depth + 1));
+  const obj = raw as Record<string, unknown>;
+  if (obj.additionalProperties === true || typeof obj.additionalProperties === "object") {
+    return true;
+  }
+  return Object.values(obj).some((v) => hasOpenObject(v, depth + 1));
+}
+
 const GEMINI_TYPES: Readonly<Record<string, string>> = {
   object: "OBJECT",
   array: "ARRAY",
@@ -214,6 +225,7 @@ function sanitizeGeminiSchema(
     }
     if (Object.keys(cleanProps).length === 0) return undefined;
     out.properties = cleanProps;
+    out.propertyOrdering = Object.keys(cleanProps);
     if (Array.isArray(src.required)) {
       const req = src.required.filter(
         (k): k is string => typeof k === "string" && !dropped.has(k) && k in cleanProps,
@@ -304,12 +316,13 @@ export function geminiBody(profile: Profile, request: LlmRequest, cachedContent?
   const temperature = request.temperature ?? profile.temperature;
   const topP = request.topP ?? profile.topP;
   const responseSchema =
-    request.responseFormat?.type === "json" && request.responseFormat.schema
+    request.responseFormat?.type === "json" &&
+    request.responseFormat.schema &&
+    !hasOpenObject(request.responseFormat.schema)
       ? sanitizeGeminiSchema(request.responseFormat.schema)
       : undefined;
-  // 保留 Gemini 的内部思考，但不把原生摘要混进预设输出的思考标签。
-  // 模型按预设输出的 <think> 等标签仍由 narrator 的 ThoughtStreamSplitter 单独提取。
-  const isNarration = request.purpose === "narrator" && request.responseFormat === undefined;
+  // 仅当用户显式设置 thinkingLevel 时发送 thinkingConfig（includeThoughts 默认即 false），
+  // 避免向不支持 thinkingConfig 的旧 Gemini 型号强行发送该字段导致 400。
   return {
     contents,
     ...(effectiveCachedContent
@@ -332,12 +345,10 @@ export function geminiBody(profile: Profile, request: LlmRequest, cachedContent?
       ...(profile.seed !== undefined ? { seed: profile.seed } : {}),
       ...(request.responseFormat?.type === "json" ? { responseMimeType: "application/json" } : {}),
       ...(responseSchema ? { responseSchema } : {}),
-      ...(profile.thinkingLevel !== undefined || isNarration
+      ...(profile.thinkingLevel !== undefined
         ? {
             thinkingConfig: {
-              ...(profile.thinkingLevel !== undefined
-                ? { thinkingLevel: profile.thinkingLevel }
-                : {}),
+              thinkingLevel: profile.thinkingLevel,
               includeThoughts: false,
             },
           }

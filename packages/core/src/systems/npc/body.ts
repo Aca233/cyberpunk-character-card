@@ -638,8 +638,8 @@ function chromeText(
   if (stage === "judge") {
     return list
       .map((c) => {
-        const summary = summarizeAbility(c.ability, 36);
-        return summary ? `${c.name}（${c.slot}：${summary}）` : c.name;
+        const summary = summarizeAbility(c.ability, 18);
+        return summary ? `${c.name}（${summary}）` : c.name;
       })
       .join("、");
   }

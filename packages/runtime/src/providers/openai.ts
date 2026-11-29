@@ -150,6 +150,47 @@ function textAsError(provider: string, text: string): UpstreamError {
   );
 }
 
+/** 记住当前会话里明确不支持 json_schema 或 json_object 的端点+模型，避免后续请求反复先 400 再降级。 */
+type OpenAiJsonMode = "json_schema" | "json_object" | "none";
+const jsonModeFallback = new Map<string, OpenAiJsonMode>();
+
+function jsonModeKey(profile: Profile): string {
+  return `${chatCompletionsUrl(profile)}::${profile.model}`;
+}
+
+function isResponseFormatRejected(status: number, message: string): boolean {
+  if (status !== 400 && status !== 422) return false;
+  return /response_format|json_schema|json_object|structured\s+output|grammar|unsupported.*format/i.test(
+    message,
+  );
+}
+
+/** 清理 JSON Schema 中部分 OpenAI 兼容服务端不认的元字段（$schema 等），保留全部结构定义 */
+function cleanOpenAiJsonSchema(schema: Record<string, unknown>): Record<string, unknown> {
+  const { $schema: _s, ...rest } = schema;
+  return rest;
+}
+
+function buildOpenAiResponseFormat(
+  request: LlmRequest,
+  mode: OpenAiJsonMode,
+): Record<string, unknown> | undefined {
+  if (request.responseFormat?.type !== "json" || mode === "none") return undefined;
+  if (mode === "json_schema" && request.responseFormat.schema) {
+    return {
+      type: "json_schema",
+      json_schema: {
+        name:
+          (request.responseFormat.name ?? "output").replace(/[^a-zA-Z0-9_-]/g, "_").slice(0, 64) ||
+          "output",
+        strict: false,
+        schema: cleanOpenAiJsonSchema(request.responseFormat.schema),
+      },
+    };
+  }
+  return { type: "json_object" };
+}
+
 export function openAiClient(profile: Profile, apiKey: string | undefined): LlmClient {
   const provider = `方案「${profile.name}」`;
   return {
@@ -180,39 +221,40 @@ export function openAiClient(profile: Profile, apiKey: string | undefined): LlmC
       }
       const nonSystemCount = request.messages.filter((m) => m.role !== "system").length;
       const historyTailIdx = relayCache && nonSystemCount >= 3 ? request.messages.length - 2 : -1;
-      const body = {
+      const formattedMessages = request.messages.map((m: LlmMessage, idx: number) => {
+        const markCache =
+          relayCache !== undefined &&
+          (idx === lastStaticSystemIdx ||
+            idx === recapSystemIdx ||
+            (historyTailIdx < 0 && idx === lastRecentSystemIdx) ||
+            idx === historyTailIdx);
+        if (m.role === "user" && m.images?.length) {
+          return {
+            role: m.role,
+            content: [
+              ...m.images.map((img) => ({
+                type: "image_url" as const,
+                image_url: { url: `data:${img.mimeType};base64,${img.data}` },
+              })),
+              {
+                type: "text" as const,
+                text: m.content,
+                ...(markCache ? { cache_control: relayCache } : {}),
+              },
+            ],
+          };
+        }
+        if (markCache) {
+          return {
+            role: m.role,
+            content: [{ type: "text" as const, text: m.content, cache_control: relayCache }],
+          };
+        }
+        return { role: m.role, content: m.content };
+      });
+      const baseBody = {
         model: profile.model,
-        messages: request.messages.map((m: LlmMessage, idx: number) => {
-          const markCache =
-            relayCache !== undefined &&
-            (idx === lastStaticSystemIdx ||
-              idx === recapSystemIdx ||
-              (historyTailIdx < 0 && idx === lastRecentSystemIdx) ||
-              idx === historyTailIdx);
-          if (m.role === "user" && m.images?.length) {
-            return {
-              role: m.role,
-              content: [
-                ...m.images.map((img) => ({
-                  type: "image_url" as const,
-                  image_url: { url: `data:${img.mimeType};base64,${img.data}` },
-                })),
-                {
-                  type: "text" as const,
-                  text: m.content,
-                  ...(markCache ? { cache_control: relayCache } : {}),
-                },
-              ],
-            };
-          }
-          if (markCache) {
-            return {
-              role: m.role,
-              content: [{ type: "text" as const, text: m.content, cache_control: relayCache }],
-            };
-          }
-          return { role: m.role, content: m.content };
-        }),
+        messages: formattedMessages,
         stream: true,
         stream_options: { include_usage: true },
         ...(maxTokens !== undefined ? { max_tokens: maxTokens } : {}),
@@ -225,9 +267,6 @@ export function openAiClient(profile: Profile, apiKey: string | undefined): LlmC
           ? { presence_penalty: profile.presencePenalty }
           : {}),
         ...(profile.seed !== undefined ? { seed: profile.seed } : {}),
-        ...(request.responseFormat?.type === "json"
-          ? { response_format: { type: "json_object" } }
-          : {}),
         ...(request.cacheKey && supportsPromptCacheKey(profile)
           ? { prompt_cache_key: request.cacheKey }
           : {}),
@@ -236,15 +275,37 @@ export function openAiClient(profile: Profile, apiKey: string | undefined): LlmC
           : {}),
       };
       const headers: Record<string, string> = apiKey ? { authorization: `Bearer ${apiKey}` } : {};
-      const res = await post(provider, chatCompletionsUrl(profile), headers, body, signal);
-      markLlmConnected(signal);
-      if (!res.ok) {
+      const url = chatCompletionsUrl(profile);
+      const modeKey = jsonModeKey(profile);
+      const wantsSchema =
+        request.responseFormat?.type === "json" && request.responseFormat.schema !== undefined;
+      let currentMode: OpenAiJsonMode =
+        request.responseFormat?.type !== "json"
+          ? "none"
+          : (jsonModeFallback.get(modeKey) ?? (wantsSchema ? "json_schema" : "json_object"));
+      if (currentMode === "json_schema" && !wantsSchema) currentMode = "json_object";
+
+      let res: Response;
+      for (;;) {
+        const responseFormat = buildOpenAiResponseFormat(request, currentMode);
+        const body = responseFormat ? { ...baseBody, response_format: responseFormat } : baseBody;
+        res = await post(provider, url, headers, body, signal);
+        markLlmConnected(signal);
+        if (res.ok) break;
         const detail = await errorDetail(res);
         if (signal?.aborted) throw new AbortedError();
         const detailCode = normalizeErrorField(detail.code);
         if (detailCode && BLOCK_CODES.has(detailCode.toLowerCase())) {
           yield { type: "blocked", reason: detail.message || "上游拦截了这段内容" };
           return;
+        }
+        // 仅当上游明确以 400/422 拒绝 response_format 参数（未执行生成）时自动降级并记忆：
+        // json_schema → json_object → none（不附带 response_format，靠系统提示与解析兜底）。
+        if (currentMode !== "none" && isResponseFormatRejected(res.status, detail.message)) {
+          const nextMode: OpenAiJsonMode = currentMode === "json_schema" ? "json_object" : "none";
+          jsonModeFallback.set(modeKey, nextMode);
+          currentMode = nextMode;
+          continue;
         }
         throw statusError(provider, res.status, detail.message);
       }

@@ -5,6 +5,7 @@ import { rulingFact } from "../dice";
 import type { HackingState } from "../hacking";
 import type { HealthState } from "../health";
 import { type InventoryState, type ItemDef, itemCatalog } from "../inventory";
+import type { NpcState } from "../npc";
 import type { WorldClockState } from "../world";
 import {
   CHIP_ENCRYPTION_LABELS,
@@ -320,6 +321,25 @@ export function applyChip(
     if (wantedParts.some((id) => !content.parts.some((p) => p.id === id))) {
       return { ok: false, reason: "请求的解密分段不存在" };
     }
+    const payouts = command.payouts ?? [];
+    if (payouts.length > 0 && !command.extractEddies)
+      return { ok: false, reason: "芯片分账须同时提取本金，不能只分账不提款" };
+    if (command.extractEddies && content.eddies <= 0)
+      return { ok: false, reason: "这块芯片里没有可提取的欧元本金" };
+    if (command.extractEddies && draft.drained.includes(command.carrier))
+      return { ok: false, reason: "这块信用芯片里的欧元已经被提空了" };
+    if (new Set(payouts.map((payout) => payout.npc)).size !== payouts.length)
+      return { ok: false, reason: "同一人物不能重复登记芯片分账" };
+    let totalPayouts = 0;
+    const splitParts: string[] = [];
+    for (const payout of payouts) {
+      const person = ctx.read<NpcState>("npc").npcs[payout.npc];
+      if (!person?.met) return { ok: false, reason: `芯片分账对象 ${payout.npc} 尚未建卡或结识` };
+      totalPayouts += payout.paid;
+      if (totalPayouts > content.eddies)
+        return { ok: false, reason: "芯片分账合计超过可提取的欧元本金" };
+      splitParts.push(`${person.name} ${payout.paid} 欧元`);
+    }
     const notes: string[] = [];
     const emit: Command[] = [];
     if (wantedParts.length > 0) {
@@ -337,24 +357,23 @@ export function applyChip(
       notes.push(`已剥离《${content.title}》上的${CHIP_HAZARD_LABELS[content.hazard]}`);
     }
     if (command.extractEddies && content.eddies > 0) {
-      if (draft.drained.includes(command.carrier)) {
-        return { ok: false, reason: "这块信用芯片里的欧元已经被提空了" };
-      }
+      const playerNet = content.eddies - totalPayouts;
       draft.drained.push(command.carrier);
-      emit.push(
-        {
+      if (playerNet > 0)
+        emit.push({
           type: "money",
-          delta: content.eddies,
+          delta: playerNet,
           reason: `破译信用芯片：${content.title}`,
           event: `chip-eddies:${command.carrier}`,
-        },
-        {
-          type: "inventory.chipDrain",
-          carrier: command.carrier,
-          reason: `已提取《${content.title}》内含 ${content.eddies} 欧元`,
-        },
-      );
+        });
+      emit.push({
+        type: "inventory.chipDrain",
+        carrier: command.carrier,
+        reason: `已提取《${content.title}》内含 ${content.eddies} 欧元`,
+      });
       notes.push(`从《${content.title}》提取了 ${content.eddies} 欧元`);
+      if (splitParts.length > 0)
+        notes.push(`芯片分账：${splitParts.join("、")}；玩家净到账 ${playerNet} 欧元`);
     }
     if (!draft.inspected.includes(command.carrier)) draft.inspected.push(command.carrier);
     if (!notes.length) notes.push(`已完成《${content.title}》的破译校验`);

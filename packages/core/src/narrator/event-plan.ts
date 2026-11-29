@@ -46,9 +46,79 @@ export type EventPlanResult =
     }
   | { readonly ok: false; readonly error: string };
 
+/** 将常见非规范事件 id（如大写字母、下划线、空格）规整为小写 slug；不掩盖无法表示的非法 id。 */
+function slugifyEventId(raw: string): string {
+  const cleaned = raw
+    .trim()
+    .toLowerCase()
+    .replace(/[_\s]+/g, "-")
+    .replace(/-+/g, "-")
+    .replace(/^-+|-+$/g, "");
+  return cleaned;
+}
+
+/**
+ * 确定性预处理弱模型常见的纯格式偏差（不改因果语义、不掩盖缺失事件或非法依赖）：
+ * - 事件 id 含大写或下划线时统一规整为小写连字符，并同步重写后续 requires 引用；
+ * - 省略 requires 字段时按独立事件 [] 处理；
+ * - 忽略既无 changes 也无 messages 的空占位事件（如果过滤后事件为空由下游 world 检查拦截）。
+ */
+function preprocessRawEvents(raw: unknown): unknown {
+  if (!Array.isArray(raw)) return raw;
+  const idMap = new Map<string, string>();
+  const usedIds = new Set<string>();
+  const normalized: unknown[] = [];
+  for (const item of raw) {
+    if (typeof item !== "object" || item === null || Array.isArray(item)) {
+      normalized.push(item);
+      continue;
+    }
+    const obj = item as Record<string, unknown>;
+    const eventChanges = Array.isArray(obj.changes) ? obj.changes : [];
+    const eventMessages = Array.isArray(obj.messages) ? obj.messages : [];
+    if (
+      eventChanges.length === 0 &&
+      eventMessages.length === 0 &&
+      (obj.changes === undefined || Array.isArray(obj.changes)) &&
+      (obj.messages === undefined || Array.isArray(obj.messages))
+    ) {
+      continue;
+    }
+    let id = obj.id;
+    if (typeof id === "string") {
+      const slug = slugifyEventId(id);
+      if (/^[a-z0-9][a-z0-9-]*$/.test(slug) && (!usedIds.has(slug) || slug === id)) {
+        idMap.set(id, slug);
+        usedIds.add(slug);
+        id = slug;
+      }
+    }
+    const rawRequires = obj.requires === undefined ? [] : obj.requires;
+    const requires = Array.isArray(rawRequires)
+      ? rawRequires.map((dep) => {
+          if (typeof dep !== "string") return dep;
+          if (dep === "$action") return dep;
+          return idMap.get(dep) ?? slugifyEventId(dep);
+        })
+      : rawRequires;
+    const cleaned: Record<string, unknown> = {
+      id,
+      requires,
+      ...(obj.changes !== undefined ? { changes: obj.changes } : {}),
+      ...(obj.messages !== undefined ? { messages: obj.messages } : {}),
+    };
+    // 保留未识别的额外字段，让 strictObject 校验显式暴露而非静默忽略非预期载荷
+    for (const [k, v] of Object.entries(obj)) {
+      if (!(k in cleaned)) cleaned[k] = v;
+    }
+    normalized.push(cleaned);
+  }
+  return normalized;
+}
+
 /** 校验内嵌事件图（唯一 id、有效前序依赖、非空事件），并平铺成稳定内部键 changes[i] / messages[i]。 */
 export function readEventPlan(raw: unknown): EventPlanResult {
-  const parsed = z.array(RawEventPlanSchema).safeParse(raw);
+  const parsed = z.array(RawEventPlanSchema).safeParse(preprocessRawEvents(raw));
   if (!parsed.success) {
     return {
       ok: false,

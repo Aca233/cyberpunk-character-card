@@ -39,13 +39,19 @@ import { IncomingMessageSchema, MESSAGES_PER_TURN } from "../systems/phone";
 import { registry } from "../systems/registry";
 import { currentTension } from "../systems/tension";
 import { type PlannedTrip, planTrip, tripFact, tripText, tripWorldOf } from "../systems/travel";
-import { locationCatalog, WorldClockStateSchema, withSavedPlaces } from "../systems/world";
+import {
+  locationCatalog,
+  WorldClockStateSchema,
+  WorldCommandSchema,
+  withSavedPlaces,
+} from "../systems/world";
 import { pendingUiActions } from "../ui-actions";
 import {
   type Choice,
   ChoiceProposalSchema,
   ExtractDocSchema,
   type ExtractShape,
+  ExtractWireSchema,
   issueText,
   MAX_CHOICES,
   normalizeChoiceProposal,
@@ -70,6 +76,7 @@ import {
   requestInputTokens,
   stepDownHistory,
 } from "./budget";
+import { cashSettlementIssue } from "./cash-settlement";
 import {
   type ExtractedCheckpointData,
   type NarratedCheckpointData,
@@ -229,14 +236,26 @@ const KEY_ITEMS: Readonly<Record<string, string>> = {
 const NEW_NPC_ROLE_HINT =
   /陌生人|兜帽|摊主|店员|酒保|服务员|保安|守卫|门卫|混混|打手|掮客|线人|接头人|雇主|警员|巡警|黑客|义体医生|技师|司机|前台|接待/;
 
-function hasUndecidedOnStage(world: WorldState): boolean {
+function hasUndecidedOnStage(world: WorldState, mentionText?: string): boolean {
   const clock = WorldClockStateSchema.parse(world.slices.world);
   const stage = { location: clock.location, sceneStartedAt: clock.sceneStartedAt };
-  return Object.values(NpcStateSchema.parse(world.slices.npc).npcs).some(
+  const undecided = Object.values(NpcStateSchema.parse(world.slices.npc).npcs).filter(
     (npc) =>
       npc.alive &&
       onStage(npc, stage) &&
       (npc.look.startsWith(NPC_UNDECIDED_PREFIX) || npc.voice.startsWith(NPC_UNDECIDED_PREFIX)),
+  );
+  if (undecided.length === 0) return false;
+  if (mentionText === undefined) return true;
+  // 若提供了当前输入，只在输入提及了未定型旧识（姓名/外号/身份词）或现场只有未定型人物时才挂载
+  const onStageAll = Object.values(NpcStateSchema.parse(world.slices.npc).npcs).filter(
+    (npc) => npc.alive && onStage(npc, stage),
+  );
+  if (onStageAll.length === undecided.length) return true;
+  return undecided.some(
+    (npc) =>
+      mentionText.includes(npc.name) ||
+      (npc.alias !== undefined && npc.alias !== "" && mentionText.includes(npc.alias)),
   );
 }
 
@@ -1510,11 +1529,11 @@ async function runNarratorSteps(
         : trip !== undefined || rulingSpec !== undefined || exposure === "suspicious"
           ? "exploration"
           : "dialogue";
-    // 新人物装备创作参考按需挂载：仅当判断预判新人物或现场存在未定型旧识时加载，常规熟人对话/独处不塞噪音
+    // 新人物装备创作参考按需挂载：仅当判断预判新人物或本轮直接涉及未定型旧识时加载，常规熟人对话/独处不塞噪音
     let includeNpcEquipment =
       extras.data !== undefined &&
       live.input.mode !== "ooc" &&
-      (newNpcLikely || hasUndecidedOnStage(world));
+      (newNpcLikely || hasUndecidedOnStage(world, live.input.text));
     const build = () =>
       buildNarratorPrompt(world, records, live, {
         ...extras,
@@ -1824,7 +1843,10 @@ async function runNarratorSteps(
         deps.onThought?.(piece.thought);
         b.appendStep(narrativeStep, "thought", piece.thought);
       }
-      if (piece.text !== "") deps.onText?.(piece.text);
+      if (piece.text !== "") {
+        b.appendStep(narrativeStep, "output", piece.text);
+        deps.onText?.(piece.text);
+      }
     };
     b.checkAborted();
     deps.onStage?.({
@@ -1848,7 +1870,6 @@ async function runNarratorSteps(
             deps.onThought?.(event.text);
           }
         } else if (event.type === "text") {
-          b.appendStep(narrativeStep, "output", event.text);
           emitBodyChunk(splitter.push(event.text));
         } else if (event.type === "blocked") {
           b.finishStep(narrativeStep, "blocked", { error: event.reason });
@@ -1887,7 +1908,10 @@ async function runNarratorSteps(
       deps.onThought?.(thoughtSplit.restThought);
       b.appendStep(narrativeStep, "thought", thoughtSplit.restThought);
     }
-    if (thoughtSplit.restText !== "") deps.onText?.(thoughtSplit.restText);
+    if (thoughtSplit.restText !== "") {
+      b.appendStep(narrativeStep, "output", thoughtSplit.restText);
+      deps.onText?.(thoughtSplit.restText);
+    }
     const mergedThought = [nativeThought.trim(), thoughtSplit.thought]
       .filter((part) => part !== "")
       .join("\n\n");
@@ -1943,6 +1967,26 @@ async function runNarratorSteps(
   let extractedData: ExtractedCheckpointData;
   if (deps.checkpoint?.extracted) {
     extractedData = deps.checkpoint.extracted;
+    const enteredFlashback = extractedData.accepted.some(
+      (command) => command.type === "flashback" && command.action === "start",
+    );
+    if (settle && !inFlashback && !enteredFlashback && extractedData.unsettled === undefined) {
+      const cashIssue = cashSettlementIssue(
+        extractedData.shape.cashSettlement,
+        world,
+        extractedData.settledWorld,
+        narrative,
+      );
+      if (cashIssue) {
+        await saveCheckpoint("narrated", preparedData, narratedData);
+        throw new NarratorStageError(
+          "extract",
+          `④ 现金核对未通过：${cashIssue}；本轮账目未提交，已保留判断与正文，点重试将重新记账`,
+          true,
+          "narrated",
+        );
+      }
+    }
     b.auxUsage = extractedData.auxUsage;
     b.repairs = extractedData.repairs;
     b.repairUsage = extractedData.repairUsage;
@@ -2008,9 +2052,14 @@ async function runNarratorSteps(
       const auxOutput =
         deps.auxMaxOutputTokens ?? Math.max(1, Math.min(16_384, Math.floor(auxWindow / 4)));
       const auxBudget = Math.max(0, auxWindow - auxOutput);
+      const extractResponseFormat = responseJsonSchema("extract", ExtractWireSchema);
       // 为消息角色与供应商的 JSON 协议包装留余量；不能用输入预算下限突破实际窗口。
       const estimateExtract = (p: ReturnType<typeof buildExtractPrompt>) =>
-        requestInputTokens({ purpose: "aux", messages: p.messages });
+        requestInputTokens({
+          purpose: "aux",
+          messages: p.messages,
+          responseFormat: extractResponseFormat,
+        });
       if (estimateExtract(extract) > auxBudget) {
         if (needExtractEquipment) {
           extract = buildExtractPrompt(
@@ -2056,7 +2105,7 @@ async function runNarratorSteps(
           purpose: "aux",
           temperature: EXTRACT_TEMPERATURE,
           maxOutputTokens: auxOutput,
-          responseFormat: responseJsonSchema("extract"),
+          responseFormat: extractResponseFormat,
           messages: extract.messages,
           ...(deps.saveId ? { cacheKey: `cp:${deps.saveId}:extract` } : {}),
         });
@@ -2155,12 +2204,58 @@ async function runNarratorSteps(
           change.type === "world",
       )
     ) {
-      throw new NarratorStageError(
+      // 弱模型在纯对话或日常回合偶发遗漏 world 记录：先尝试 1 次定向补修，不编造时间
+      const fixedWorld = await b.repair(
         "extract",
-        "④ 抽取记账不完整：普通回合缺少 world 时间与活动记录，不能将空账目保存为成功（已保存判断与正文，点重试将直接继续记账）",
-        true,
-        "narrated",
+        `普通现实回合必须在 events 中至少包含一条 world 活动与时间记录（格式：${schemaDoc(WorldCommandSchema)}）。请只补回缺失的 world 事件并保留其余事件，返回合法 JSON 对象 {"events":[...]}，不增删原文事实。`,
+        JSON.stringify({ events: shape.events ?? [] }),
       );
+      if (fixedWorld !== undefined) {
+        const candidate = Array.isArray(fixedWorld)
+          ? fixedWorld
+          : typeof fixedWorld === "object" && fixedWorld !== null && "events" in fixedWorld
+            ? (fixedWorld as { events?: unknown }).events
+            : undefined;
+        if (candidate !== undefined) {
+          const secondPlan = readEventPlan(candidate);
+          const hasWorld =
+            secondPlan.ok &&
+            secondPlan.changes.some(
+              (change) =>
+                typeof change === "object" &&
+                change !== null &&
+                "type" in change &&
+                change.type === "world",
+            );
+          if (secondPlan.ok && hasWorld) {
+            eventPlan = secondPlan;
+            b.notes.push("缺失的 world 时间与活动记录已自动补齐");
+          }
+          b.repairResult(
+            "extract",
+            hasWorld ? "补齐 world 记录后的事件清单已采用" : "修复后仍缺少合法 world 记录，未采用",
+            hasWorld,
+          );
+        } else {
+          b.repairResult("extract", "修复回复未包含 events 数组，未采用", false);
+        }
+      }
+      if (
+        !eventPlan.changes.some(
+          (change) =>
+            typeof change === "object" &&
+            change !== null &&
+            "type" in change &&
+            change.type === "world",
+        )
+      ) {
+        throw new NarratorStageError(
+          "extract",
+          "④ 抽取记账不完整：普通回合缺少 world 时间与活动记录，不能将空账目保存为成功（已保存判断与正文，点重试将直接继续记账）",
+          true,
+          "narrated",
+        );
+      }
     }
     const owner = new Map(eventPlan.events.flatMap((e) => e.entries.map((entry) => [entry, e.id])));
 
@@ -2711,11 +2806,22 @@ async function runNarratorSteps(
         ? `事件 ${failedEvent.id} 未生效：${failedEvent.reason}；独立事件已保留，可按账目改写正文`
         : unsettledReason(b.dropped)
       : undefined;
+    if (settle && !inFlashback && !enteredFlashback && computedUnsettled === undefined) {
+      const cashIssue = cashSettlementIssue(shape.cashSettlement, world, settled.world, narrative);
+      if (cashIssue)
+        throw new NarratorStageError(
+          "extract",
+          `④ 现金核对未通过：${cashIssue}；本轮账目未提交，已保留判断与正文，点重试将重新记账`,
+          true,
+          "narrated",
+        );
+    }
     b.stageResult(
       "extract",
       JSON.stringify(
         {
           result: computedUnsettled ?? (settle ? "本轮事件已结算" : "场外问答不修改世界"),
+          cashSettlement: shape.cashSettlement,
           events: applied.events,
           accepted,
           dropped: b.dropped,

@@ -16,11 +16,19 @@ import {
   type ShardsState,
 } from "./schema";
 
+const SHARD_WORDS =
+  /芯片|资料|档案|卷轴|协议|破译|解密|加密|读写器|查毒|信用芯片|黑冰|病毒|插槽|颈后|日记|录音|邮件|文本/;
+
 export const shardsRules: RuleModule<ShardsState> = {
   id: "shards",
   title: "神经芯片与阅读",
   commands: ["shard", "chip"],
-  when: () => true,
+  when: (state, input) =>
+    input.mode !== "ooc" &&
+    (state.slots.length > 0 ||
+      state.shards.length > 0 ||
+      Object.keys(state.contents).length > 0 ||
+      SHARD_WORDS.test(input.text)),
   judge: `- 【当前状态】里的「神经芯片槽」是角色此刻插在颈后运行的技能/行为协议芯片，写着的能力是真实客观条件，与义体同等采信；拔出即失效，不提供任何属性数值或骰点加值。
 - 未加密、无隐患的芯片可直接插个人颈后槽读取；但未知来源、带毒（malware）或带黑冰（black-ice）的芯片若未经隔离读写器（chip-reader-writer）沙盒查毒就直插读取，按具体威胁裁决反噬（神经症状、具体伤势或义体损坏）。
 - 离线破译加密芯片依赖完好网络接入仓（可配合隔离读写器沙盒操作），按加密等级（standard / corp / military）与硬件条件定性裁决。`,
@@ -28,6 +36,7 @@ export const shardsRules: RuleModule<ShardsState> = {
 - 芯片和档案里的文字只是记录方的说法，可能撒谎、片面或被篡改，不自动成为客观真相；插在颈后神经芯片槽里的技能或行为协议按真实效果融入动作表现，拔出即失效。`,
   text: `- 芯片分五类：intel 情报资料、daemon 加密魔偶（含加密信用芯片/陷阱）、skill 技能协议、braindance 超梦卷轴、behavior 行为协议。买到或捡到只登记物品，不自动读取或插槽。
 - 安全未加密芯片可直接通过颈后槽读（chip read，device 可省略）；未知来历芯片可先用隔离读写器沙盒查毒（chip inspect，device 填 chip-reader-writer）；有加密分段须有完好网络接入仓离线破译（chip decrypt，按需写 cleanHazard 清毒、extractEddies 提取信用芯片欧元）。
+- 信用芯片按实体载体记录本金与提款：本轮实际接到手的芯片即使随后交回同伴，也先登记 item 与 chip define，再在同一事件按先后提款、交出。提取及当场分账统一用 chip decrypt（extractEddies: true，已实际分给同伴的写 payouts），由代码计算玩家净额并记整枚已提空；同笔不另写 loot/money，不把本金或分成降成战利品档位，保留病毒时不写 cleanHazard。
 - skill / behavior 芯片用 chip equip 插入个人神经芯片槽（上限 ${NEURAL_CHIP_SLOTS} 槽，同款协议不可重复叠加）立即生效，拔出用 chip unequip；behavior 芯片须先装完好的 doll-behavior-chip，插拔时会自动联动切换其 protocol / off 状态，无需另发重复切态。
 - 新确立载体内容用 chip define 登记，刻录副本用 chip copy（需读写器与空白芯片 blank-shard，信用芯片欧元不可复制）。现场零散邮件/日记/录音用 shard 快捷归档。
 - 文件原文是记录方的说法，可能撒谎或被篡改，不自动成为世界真相；媒体附件（media）只引用已确立资源，不编造链接。`,

@@ -312,6 +312,7 @@ const ExtractShapeSchema = ExtractDocSchema.partial()
   .extend({
     choices: z.array(z.unknown()).optional(),
     events: z.unknown().optional(),
+    cashSettlement: z.unknown().optional(),
     observations: z.unknown().optional(),
     sceneMemory: z.unknown().optional(),
     summary: z.unknown().optional(),

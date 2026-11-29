@@ -122,7 +122,6 @@ export const ALWAYS_ON_MODULE_IDS: ReadonlySet<string> = new Set([
   "notes",
   "chronicle",
   "arcs",
-  "shards",
   "safehouse",
   "cyberpsychosis",
   "merchant",
@@ -780,6 +779,8 @@ const NARRATIVE_VEHICLE =
   /开车|骑车|取车|叫车|呼叫.*车|把车|停在|车门|方向盘|副驾|后备箱|驶向|驶出|开回|开去|摩托|座驾/;
 const NARRATIVE_NEURAL_SYMPTOM =
   /过载|耳鸣|幻听|幻觉|失控|排异|解离|神经|崩溃|鼻血|色散|重影|抽搐|震颤|灼痛|脊柱发烫|记忆空白|赛博精神病/;
+const NARRATIVE_SHARD =
+  /芯片|资料|档案|卷轴|协议|破译|解密|加密|读写器|查毒|信用芯片|黑冰|病毒|插槽|颈后|日记|录音|邮件/;
 
 /** 计算玩家当前完好义体的纯事实神经负荷（供各阶段规则模块联动使用） */
 function playerChromeLoad(world: WorldState, data: Readonly<Record<string, unknown>> | undefined) {
@@ -847,6 +848,21 @@ export function stageModules(
     const hasActiveVehicle = (travelSlice?.vehicles ?? []).some((v) => !v.abandoned);
     if (narrative !== undefined && (NARRATIVE_VEHICLE.test(narrative) || hasActiveVehicle)) {
       extraIds.add("travel");
+    }
+  }
+  if (!base.some((m) => m.id === "shards")) {
+    const inv = InventoryStateSchema.safeParse(world.slices.inventory ?? {});
+    const catalog = extras.data?.items ? itemCatalog(extras.data) : undefined;
+    const carriesChip =
+      inv.success &&
+      Object.keys(inv.data.backpack).some((id) => {
+        const obj = inv.data.objects[id];
+        if (obj && obj.holder !== "player") return false;
+        const def = obj?.definition ?? catalog?.get(id);
+        return Boolean(def?.chipContentId) || id === "chip-reader-writer" || id === "blank-shard";
+      });
+    if (carriesChip || (narrative !== undefined && NARRATIVE_SHARD.test(narrative))) {
+      extraIds.add("shards");
     }
   }
   if (!base.some((m) => m.id === "cyberpsychosis")) {

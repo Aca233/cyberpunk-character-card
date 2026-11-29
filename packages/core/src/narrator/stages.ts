@@ -257,7 +257,9 @@ export const JudgeDocSchema = z.object({
   ),
   recall: z
     .array(z.string())
-    .describe("从【可调的旧记忆】里原样抄这一轮用得上的标题，最多 3 条，按从旧到新排；没有写 []"),
+    .describe(
+      "从【可调的旧记忆】里挑出本轮用得上的条目标题（只抄竖线“｜”前面的完整标题），最多 3 条，按从旧到新排；没有列出或用不上写 []",
+    ),
   foes: z
     .string()
     .nullable()
@@ -309,17 +311,37 @@ export function readJudgeShape(value: unknown): JudgeShapeResult {
     return { ok: false, error: "判断要是一个 JSON 对象" };
   }
   // 缺少关键控制字段不能按“没有风险/没有交易”处理，也不能把修复出的空对象当成功。
+  // 仅对明确语义等价的纯格式写法做无损规整：如 "ooc":"false" 或 "ruling":"none"/"null"、"" → null。
+  const raw = value as Record<string, unknown>;
+  const coerceBool = (v: unknown): unknown => (v === "true" ? true : v === "false" ? false : v);
+  const coerceEmptyNull = (v: unknown): unknown => {
+    if (v === null) return null;
+    if (typeof v === "string") {
+      const t = v.trim().toLowerCase();
+      if (t === "" || t === "null" || t === "none" || t === "无") return null;
+    }
+    return v;
+  };
+  const normalized: Record<string, unknown> = {
+    ...raw,
+    ...("ooc" in raw ? { ooc: coerceBool(raw.ooc) } : {}),
+    ...("ruling" in raw ? { ruling: coerceEmptyNull(raw.ruling) } : {}),
+    ...("counterHack" in raw ? { counterHack: coerceEmptyNull(raw.counterHack) } : {}),
+    ...("buy" in raw ? { buy: coerceEmptyNull(raw.buy) } : {}),
+    ...("sandevistan" in raw ? { sandevistan: coerceBool(raw.sandevistan) } : {}),
+    ...("newNpcLikely" in raw ? { newNpcLikely: coerceBool(raw.newNpcLikely) } : {}),
+  };
   if (
-    !("ooc" in value) ||
-    typeof value.ooc !== "boolean" ||
-    !("ruling" in value) ||
-    value.ruling === undefined ||
-    !("buy" in value) ||
-    value.buy === undefined
+    !("ooc" in normalized) ||
+    typeof normalized.ooc !== "boolean" ||
+    !("ruling" in normalized) ||
+    normalized.ruling === undefined ||
+    !("buy" in normalized) ||
+    normalized.buy === undefined
   ) {
     return { ok: false, error: "判断必须明确给出 ooc（布尔值）、ruling 和 buy（无则写 null）" };
   }
-  const parsed = JudgeShapeSchema.safeParse(value);
+  const parsed = JudgeShapeSchema.safeParse(normalized);
   return parsed.success ? { ok: true, judge: parsed.data } : { ok: false, error: "字段类型不对" };
 }
 

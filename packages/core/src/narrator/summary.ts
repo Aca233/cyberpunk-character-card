@@ -46,9 +46,7 @@ const SUMMARY_STAGE = `【这一步：场景摘要】
 
 const SUMMARY_OUTPUT = `【输出格式】
 只输出一个 JSON 对象，不要代码块：
-{"title": "12 字以内", "text": "100–${SUMMARY_CHARS} 字", "people": ["人物 id"], "importance": "minor|normal|key", "keywords": ["词", "词"]}
-
-例：{"title": "面馆里接下第一单", "text": "你在小摊面馆见到中间人老莫，他让你去沃森的一间废弃诊所取回一块芯片，事成给 2,000 欧元。你答应了，想先要一半定金，他没给。摊主阿珍提醒你那一带最近有帮派出没。你打算天黑以后再去。", "people": ["old-mo", "a-zhen"], "importance": "normal", "keywords": ["老莫", "芯片", "废弃诊所", "沃森"]}`;
+{"title": "12 字以内", "text": "100–${SUMMARY_CHARS} 字", "people": ["人物 id"], "importance": "minor|normal|key", "keywords": ["词", "词"]}`;
 
 export const SUMMARY_SYSTEM = [BOOKKEEPING_BASE, SUMMARY_STAGE, SUMMARY_OUTPUT].join("\n\n");
 

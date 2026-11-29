@@ -7,8 +7,6 @@ import {
   type LedgerKind,
   NO_FACTION,
   NO_FACTION_LABEL,
-  NPC_CHROME_MAX,
-  NPC_GEAR_MAX,
   NPC_UNDECIDED_PREFIX,
   type Npc,
   type NpcState,
@@ -89,31 +87,17 @@ export const npcRules: RuleModule<NpcState> = {
 - 卡上的「最近」是这个人在屏幕外的近况，后续行动须接续已有进展。时间大段跳过时，有前因的离屏事件可以继续发展；只有新闻、传闻、通信或本人告知确实到达时，才进入玩家的知情范围，不替玩家做事。
 - 卡上的「玩家角色知道」是玩家角色已经知道的这个人的事；角色只按这些和亲眼看到的说话行事，没打听过的身份、来历、秘密不能写成角色知道。
 - 卡上的「身体状态」写着这个人的伤势、装备、义体与人性状态：照着真实装备和伤势写他的本事与极限。人性状态只有你知道，不直接报术语；开始下滑时只从言行里透出征兆（手抖、说话变冷、嗑药、对义体着魔），严重时甚至失控。`,
-  text: `- 每轮的【人物】里列着已有人物卡的人：在场的带完整的卡，诉求、底线和秘密只有你知道，不能直接说给玩家，只能从言行里透出来；不在场的只有一行。
-- 演人物时照卡上的说话方式和样本写，口吻前后一致；样本只是参考，不照搬原句。态度冷热看两人交情和人情仇怨，能不能答应看诉求和底线。
-- 要写新人物之前，先看【人物】里「这一带的老面孔」、「不在场」和「本轮点到的人」有没有合适的能用；同一个酒保、总被撞见的混混、上次放走的人可以反复出现，让他们出场写 meet，不要另建一张差不多的卡。
-- 凡是【人物】里已经列出的人（在场的、「这一带的老面孔」、「不在场」、「本轮点到的人」）都已有卡：出场只写 meet，绝不 npc 再建一张；同一个人的名字或 id 只能落在原来那张卡上。建卡撞上已有的名字或 id 会让整个事件连同收场一起作废，人物、近况和记忆全部记不上。
-- 人物出场、或者第一次见面，写一条 meet（附带当前地点 id）；和玩家角色有了实质互动、或者推动了剧情（递货、接头、对暗号、要玩家角色跟着走、开口谈条件）的新人物，当场用 npc 建卡，id 用小写拼音或英文；正文没给名字时 name 用正文里的称呼（例如「兜帽男」「灰夹克」），不要因为没名字就不建。只是擦肩而过、端盘子、待在背景里的是路人，不建卡。人物在正文里离开当前现场去往别处时，用 doing 更新其动向与新 location。
-- 用 npc 建卡时务必把人物立丰满，不要建空壳「普通人」：
-  - faction：属于哪个势力就写【当前状态】势力列表里的 id（漩涡帮写 maelstrom、虎爪帮写 tyger-claws、荒坂写 arasaka），无势力写 none。
-  - look 与 outfit：look 只写不会变的长相（体格骨架、年龄感、发型、疤痕纹身、外露义体、小习惯动作，至少 2–3 个具体记忆点）；outfit 务必顺手写清现在穿什么（外套裤鞋、徽章链饰、明面带的枪或工具包）。正文里有卡的人换了穿着（换上潜水服、穿正装赴宴、衣服被打烂换了一件），才写一条 npcOutfit，一句话替换「现在穿」；没换就不写。
-  - voice 与 samples：voice 写清语速、音色、黑话/口癖、态度反差；samples 写 1–3 句口吻鲜活的示范台词（优先取正文里他刚说过的原话，不足就照性格补一两句）。
-  - want、limit 与 secret：want 写明当下真正图谋的人/钱/权/脱身，limit 写明绝不能踩的逆鳞，别用「赚钱」「活下去」敷衍；只要不是一次过场的工具人，尽量补一条暗中的 secret（真实来历、私下买卖、把柄或软肋），只写进卡里供幕后演戏，**不要同时写进 learn** 提前剧透给玩家（除非正文当场戳破或本人自曝）。若有固定据点/店面且在地点表里，顺手填 home。
-  - body：先认正文已明确的型号、衣着、随身物件与无植入事实，再结合【新人物装备选型参考】按这个人的工作、财力、装备来源和行动方式选型。gear 从【物品表】选实际穿着的衣物（外套、内搭、裤鞋、头面饰件）、武器与药剂/工具/日常随身物品 id，最多 ${NPC_GEAR_MAX} 件；普通人也应有合身衣着与随身小物，能空手的普通人不硬塞枪，持枪者按隐蔽携带、近战突入、远距压制等真实用途选枪，不默认统一手枪。
-  - cyberware 从【义体表】选 0–${NPC_CHROME_MAX} 件：按夜之城常态，大多数人物（包括市民、商贩、雇员、中间人、帮派成员与佣兵）通常常配 1–3 件贴合身份、生计与财力的基础或常见义体；只有正文明确无植入、信仰排斥义体或极端拮据者才留空。普通人可按日常与生计搭配基础岐路司义眼、生物监测、合成肺叶、持握衬垫、通用义肢、防火/接地镀层等；**帮派头目、精锐打手、公司特勤、中间人与重装义体人（尤其虎爪帮、漩涡帮、巫毒帮、幽冥犬、荒坂、军用科技、康陶）应常态配置 self-ice（自我 ICE）以及贴合防线的 grounding-plating（接地镀层）/ fireproof-coating（防火涂层），帮派/公司据点里的敌方网络黑客务必实配对应档次的接入仓（如 biotech-sigma、fuyutsuki-deck、militech-paraline、arasaka-deck 等）与 self-ice**，不要把据点敌人全建成无冰白板。明确无植入或配置已定时照事实保留。仅受物理互斥约束（主接入仓与脊柱加速/狂暴可双装，重型双臂武装限 2 件，感官/时尚/亲密/暗格/工具类义体可自由叠加），智能自导须有真实联锁。只用表内 id，不写属性点或档位；候选不限制完整目录，也不证明店里有货。
-- 如果【人物】里非原作人物标着「档案未定型」或「长相」/「说话」还标着「还没定」（主板/自定义旧识首次真切出场），发一条 npcUpdate 把缺失字段和初始资料一次定型；已定型人物的装备与义体只能用 npcGear / npcChrome 按真实变化增减，不用 npcUpdate 整栏覆盖。原作人物（canon）核心卡面固定，不发 npcUpdate。
-- 玩家角色对有势力的人做的事大到组织会知道（杀了、救了、当众羞辱、替他办成大事），除了人物态度变化外，同时写一条 faction 改这个势力的态度；私下的小恩小怨只改个人态度。
-- 人物对玩家没有好感度数字，完全按真实发生过的事与彼此知情边界决定冷热：承诺、帮过的忙、冲突、背叛这类以后会被提起的事写一条 memory；欠下或结下人情与仇怨写 ledger；双方关系出现实质性变化才写 relation 更新关系定性。memory、learn、doing、relation、ledger 等指令的 id 必须填【人物】中该目标人物卡本身的 id（如 royce、yoko-tsuru、ozob），不要给单条记忆或情报另起事件 slug；不同人物的 memory/learn 拆成独立事件组，互不连累。
-- 正文透出某个有卡的人最近在做什么（本人说起、新闻、传闻、消息），写一条 doing，会替换旧的；正文没写到的不记。
-- 关系真的变了（一起扛过事、说过真心话、生死与共，或者背叛、被拆穿大谎、伤了对方在乎的人）才写一条 relation，一句话写现在的关系，会替换旧的；关系热络只说明对方愿意见你，不等于交情深。
-- 人物之间的关系不意味着消息自动互通。记录他已经得知的事时保留目击、通信或传闻来源及时间；不能仅因熟人出事就写成他已经知情。正文里透出两个有卡的人之间的关系（搭档、亲人、旧情、上下家、结仇），或者关系变了，写一条 tie，aToB、bToA 各从一边的角度写一句，会替换两人之间旧的那条；见不得光的关系 open 写 false。
-- 欠下或结下以后会被讨回来的人情和仇，写一条 ledger（owesYou 对方欠玩家角色、youOwe 玩家角色欠对方、grudge 对方记玩家角色的仇）；还了、报了、放下了，写 ledgerSettle，entry 填卡上「人情和仇」那一条的编号。
-- 死了的人不再出场，也不会发消息。
-- 卡上的「玩家角色知道」是玩家角色已经知道的这个人的事；角色只按这些和亲眼看到的说话行事，没打听过的身份、来历、秘密不能写成角色知道。正文里角色得知了有卡的人的一件事（本人说起、别人提到、传闻新闻、扫描），写一条 learn，照角色以为的写，骗人的话照骗的写；卡上已经有的不再写。明确听说或发现此人的死讯时，learn 另写 death:true；普通情报绝不带 death，离屏死亡也不能仅因本轮提到了这个人就公开。
-- 有卡的人实际受了伤写 npcHurt（part 填受伤部位 head / face / chest / belly / left-arm / right-arm / left-leg / right-leg 之一，tier 写 graze / heavy / lethal，reason 写明怎么伤的），得到治疗写 npcHeal；重伤需实际医疗稳定并等待恢复，不因切场自动痊愈，死了另写 npcDeath。同行者的死亡须由本轮 npcDeaths 对其人物 id 独立确认；主角自己的 harm 不决定同伴生死。已登记在当前交战中的敌人倒下、死亡或逃走时，另写 combat foe，state 分别为 down、dead、fled；仅受伤但仍站着不写 foe。玩家角色实际扫描了有卡的人写 npcScan，不写 combat scan。
-- 有卡的人拿到或丢了武器、换穿或脱下衣服、收下或递出药剂工具等随身物品写 npcGear，装上或拆掉义体写 npcChrome；玩家角色出钱给同行者买装备、装义体，或现场约好分账/付酬劳，同时写 money 扣钱。商店买卖（含卖给枪店/摊主）由 trade 自动入店库存，不给店主另发 npcGear。
-- 只有在剧情里明确结伴同行（同车转场、护送、一起去下一个地点）时才写 npcCompanion（following:true）；仅在同一个任务现场碰面、交谈、交易或并肩打一仗但之后各走各路的人，绝对不要写 following:true。已经标了「同行中」的人，只要正文里已经分开、告别、留守、交接完毕或玩家独自前往别处，必须写 npcCompanion（following:false）解除同行。同行者只有其自身确实遭遇避无可避、不可挽回的致命后果并经 npcDeaths 确认才会死，平时受创写 npcHurt。
-- 有卡的人实际出现神经症状时写 npcHumanity affect（symptomId、symptom、stage、reason），真实缓解写 recover 引用 symptomId；经历和义体本身不自动扣分。玩家只知道已经观察到的表现。`,
+  /** 判断阶段：已有的 NPC 列表只保留事实核对，不再打印冗长的建卡指导与纯演出文案 */
+  text: `- 【人物】里列出的所有人（在场、老面孔、不在场、本轮点到的人）都已有卡：出场或换地点写 meet（附当前 location），**严禁对已有卡人物再发 npc 建卡**（撞 id 会导致整组事件作废）。
+- 所有修改已有卡的指令（meet / npcUpdate / memory / learn / doing / relation / ledger / npcHurt 等），其 id **必须填目标人物卡本身的 id**（如 royce、yoko-tsuru），禁止自造事件 slug；不同人物的 memory/learn 拆成独立事件组。
+- 新人物仅在有实质互动或推动剧情（交谈、交易、递货、接头、冲突、开条件）时当场用 npc 建卡（没名字先用正文称呼如「兜帽男」），背景路人不建卡；人物离开当前现场去往别处时用 doing 更新动向与 location。
+- 用 npc 建卡须立丰满：faction 填势力 id（无写 none）；look 写 2–3 个不变体貌记忆点，outfit 写当前衣着装备（换装才发 npcOutfit）；voice 与 samples 写口吻和 1–3 句示范台词；want/limit 具体到人/钱/规矩，常驻/关键人物补 secret（仅幕后，勿同步发 learn）；body 按身份财力从【物品表】/【义体表】选真实衣着装备与 1–3 件常见义体（帮派头目/公司特勤/重装打手配 self-ice、接地/防火镀层；据点敌方黑客配对应接入仓与 self-ice；明确无植入才留空）。
+- 非原作人物标有「档案未定型」或长相/说话「还没定」时，首次正式出场用 npcUpdate 一次定型（含 body）；已定型人物装备义体只用 npcGear / npcChrome 增减；原作人物（canon）不发 npcUpdate。
+- 人物无好感数值，按实际事件记账：值得记住的承诺/帮忙/冲突写 memory；欠/结人情与仇怨写 ledger（了结用 ledgerSettle 填编号）；实质关系变化写 relation；正文透出的近况/动向写 doing；两人间新揭示或变化的关系写 tie（暗地关系 open:false）；大到组织会知晓的杀/救/羞辱同步发 faction。
+- 知情边界：learn 只记玩家通过亲历/听闻/传闻/扫描新获知的事（卡上已有的不重记）；明确听说或发现死讯才加 death:true，不能仅因本轮提及就公开离屏死亡。角色间关系不自动共享消息。
+- 伤势与生死：受伤写 npcHurt（重伤需医疗与恢复，不随切场自愈），治疗写 npcHeal，死亡写 npcDeath（同行者死亡须经本轮 npcDeaths 确认）；交战中已登记敌人倒下/死亡/逃走另发 combat foe；玩家扫描人物写 npcScan。
+- 装备与同行：NPC 获得/丢失武器衣物发 npcGear（商店买卖由 trade 自动入店库存，不给店主另发 npcGear），装拆义体发 npcChrome（玩家出钱买装备/分账同步发 money）。仅明确结伴同行/护送/同车转场时写 npcCompanion（following:true），一旦分开、留守或告别须发 following:false。
+- 神经症状：出现实际症状发 npcHumanity affect，真实缓解发 recover 引用 symptomId；已死人物不再出场或发消息。`,
 };
 
 export const adultServicesRules: RuleModule<NpcState> = {
@@ -257,7 +241,7 @@ function fullCard(npc: Npc, stage: Stage, npcs: NpcState["npcs"] = {}): string {
     if (npc.bio) {
       lines.push(`  生平与底色（幕后人物资料，不等于玩家已知）：${npc.bio}`);
     }
-  } else {
+  } else if (isExtract) {
     const wearing = currentOutfit(npc);
     if (wearing !== undefined) lines.push(`  现在穿：${wearing}`);
   }
@@ -288,9 +272,8 @@ function fullCard(npc: Npc, stage: Stage, npcs: NpcState["npcs"] = {}): string {
 
   // 幕后秘密仅提供给判断（潜台词/泄密裁决）与正文（人物演出）；抽取阶段隐藏，彻底杜绝把未揭露秘密错记为玩家已知
   if (!isExtract && npc.secret) {
-    lines.push(`  幕后秘密（不等于玩家或其他 NPC 已知）：${npc.secret}`);
     lines.push(
-      "  揭露条件：按当前目的、利益与底线决定是否愿意说，或由具体目击、证据和通信揭露；熟悉、人情、仇怨或一次扫描都不自动公开秘密。玩家已经得知的部分仅以知识记录和已发生正文为准。",
+      `  幕后秘密（仅幕后参考，不等于玩家或其他 NPC 已知；无目击/证据/对方主动吐露绝不公开）：${npc.secret}`,
     );
   }
 
@@ -331,11 +314,13 @@ function fullCard(npc: Npc, stage: Stage, npcs: NpcState["npcs"] = {}): string {
   }
   if (npc.memories.length > 0) lines.push(`  共同记忆：${npc.memories.join("；")}`);
   if (npc.doing) lines.push(`  最近：${npc.doing.text}`);
-  const earlier = npc.timeline.slice(0, -1).map((t) => t.text);
-  if (npc.past || earlier.length > 0) {
-    lines.push(
-      `  这段时间的经历：${[...(npc.past ? [npc.past.text] : []), ...earlier].join("；")}`,
-    );
+  if (isNarrate) {
+    const earlier = npc.timeline.slice(0, -1).map((t) => t.text);
+    if (npc.past || earlier.length > 0) {
+      lines.push(
+        `  这段时间的经历：${[...(npc.past ? [npc.past.text] : []), ...earlier].join("；")}`,
+      );
+    }
   }
   return lines.join("\n");
 }

@@ -21,7 +21,7 @@ import { shardsView } from "./view";
 /** 神经芯片与资料库：个人 2 槽即时协议、隔离查毒、离线破译与阅读档案 */
 export const shards = defineSystem<ShardsState, ShardCommand | ChipCommand, ShardsInternal>({
   id: "shards",
-  dependsOn: ["inventory", "world", "cyberware", "health", "hacking", "economy"],
+  dependsOn: ["inventory", "world", "cyberware", "health", "hacking", "economy", "npc"],
   state: ShardsStateSchema,
   initial: () => ({
     shards: [],

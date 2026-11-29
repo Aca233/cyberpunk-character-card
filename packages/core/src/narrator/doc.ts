@@ -18,6 +18,8 @@ interface JsonSchema {
   readonly maxLength?: number;
   /** schema 的 meta 里指定的写法，代替自动生成的（例如能接受两种输入、只想让模型用一种） */
   readonly modelDoc?: string;
+  /** 仅用于内部快照/界面资源的字段，不在模型指令说明中展开，减少无效 token 噪音 */
+  readonly hideFromModelDoc?: boolean;
 }
 
 /** 超过这个范围的上下限是 Zod 默认的安全整数边界，不写出来 */
@@ -77,11 +79,13 @@ function render(schema: JsonSchema, compact = false): string {
   switch (types[0]) {
     case "object": {
       const required = new Set(schema.required ?? []);
-      const fields = Object.entries(schema.properties ?? {}).map(([key, value]) => {
-        const note = value.description ? `（${value.description}）` : "";
-        const sep = compact ? ":" : ": ";
-        return `${JSON.stringify(key)}${required.has(key) ? "" : "?"}${sep}${render(value, compact)}${note}`;
-      });
+      const fields = Object.entries(schema.properties ?? {})
+        .filter(([, value]) => value.hideFromModelDoc !== true)
+        .map(([key, value]) => {
+          const note = value.description ? `（${value.description}）` : "";
+          const sep = compact ? ":" : ": ";
+          return `${JSON.stringify(key)}${required.has(key) ? "" : "?"}${sep}${render(value, compact)}${note}`;
+        });
       return `{${fields.join(compact ? "," : ", ")}}`;
     }
     case "array":

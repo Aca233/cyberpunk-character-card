@@ -162,18 +162,35 @@ export const LOOT_EDDIES: Readonly<Record<LootTier, Readonly<Record<LootAmount, 
   legend: { few: 2000, some: 5000, lots: 12000 },
 };
 
-/** 模型使用：到手的零钱，只选多少和档位 */
+/** 模型使用：确定金额按实收记账，金额未定的零钱才查掉落表。 */
 export const LootCommandSchema = z
-  .object({
-    type: z.literal("loot"),
-    amount: LootAmountSchema.describe("few 一点，some 一些，lots 很多"),
-    tier: LootTierSchema.describe(
-      "钱从谁那里来：street 街头混混，veteran 帮派精锐和公司保安，elite 荒坂精英，legend 传奇人物；不是从人身上来的按场面选相当的档",
-    ),
-    reason: z.string().min(1),
-    event: z.string().min(1).optional().describe("同一批战利品写同一个 id，只结算一次"),
-  })
+  .union([
+    z.object({
+      type: z.literal("loot"),
+      amount: z
+        .number()
+        .int()
+        .min(1)
+        .max(MONEY_CAP)
+        .describe("已确立且实际到手的欧元净额；分账后只记玩家所得，不用掉落档位替代"),
+      reason: z.string().min(1),
+      event: z
+        .string()
+        .trim()
+        .min(1)
+        .describe("必填稳定收款事件 id；同一笔款项后续沿用，只结算一次"),
+    }),
+    z.object({
+      type: z.literal("loot"),
+      amount: LootAmountSchema.describe("仅金额尚未确定的零钱：few 一点，some 一些，lots 很多"),
+      tier: LootTierSchema.describe(
+        "钱从谁那里来：street 街头混混，veteran 帮派精锐和公司保安，elite 荒坂精英，legend 传奇人物；不是从人身上来的按场面选相当的档",
+      ),
+      reason: z.string().min(1),
+      event: z.string().min(1).optional().describe("同一批战利品写同一个 id，只结算一次"),
+    }),
+  ])
   .describe(
-    "到手的零钱：搜到的钱、顺手摸到的、雇主另给的小费；只选多少和档位，不写数字，代码查掉落表",
+    "已到手的现金、搜获或小费：金额已确定时用精确正整数并带 event，金额未定才选多少与档位查掉落表；信用芯片提款用 chip decrypt，委托报酬用 jobEnd/jobPayment，买卖用 trade，不重复记账",
   );
 export type LootCommand = z.infer<typeof LootCommandSchema>;

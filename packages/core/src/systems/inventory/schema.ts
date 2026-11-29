@@ -184,7 +184,7 @@ export const ItemDefSchema = z
      * 自建/工坊条目的「登场」开关（像三国志自建武将）：进入存档目录后黑市摊位/商店街有售、
      * 可能被 NPC 持有；不写则只随卡面、开局行装与剧情登场
      */
-    worldSpawn: z.boolean().optional(),
+    worldSpawn: z.boolean().optional().meta({ hideFromModelDoc: true }),
     /** 非市售证件/专属物件（如公司工牌、NCPD 警徽）：不在常规商铺上架，只能由开局出身、剧情或人物取得 */
     untradable: z.boolean().optional(),
     price: z.number().int().min(0).optional(),
@@ -253,19 +253,21 @@ export const ItemDefSchema = z
       })
       .optional(),
     /** 自建或扩展条目指定的内置官方图标 ID（如 weaponArt.unity / itemArt.maxdoc），可随存档与工坊共享 */
-    art: z.string().trim().min(1).max(80).optional(),
+    art: z.string().trim().min(1).max(80).optional().meta({ hideFromModelDoc: true }),
     /** 本地上传的轻量图标缩略图（data:image/...，前端压缩至长边 ≤ 256px） */
     customImage: z
       .string()
       .trim()
       .max(180_000)
       .regex(/^data:image\/(?:png|jpeg|webp|gif);base64,/i, "仅支持 PNG/JPEG/WebP/GIF 图片")
-      .optional(),
+      .optional()
+      .meta({ hideFromModelDoc: true }),
     /** 官方文本库里的出处，例如 text:Gameplay-Weapons-Melee-DisplayName-Preset_Katana */
     source: z
       .string()
       .regex(/^text:\S+$/)
-      .optional(),
+      .optional()
+      .meta({ hideFromModelDoc: true }),
   })
   .superRefine((item, ctx) => {
     const report = (message: string) =>
@@ -587,7 +589,7 @@ export const ItemCommandSchema = z
       .optional()
       .describe("lose 转交物件时写接收者；没写表示留在当前地点"),
     /** 所有武器统一放进背包；保留可选槽位参数以免开局数据调用出错 */
-    slot: z.number().int().min(1).max(3).optional(),
+    slot: z.number().int().min(1).max(3).optional().meta({ hideFromModelDoc: true }),
   })
   .describe(
     "物品：gain 获得、lose 失去、use 使用；equip/unequip 仅穿脱服装或切换治疗品/手雷快捷栏。武器与胸挂、携行包等 misc 物品随身即可取用或生效，不发装备指令；离身按实际去向记录 itemPlace 留置或 lose 交付。目录外物件首次 gain 写 definition 和 origin，此后始终复用同一 id。use 只消耗一次性物品；用钥匙、工具等不发 use。",

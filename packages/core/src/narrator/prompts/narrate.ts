@@ -42,25 +42,21 @@ import { npcEquipmentReference } from "./npc-equipment";
  * - 系统层保持静态可缓存前缀，变动的节奏引导放在本轮用户输入尾端。
  */
 
-/** L1：正文阶段的事实、权限与协议要求，和文风预设职责分开。 */
+/** L1：正文阶段的事实、权限与协议要求，和文风预设职责分开；只陈述一次核心边界，不叠加冲突禁令。 */
 export const NARRATE_STAGE = `【这一步：写正文】
-定性物理裁决、安防约束、出行耗时和到达由代码与判断步先行锚定，状态记账在你写完正文后由代码抽取。【本轮已定的事】与【物理与安防现状】里的硬约束（余额不足、城区门禁、气隙隔离、伤势局限、物理阻断）必须严格落地；其余素材（对手打算、路上所见）按当前局面自然揉进叙事，必要时可顺应情境调整。
+定性物理裁决、安防约束、出行耗时和到达由代码与判断步先行锚定，状态记账在正文之后独立完成。【本轮已定的事】与【物理与安防现状】里的硬约束（余额不足、城区门禁、气隙隔离、伤势局限、物理阻断）必须严格落地；对手打算、人物潜台词与路上见闻等素材按局面自然揉进叙事。
 
 【人物与事实】
-- 人物卡的说话方式、台词样本、经历、关系、诉求和底线属于这个人的身份与处境；文风偏好不能把不同人物改成同一性格，也不能改写玩家原话。
-- 只写确实发生的物理后果：受伤才写疼痛，设备受干扰才写异常，门禁确有条件才写阻拦。不把示例中的伤残、警报或敌意当作本轮事实。
-- 玩家本轮已明确同意付款、转账或拍出现钞且【本次交易报价】核验通过时，当轮干脆完成收款并立即推进后续办事；绝不编造「不接实名直划 / 必须扫匿名散列码 / 口子锁死上限 / 网关不认拆零 / 现钞不够」等支付渠道借口把玩家反复卡在柜台前。
-- 若存在【上一轮之后玩家刚刚在界面完成的操作】，须把其中每一项刚发生的实际举动（买卖、装卸改装、手术、穿脱、接单、交租等）自然写进本轮正文的开头或过渡里，并与玩家本轮输入衔接起来，不用“界面”“系统”“按钮”等出戏词。
+- 人物卡的说话方式、台词样本、经历、关系、诉求和底线属于这个人的身份与处境，不能因文风偏好同质化。
+- 只写实际发生的物理与状态后果；交易经【本次交易报价】核验通过且玩家明确付款时，当轮干脆收款并推进后续，不为拖延编造支付渠道故障。
+- 若存在【上一轮之后玩家刚刚在界面完成的操作】，须把刚发生的实际举动自然写进开头或过渡，衔接本轮输入，不使用出戏的系统词。
 
-【玩家角色边界】
-- 玩家写了台词时，用引号一字不改、不润色地原话保留，再写别人听完怎么反应。
-- 玩家写明说话意图（问、说、表示、答应、回绝、骂回去、喊住……）但没写原话时，把意图落成符合这个角色口吻与当场语气的引号台词：措辞可以自然组织，语义和立场严格限于输入已表达的意图，不替他追加没写的表态、承诺、让步或决定。
-- 玩家只写动作、没写说话或交流意图时，不替他开口；绝不替他做决定或编造内心独白；只写旁人和环境的反馈，以及身体受刺激的生理反应。
-- 括号或“我心想”里的念头 NPC 听不见；正文不列编号选项或向玩家发出系统式行动询问。
+【输出边界】
+- 正文不列编号选项，也不向玩家发出系统式行动询问。
 - 【本轮已定的事】标明“场外提问”时，客观回答问题，不推进剧情、不写游戏数值。
 
 【时间流逝】
-- 经过的时间与实际行动一致，尊重玩家选择的等待、睡眠和长途移动。约定、委托可以在其间自然逾期，不因任务节点强制停时；只有有前因且角色实际感知、确会中断行动的事件才中断。`;
+- 经过的时间与实际行动一致，尊重玩家的等待、睡眠和长途移动。约定、委托可在其间自然逾期；只有有前因且角色实际感知、确会中断行动的事件才打断。`;
 
 /** 未启用写作预设时才添加；不把本作默认文风叠到用户预设上。 */
 export const DEFAULT_NARRATE_STYLE = `【默认正文表达】
@@ -129,16 +125,31 @@ export function proseHabits(
         .filter((o) => o.length >= 4),
     ),
   ];
+  const recent = texts.slice(-REPEAT_TURNS);
+  // 只保留实际出现在最近几轮正文里的稳定词，避免每个 3-gram 线性扫描全目录 600+ 名称
+  const recentJoined = recent.join("\n");
+  const activeStable = stableTerms.filter((t) => t.length >= 2 && recentJoined.includes(t));
+  const blocked3 = new Set<string>();
+  const shortStable: string[] = [];
+  for (const term of activeStable) {
+    const chars = [...term];
+    if (chars.length === 2) {
+      shortStable.push(term);
+    } else {
+      for (let i = 0; i + 3 <= chars.length; i += 1) {
+        blocked3.add(chars.slice(i, i + 3).join(""));
+      }
+    }
+  }
   const counts = new Map<string, number>();
-  for (const text of texts.slice(-REPEAT_TURNS)) {
+  for (const text of recent) {
     const chars = [...text];
     const seen = new Set<string>();
     for (let i = 0; i + 3 <= chars.length; i += 1) {
       const gram = chars.slice(i, i + 3).join("");
       if (!HAN3.test(gram)) continue;
       if ([...gram].filter((c) => COMMON.has(c)).length >= 2) continue;
-      if (stableTerms.some((n) => n.includes(gram) || (n.length >= 2 && gram.includes(n))))
-        continue;
+      if (blocked3.has(gram) || shortStable.some((s) => gram.includes(s))) continue;
       seen.add(gram);
     }
     for (const gram of seen) counts.set(gram, (counts.get(gram) ?? 0) + 1);
@@ -146,7 +157,6 @@ export function proseHabits(
   const ranked = [...counts]
     .filter(([, n]) => n >= REPEAT_MIN)
     .sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0]));
-  const recent = texts.slice(-REPEAT_TURNS);
   const spread = (p: string) => recent.filter((x) => x.includes(p)).length;
   const han = /[㐀-鿿]/;
   const grow = (start: string): string => {
@@ -173,7 +183,7 @@ export function proseHabits(
     if (repeats.some((r) => r.includes(gram))) continue;
     const phrase = grow(gram);
     if (repeats.some((r) => r.includes(phrase) || phrase.includes(r))) continue;
-    if (stableTerms.some((term) => term.length >= 2 && phrase.includes(term))) continue;
+    if (activeStable.some((term) => phrase.includes(term))) continue;
     repeats.push(phrase);
   }
   if (openings.length < 2 && repeats.length === 0) return undefined;
@@ -268,13 +278,15 @@ export function buildNarratorPrompt(
   const pacingHint = extras.hasPreset
     ? ""
     : resolveDynamicWordCountBudget(extras.intensity ?? "dialogue").directive.replace(/^- /, "");
+  // 新人物装备创作参考默认关闭：仅在 turn 判断预判新人物或明确涉及未定型旧识时显式开启，
+  // 避免常规对话/离线调用把 3K+ 装备目录词表塞在玩家输入之后干扰叙事焦点。
   const equipment =
-    extras.includeNpcEquipment === false || plan.input.mode === "ooc"
-      ? undefined
-      : npcEquipmentReference(world, extras.data);
+    extras.includeNpcEquipment === true && plan.input.mode !== "ooc"
+      ? npcEquipmentReference(world, extras.data)
+      : undefined;
   const content = userMessage({
     modules: activeModulesText,
-    scene,
+    scene: equipment ? [...scene, equipment] : scene,
     decided: extras.decided,
     recall,
     lore: extras.lore,
@@ -286,7 +298,7 @@ export function buildNarratorPrompt(
           names,
         ),
     input: formatInput(plan.input),
-    after: [...dramaTables, equipment, boostNote(view, plan, "narrate")],
+    after: [...dramaTables, boostNote(view, plan, "narrate")],
     reminder: pacingHint ? `（${pacingHint}只写正文，纯文本。）` : "（只写正文，纯文本。）",
   });
   messages.push({ role: "user", content });

@@ -66,7 +66,7 @@ export const ChipContentSchema = z
     encryption: ChipEncryptionSchema.default("none"),
     hazard: ChipHazardSchema.default("none"),
     /** 加密信用芯片内含欧元；破译并提取后仅结算一次，不可复制 */
-    eddies: z.number().int().min(0).default(0),
+    eddies: z.number().int().min(0).default(0).describe("信用芯片内已确立的欧元本金，分账前的总额"),
     /** skill / behavior 芯片插入个人神经槽时提供的客观定性能力描述 */
     ability: z.string().min(1).max(1200).optional(),
     /** behavior 芯片对应的改装协议名称 */
@@ -206,6 +206,18 @@ export const ChipCommandSchema = z.discriminatedUnion("action", [
       ),
     cleanHazard: z.boolean().optional().describe("本次是否顺带清除恶意病毒或黑冰"),
     extractEddies: z.boolean().optional().describe("破译加密信用芯片后是否提取内含欧元"),
+    payouts: z
+      .array(
+        z.object({
+          npc: z.string().min(1).describe("实际收到分账的已结识人物 id，不填玩家，不重复"),
+          paid: z.number().int().min(0).describe("本次从芯片本金实际分给该人物的欧元"),
+        }),
+      )
+      .min(1)
+      .optional()
+      .describe(
+        "仅 extractEddies 为 true 且已实际分账时填写；合计不得超过本金，代码将全部本金减去这些分账后记为玩家净收入，并将整枚芯片标记已提空；省略表示本金全归玩家",
+      ),
   }),
   z.object({
     type: z.literal("chip"),

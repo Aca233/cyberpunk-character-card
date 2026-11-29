@@ -15,7 +15,7 @@ import { Dialog } from "../../ui/Dialog";
 import { CellFrame, FrameBox } from "../../ui/FrameBox";
 import { ITEM_CELL_SLICE, Panel } from "../../ui/Panel";
 import styles from "./model-settings.module.css";
-import { parseSamplingInputs, readSamplingInputs, SAMPLING_KEYS, samplingFields } from "./sampling";
+import { parseSamplingInputs, readSamplingInputs, samplingFields } from "./sampling";
 import shared from "./settings.module.css";
 
 type Preset =
@@ -1335,8 +1335,8 @@ function ConnectionForm({
   const persisted = useRef<string | null>(profile?.name ?? null);
   const currentType = profile?.type ?? copyFrom?.type ?? PRESETS[preset].type;
   const samplerFields = samplingFields(currentType);
-  const samplingEdited = SAMPLING_KEYS.some(
-    (key) => sampling[key] !== (profile?.[key]?.toString() ?? ""),
+  const samplingEdited = samplerFields.some(
+    (field) => sampling[field.key] !== (profile?.[field.key]?.toString() ?? ""),
   );
   const isLocalNoKey =
     currentType === "ollama" || currentType === "sdwebui" || currentType === "comfyui";
@@ -1416,10 +1416,11 @@ function ConnectionForm({
         patch.embeddingModel = null;
       }
       if (url) patch.baseUrl = url;
-      if (maxOutput.trim()) {
-        const value = Number(maxOutput);
-        if (!Number.isSafeInteger(value) || value < 1) throw new Error("最大输出长度要填正整数。");
-        patch.maxOutputTokens = value;
+      const parsedMaxOutput = maxOutput.trim() ? Number(maxOutput) : undefined;
+      if (parsedMaxOutput !== undefined) {
+        if (!Number.isSafeInteger(parsedMaxOutput) || parsedMaxOutput < 1)
+          throw new Error("最大输出长度要填正整数。");
+        patch.maxOutputTokens = parsedMaxOutput;
       } else if (profile?.maxOutputTokens !== undefined) {
         patch.maxOutputTokens = null;
       }
@@ -1440,22 +1441,12 @@ function ConnectionForm({
           ...Object.fromEntries(
             Object.entries(samplingPatch).filter(([, value]) => value !== null),
           ),
-          ...(copyFrom?.maxOutputTokens !== undefined
-            ? { maxOutputTokens: copyFrom.maxOutputTokens }
-            : {}),
-          ...(copyFrom?.thinkingLevel !== undefined
-            ? { thinkingLevel: copyFrom.thinkingLevel }
-            : {}),
+          ...(parsedMaxOutput !== undefined ? { maxOutputTokens: parsedMaxOutput } : {}),
+          ...(thinkingLevel ? { thinkingLevel } : {}),
           ...(copyFrom?.safety !== undefined ? { safety: copyFrom.safety } : {}),
-          ...(copyFrom?.embeddingModel !== undefined
-            ? { embeddingModel: copyFrom.embeddingModel }
-            : {}),
-          ...(copyFrom?.imageProtocol !== undefined
-            ? { imageProtocol: copyFrom.imageProtocol }
-            : {}),
-          ...(copyFrom?.comfyWorkflow !== undefined
-            ? { comfyWorkflow: copyFrom.comfyWorkflow }
-            : {}),
+          ...(embeddingModel.trim() ? { embeddingModel: embeddingModel.trim() } : {}),
+          imageProtocol,
+          ...(comfyWorkflow.trim() ? { comfyWorkflow: comfyWorkflow.trim() } : {}),
           ...(copyFrom && copyFrom.keyStatus === "configured" && !key.trim()
             ? { copyKeyFrom: copyFrom.name }
             : {}),

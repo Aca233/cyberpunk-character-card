@@ -18,7 +18,6 @@ import {
   toAbortSignal,
   UpstreamError,
 } from "./http";
-import { assertNativeSystemPrefix } from "./native-messages";
 import { markLlmConnected } from "./stream-watchdog";
 
 /** Anthropic 原生 Messages API（/v1/messages）流式接入 */
@@ -93,7 +92,9 @@ export function anthropicMessagesUrl(profile: Profile): string {
 }
 
 /**
- * Anthropic 要求 system 单独顶层传入，且 messages 只能是交替的 user/assistant，首条须为 user。
+ * Anthropic 要求顶层 system 单独传入，且 messages 只能是交替的 user/assistant，首条须为 user。
+ * 与 Gemini/SillyTavern 保持一致：仅连续前置 system 进入顶层 system，对话历史中的 system 条目
+ * （如酒馆预设或世界书的深度注入）留在原位转为 user 并与相邻同角色合并，不挪动深度顺序。
  * 为最大化 Prompt Caching 命中率（总断点数始终 ≤ 3，低于 Anthropic 4 断点上限）：
  * - 静态 system（规则、常驻模块、静态目录表与前置预设）合并为首块并打断点 1；
  * - 半静态 system（【前情】摘要与 judge 步长对齐的【最近几轮】逐轮块）保持独立文本块，
@@ -110,27 +111,29 @@ function buildMessages(
   readonly system?: AnthropicTextBlock[];
   readonly messages: AnthropicTurn[];
 } {
-  assertNativeSystemPrefix(messages, "Anthropic");
+  const firstConversation = messages.findIndex((m) => m.role !== "system");
+  const prefixLength = firstConversation < 0 ? messages.length : firstConversation;
   const staticSystems: string[] = [];
   const semiStaticSystems: string[] = [];
-  const turns: { role: "user" | "assistant"; content: string; images: LlmMessageImage[] }[] = [];
-  for (const m of messages) {
-    if (m.role === "system") {
-      if (m.content.trim() === "") continue;
-      if (semiStaticSystems.length > 0 || SEMI_STATIC_SYSTEM_PREFIX.test(m.content)) {
-        semiStaticSystems.push(m.content);
-      } else {
-        staticSystems.push(m.content);
-      }
-      continue;
+  for (const m of messages.slice(0, prefixLength)) {
+    if (m.content.trim() === "") continue;
+    if (semiStaticSystems.length > 0 || SEMI_STATIC_SYSTEM_PREFIX.test(m.content)) {
+      semiStaticSystems.push(m.content);
+    } else {
+      staticSystems.push(m.content);
     }
+  }
+  const turns: { role: "user" | "assistant"; content: string; images: LlmMessageImage[] }[] = [];
+  for (const m of messages.slice(prefixLength)) {
+    if (m.role === "system" && m.content.trim() === "") continue;
+    const role: "user" | "assistant" = m.role === "assistant" ? "assistant" : "user";
     const msgImages = m.role === "user" && m.images?.length ? [...m.images] : [];
     const last = turns[turns.length - 1];
-    if (last && last.role === m.role) {
+    if (last && last.role === role) {
       last.content = `${last.content}\n\n${m.content}`;
       if (msgImages.length > 0) last.images.push(...msgImages);
     } else {
-      turns.push({ role: m.role, content: m.content, images: msgImages });
+      turns.push({ role, content: m.content, images: msgImages });
     }
   }
   if (turns.length === 0 || turns[0]?.role !== "user") {
