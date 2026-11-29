@@ -18,6 +18,7 @@ import {
   toAbortSignal,
   UpstreamError,
 } from "./http";
+import { anthropicJsonSchema } from "./json-schema";
 import { markLlmConnected } from "./stream-watchdog";
 
 /** Anthropic 原生 Messages API（/v1/messages）流式接入 */
@@ -89,6 +90,17 @@ export function anthropicMessagesUrl(profile: Profile): string {
   if (base.endsWith("/messages")) return base;
   if (base.endsWith("/v1")) return `${base}/messages`;
   return `${base}/v1/messages`;
+}
+
+/** Native output_config is verified for the official API; relays keep their existing protocol. */
+function outputFormatFor(
+  profile: Profile,
+  request: LlmRequest,
+): Record<string, unknown> | undefined {
+  if (request.responseFormat?.type !== "json" || !request.responseFormat.schema) return undefined;
+  if (new URL(anthropicMessagesUrl(profile)).hostname !== "api.anthropic.com") return undefined;
+  const schema = anthropicJsonSchema(request.responseFormat.schema);
+  return schema ? { format: { type: "json_schema", schema } } : undefined;
 }
 
 /**
@@ -219,6 +231,7 @@ export function anthropicClient(profile: Profile, apiKey: string): LlmClient {
         request.responseFormat?.type === "json",
         cacheControlFor(profile),
       );
+      const outputConfig = outputFormatFor(profile, request);
       const body: Record<string, unknown> = {
         model: profile.model,
         max_tokens: maxTokens,
@@ -232,6 +245,7 @@ export function anthropicClient(profile: Profile, apiKey: string): LlmClient {
             ? { top_p: topP }
             : {}),
         ...(topK !== undefined ? { top_k: topK } : {}),
+        ...(outputConfig ? { output_config: outputConfig } : {}),
       };
       const res = await post(
         provider,

@@ -37,6 +37,7 @@ const NEGATIVE_TTL_MS = 10 * 60 * 1_000;
 const activeCaches = new Map<string, CacheEntry>();
 const inflightCreates = new Map<string, Promise<string | undefined>>();
 const unsupportedEndpoints = new Map<string, number>();
+const rejectedPrefixes = new Map<string, number>();
 
 function ttlSecondsFor(profile: Profile): number {
   return profile.cacheTtl === "1h" ? LONG_TTL_SECONDS : DEFAULT_TTL_SECONDS;
@@ -116,6 +117,8 @@ export async function resolveGeminiCachedContent(
 
   const ttlSeconds = ttlSecondsFor(profile);
   const cacheKey = `${negKey}|${hashEmbeddingText(staticSystem)}`;
+  const rejectedUntil = rejectedPrefixes.get(cacheKey);
+  if (rejectedUntil !== undefined && rejectedUntil > Date.now()) return undefined;
   const now = Date.now();
   const existing = activeCaches.get(cacheKey);
   if (existing && existing.expiresAt > now + MIN_REMAINING_MS) {
@@ -142,7 +145,10 @@ export async function resolveGeminiCachedContent(
       });
       if (!res.ok) {
         if (isGeminiBlockedError(await errorDetail(res))) throw new GeminiCacheBlockedError();
-        if (res.status === 400 || res.status === 403 || res.status === 404 || res.status === 501) {
+        if (res.status === 400) {
+          // 最低 token 门槛等内容错误只适用于本前缀，不能连带禁用同模型的较大提示词。
+          rejectedPrefixes.set(cacheKey, Date.now() + NEGATIVE_TTL_MS);
+        } else if (res.status === 403 || res.status === 404 || res.status === 501) {
           unsupportedEndpoints.set(negKey, Date.now() + NEGATIVE_TTL_MS);
         }
         return undefined;

@@ -17,6 +17,7 @@ import {
   toAbortSignal,
   UpstreamError,
 } from "./http";
+import { supportsOpenAiStrictSchema } from "./json-schema";
 import { markLlmConnected } from "./stream-watchdog";
 
 /** OpenAI 兼容接口（/chat/completions）：OpenAI 本身、New API 一类中转站、Ollama 都走这里 */
@@ -174,6 +175,7 @@ function cleanOpenAiJsonSchema(schema: Record<string, unknown>): Record<string, 
 function buildOpenAiResponseFormat(
   request: LlmRequest,
   mode: OpenAiJsonMode,
+  official: boolean,
 ): Record<string, unknown> | undefined {
   if (request.responseFormat?.type !== "json" || mode === "none") return undefined;
   if (mode === "json_schema" && request.responseFormat.schema) {
@@ -183,7 +185,9 @@ function buildOpenAiResponseFormat(
         name:
           (request.responseFormat.name ?? "output").replace(/[^a-zA-Z0-9_-]/g, "_").slice(0, 64) ||
           "output",
-        strict: false,
+        // Only a closed, already-required wire contract is safe for native strict.
+        // Relay/model compatibility and optional/null semantics must not be guessed.
+        strict: official && supportsOpenAiStrictSchema(request.responseFormat.schema),
         schema: cleanOpenAiJsonSchema(request.responseFormat.schema),
       },
     };
@@ -209,7 +213,8 @@ export function openAiClient(profile: Profile, apiKey: string | undefined): LlmC
         let inSemi = false;
         for (let i = 0; i < request.messages.length; i += 1) {
           const msg = request.messages[i];
-          if (msg?.role !== "system" || msg.content.trim() === "") continue;
+          if (msg?.role !== "system") break;
+          if (msg.content.trim() === "") continue;
           if (!inSemi && !SEMI_STATIC_SYSTEM_PREFIX.test(msg.content)) {
             lastStaticSystemIdx = i;
           } else {
@@ -287,7 +292,11 @@ export function openAiClient(profile: Profile, apiKey: string | undefined): LlmC
 
       let res: Response;
       for (;;) {
-        const responseFormat = buildOpenAiResponseFormat(request, currentMode);
+        const responseFormat = buildOpenAiResponseFormat(
+          request,
+          currentMode,
+          isOfficialOpenAi(profile) && !profile.model.startsWith("ft:"),
+        );
         const body = responseFormat ? { ...baseBody, response_format: responseFormat } : baseBody;
         res = await post(provider, url, headers, body, signal);
         markLlmConnected(signal);

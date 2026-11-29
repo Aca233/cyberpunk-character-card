@@ -125,7 +125,8 @@ export function geminiStreamUrl(profile: Profile): string {
 
 /** 检查 schema 内部是否包含需要保留开放扩展字段的对象（如抽取指令 `changes[]`），Gemini 的 responseSchema 不支持 additionalProperties: true。 */
 function hasOpenObject(raw: unknown, depth = 0): boolean {
-  if (!raw || typeof raw !== "object" || depth > 12) return false;
+  if (!raw || typeof raw !== "object") return false;
+  if (depth > 64) throw new UpstreamError("Gemini 输出格式嵌套过深，无法完整保留其字段约束");
   if (Array.isArray(raw)) return raw.some((v) => hasOpenObject(v, depth + 1));
   const obj = raw as Record<string, unknown>;
   if (obj.additionalProperties === true || typeof obj.additionalProperties === "object") {
@@ -141,24 +142,35 @@ const GEMINI_TYPES: Readonly<Record<string, string>> = {
   number: "NUMBER",
   integer: "INTEGER",
   boolean: "BOOLEAN",
+  null: "NULL",
 };
 
 function sanitizeGeminiSchema(
   raw: unknown,
-  defs?: Record<string, unknown>,
+  root?: Record<string, unknown>,
   depth = 0,
-): Record<string, unknown> | undefined {
-  if (!raw || typeof raw !== "object" || depth > 12) return undefined;
+  references: readonly string[] = [],
+): Record<string, unknown> {
+  if (!raw || typeof raw !== "object" || Array.isArray(raw)) {
+    throw new UpstreamError("Gemini 输出格式包含没有完整类型声明的字段");
+  }
+  if (depth > 64) throw new UpstreamError("Gemini 输出格式嵌套过深，无法完整保留其字段约束");
   const src = raw as Record<string, unknown>;
-  const rootDefs =
-    defs ??
-    (src.$defs as Record<string, unknown> | undefined) ??
-    (src.definitions as Record<string, unknown> | undefined);
-
-  if (typeof src.$ref === "string" && rootDefs) {
-    const key = src.$ref.replace(/^#\/(?:\$defs|definitions)\//, "");
-    const target = rootDefs[key];
-    return target ? sanitizeGeminiSchema(target, rootDefs, depth + 1) : undefined;
+  const rootSchema = root ?? src;
+  if (typeof src.$ref === "string") {
+    if (!src.$ref.startsWith("#/") || references.includes(src.$ref)) {
+      throw new UpstreamError("Gemini 输出格式含外部或循环引用，无法完整转换");
+    }
+    let target: unknown = rootSchema;
+    for (const part of src.$ref.slice(2).split("/")) {
+      const key = part.replace(/~1/g, "/").replace(/~0/g, "~");
+      target =
+        typeof target === "object" && target !== null
+          ? (target as Record<string, unknown>)[key]
+          : undefined;
+    }
+    if (!target) throw new UpstreamError(`Gemini 输出格式引用不存在：${src.$ref}`);
+    return sanitizeGeminiSchema(target, rootSchema, depth + 1, [...references, src.$ref]);
   }
 
   const union = Array.isArray(src.anyOf)
@@ -172,8 +184,7 @@ function sanitizeGeminiSchema(
     );
     const hasNull = nonNull.length < union.length;
     if (nonNull.length === 1) {
-      const inner = sanitizeGeminiSchema(nonNull[0], rootDefs, depth + 1);
-      if (!inner) return undefined;
+      const inner = sanitizeGeminiSchema(nonNull[0], rootSchema, depth + 1, references);
       return {
         ...inner,
         ...(hasNull ? { nullable: true } : {}),
@@ -182,15 +193,20 @@ function sanitizeGeminiSchema(
           : {}),
       };
     }
-    const variants = nonNull
-      .map((v) => sanitizeGeminiSchema(v, rootDefs, depth + 1))
-      .filter((v): v is Record<string, unknown> => v !== undefined);
-    if (variants.length === 0) return undefined;
+    if (nonNull.length === 0) return { type: "NULL" };
+    const variants = nonNull.map((v) => sanitizeGeminiSchema(v, rootSchema, depth + 1, references));
     return {
       anyOf: variants,
       ...(hasNull ? { nullable: true } : {}),
       ...(typeof src.description === "string" ? { description: src.description } : {}),
     };
+  }
+
+  if (Array.isArray(src.allOf)) {
+    if (src.allOf.length !== 1) {
+      throw new UpstreamError("Gemini 输出格式包含无法无损转换的交叉类型");
+    }
+    return sanitizeGeminiSchema(src.allOf[0], rootSchema, depth + 1, references);
   }
 
   let typeStr: string | undefined;
@@ -200,42 +216,88 @@ function sanitizeGeminiSchema(
   } else if (Array.isArray(src.type)) {
     const nonNullTypes = src.type.filter((t): t is string => typeof t === "string" && t !== "null");
     nullable = nullable || nonNullTypes.length < src.type.length;
-    typeStr = nonNullTypes[0];
+    if (nonNullTypes.length > 1) {
+      return {
+        anyOf: nonNullTypes.map((type) =>
+          sanitizeGeminiSchema({ ...src, type }, rootSchema, depth + 1, references),
+        ),
+        ...(nullable ? { nullable: true } : {}),
+      };
+    }
+    typeStr = nonNullTypes[0] ?? "null";
+  }
+
+  const enumValues =
+    src.const !== undefined ? [src.const] : Array.isArray(src.enum) ? src.enum : undefined;
+  if (!typeStr && enumValues?.length) {
+    const first = enumValues.find((value) => value !== null);
+    typeStr = first === undefined ? "null" : typeof first;
   }
 
   const mappedType = typeStr ? GEMINI_TYPES[typeStr.toLowerCase()] : undefined;
-  if (!mappedType) return undefined;
+  if (!mappedType) throw new UpstreamError("Gemini 输出格式包含不支持或缺失的字段类型");
 
   const out: Record<string, unknown> = { type: mappedType };
   if (nullable) out.nullable = true;
   if (typeof src.description === "string") out.description = src.description;
-  if (Array.isArray(src.enum)) {
-    out.enum = src.enum.filter((v) => v !== null);
+  for (const key of [
+    "minimum",
+    "maximum",
+    "minLength",
+    "maxLength",
+    "minItems",
+    "maxItems",
+    "minProperties",
+    "maxProperties",
+    "pattern",
+    "format",
+    "title",
+  ]) {
+    if (src[key] !== undefined) out[key] = src[key];
+  }
+  if (enumValues) {
+    const nonNull = enumValues.filter((value) => value !== null);
+    if (nonNull.length < enumValues.length) out.nullable = true;
+    if (mappedType === "STRING" && nonNull.every((value) => typeof value === "string")) {
+      out.enum = nonNull;
+    } else if (
+      (mappedType === "NUMBER" || mappedType === "INTEGER") &&
+      nonNull.every((value) => typeof value === "number")
+    ) {
+      // Legacy responseSchema.enum only accepts strings. Numeric literals are
+      // equivalent closed intervals; preserve each union member without coercion.
+      if (nonNull.length === 1) {
+        out.minimum = nonNull[0];
+        out.maximum = nonNull[0];
+      } else {
+        return {
+          anyOf: nonNull.map((value) => ({ type: mappedType, minimum: value, maximum: value })),
+          ...(out.nullable ? { nullable: true } : {}),
+          ...(out.description ? { description: out.description } : {}),
+        };
+      }
+    } else if (mappedType !== "NULL") {
+      throw new UpstreamError("Gemini responseSchema 无法无损约束此枚举类型");
+    }
   }
 
   if (mappedType === "OBJECT") {
     const props = src.properties as Record<string, unknown> | undefined;
-    if (!props || typeof props !== "object") return undefined;
-    const cleanProps: Record<string, Record<string, unknown>> = {};
-    const dropped = new Set<string>();
-    for (const [k, v] of Object.entries(props)) {
-      const clean = sanitizeGeminiSchema(v, rootDefs, depth + 1);
-      if (clean) cleanProps[k] = clean;
-      else dropped.add(k);
+    if (!props || typeof props !== "object" || Array.isArray(props)) {
+      throw new UpstreamError("Gemini 输出对象缺少完整字段清单");
     }
-    if (Object.keys(cleanProps).length === 0) return undefined;
+    const cleanProps: Record<string, Record<string, unknown>> = {};
+    for (const [k, v] of Object.entries(props)) {
+      cleanProps[k] = sanitizeGeminiSchema(v, rootSchema, depth + 1, references);
+    }
     out.properties = cleanProps;
     out.propertyOrdering = Object.keys(cleanProps);
     if (Array.isArray(src.required)) {
-      const req = src.required.filter(
-        (k): k is string => typeof k === "string" && !dropped.has(k) && k in cleanProps,
-      );
+      const req = src.required.filter((k): k is string => typeof k === "string" && k in cleanProps);
       if (req.length > 0) out.required = req;
     }
   } else if (mappedType === "ARRAY") {
-    const itemSchema = sanitizeGeminiSchema(src.items, rootDefs, depth + 1);
-    if (!itemSchema) return undefined;
-    out.items = itemSchema;
+    out.items = sanitizeGeminiSchema(src.items, rootSchema, depth + 1, references);
   }
 
   return out;
