@@ -73,22 +73,25 @@ export const ProfileSchema = ProfileBase.superRefine((p, ctx) => {
   if (p.apiKey !== undefined && p.apiKeyEnv !== undefined) {
     ctx.addIssue({ code: "custom", message: "apiKey 和 apiKeyEnv 只能填一个" });
   }
+});
+export type Profile = z.infer<typeof ProfileSchema>;
+
+/** 服务商参数限制在编辑目标连接和发送请求时核对，不锁住整份已保存配置。 */
+export function profileSamplingIssue(
+  p: Pick<Profile, "type" | "temperature" | "frequencyPenalty" | "presencePenalty">,
+): string | undefined {
   if (p.type === "anthropic" && p.temperature !== undefined && p.temperature > 1) {
-    ctx.addIssue({
-      code: "custom",
-      path: ["temperature"],
-      message: "Anthropic 温度要填写 0 到 1 之间的数字",
-    });
+    return "Anthropic 温度要填写 0 到 1 之间的数字，请在模型连接的采样参数中修改或留空";
   }
   if (p.type === "gemini" || p.type === "vertex") {
     for (const key of ["frequencyPenalty", "presencePenalty"] as const) {
       if (p[key] !== undefined && p[key] >= 2) {
-        ctx.addIssue({ code: "custom", path: [key], message: "Gemini 惩罚值必须小于 2" });
+        return `Gemini ${key} 必须小于 2，请在模型连接的采样参数中修改或留空`;
       }
     }
   }
-});
-export type Profile = z.infer<typeof ProfileSchema>;
+  return undefined;
+}
 
 export const ProfilePatchSchema = z
   .strictObject({
@@ -412,15 +415,20 @@ export class ConfigService {
       return Promise.resolve(fail(400, formatIssues(parsed.error).join("；")));
     }
     return this.edit(
-      (config) =>
-        withProfile(config, name, (p) => {
-          const next: Record<string, unknown> = { ...p };
-          for (const [key, value] of Object.entries(parsed.data)) {
-            if (value === null) delete next[key];
-            else if (value !== undefined) next[key] = value;
-          }
-          return next;
-        }),
+      (config) => {
+        const current = config.profiles.find((p) => p.name === name);
+        if (!current) return fail(404, `没有叫 ${name} 的方案`);
+        const next: Record<string, unknown> = { ...current };
+        for (const [key, value] of Object.entries(parsed.data)) {
+          if (value === null) delete next[key];
+          else if (value !== undefined) next[key] = value;
+        }
+        const profile = ProfileSchema.safeParse(next);
+        if (!profile.success) return fail(400, formatIssues(profile.error).join("；"));
+        const issue = profileSamplingIssue(profile.data);
+        if (issue) return fail(400, issue);
+        return withProfile(config, name, () => profile.data);
+      },
       (config) => this.publicOf(config, name),
     );
   }
@@ -457,6 +465,8 @@ export class ConfigService {
       return Promise.resolve(fail(400, formatIssues(parsed.error).join("；")));
     }
     const { copyKeyFrom, ...profile } = parsed.data;
+    const issue = profileSamplingIssue(profile);
+    if (issue) return Promise.resolve(fail(400, issue));
     return this.edit(
       (config) => {
         if (config.profiles.some((p) => p.name === profile.name)) {

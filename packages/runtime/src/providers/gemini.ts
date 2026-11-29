@@ -1,6 +1,6 @@
 import type { AbortSignalLike, LlmClient, LlmEvent, LlmRequest, LlmUsage } from "@cp/core";
 import { z } from "zod";
-import type { Profile } from "../config";
+import { type Profile, profileSamplingIssue } from "../config";
 import { EmptyReplyError } from "./empty-reply";
 import {
   type GeminiCacheEndpoint,
@@ -266,6 +266,8 @@ type GeminiPart =
  * 使用显式 cachedContent 时省略已缓存的 systemInstruction。
  */
 export function geminiBody(profile: Profile, request: LlmRequest, cachedContent?: string) {
+  const issue = profileSamplingIssue(profile);
+  if (issue) throw new UpstreamError(issue);
   const { staticSystem, semiStaticSystem, conversation } = splitGeminiMessages(request);
   const fullSystem = [staticSystem, semiStaticSystem].filter(Boolean).join("\n\n");
   // cachedContent 不允许再传 systemInstruction；半静态 system 必须保持系统角色，不能降为 user。
@@ -394,6 +396,8 @@ export function geminiClient(
     async *stream(request: LlmRequest, signalLike?: AbortSignalLike): AsyncGenerator<LlmEvent> {
       const signal = toAbortSignal(signalLike);
       if (signal?.aborted) throw new AbortedError();
+      const issue = profileSamplingIssue(profile);
+      if (issue) throw new UpstreamError(issue);
       // 缓存只包含实际发送的 system 前缀，历史注入仍随 contents 发送。
       const { staticSystem, semiStaticSystem } = splitGeminiMessages(request);
       const headers = await headersFor(profile, apiKey, signal ?? undefined);

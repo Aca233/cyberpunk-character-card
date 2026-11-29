@@ -7,7 +7,7 @@ import type {
   LlmRequest,
   LlmUsage,
 } from "@cp/core";
-import type { Profile } from "../config";
+import { type Profile, profileSamplingIssue } from "../config";
 import { EmptyReplyError } from "./empty-reply";
 import {
   AbortedError,
@@ -209,6 +209,8 @@ export function anthropicClient(profile: Profile, apiKey: string): LlmClient {
         request.temperature ?? (request.topP === undefined ? profile.temperature : undefined);
       const topP = request.topP ?? profile.topP;
       const topK = request.topK ?? profile.topK;
+      const issue = profileSamplingIssue({ ...profile, temperature });
+      if (issue) throw new UpstreamError(issue);
       const { system, messages } = buildMessages(
         request.messages,
         request.responseFormat?.type === "json",
