@@ -158,6 +158,7 @@ export function openAiClient(profile: Profile, apiKey: string | undefined): LlmC
       if (signal?.aborted) throw new AbortedError();
       const maxTokens = request.maxOutputTokens ?? profile.maxOutputTokens;
       const temperature = request.temperature ?? profile.temperature;
+      const topP = request.topP ?? profile.topP;
       const relayCache = relayClaudeCacheControl(profile);
       // 严禁重排消息顺序或修改预设注入深度；只在原位为静态 system 末尾、半静态前情与历史末尾附带 cache_control。
       let lastStaticSystemIdx = -1;
@@ -216,8 +217,14 @@ export function openAiClient(profile: Profile, apiKey: string | undefined): LlmC
         stream_options: { include_usage: true },
         ...(maxTokens !== undefined ? { max_tokens: maxTokens } : {}),
         ...(temperature !== undefined ? { temperature } : {}),
-        // baseUrl 留空也可能走官方接口，不能用它与默认地址的字符串比较判断支持情况。
-        ...(request.topP !== undefined ? { top_p: request.topP } : {}),
+        ...(topP !== undefined ? { top_p: topP } : {}),
+        ...(profile.frequencyPenalty !== undefined
+          ? { frequency_penalty: profile.frequencyPenalty }
+          : {}),
+        ...(profile.presencePenalty !== undefined
+          ? { presence_penalty: profile.presencePenalty }
+          : {}),
+        ...(profile.seed !== undefined ? { seed: profile.seed } : {}),
         ...(request.responseFormat?.type === "json"
           ? { response_format: { type: "json_object" } }
           : {}),

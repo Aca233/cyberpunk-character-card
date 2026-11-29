@@ -18,7 +18,6 @@ import {
   toAbortSignal,
   UpstreamError,
 } from "./http";
-import { assertNativeSystemPrefix } from "./native-messages";
 import { markLlmConnected } from "./stream-watchdog";
 
 /** Gemini 原生文本流；不自动重试或续写，避免额外调用。 */
@@ -232,16 +231,18 @@ function sanitizeGeminiSchema(
 
 const SEMI_STATIC_SYSTEM_PREFIX = /^(?:【前情】|【最近几轮)/;
 
-/** 拆分纯静态系统前缀与半静态前缀（【前情】/【最近几轮】），便于显式 cachedContents 只锁纯静态段 */
-function splitGeminiSystems(request: LlmRequest): {
+/** 只提取连续 system 前缀；历史内的 system 留在原位置，不能上提破坏预设/世界书的深度。 */
+function splitGeminiMessages(request: LlmRequest): {
   readonly staticSystem: string;
   readonly semiStaticSystem: string;
+  readonly conversation: LlmRequest["messages"];
 } {
-  assertNativeSystemPrefix(request.messages, "Gemini / Vertex");
+  const firstConversation = request.messages.findIndex((m) => m.role !== "system");
+  const prefixLength = firstConversation < 0 ? request.messages.length : firstConversation;
   const staticParts: string[] = [];
   const semiParts: string[] = [];
-  for (const m of request.messages) {
-    if (m.role !== "system" || m.content.trim() === "") continue;
+  for (const m of request.messages.slice(0, prefixLength)) {
+    if (m.content.trim() === "") continue;
     if (semiParts.length > 0 || SEMI_STATIC_SYSTEM_PREFIX.test(m.content)) {
       semiParts.push(m.content);
     } else {
@@ -251,38 +252,55 @@ function splitGeminiSystems(request: LlmRequest): {
   return {
     staticSystem: staticParts.join("\n\n"),
     semiStaticSystem: semiParts.join("\n\n"),
+    conversation: request.messages.slice(prefixLength),
   };
 }
 
-/** system 单独传入；assistant 转成 model，其余对话保留顺序。使用显式 cachedContent 时省略已缓存的 systemInstruction。 */
+type GeminiPart =
+  | { readonly text: string }
+  | { readonly inlineData: { readonly mimeType: string; readonly data: string } };
+
+/**
+ * 与酒馆的 Google 适配一致：前置 system 单独传入，历史 system 原位转 user，assistant 转 model。
+ * 原生 contents 无 system 角色；此转换保留文本与深度顺序，不保留历史 system 的协议级优先级。
+ * 使用显式 cachedContent 时省略已缓存的 systemInstruction。
+ */
 export function geminiBody(profile: Profile, request: LlmRequest, cachedContent?: string) {
-  const { staticSystem, semiStaticSystem } = splitGeminiSystems(request);
+  const { staticSystem, semiStaticSystem, conversation } = splitGeminiMessages(request);
   const fullSystem = [staticSystem, semiStaticSystem].filter(Boolean).join("\n\n");
   // cachedContent 不允许再传 systemInstruction；半静态 system 必须保持系统角色，不能降为 user。
   const effectiveCachedContent = semiStaticSystem === "" ? cachedContent : undefined;
-  const contents = request.messages
-    .filter((m) => m.role !== "system")
-    .map((m) => {
-      const parts: Array<
-        | { readonly text: string }
-        | { readonly inlineData: { readonly mimeType: string; readonly data: string } }
-      > = [];
-      if (m.role === "user" && m.images?.length) {
-        for (const img of m.images) {
-          parts.push({ inlineData: { mimeType: img.mimeType, data: img.data } });
-        }
+  const contents: { role: "user" | "model"; parts: GeminiPart[] }[] = [];
+  for (const m of conversation) {
+    if (m.role === "system" && m.content.trim() === "") continue;
+    const parts: GeminiPart[] = [];
+    if (m.role === "user" && m.images?.length) {
+      for (const img of m.images) {
+        parts.push({ inlineData: { mimeType: img.mimeType, data: img.data } });
       }
-      if (m.content || parts.length === 0) {
-        parts.push({ text: m.content });
+    }
+    if (m.content || parts.length === 0) {
+      parts.push({ text: m.content });
+    }
+    const role = m.role === "assistant" ? "model" : "user";
+    const last = contents[contents.length - 1];
+    if (last?.role === role) {
+      const tail = last.parts[last.parts.length - 1];
+      const first = parts[0];
+      if (tail && "text" in tail && first && "text" in first) {
+        last.parts[last.parts.length - 1] = { text: `${tail.text}\n\n${first.text}` };
+        last.parts.push(...parts.slice(1));
+      } else {
+        last.parts.push(...parts);
       }
-      return {
-        role: m.role === "assistant" ? "model" : "user",
-        parts,
-      };
-    });
+    } else {
+      contents.push({ role, parts });
+    }
+  }
   if (contents.length === 0) throw new UpstreamError("Gemini 请求里没有对话内容");
   const maxOutputTokens = request.maxOutputTokens ?? profile.maxOutputTokens;
   const temperature = request.temperature ?? profile.temperature;
+  const topP = request.topP ?? profile.topP;
   const responseSchema =
     request.responseFormat?.type === "json" && request.responseFormat.schema
       ? sanitizeGeminiSchema(request.responseFormat.schema)
@@ -301,8 +319,15 @@ export function geminiBody(profile: Profile, request: LlmRequest, cachedContent?
       candidateCount: 1,
       ...(maxOutputTokens !== undefined ? { maxOutputTokens } : {}),
       ...(temperature !== undefined ? { temperature } : {}),
-      // 酒馆预设采样参数：topP 按原生字段传入；topK 需要先确认模型元数据支持，不能无条件发送。
-      ...(request.topP !== undefined ? { topP: request.topP } : {}),
+      // topK 需要先确认模型元数据支持，不能无条件发送。
+      ...(topP !== undefined ? { topP } : {}),
+      ...(profile.frequencyPenalty !== undefined
+        ? { frequencyPenalty: profile.frequencyPenalty }
+        : {}),
+      ...(profile.presencePenalty !== undefined
+        ? { presencePenalty: profile.presencePenalty }
+        : {}),
+      ...(profile.seed !== undefined ? { seed: profile.seed } : {}),
       ...(request.responseFormat?.type === "json" ? { responseMimeType: "application/json" } : {}),
       ...(responseSchema ? { responseSchema } : {}),
       ...(profile.thinkingLevel !== undefined || isNarration
@@ -369,8 +394,8 @@ export function geminiClient(
     async *stream(request: LlmRequest, signalLike?: AbortSignalLike): AsyncGenerator<LlmEvent> {
       const signal = toAbortSignal(signalLike);
       if (signal?.aborted) throw new AbortedError();
-      // 在鉴权换 token、缓存创建等准备请求之前验证消息序列。
-      const { staticSystem, semiStaticSystem } = splitGeminiSystems(request);
+      // 缓存只包含实际发送的 system 前缀，历史注入仍随 contents 发送。
+      const { staticSystem, semiStaticSystem } = splitGeminiMessages(request);
       const headers = await headersFor(profile, apiKey, signal ?? undefined);
       // 半静态段随历史增长；保留完整 systemInstruction，使用上游隐式缓存，避免反复创建远端缓存。
       const cachedContent =

@@ -1,5 +1,5 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { type FormEvent, useEffect, useRef, useState } from "react";
+import { type FormEvent, useCallback, useEffect, useRef, useState } from "react";
 import { useLocation, useSearchParams } from "react-router";
 import {
   api,
@@ -15,6 +15,7 @@ import { Dialog } from "../../ui/Dialog";
 import { CellFrame, FrameBox } from "../../ui/FrameBox";
 import { ITEM_CELL_SLICE, Panel } from "../../ui/Panel";
 import styles from "./model-settings.module.css";
+import { parseSamplingInputs, readSamplingInputs, SAMPLING_KEYS, samplingFields } from "./sampling";
 import shared from "./settings.module.css";
 
 type Preset =
@@ -215,6 +216,11 @@ export function ModelSettings({
   const overview = useQuery({ queryKey: ["profiles"], queryFn: api.profiles });
   const refresh = useRefresh();
   const [dirty, setDirty] = useState(false);
+  const editorRevision = useRef(0);
+  const onConnectionDirty = useCallback((next: boolean) => {
+    if (next) editorRevision.current += 1;
+    setDirty(next);
+  }, []);
   const [leaving, setLeaving] = useState<string | null>(null);
   const [notice, setNotice] = useState("");
   const [modelCache, setModelCache] = useState<Record<string, readonly string[]>>({});
@@ -307,6 +313,7 @@ export function ModelSettings({
 
   useEffect(() => onDirtyChange(dirty), [dirty, onDirtyChange]);
   const select = (id: string) => {
+    editorRevision.current += 1;
     setDirty(false);
     setParams(
       (p) => {
@@ -319,6 +326,7 @@ export function ModelSettings({
     );
   };
   const duplicate = (profile: PublicProfile) => {
+    editorRevision.current += 1;
     setDirty(false);
     setParams(
       (p) => {
@@ -604,7 +612,16 @@ export function ModelSettings({
                         if (slot.optional) assign.mutate({ [slot.key]: null });
                         return;
                       }
-                      assign.mutate({ [slot.key]: nextName });
+                      const revision = editorRevision.current;
+                      assign.mutate(
+                        { [slot.key]: nextName },
+                        {
+                          onSuccess: () => {
+                            // 等待保存期间的新输入或主动选择优先，不能被异步回调切走。
+                            if (editorRevision.current === revision) select(nextName);
+                          },
+                        },
+                      );
                     }}
                   >
                     {slot.optional ? (
@@ -1002,7 +1019,7 @@ export function ModelSettings({
                 key={`new-${copyFrom?.name ?? ""}`}
                 {...(copyFrom ? { copyFrom } : {})}
                 names={data.profiles.map((p) => p.name)}
-                onDirty={setDirty}
+                onDirty={onConnectionDirty}
                 onSaved={(name) => {
                   setNotice(`「${name}」已保存。接下来点「设为叙事模型」或「设为辅助模型」。`);
                   select(name);
@@ -1013,7 +1030,7 @@ export function ModelSettings({
                 <ConnectionForm
                   profile={selected}
                   names={data.profiles.map((p) => p.name)}
-                  onDirty={setDirty}
+                  onDirty={onConnectionDirty}
                   onModelsFetched={(profileName, models) =>
                     setModelCache((prev) => ({ ...prev, [profileName]: models }))
                   }
@@ -1297,7 +1314,7 @@ function ConnectionForm({
   const [key, setKey] = useState("");
   const [showKey, setShowKey] = useState(false);
   const [contextWindow, setContextWindow] = useState(String(source?.contextWindow ?? 128000));
-  const [temperature, setTemperature] = useState(source?.temperature?.toString() ?? "");
+  const [sampling, setSampling] = useState(() => readSamplingInputs(source));
   const [maxOutput, setMaxOutput] = useState(source?.maxOutputTokens?.toString() ?? "");
   const [thinkingLevel, setThinkingLevel] = useState<"" | "low" | "medium" | "high">(
     source?.thinkingLevel ?? "",
@@ -1317,6 +1334,10 @@ function ConnectionForm({
   // 创建成功后保留名字；后续步骤失败时重试更新，不重复创建。
   const persisted = useRef<string | null>(profile?.name ?? null);
   const currentType = profile?.type ?? copyFrom?.type ?? PRESETS[preset].type;
+  const samplerFields = samplingFields(currentType);
+  const samplingEdited = SAMPLING_KEYS.some(
+    (key) => sampling[key] !== (profile?.[key]?.toString() ?? ""),
+  );
   const isLocalNoKey =
     currentType === "ollama" || currentType === "sdwebui" || currentType === "comfyui";
   const isComfy = currentType === "comfyui" || imageProtocol === "comfyui";
@@ -1329,12 +1350,13 @@ function ConnectionForm({
           embeddingModel.trim() !== "" ||
           imageProtocol !== "auto" ||
           comfyWorkflow.trim() !== "" ||
+          samplingEdited ||
           thinkingLevel !== "",
       )
     : model !== profile.model ||
       baseUrl !== (profile.baseUrl ?? "") ||
       contextWindow !== String(profile.contextWindow) ||
-      temperature !== (profile.temperature?.toString() ?? "") ||
+      samplingEdited ||
       maxOutput !== (profile.maxOutputTokens?.toString() ?? "") ||
       thinkingLevel !== (profile.thinkingLevel ?? "") ||
       embeddingModel !== (profile.embeddingModel ?? "") ||
@@ -1383,6 +1405,8 @@ function ConnectionForm({
         contextWindow: size,
         imageProtocol,
       };
+      const samplingPatch = parseSamplingInputs(sampling, currentType, profile);
+      Object.assign(patch, samplingPatch);
       if (comfyWorkflow.trim()) {
         patch.comfyWorkflow = comfyWorkflow.trim();
       }
@@ -1392,14 +1416,6 @@ function ConnectionForm({
         patch.embeddingModel = null;
       }
       if (url) patch.baseUrl = url;
-      if (temperature.trim()) {
-        const value = Number(temperature);
-        if (!Number.isFinite(value) || value < 0 || value > 2)
-          throw new Error("温度要填写 0 到 2 之间的数字。");
-        patch.temperature = value;
-      } else if (profile?.temperature !== undefined) {
-        patch.temperature = null;
-      }
       if (maxOutput.trim()) {
         const value = Number(maxOutput);
         if (!Number.isSafeInteger(value) || value < 1) throw new Error("最大输出长度要填正整数。");
@@ -1421,7 +1437,9 @@ function ConnectionForm({
           model: modelName,
           contextWindow: size,
           ...(url ? { baseUrl: url } : {}),
-          ...(copyFrom?.temperature !== undefined ? { temperature: copyFrom.temperature } : {}),
+          ...Object.fromEntries(
+            Object.entries(samplingPatch).filter(([, value]) => value !== null),
+          ),
           ...(copyFrom?.maxOutputTokens !== undefined
             ? { maxOutputTokens: copyFrom.maxOutputTokens }
             : {}),
@@ -1529,7 +1547,7 @@ function ConnectionForm({
     setModel(profile?.model ?? "");
     setBaseUrl(profile?.baseUrl ?? "");
     setContextWindow(String(profile?.contextWindow ?? 128000));
-    setTemperature(profile?.temperature?.toString() ?? "");
+    setSampling(readSamplingInputs(profile));
     setMaxOutput(profile?.maxOutputTokens?.toString() ?? "");
     setThinkingLevel(profile?.thinkingLevel ?? "");
     setEmbeddingModel(profile?.embeddingModel ?? "");
@@ -1601,7 +1619,7 @@ function ConnectionForm({
   const thinkingLabel = { "": "默认", low: "低", medium: "中", high: "高" }[thinkingLevel];
   const advSummaryParts = [
     `窗口 ${contextWindow.trim() ? Number(contextWindow).toLocaleString() : "—"}`,
-    `温度 ${temperature.trim() || "默认"}`,
+    `采样 ${samplerFields.filter((field) => sampling[field.key].trim() !== "").length} 项`,
     `输出 ${maxOutput.trim() || "默认"}`,
     `思考 ${thinkingLabel ?? "默认"}`,
   ];
@@ -1932,19 +1950,6 @@ function ConnectionForm({
                 <small>按服务商文档填写，非单次输出字数。</small>
               </label>
               <label className={styles.field}>
-                <span>温度（0–2，可留空）</span>
-                <FrameBox>
-                  <input
-                    name="cp-temperature"
-                    autoComplete="off"
-                    data-lpignore="true"
-                    inputMode="decimal"
-                    value={temperature}
-                    onChange={(e) => setTemperature(e.target.value)}
-                  />
-                </FrameBox>
-              </label>
-              <label className={styles.field}>
                 <span>最大输出（tokens，可留空）</span>
                 <FrameBox>
                   <input
@@ -2005,6 +2010,49 @@ function ConnectionForm({
                 </label>
               )}
             </div>
+            {samplerFields.length > 0 && (
+              <section className={styles.samplingSection} aria-labelledby="cp-sampling-heading">
+                <div className={styles.samplingHead}>
+                  <h4 id="cp-sampling-heading">采样参数</h4>
+                  <Button
+                    disabled={samplerFields.every((field) => sampling[field.key].trim() === "")}
+                    onClick={() => setSampling(readSamplingInputs())}
+                  >
+                    恢复默认采样
+                  </Button>
+                </div>
+                <p className={styles.help}>
+                  全部可留空。正文按「写作预设指定值 → 连接设置 →
+                  服务商默认」生效；判断、抽取等步骤明确指定的温度优先。
+                  {currentType === "anthropic"
+                    ? "部分 Claude 型号不接受采样参数，不支持的项目请留空。"
+                    : "当前接口不发送 Top K。"}
+                </p>
+                <div className={styles.advGrid}>
+                  {samplerFields.map((field) => (
+                    <label key={field.key} className={styles.field}>
+                      <span>
+                        {field.label}（{field.range}，可留空）
+                      </span>
+                      <FrameBox>
+                        <input
+                          name={`cp-sampling-${field.key}`}
+                          autoComplete="off"
+                          data-lpignore="true"
+                          inputMode={field.integer ? "numeric" : "decimal"}
+                          placeholder="默认"
+                          value={sampling[field.key]}
+                          onChange={(e) =>
+                            setSampling((values) => ({ ...values, [field.key]: e.target.value }))
+                          }
+                        />
+                      </FrameBox>
+                      <small>{field.hint}</small>
+                    </label>
+                  ))}
+                </div>
+              </section>
+            )}
           </div>
         </details>
 

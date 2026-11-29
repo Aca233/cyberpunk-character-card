@@ -455,7 +455,7 @@ function samplingRows(s: PresetSummary["sampling"]): [string, string][] {
   const rows: [string, string][] = [];
   if (s.temperature !== undefined) rows.push(["温度", String(s.temperature)]);
   if (s.topP !== undefined) rows.push(["top_p", String(s.topP)]);
-  if (s.topK !== undefined) rows.push(["top_k", `${s.topK}（不发送）`]);
+  if (s.topK !== undefined) rows.push(["top_k", `${s.topK}（仅 Anthropic 原生接口发送）`]);
   if (s.maxOutputTokens !== undefined)
     rows.push(["最大输出", `${s.maxOutputTokens.toLocaleString()} tokens`]);
   return rows.length > 0 ? rows : [["状态", "沿用模型连接"]];

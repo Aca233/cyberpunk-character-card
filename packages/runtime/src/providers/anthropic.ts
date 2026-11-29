@@ -204,7 +204,11 @@ export function anthropicClient(profile: Profile, apiKey: string): LlmClient {
       const signal = toAbortSignal(signalLike);
       if (signal?.aborted) throw new AbortedError();
       const maxTokens = request.maxOutputTokens ?? profile.maxOutputTokens ?? DEFAULT_MAX_TOKENS;
-      const temperature = request.temperature ?? profile.temperature;
+      // 请求显式指定的采样器优先于连接默认值；temperature 与 top_p 不能同时发送。
+      const temperature =
+        request.temperature ?? (request.topP === undefined ? profile.temperature : undefined);
+      const topP = request.topP ?? profile.topP;
+      const topK = request.topK ?? profile.topK;
       const { system, messages } = buildMessages(
         request.messages,
         request.responseFormat?.type === "json",
@@ -216,13 +220,13 @@ export function anthropicClient(profile: Profile, apiKey: string): LlmClient {
         messages,
         stream: true,
         ...(system ? { system } : {}),
-        // Anthropic Claude 4.x+ 不允许同时传 temperature 和 top_p，优先采用 temperature
+        // 同一来源同时指定时优先采用 temperature，保留阶段/预设的显式选择。
         ...(temperature !== undefined
           ? { temperature }
-          : request.topP !== undefined
-            ? { top_p: request.topP }
+          : topP !== undefined
+            ? { top_p: topP }
             : {}),
-        ...(request.topK !== undefined ? { top_k: request.topK } : {}),
+        ...(topK !== undefined ? { top_k: topK } : {}),
       };
       const res = await post(
         provider,

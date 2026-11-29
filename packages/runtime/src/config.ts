@@ -34,6 +34,11 @@ const tunables = {
   baseUrl: z.url().optional(),
   model: z.string().min(1),
   temperature: z.number().min(0).max(2).optional(),
+  topP: z.number().min(0).max(1).optional(),
+  topK: z.number().int().min(1).optional(),
+  frequencyPenalty: z.number().min(-2).max(2).optional(),
+  presencePenalty: z.number().min(-2).max(2).optional(),
+  seed: z.number().int().min(0).max(2_147_483_647).optional(),
   maxOutputTokens: z.number().int().min(1).optional(),
   /** 上下文窗口（token），上下文预算按它分配 */
   contextWindow: z.number().int().min(4096),
@@ -64,17 +69,37 @@ const ProfileBase = z.strictObject({
     .optional(),
 });
 
-export const ProfileSchema = ProfileBase.refine(
-  (p) => p.apiKey === undefined || p.apiKeyEnv === undefined,
-  { message: "apiKey 和 apiKeyEnv 只能填一个" },
-);
+export const ProfileSchema = ProfileBase.superRefine((p, ctx) => {
+  if (p.apiKey !== undefined && p.apiKeyEnv !== undefined) {
+    ctx.addIssue({ code: "custom", message: "apiKey 和 apiKeyEnv 只能填一个" });
+  }
+  if (p.type === "anthropic" && p.temperature !== undefined && p.temperature > 1) {
+    ctx.addIssue({
+      code: "custom",
+      path: ["temperature"],
+      message: "Anthropic 温度要填写 0 到 1 之间的数字",
+    });
+  }
+  if (p.type === "gemini" || p.type === "vertex") {
+    for (const key of ["frequencyPenalty", "presencePenalty"] as const) {
+      if (p[key] !== undefined && p[key] >= 2) {
+        ctx.addIssue({ code: "custom", path: [key], message: "Gemini 惩罚值必须小于 2" });
+      }
+    }
+  }
+});
 export type Profile = z.infer<typeof ProfileSchema>;
 
 export const ProfilePatchSchema = z
   .strictObject({
     ...tunables,
-    /** 传 null 表示清空已保存的温度 / 输出上限 / 思考强度 / 附挂向量模型 */
+    /** 传 null 表示清空已保存的采样参数 / 输出上限 / 思考强度 / 附挂向量模型 */
     temperature: z.number().min(0).max(2).nullable().optional(),
+    topP: z.number().min(0).max(1).nullable().optional(),
+    topK: z.number().int().min(1).nullable().optional(),
+    frequencyPenalty: z.number().min(-2).max(2).nullable().optional(),
+    presencePenalty: z.number().min(-2).max(2).nullable().optional(),
+    seed: z.number().int().min(0).max(2_147_483_647).nullable().optional(),
     maxOutputTokens: z.number().int().min(1).nullable().optional(),
     thinkingLevel: z.enum(["low", "medium", "high"]).nullable().optional(),
     embeddingModel: z.string().min(1).nullable().optional(),
@@ -389,17 +414,11 @@ export class ConfigService {
     return this.edit(
       (config) =>
         withProfile(config, name, (p) => {
-          const { embeddingModel, temperature, maxOutputTokens, thinkingLevel, ...rest } =
-            parsed.data;
-          const next: Record<string, unknown> = { ...p, ...rest };
-          if (embeddingModel === null) delete next.embeddingModel;
-          else if (embeddingModel !== undefined) next.embeddingModel = embeddingModel;
-          if (temperature === null) delete next.temperature;
-          else if (temperature !== undefined) next.temperature = temperature;
-          if (maxOutputTokens === null) delete next.maxOutputTokens;
-          else if (maxOutputTokens !== undefined) next.maxOutputTokens = maxOutputTokens;
-          if (thinkingLevel === null) delete next.thinkingLevel;
-          else if (thinkingLevel !== undefined) next.thinkingLevel = thinkingLevel;
+          const next: Record<string, unknown> = { ...p };
+          for (const [key, value] of Object.entries(parsed.data)) {
+            if (value === null) delete next[key];
+            else if (value !== undefined) next[key] = value;
+          }
           return next;
         }),
       (config) => this.publicOf(config, name),

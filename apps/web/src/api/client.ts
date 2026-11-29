@@ -556,6 +556,11 @@ export interface PublicProfile {
   readonly baseUrl?: string;
   readonly model: string;
   readonly temperature?: number;
+  readonly topP?: number;
+  readonly topK?: number;
+  readonly frequencyPenalty?: number;
+  readonly presencePenalty?: number;
+  readonly seed?: number;
   readonly maxOutputTokens?: number;
   readonly contextWindow: number;
   readonly thinkingLevel?: "low" | "medium" | "high";
@@ -709,6 +714,11 @@ export interface ProfilePatch {
   baseUrl?: string;
   model?: string;
   temperature?: number | null;
+  topP?: number | null;
+  topK?: number | null;
+  frequencyPenalty?: number | null;
+  presencePenalty?: number | null;
+  seed?: number | null;
   maxOutputTokens?: number | null;
   thinkingLevel?: PublicProfile["thinkingLevel"] | null;
   contextWindow?: number;
@@ -725,6 +735,11 @@ export interface NewProfile {
   baseUrl?: string;
   contextWindow: number;
   temperature?: number;
+  topP?: number;
+  topK?: number;
+  frequencyPenalty?: number;
+  presencePenalty?: number;
+  seed?: number;
   maxOutputTokens?: number;
   thinkingLevel?: PublicProfile["thinkingLevel"];
   safety?: PublicProfile["safety"];
