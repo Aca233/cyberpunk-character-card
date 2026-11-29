@@ -6,7 +6,7 @@ import { effectiveTurns, type LogRecord } from "../../kernel/turnlog";
 import type { WorldState } from "../../kernel/world";
 import { evaluatePhysicsBoundaries, type NarrativeIntensity } from "../../physics";
 import type { TurnInput } from "../../schemas/turn";
-import { CombatStateSchema } from "../../systems/combat";
+import { CombatStateSchema, mentionsCombat } from "../../systems/combat";
 import {
   CyberwareStateSchema,
   cyberwareCatalog,
@@ -817,7 +817,7 @@ function playerChromeLoad(world: WorldState, data: Readonly<Record<string, unkno
   return cyberwareLoadProfile(probes);
 }
 
-/** 判断/写正文/抽取三步共用的模块激活：在单切片规则之外，补齐跨系统联动（义体高负荷与神经症状、黑客攻防、载具移动）。 */
+/** 判断/写正文/抽取三步共用的模块激活：在单切片规则之外，补齐跨系统联动（正文开战、义体高负荷与神经症状、黑客攻防、载具移动）。 */
 export function stageModules(
   world: WorldState,
   input: TurnInput,
@@ -827,6 +827,13 @@ export function stageModules(
   const base = registry.activeRules(world, input);
   if (input.mode === "ooc") return base;
   const extraIds = new Set<string>();
+  if (
+    !base.some((m) => m.id === "combat") &&
+    narrative !== undefined &&
+    mentionsCombat(narrative)
+  ) {
+    extraIds.add("combat");
+  }
   if (!base.some((m) => m.id === "hacking")) {
     const hasCounterHack =
       extras.decided?.some((line) => line.startsWith("【敌方黑客反制】")) ?? false;

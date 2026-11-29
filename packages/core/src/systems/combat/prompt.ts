@@ -1,9 +1,13 @@
 import type { RuleModule } from "../../kernel/system";
 import type { CombatState } from "./schema";
 
-/** 输入里像要开打的说法；宁可多带，漏带时模型不知道怎么开战 */
+/** 输入或正文里像要开打的说法；只用于带入规则，不直接创建战斗。 */
 const FIGHT =
-  /开枪|开火|射击|扫射|动手|打(他|她|它|过去|起来|一架)|揍|砍|捅|刺(向|过去)|扑(上去|过去)|拔(枪|刀)|冲上去|干掉|宰了|杀了|攻击|拼了|突突/;
+  /开枪|开火|射击|扫射|动手|打(他|她|它|过去|起来|一架)|揍|砍|捅|刺(向|过去)|扑(上去|过去)|拔(枪|刀)|冲上去|干掉|宰了|杀了|攻击|拼了|突突|拳赛|拳击|打拳|擂台|出拳|挥拳|对打|切磋|格斗/;
+
+export function mentionsCombat(text: string): boolean {
+  return FIGHT.test(text);
+}
 
 /** 案底里还有没了结的：伤没好、有人要找上门、流言在传、录像没了结、东西没捡 */
 function open(s: CombatState): boolean {
@@ -21,7 +25,7 @@ export const combatRules: RuleModule<CombatState> = {
   title: "战斗",
   commands: ["combat"],
   when: (state, input) =>
-    state.active !== null || (input.mode !== "ooc" && (FIGHT.test(input.text) || open(state))),
+    state.active !== null || (input.mode !== "ooc" && (mentionsCombat(input.text) || open(state))),
   judge: `- 打斗没有轮次、没有血条，过程全由你按局面裁定：硬件代差（义体武装度、护甲义体、加速神经、武器口径）、位置、埋伏、情报、人数决定谁占上风。若【当前状态】列有「我方同行参战」的搭档，必须将其真实随身武器、义体、人数与当前伤情一并计入我方战力（重伤同伴掩护能力受限），不要把小队并肩作战写成主角独自硬扛。一两下就能分出生死，但“中一枪就重伤”只适用于打穿防护的情况——皮下护甲/顶配义体面对街头混混的轻武器和菜刀不会轻易破防，满配义体人收拾普通小兵应当干净利落（possible，harm:none）。
 - 结果要讲得通：玩家没准备、装备吃亏、遇上重装精锐或被重火力/多人围堵，就让他吃亏、挂彩、丢东西或者跑；反过来，当玩家全身军用/顶配义体打街头杂兵时，就该让对手被碾压、溃逃或瞬秒，绝不为了凑“紧张感”强行五五开。
 - 代码不判过程，只记后果：谁倒下、谁死了、谁跑了、玩家哪里挨了一下、同行同伴是否挂彩或阵亡、有多少人看见、有没有摄像头。`,
