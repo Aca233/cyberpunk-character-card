@@ -3,6 +3,7 @@ import type { Rng } from "../../kernel/ports";
 import type { ApplyOutcome, Command, SystemContext, TimeSpan } from "../../kernel/system";
 import { SERVICES } from "../economy";
 import { currentAttitude, type FactionDef, type FactionsState, factionCatalog } from "../factions";
+import { type HealthState, injuryOf, injuryRecovered } from "../health";
 import {
   canAttachMod,
   defaultInstanceStateFromDef,
@@ -42,6 +43,7 @@ import {
   RUMOR_MAX_HOPS,
   SCARRING_TIERS,
 } from "./schema";
+import { woundPhysiology } from "./wounds";
 
 /**
  * 战斗只记后果：开打登记谁在场，某人倒下、死了、跑了，玩家挨了哪一下，收场时起流言、定录像在谁手里；
@@ -431,20 +433,21 @@ export function wound(draft: Combat, command: CombatCommand, ctx: SystemContext)
 export function treat(draft: Combat, target: string | undefined, ctx: SystemContext): ApplyOutcome {
   const w = draft.wounds.find((x) => x.id === target);
   if (!w) return fail(`没有 ${target} 这处伤`);
-  if (w.treated) return ok();
-  w.treated = true;
-  w.healsAt ??= ctx.now + HEAL_MINUTES[w.tier];
+  const injury = injuryOf(ctx.read<HealthState>("health"), w.id);
+  if (!injury) return fail(`伤口 ${w.id} 缺少对应的健康伤势记录，不能再次治疗或扣费`);
+  if (injury.treated) return ok();
+  const part = injury.part ?? w.part;
   return {
     ok: true,
     notes: [
-      `${BODY_PART_LABELS[w.part]}的伤处理过了，进入恢复期${SCARRING_TIERS.includes(w.tier) ? "；深层创伤愈合后仍会留疤" : ""}`,
+      `${BODY_PART_LABELS[part]}的伤处理过了，进入恢复期${SCARRING_TIERS.includes(injury.tier) ? "；深层创伤愈合后仍会留疤" : ""}`,
     ],
     emit: [
       { type: "health.treat", id: w.id },
       {
         type: "money",
         delta: -SERVICES.medical.price,
-        reason: `处理伤口 ${w.id}（${BODY_PART_LABELS[w.part]}）`,
+        reason: `处理伤口 ${w.id}（${BODY_PART_LABELS[part]}）`,
       },
     ],
   };
@@ -620,18 +623,16 @@ function hop(r: Combat["rumors"][number], districts: readonly string[], at_: num
 /** 时间推进：伤长好（深层创伤留疤）、死者那边掷找不找上门、流言往外传、录像到期出事 */
 export function tickCombat(draft: Combat, span: TimeSpan, ctx: SystemContext): void {
   const now = span.to;
-  const injuries = ctx.read<{
-    injuries?: { id: string; healsAt: number | null; treated: boolean }[];
-  }>("health").injuries;
+  const health = ctx.read<HealthState>("health");
   for (const w of [...draft.wounds]) {
-    const injury = injuries?.find((i) => i.id === w.id);
-    // health 先结算时间并移除已愈合伤势；即使一次跨过整个恢复期，也要保留创口的长期后果。
-    const recovered = injuries !== undefined && !injury;
+    const injury = injuryOf(health, w.id);
+    const physiology = woundPhysiology(w, health);
     if (injury) {
       w.healsAt = injury.healsAt;
       w.treated = injury.treated;
     }
-    if (!recovered && (w.healsAt === null || w.healsAt > now)) continue;
+    // 缺少健康记录本身不能证明已愈合；旧来源档案也必须有明确到期时间。
+    if (!injuryRecovered(physiology, now)) continue;
     if (SCARRING_TIERS.includes(w.tier)) {
       draft.scars.push({
         by: w.by,

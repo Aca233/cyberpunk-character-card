@@ -528,6 +528,9 @@ export function createRegistry(systems: readonly AnySystem[]): Registry {
     if (!Number.isInteger(to)) return `游戏时间必须是整数分钟：${to}`;
     if (to < draft.time) return "游戏时间不能倒退";
     if (to === draft.time) return undefined;
+    // 在恢复等 tick 删除事实前，允许依赖方保存已有来源档案所需的只读结果。
+    const beforeAdvance = broadcast(draft, "time.beforeAdvance", ctx, depth, notes);
+    if (beforeAdvance !== undefined) return beforeAdvance;
     const span = { from: draft.time, to };
     draft.time = to;
     for (const system of order) {

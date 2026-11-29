@@ -3,6 +3,7 @@ import type { ApplyOutcome, SystemContext, TimeSpan } from "../../kernel/system"
 import { type DamageTier, rulingFact } from "../../shared/physical";
 // biome-ignore lint/style/noRestrictedImports: inventory 入口会反向初始化 NPC 与 health；医疗补给只依赖独立 schema。
 import { availableQuickSupply, type InventoryState } from "../inventory/schema";
+import { INJURY_HEAL_MINUTES, injuryOf, injuryRecovered } from "./injuries";
 import {
   BODY_PART_LABELS,
   type BodyPart,
@@ -21,12 +22,8 @@ import {
 } from "./schema";
 
 type Health = Draft<HealthState>;
-const DAY = 1440;
-export const INJURY_HEAL_MINUTES: Readonly<Record<DamageTier, number>> = {
-  graze: DAY,
-  heavy: 4 * DAY,
-  lethal: 7 * DAY,
-};
+
+export { INJURY_HEAL_MINUTES } from "./injuries";
 export const DAMAGE_LABELS: Readonly<Record<DamageTier, string>> = {
   graze: "擦伤",
   heavy: "重创",
@@ -104,7 +101,7 @@ function recordInjury(
     tier: entry.tier,
     cause: entry.cause,
     at: entry.now,
-    healsAt: entry.tier === "graze" ? entry.now + DAY : null,
+    healsAt: entry.tier === "graze" ? entry.now + INJURY_HEAL_MINUTES.graze : null,
     treated: false,
     source: entry.source ?? "injury",
     origin: entry.origin,
@@ -227,7 +224,7 @@ export function treatInjury(
   now: number,
   rulingId?: string,
 ): ApplyOutcome {
-  const injury = draft.injuries.find((i) => i.id === id);
+  const injury = injuryOf(draft, id);
   if (!injury) return fail(`找不到伤处 ${id}`);
   injury.treated = true;
   injury.healsAt ??= now + INJURY_HEAL_MINUTES[injury.tier];
@@ -239,7 +236,11 @@ export function treatInjury(
     draft.condition = "up";
     draft.stabilizedBy = rulingId ?? null;
   }
-  return ok(`已处理${injury.part ? BODY_PART_LABELS[injury.part] : "伤口"}，创口仍需恢复`);
+  return {
+    ok: true,
+    notes: [`已处理${injury.part ? BODY_PART_LABELS[injury.part] : "伤口"}，创口仍需恢复`],
+    signals: ["health.treated"],
+  };
 }
 export function applyHeal(draft: Health, command: HealCommand, ctx: SystemContext): ApplyOutcome {
   if (draft.condition === "dead") return fail("角色已经死亡");
@@ -264,7 +265,11 @@ export function applyHeal(draft: Health, command: HealCommand, ctx: SystemContex
       draft.condition = "up";
       draft.stabilizedBy = rulingId ?? null;
     }
-    return ok("医生完成清创和稳定处理，伤口进入恢复期；断肢和损坏义体仍需专门处理");
+    return {
+      ok: true,
+      notes: ["医生完成清创和稳定处理，伤口进入恢复期；断肢和损坏义体仍需专门处理"],
+      signals: ["health.treated"],
+    };
   }
   return ok("休整为恢复提供条件；现存伤口按恢复时间愈合，重伤仍需救治");
 }
@@ -275,7 +280,11 @@ export function revive(draft: Health, now: number, rulingId?: string): ApplyOutc
     if (injury.tier === "lethal") treatInjury(draft, injury.id, now, rulingId);
   draft.condition = "up";
   draft.stabilizedBy = rulingId ?? null;
-  return ok("救援稳定了生命体征，具体伤势仍在恢复中");
+  return {
+    ok: true,
+    notes: ["救援稳定了生命体征，具体伤势仍在恢复中"],
+    signals: ["health.treated"],
+  };
 }
 export function die(draft: Health, reason: string): ApplyOutcome {
   if (draft.condition === "dead") return fail("角色已经死亡");
@@ -285,7 +294,7 @@ export function die(draft: Health, reason: string): ApplyOutcome {
 /** 只有浅伤或已治疗且到了恢复时间的伤口会愈合；不按日扣血或切场洗伤。 */
 export function recoverInjuries(draft: Health, span: TimeSpan): void {
   if (draft.condition === "dead") return;
-  draft.injuries = draft.injuries.filter((i) => i.healsAt === null || span.to < i.healsAt);
+  draft.injuries = draft.injuries.filter((injury) => !injuryRecovered(injury, span.to));
   if (draft.painSuppressedUntil !== null && span.to >= draft.painSuppressedUntil) {
     draft.painSuppressed = false;
     draft.painSuppressedUntil = null;

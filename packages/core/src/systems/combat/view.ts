@@ -22,6 +22,7 @@ import {
   type LootItemSpec,
   MOURNER_LABELS,
 } from "./schema";
+import { woundPhysiology } from "./wounds";
 
 const FOE_TIER_LABELS: Readonly<Record<string, string>> = {
   street: "街头杂兵",
@@ -35,7 +36,6 @@ export function combatView({ world, data }: ViewContext) {
   const combat = CombatStateSchema.parse(world.slices.combat);
   const health =
     world.slices.health === undefined ? undefined : HealthStateSchema.parse(world.slices.health);
-  const injuries = new Map(health?.injuries.map((injury) => [injury.id, injury]) ?? []);
   const active = combat.active;
   const now = world.time;
   const here = (world.slices.world as { location?: string | null } | undefined)?.location ?? null;
@@ -154,15 +154,16 @@ export function combatView({ world, data }: ViewContext) {
       mournerLabel: MOURNER_LABELS[d.mourner],
     })),
     wounds: combat.wounds.map((w) => {
-      const injury = injuries.get(w.id);
-      const healsAt = injury ? injury.healsAt : w.healsAt;
+      const physiology = woundPhysiology(w, health);
       return {
         ...w,
-        treated: injury?.treated ?? w.treated,
-        healsAt,
-        partLabel: BODY_PART_LABELS[w.part],
+        ...physiology,
+        partLabel: BODY_PART_LABELS[physiology.part],
         /** 还要几天长好，向上取整 */
-        daysLeft: healsAt === null ? 0 : Math.max(0, Math.ceil((healsAt - now) / 1440)),
+        daysLeft:
+          physiology.healsAt === null
+            ? 0
+            : Math.max(0, Math.ceil((physiology.healsAt - now) / 1440)),
       };
     }),
     scars: combat.scars.map((s) => ({ ...s, partLabel: BODY_PART_LABELS[s.part] })),

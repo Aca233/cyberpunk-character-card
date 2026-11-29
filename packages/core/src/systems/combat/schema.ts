@@ -309,12 +309,9 @@ export const CombatCommandSchema = z
 export type CombatCommand = z.infer<typeof CombatCommandSchema>;
 
 const DAY = 1440;
-/** 伤势开始恢复后需要多久长好（分钟） */
-export const HEAL_MINUTES: Readonly<Record<Wound["tier"], number>> = {
-  graze: 1 * DAY,
-  heavy: 4 * DAY,
-  lethal: 7 * DAY,
-};
+
+/** 战斗来源档案沿用健康系统的恢复时间。 */
+export { INJURY_HEAL_MINUTES as HEAL_MINUTES } from "../health";
 /** 这些深层创伤愈合后会留疤；普通医疗稳定伤势不等于消疤 */
 export const SCARRING_TIERS: readonly Wound["tier"][] = ["heavy", "lethal"];
 /** 人死后多久掷找不找上门 */

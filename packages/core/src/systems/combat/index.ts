@@ -1,4 +1,5 @@
 import { defineSystem } from "../../kernel/system";
+import type { HealthState } from "../health";
 import { combatActions } from "./actions";
 import { applyCombat, tickCombat } from "./apply";
 import { combatRules } from "./prompt";
@@ -10,6 +11,7 @@ import {
 } from "./schema";
 import { combatStatus } from "./status";
 import { combatView } from "./view";
+import { syncWoundCare } from "./wounds";
 
 /**
  * 战斗（用户 2026-11-03 定的"重新构建战斗体系"）：打斗过程全交给叙事，代码只记后果。
@@ -23,6 +25,18 @@ export const combat = defineSystem<CombatState, CombatCommand, never>({
   commands: { combat: CombatCommandSchema },
   internal: {},
   apply: (draft, command, ctx) => applyCombat(draft, command, ctx),
+  on: {
+    "time.beforeAdvance": (draft, ctx) => {
+      syncWoundCare(draft.wounds, ctx.read<HealthState>("health"));
+    },
+    "health.treated": (draft, ctx) => {
+      syncWoundCare(draft.wounds, ctx.read<HealthState>("health"));
+    },
+    // health 先响应医疗交易；这里只保存其已确认结果，失败或无伤不会制造治疗。
+    "trade.medical": (draft, ctx) => {
+      syncWoundCare(draft.wounds, ctx.read<HealthState>("health"));
+    },
+  },
   tick: (draft, span, ctx) => tickCombat(draft, span, ctx),
   rules: [combatRules],
   actions: combatActions,
