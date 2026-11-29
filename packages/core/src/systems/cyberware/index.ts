@@ -1,4 +1,5 @@
 import { defineSystem } from "../../kernel/system";
+import { containerHolderTag, physicalTransferIssue } from "../../shared/containers";
 import type { HealthState } from "../health";
 import type { InventoryState } from "../inventory";
 import { cyberwareActions } from "./actions";
@@ -92,7 +93,7 @@ export const cyberware = defineSystem<
   },
   apply(draft, command, _ctx) {
     if (command.type === "cyberware.relocateVehicle") {
-      const tag = `vehicle:${command.vehicle}`;
+      const tag = containerHolderTag("vehicle", command.vehicle);
       for (const part of Object.values(draft.parts)) {
         if (part.holder === tag) part.location = command.location;
       }
@@ -102,12 +103,23 @@ export const cyberware = defineSystem<
       const part = draft.parts[command.part];
       if (!part || part.condition === "scrapped")
         return { ok: false, reason: "义体实物不存在或已报废" };
+      const issue = physicalTransferIssue({
+        quantity: 1,
+        available: 1,
+        unique: true,
+        actualHolder: part.holder,
+        expectedHolder: command.action === "leave" ? "player" : command.holder,
+      });
+      if (issue)
+        return {
+          ok: false,
+          reason:
+            command.action === "leave" ? "玩家没有在现场携带这件义体" : "这件义体不在指定位置",
+        };
       if (command.action === "leave") {
-        if (part.holder !== "player") return { ok: false, reason: "玩家没有在现场携带这件义体" };
         part.holder = command.holder;
         part.location = command.location;
       } else {
-        if (part.holder !== command.holder) return { ok: false, reason: "这件义体不在指定位置" };
         part.holder = "player";
         part.location = null;
       }

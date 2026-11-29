@@ -1,6 +1,7 @@
 import type { Draft } from "immer";
 import { settleHousingRentBill } from "../../district-laws";
 import type { ApplyOutcome, SystemContext, TimeSpan } from "../../kernel/system";
+import { parseContainerHolder, physicalTransferIssue } from "../../shared/containers";
 import { rulingFact } from "../../shared/physical";
 import { type CyberwareState, cyberwareCatalog } from "../cyberware";
 import type { EconomyState } from "../economy";
@@ -63,7 +64,8 @@ function resolveWhere(
   const inv = ctx.read<InventoryState>("inventory");
   const cyber = ctx.read<CyberwareState>("cyberware");
   const locations = locationCatalog(ctx.data);
-  const where = command.where;
+  const container = command.where === undefined ? undefined : parseContainerHolder(command.where);
+  const where = container?.target ?? command.where;
 
   if (where === undefined) {
     if (command.action === "take") {
@@ -71,7 +73,7 @@ function resolveWhere(
       if (part) {
         const home = state.homes.find(
           (h) =>
-            part.holder === `home:${h.id}` &&
+            part.holder === placedHolderTag("home", h.id) &&
             (homeAt(h, here, ctx.data) ||
               homeAt(h, startLoc, ctx.data) ||
               reachable(h.location, true)),
@@ -82,7 +84,7 @@ function resolveWhere(
         }
         const car = travel.vehicles.find(
           (v) =>
-            part.holder === `vehicle:${v.id}` &&
+            part.holder === placedHolderTag("vehicle", v.id) &&
             reachable(v.location, movedThisTurn && !v.abandoned),
         );
         if (car) {
@@ -93,8 +95,9 @@ function resolveWhere(
             label: models.get(car.model)?.name ?? car.model,
           };
         }
-        if (part.holder.startsWith("place:") && reachable(part.location, movedThisTurn)) {
-          const placeId = part.holder.slice("place:".length);
+        const placed = parseContainerHolder(part.holder);
+        if (placed?.kind === "place" && reachable(part.location, movedThisTurn)) {
+          const placeId = placed.target;
           return {
             kind: "place",
             target: placeId,
@@ -164,7 +167,10 @@ function resolveWhere(
     return "当前位置未知，无法确认物品留在哪里";
   }
 
-  const home = state.homes.find((h) => h.id === where || h.name === where);
+  const home =
+    !container || container.kind === "home"
+      ? state.homes.find((h) => h.id === where || h.name === where)
+      : undefined;
   if (home) {
     if (home.locked) return `${home.name}因欠缴房租水电已被电子锁门，缴清后才能进门存取`;
     const canReachHome =
@@ -176,13 +182,14 @@ function resolveWhere(
   }
 
   const car =
-    travel.vehicles.find((v) => v.id === where) ??
-    (() => {
-      const matched = travel.vehicles.filter(
-        (v) => !v.abandoned && models.get(v.model)?.name === where,
-      );
-      return matched.length === 1 ? matched[0] : undefined;
-    })();
+    (!container || container.kind === "vehicle") &&
+    (travel.vehicles.find((v) => v.id === where) ??
+      (() => {
+        const matched = travel.vehicles.filter(
+          (v) => !v.abandoned && models.get(v.model)?.name === where,
+        );
+        return matched.length === 1 ? matched[0] : undefined;
+      })());
   if (car) {
     const carLabel = models.get(car.model)?.name ?? car.model;
     if (command.action === "leave" && (car.abandoned || car.condition === "wrecked")) {
@@ -194,7 +201,7 @@ function resolveWhere(
     return { kind: "vehicle", target: car.id, location: car.location, label: carLabel };
   }
 
-  const npc = Object.values(npcs).find((n) => n.id === where || n.name === where);
+  const npc = !container && Object.values(npcs).find((n) => n.id === where || n.name === where);
   if (npc) {
     if (npc.location !== null && !reachable(npc.location, false)) {
       return `${npc.name}不在这里`;
@@ -202,12 +209,16 @@ function resolveWhere(
     return { kind: "npc", target: npc.id, location: npc.location ?? here, label: npc.name };
   }
 
-  const locEntry = locations.get(where) ?? [...locations.values()].find((l) => l.name === where);
+  const locEntry =
+    !container || container.kind === "place"
+      ? (locations.get(where) ?? [...locations.values()].find((l) => l.name === where))
+      : undefined;
   if (locEntry) {
     if (!reachable(locEntry.id, movedThisTurn)) return `不在${locEntry.name}`;
     return { kind: "place", target: locEntry.id, location: locEntry.id, label: locEntry.name };
   }
 
+  if (container) return `找不到要留置或取回的位置 ${command.where}`;
   if (here !== null) {
     return { kind: "place", target: here, location: here, label: where };
   }
@@ -234,6 +245,8 @@ export function applyItemPlace(
     command.item;
 
   if (physical) {
+    if (physicalTransferIssue({ quantity: command.count ?? 1, available: 1, unique: true }))
+      return fail("独立义体实物每次只能转移一件，不能用数量复制同一实物");
     if (command.source === "worn" || command.source === "quick") {
       return fail("未安装义体不在穿着或快捷栏中，无法从该来源存放");
     }

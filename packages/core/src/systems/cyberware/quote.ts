@@ -1,6 +1,6 @@
 import { z } from "zod";
 import type { WorldState } from "../../kernel/world";
-import { agreedQuote } from "../commerce";
+import { agreedQuote, merchantProvider } from "../commerce";
 import { chromeCareStatus, EconomyStateSchema, MONEY_CAP } from "../economy";
 import { HealthStateSchema } from "../health";
 import { type ShopMood, shopMood } from "../inventory";
@@ -39,17 +39,15 @@ export function clinicProvider(
   | { readonly ok: true; readonly id: string; readonly name: string }
   | { readonly ok: false; readonly reason: string } {
   if (ids.length === 0) return { ok: false, reason: "诊所当前没有已登记服务人员" };
-  for (const id of ids) {
-    const person = roster[id];
-    if (!person)
-      return { ok: true, id, name: id === doc.keeperNpc || id === doc.id ? doc.name : id };
-    if (
-      person.alive &&
-      (person.location == null || merchantAt(data, doc.id, doc.location, person.location))
-    ) {
-      return { ok: true, id, name: person.name };
-    }
-  }
+  const provider = merchantProvider(doc, roster, ids, data);
+  if (provider)
+    return {
+      ok: true,
+      id: provider.id,
+      name:
+        provider.person?.name ??
+        (provider.id === doc.keeperNpc || provider.id === doc.id ? doc.name : provider.id),
+    };
   return { ok: false, reason: `${doc.name}的诊所当前没有已登记的在场医生可以提供服务` };
 }
 

@@ -2,7 +2,7 @@ import type { Draft } from "immer";
 import type { ApplyOutcome, SystemContext } from "../../kernel/system";
 import type { WorldState } from "../../kernel/world";
 import { findCityEvent } from "../city";
-import { tradeEvidence } from "../commerce";
+import { merchantOperationEvidence, merchantProvider } from "../commerce";
 import type { NpcState } from "../npc";
 import { merchantAt, type WorldClockState } from "../world";
 import { itemCatalog, shopList, stockOf } from "./apply";
@@ -87,8 +87,7 @@ export function applyShopBusiness(
     ? findCityEvent(ctx.read("city"), command.sourceEvent)
     : undefined;
   if (command.sourceEvent && !event) return { ok: false, reason: "经营变化引用的城市事件不存在" };
-  const facts = event ? { tradeNarrative: `${event.title}\n${event.body}` } : ctx.facts;
-  if (!tradeEvidence(facts, command.evidence))
+  if (!merchantOperationEvidence(ctx.facts, command.evidence, event))
     return { ok: false, reason: "营业变化缺少本轮实际证据" };
   const shop = shopList(ctx.data).find((s) => s.id === command.shop);
   if (!shop) return { ok: false, reason: "尚未登记这家经营场所" };
@@ -128,14 +127,6 @@ export function shopUnavailable(
   const ids = [...(shop.keeperNpc ? [shop.keeperNpc] : []), ...shop.serviceNpcs];
   if (ids.length === 0) return undefined;
   const people = (world.slices.npc as NpcState).npcs;
-  for (const id of ids) {
-    const person = people[id];
-    if (
-      !person ||
-      (person.alive &&
-        (person.location == null || merchantAt(data, shop.id, shop.location, person.location)))
-    )
-      return undefined;
-  }
+  if (merchantProvider(shop, people, ids, data)) return undefined;
   return `${shop.name}当前没有已登记的在场店主或代班店员，暂时不能交易`;
 }

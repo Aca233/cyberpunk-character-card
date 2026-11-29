@@ -1,5 +1,10 @@
 import type { Draft } from "immer";
 import type { ApplyOutcome } from "../../kernel/system";
+import {
+  parseContainerHolder,
+  physicalTransferIssue,
+  containerHolderTag as placedHolderTag,
+} from "../../shared/containers";
 import type { Rarity } from "../economy";
 import type { NpcState } from "../npc";
 import {
@@ -32,6 +37,8 @@ import {
 } from "./schema";
 
 type Inventory = Draft<InventoryState>;
+
+export { placedHolderTag };
 
 const ok = (...notes: string[]): ApplyOutcome => ({ ok: true, notes });
 const fail = (reason: string): ApplyOutcome => ({ ok: false, reason });
@@ -221,10 +228,6 @@ export function putToBackpack(draft: Inventory, id: string): void {
 }
 const put = putToBackpack;
 
-export function placedHolderTag(kind: PlacedKind, target: string): string {
-  return kind === "npc" ? target : `${kind}:${target}`;
-}
-
 function takeFromPlayer(
   draft: Inventory,
   id: string,
@@ -241,7 +244,7 @@ function takeFromPlayer(
     if ((source === undefined || source === "quick") && held?.id === id && held.charges > 0)
       available += 1;
   }
-  if (available < count) return false;
+  if (physicalTransferIssue({ quantity: count, available }) !== undefined) return false;
   let left = count;
   if (source === undefined || source === "backpack") {
     while (left > 0 && take(draft, id)) left -= 1;
@@ -368,12 +371,18 @@ export function applyPlaceItem(
     (p) => p.item === id && p.kind === kind && p.target === target,
   );
   const entry = index >= 0 ? draft.placed[index] : undefined;
-  if (!entry || entry.count < count) return fail(`指定位置没有足够的 ${id}`);
+  if (!entry) return fail(`指定位置没有足够的 ${id}`);
   const object = draft.objects[id];
-  if (object && (count !== 1 || entry.count !== 1))
+  const transferIssue = physicalTransferIssue({
+    quantity: count,
+    available: entry.count,
+    unique: object !== undefined,
+    ...(object ? { actualHolder: object.holder, expectedHolder: holder } : {}),
+  });
+  if (transferIssue === "insufficient") return fail(`指定位置没有足够的 ${id}`);
+  if (transferIssue === "unique-count")
     return fail("独立物件的留置数量无效，不能将同一实物身份作为多件取回");
-  if (object && object.holder !== holder)
-    return fail("留置记录与独立物件的实际归属不一致，不能重复取回");
+  if (transferIssue === "holder") return fail("留置记录与独立物件的实际归属不一致，不能重复取回");
   if (entry.count === count) draft.placed.splice(index, 1);
   else entry.count -= count;
   const def = catalog.get(id) ?? draft.objects[id]?.definition;
@@ -387,7 +396,7 @@ export function relocateVehiclePlaced(draft: Inventory, vehicle: string, locatio
   for (const entry of draft.placed) {
     if (entry.kind === "vehicle" && entry.target === vehicle) entry.location = location;
   }
-  const tag = `vehicle:${vehicle}`;
+  const tag = placedHolderTag("vehicle", vehicle);
   for (const object of Object.values(draft.objects)) {
     if (object.holder === tag) object.location = location;
   }
@@ -570,11 +579,7 @@ export function applyItem(
   if (command.action === "gain" && object) {
     if (object.holder === "player") return fail("这件独立物件已经属于玩家，不能重复获得");
     if (object.holder === "consumed") return fail("这件物件已经耗尽，不能凭空重新获得");
-    if (
-      object.holder.startsWith("home:") ||
-      object.holder.startsWith("vehicle:") ||
-      object.holder.startsWith("place:")
-    ) {
+    if (parseContainerHolder(object.holder)) {
       return fail("这件物件留在了别处，在现场用 itemPlace take 取回");
     }
     if (object.holder.startsWith("shop:") && !options.shopTransfer) {

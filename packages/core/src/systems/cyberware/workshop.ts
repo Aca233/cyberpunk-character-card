@@ -1,7 +1,8 @@
 import type { Draft } from "immer";
 import type { ApplyOutcome, SystemContext } from "../../kernel/system";
+import { parseContainerHolder } from "../../shared/containers";
 import { findCityEvent } from "../city";
-import { tradeEvidence } from "../commerce";
+import { merchantOperationEvidence } from "../commerce";
 import { advanceSupplyTransport, LogisticsStateSchema } from "../logistics";
 import { locationForTravel, merchantAt, type WorldClockState } from "../world";
 import { cyberwareCatalog, ripperdocList } from "./apply";
@@ -62,10 +63,9 @@ export function applyWorkshop(
     command.type === "cyberware.clinic" && command.sourceEvent
       ? findCityEvent(ctx.read("city"), command.sourceEvent)
       : undefined;
-  const evidenceFacts = event ? { tradeNarrative: `${event.title}\n${event.body}` } : ctx.facts;
   if (command.type === "cyberware.clinic" && command.sourceEvent && !event)
     return { ok: false, reason: "诊所经营变化所引用的城市事件不存在" };
-  if (!tradeEvidence(evidenceFacts, command.evidence))
+  if (!merchantOperationEvidence(ctx.facts, command.evidence, event))
     return { ok: false, reason: "义体经营或物件变化缺少真实正文来源" };
   const location = ctx.read<WorldClockState>("world").location;
   if (command.type === "cyberware.clinic") {
@@ -81,9 +81,7 @@ export function applyWorkshop(
   }
   if (command.type === "cyberware.part") {
     const part = draft.parts[command.part];
-    const isPlaced = (holder?: string) =>
-      holder !== undefined &&
-      (holder.startsWith("home:") || holder.startsWith("vehicle:") || holder.startsWith("place:"));
+    const isPlaced = (holder?: string) => holder !== undefined && parseContainerHolder(holder);
     if (isPlaced(part?.holder) || isPlaced(command.holder))
       return {
         ok: false,

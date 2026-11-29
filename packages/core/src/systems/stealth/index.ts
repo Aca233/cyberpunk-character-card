@@ -1,4 +1,5 @@
 import { defineSystem } from "../../kernel/system";
+import { resolveSiteLocation } from "../../shared/site-state";
 import { locationCatalog, type WorldClockState } from "../world";
 import { applyAlert } from "./apply";
 import { stealthRules } from "./prompt";
@@ -20,19 +21,17 @@ export const stealth = defineSystem<StealthState, AlertCommand>({
   commands: { alert: AlertCommandSchema },
   apply(draft, command, ctx) {
     const clock = ctx.read<WorldClockState>("world");
-    const origin = ctx.facts.actionStartLocation;
-    const fallback = typeof origin === "string" || origin === null ? origin : clock.location;
-    const location = command.location ?? fallback;
-    if (
-      command.location !== undefined &&
-      location !== clock.location &&
-      location !== fallback &&
-      !draft.sites[command.location] &&
-      !locationCatalog(ctx.data).has(command.location)
-    ) {
+    const resolved = resolveSiteLocation({
+      requested: command.location,
+      current: clock.location,
+      actionStart: ctx.facts.actionStartLocation,
+      sites: draft.sites,
+      knownLocation: (location) => locationCatalog(ctx.data).has(location),
+    });
+    if (!resolved.known) {
       return { ok: false, reason: "警戒变化必须指向已知地点，先登记新地点" };
     }
-    return applyAlert(draft, command, location);
+    return applyAlert(draft, command, resolved.location);
   },
   rules: [stealthRules],
   view: { key: "stealth", project: stealthView },

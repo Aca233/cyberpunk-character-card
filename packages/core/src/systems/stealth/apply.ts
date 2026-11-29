@@ -1,5 +1,6 @@
 import type { Draft } from "immer";
 import type { ApplyOutcome } from "../../kernel/system";
+import { siteAt, siteKey } from "../../shared/site-state";
 import {
   ALERT_LABELS,
   ALERT_MAX,
@@ -10,11 +11,9 @@ import {
 
 type Stealth = Draft<StealthState>;
 
-const siteKey = (location: string | null) => location ?? "unlocated";
-
 /** 只显示当前地点；离开的现场仍独立保留。 */
 export function currentAlert(state: StealthState, location: string | null): AlertSite {
-  return state.sites[siteKey(location)] ?? { level: 0, peak: 0 };
+  return siteAt(state.sites, location, () => ({ level: 0, peak: 0 }));
 }
 
 export function applyAlert(

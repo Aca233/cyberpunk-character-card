@@ -1,4 +1,5 @@
 import type { WorldState } from "../../kernel/world";
+import { containerHolderTag } from "../../shared/containers";
 import { HealthStateSchema } from "../health";
 import type { PlacedKind } from "../inventory";
 import { TravelStateSchema, vehicleCatalog } from "../travel";
@@ -59,7 +60,7 @@ export function ownStorageTargets(
               ? `需前往${placeName(home.location)}才能存取`
               : null);
       return {
-        key: `home:${home.id}`,
+        key: containerHolderTag("home", home.id),
         kind: "home",
         target: home.id,
         name: home.name,
@@ -73,7 +74,7 @@ export function ownStorageTargets(
       const accessBlocked = accessReason(vehicle.id, vehicle.location);
       const unusable = vehicle.abandoned || vehicle.condition === "wrecked";
       return {
-        key: `vehicle:${vehicle.id}`,
+        key: containerHolderTag("vehicle", vehicle.id),
         kind: "vehicle",
         target: vehicle.id,
         name: models.get(vehicle.model)?.name ?? vehicle.model,

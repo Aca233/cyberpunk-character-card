@@ -3,7 +3,7 @@ import { type Command, defineAction } from "../../kernel/system";
 import { EconomyStateSchema } from "../economy";
 import { apartmentAt, apartmentList, apartmentLocked } from "./apply";
 import { SafehouseStateSchema } from "./schema";
-import { ownStorageTargets } from "./storage";
+import { ownStorageTargets, type StorageTarget } from "./storage";
 
 /** 买下一处公寓：人要在那个地点，一次付清，之后就是自己的安全屋 */
 export const BuyHomeActionSchema = z.strictObject({
@@ -57,12 +57,19 @@ export const TransferItemActionSchema = z
 /** 一条 money 指令最多动多少欧元；更贵的分几笔付 */
 const MONEY_STEP = 100_000;
 
+function storageTarget(targets: readonly StorageTarget[], identity: string) {
+  const exact = targets.find((entry) => entry.key === identity);
+  if (exact) return exact;
+  const matches = targets.filter((entry) => entry.target === identity);
+  return matches.length === 1 ? matches[0] : undefined;
+}
+
 /** 安全屋的操作：买公寓；统一由操作入口结算 */
 export const safehouseActions = {
   placeItem: defineAction({
     schema: PlaceItemActionSchema,
     commands: (action, { world, data }) => {
-      const target = ownStorageTargets(world, data).find((entry) => entry.target === action.where);
+      const target = storageTarget(ownStorageTargets(world, data), action.where);
       if (!target) return "只能直接存取自己住所或车辆中的物品，其他交接请在行动里描述";
       const allowed = action.action === "leave" ? target.canStore : target.canTake;
       if (!allowed) return target.blockedReason ?? "现在无法在这里存取物品";
@@ -72,7 +79,7 @@ export const safehouseActions = {
           action: action.action,
           item: action.item,
           count: action.count ?? 1,
-          where: target.target,
+          where: target.key,
           ...(action.source !== undefined ? { source: action.source } : {}),
           reason: action.action === "leave" ? "在物品栏存放物品" : "在物品栏取回物品",
         },
@@ -83,8 +90,8 @@ export const safehouseActions = {
     schema: TransferItemActionSchema,
     commands: (action, { world, data }) => {
       const targets = ownStorageTargets(world, data);
-      const fromTarget = targets.find((entry) => entry.target === action.from);
-      const toTarget = targets.find((entry) => entry.target === action.to);
+      const fromTarget = storageTarget(targets, action.from);
+      const toTarget = storageTarget(targets, action.to);
       if (!fromTarget || !toTarget) {
         return "只能直接在自己身边的住所与车辆之间转运物品";
       }
@@ -101,7 +108,7 @@ export const safehouseActions = {
           action: "take",
           item: action.item,
           count,
-          where: fromTarget.target,
+          where: fromTarget.key,
           reason: `从${fromTarget.name}转运至${toTarget.name}`,
         },
         {
@@ -109,7 +116,7 @@ export const safehouseActions = {
           action: "leave",
           item: action.item,
           count,
-          where: toTarget.target,
+          where: toTarget.key,
           reason: `从${fromTarget.name}转运至${toTarget.name}`,
         },
       ];

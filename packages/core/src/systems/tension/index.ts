@@ -1,5 +1,6 @@
 import { defineSystem, type RuleModule } from "../../kernel/system";
 import type { WorldState } from "../../kernel/world";
+import { resolveSiteLocation, siteAt, siteKey } from "../../shared/site-state";
 import { locationCatalog, type WorldClockState, WorldClockStateSchema } from "../world";
 import { advanceTension, tensionFacts } from "./apply";
 import {
@@ -11,12 +12,16 @@ import {
 } from "./schema";
 
 const TENSION_HINT = /(扫描|义眼|弱点|漏洞|散热|安保|增援|支援|警报|僵持|对峙|埋伏|潜入|交火|黑冰)/;
-const siteKey = (location: string | null) => location ?? "unlocated";
+
+/** 暴露、增援与硬件事实独立于敌方搜索警戒，不从 stealth 档位推导。 */
+export function tensionAt(state: TensionState, location: string | null) {
+  return siteAt(state.sites, location, () => TensionSiteSchema.parse({}));
+}
 
 export function currentTension(world: WorldState) {
   const state = TensionStateSchema.parse(world.slices.tension);
   const clock = WorldClockStateSchema.parse(world.slices.world);
-  return state.sites[siteKey(clock.location)] ?? TensionSiteSchema.parse({});
+  return tensionAt(state, clock.location);
 }
 
 export const tensionRules: RuleModule<TensionState> = {
@@ -38,20 +43,18 @@ export const tension = defineSystem<TensionState, TensionCommand>({
   commands: { tension: TensionCommandSchema },
   apply(draft, command, ctx) {
     const clock = ctx.read<WorldClockState>("world");
-    const origin = ctx.facts.actionStartLocation;
-    const fallback = typeof origin === "string" || origin === null ? origin : clock.location;
-    const location = command.location ?? fallback;
-    if (
-      command.location !== undefined &&
-      location !== clock.location &&
-      location !== fallback &&
-      !draft.sites[command.location] &&
-      !locationCatalog(ctx.data).has(command.location)
-    ) {
+    const resolved = resolveSiteLocation({
+      requested: command.location,
+      current: clock.location,
+      actionStart: ctx.facts.actionStartLocation,
+      sites: draft.sites,
+      knownLocation: (location) => locationCatalog(ctx.data).has(location),
+    });
+    if (!resolved.known) {
       return { ok: false, reason: "现场变化必须指向已知地点，先登记新地点" };
     }
-    const key = siteKey(location);
-    const site = draft.sites[key] ?? TensionSiteSchema.parse({});
+    const key = siteKey(resolved.location);
+    const site = tensionAt(draft, resolved.location);
     if (command.triggerBackupInMinutes !== undefined && !command.backupCause) {
       return { ok: false, reason: "增援需要已发生的呼叫、警报或巡逻依据" };
     }
