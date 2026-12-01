@@ -34,6 +34,11 @@
   transition: opacity 200ms ease-out;
 }
 
+/* 展开的角块会伸入正文，整列应压过正文里的浮动控件（如「回到最新」），而不只抬高块本身 */
+.side:has(> [data-open]) {
+  z-index: 5;
+}
+
 /* 沉浸聚焦（H）：四周角块收淡让位，悬停或展开任意角块时自动恢复清晰 */
 .side[data-quiet]:not(:hover):not(:has(> [data-open])) {
   opacity: 0.14;
