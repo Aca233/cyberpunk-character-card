@@ -19,79 +19,122 @@ import { parseSamplingInputs, readSamplingInputs, samplingFields } from "./sampl
 import shared from "./settings.module.css";
 
 type Preset =
-  | "gemini"
-  | "vertex"
-  | "anthropic"
   | "relay"
+  | "gemini"
+  | "anthropic"
   | "openai"
+  | "vertex"
   | "ollama"
   | "novelai"
   | "sdwebui"
   | "comfyui";
+
+type PresetGroup = "llm" | "image";
+
 const PRESETS: Record<
   Preset,
   {
     title: string;
     hint: string;
+    badge: string;
+    group: PresetGroup;
     type: PublicProfile["type"];
     baseUrl: string;
   }
 > = {
+  relay: {
+    title: "中转站 / OpenAI 兼容",
+    hint: "通用 /v1 接口，支持各类中转与聚合服务",
+    badge: "OPENAI",
+    group: "llm",
+    type: "openai",
+    baseUrl: "",
+  },
   gemini: {
     title: "Gemini 官方",
-    hint: "Google AI Studio 密钥",
+    hint: "Google AI Studio 原生密钥直连",
+    badge: "GEMINI",
+    group: "llm",
     type: "gemini",
     baseUrl: "https://generativelanguage.googleapis.com/v1beta",
-  },
-  vertex: {
-    title: "Vertex AI（GCP 赠金）",
-    hint: "密钥栏贴 AI Studio key 或整段服务账号 JSON；模型名手动填，点测试连接验证",
-    type: "vertex",
-    baseUrl: "https://aiplatform.googleapis.com/v1",
   },
   anthropic: {
     title: "Anthropic 官方",
     hint: "Anthropic Console 密钥（x-api-key）",
+    badge: "CLAUDE",
+    group: "llm",
     type: "anthropic",
     baseUrl: "https://api.anthropic.com/v1",
   },
-  relay: {
-    title: "中转站 / OpenAI 兼容",
-    hint: "照服务商文档填写",
-    type: "openai",
-    baseUrl: "",
-  },
   openai: {
     title: "OpenAI 官方",
-    hint: "OpenAI 官方密钥",
+    hint: "OpenAI Platform 官方密钥",
+    badge: "OPENAI",
+    group: "llm",
     type: "openai",
     baseUrl: "https://api.openai.com/v1",
   },
+  vertex: {
+    title: "Vertex AI（GCP）",
+    hint: "支持 AI Studio 密钥或服务账号 JSON",
+    badge: "GCP",
+    group: "llm",
+    type: "vertex",
+    baseUrl: "https://aiplatform.googleapis.com/v1",
+  },
   ollama: {
     title: "Ollama 本地",
-    hint: "需先启动 Ollama",
+    hint: "连接本机 Ollama，需开启跨域允许",
+    badge: "LOCAL",
+    group: "llm",
     type: "ollama",
     baseUrl: "",
   },
   novelai: {
-    title: "NovelAI（文生图）",
-    hint: "Persistent API Token (pst-...)，支持 V5 / V4.5",
+    title: "NovelAI",
+    hint: "Persistent Token (pst-...)，支持 V5 / V4.5",
+    badge: "IMAGE",
+    group: "image",
     type: "novelai",
     baseUrl: "https://image.novelai.net",
   },
   sdwebui: {
-    title: "SD WebUI 本地（文生图）",
-    hint: "启动需带 --api --cors-allow-origins=*",
+    title: "SD WebUI 本地",
+    hint: "需带 --api --cors-allow-origins=*",
+    badge: "LOCAL",
+    group: "image",
     type: "sdwebui",
     baseUrl: "http://127.0.0.1:7860",
   },
   comfyui: {
-    title: "ComfyUI 本地（文生图）",
-    hint: "启动需带 --enable-cors-header",
+    title: "ComfyUI 本地",
+    hint: "需带 --enable-cors-header 启动",
+    badge: "LOCAL",
+    group: "image",
     type: "comfyui",
     baseUrl: "http://127.0.0.1:8188",
   },
 };
+
+const PRESET_GROUPS: readonly { readonly id: PresetGroup; readonly label: string }[] = [
+  { id: "llm", label: "对话 / 推理 / 向量模型" },
+  { id: "image", label: "专用文生图服务" },
+];
+
+const CONTEXT_WINDOW_PRESETS: readonly { readonly label: string; readonly value: string }[] = [
+  { label: "32K", value: "32768" },
+  { label: "64K", value: "65536" },
+  { label: "128K", value: "128000" },
+  { label: "200K", value: "200000" },
+  { label: "1M", value: "1000000" },
+];
+
+const MAX_OUTPUT_PRESETS: readonly { readonly label: string; readonly value: string }[] = [
+  { label: "默认", value: "" },
+  { label: "4096", value: "4096" },
+  { label: "8192", value: "8192" },
+  { label: "16384", value: "16384" },
+];
 
 const IMAGE_PROTOCOLS: readonly { readonly id: ImageProtocol; readonly label: string }[] = [
   { id: "auto", label: "自动识别（推荐）" },
@@ -223,6 +266,7 @@ export function ModelSettings({
   }, []);
   const [leaving, setLeaving] = useState<string | null>(null);
   const [notice, setNotice] = useState("");
+  const [profileFilter, setProfileFilter] = useState("");
   const [modelCache, setModelCache] = useState<Record<string, readonly string[]>>({});
   const [pickerRole, setPickerRole] = useState<RoleKey | null>(null);
   const [pickerFilter, setPickerFilter] = useState("");
@@ -505,6 +549,130 @@ export function ModelSettings({
     },
   ];
 
+  const coreSlots = roleSlots.filter((s) => !s.optional);
+  const extraSlots = roleSlots.filter((s) => s.optional);
+  const enabledExtraCount = extraSlots.filter((s) => Boolean(s.displayName)).length;
+
+  const trimmedProfileFilter = profileFilter.trim().toLowerCase();
+  const visibleProfiles = trimmedProfileFilter
+    ? data.profiles.filter(
+        (p) =>
+          p.name.toLowerCase().includes(trimmedProfileFilter) ||
+          p.model.toLowerCase().includes(trimmedProfileFilter) ||
+          p.type.toLowerCase().includes(trimmedProfileFilter),
+      )
+    : data.profiles;
+
+  const renderRoleSlot = (slot: (typeof roleSlots)[number]) => {
+    const isSelected = Boolean(slot.displayName && !adding && selected?.name === slot.displayName);
+    const isPickerOpen = pickerRole === slot.key;
+    const compatible = data.profiles.filter(
+      (p) => isProfileCompatibleWithRole(p, slot.key) || p.name === slot.boundProfile?.name,
+    );
+    return (
+      <div
+        key={slot.key}
+        className={styles.roleSlot}
+        data-tier={slot.optional ? "extra" : "core"}
+        data-state={slot.state}
+        data-selected={isSelected || undefined}
+        data-picker-open={isPickerOpen || undefined}
+      >
+        <div className={styles.roleSlotHead}>
+          <div className={styles.roleSlotTitleWrap}>
+            <span className={styles.roleSlotDot} data-state={slot.state} aria-hidden />
+            <span className={styles.roleSlotLabel}>{slot.label}</span>
+            {slot.overrideModel && <span className={styles.roleOverrideTag}>独立模型</span>}
+          </div>
+          {slot.displayName ? (
+            <button
+              type="button"
+              className={styles.roleSlotEditBtn}
+              data-active={isSelected || undefined}
+              onClick={() => {
+                if (!slot.displayName || isSelected) return;
+                requestSelect(slot.displayName);
+              }}
+            >
+              {isSelected ? "编辑中" : "编辑"}
+            </button>
+          ) : (
+            <span className={styles.roleSlotCode}>{slot.code}</span>
+          )}
+        </div>
+        <select
+          aria-label={`${slot.label}所用连接`}
+          className={styles.roleSlotSelect}
+          value={slot.boundProfile?.name ?? ""}
+          disabled={assign.isPending || dirty}
+          title={dirty ? "请先保存或撤销正在编辑的连接" : `切换${slot.label}的连接`}
+          onChange={(e) => {
+            const nextName = e.target.value;
+            if (pickerRole === slot.key) setPickerRole(null);
+            if (!nextName) {
+              if (slot.optional) assign.mutate({ [slot.key]: null });
+              return;
+            }
+            const revision = editorRevision.current;
+            assign.mutate(
+              { [slot.key]: nextName },
+              {
+                onSuccess: () => {
+                  // 等待保存期间的新输入或主动选择优先，不能被异步回调切走。
+                  if (editorRevision.current === revision) select(nextName);
+                },
+              },
+            );
+          }}
+        >
+          {slot.optional ? (
+            <option value="">
+              {slot.key === "embedding" && attachedEmbedding
+                ? `跟随附挂（${attachedEmbedding.name}）`
+                : "未启用（可选）"}
+            </option>
+          ) : (
+            !slot.boundProfile && <option value="">未选择连接</option>
+          )}
+          {compatible.map((p) => (
+            <option key={p.name} value={p.name}>
+              {p.name}
+              {p.keyStatus === "missing" ? " · 缺密钥" : ""}
+            </option>
+          ))}
+        </select>
+        <div className={styles.roleSlotModelRow}>
+          <span
+            className={styles.roleSlotModel}
+            data-override={Boolean(slot.overrideModel) || undefined}
+            title={slot.model}
+          >
+            {slot.model || (slot.boundProfile ? "未填模型名" : "未分配")}
+          </span>
+          {slot.boundProfile && (
+            <button
+              type="button"
+              className={styles.roleSlotModelBtn}
+              aria-expanded={isPickerOpen}
+              disabled={assign.isPending || dirty}
+              title={dirty ? "请先保存或撤销正在编辑的连接" : `为${slot.label}单独指定模型 ID`}
+              onClick={() => {
+                if (!slot.boundProfile) return;
+                openRoleModelPicker(
+                  slot.key,
+                  slot.boundProfile.name,
+                  slot.overrideModel || defaultModelForRole(slot.boundProfile, slot.key),
+                );
+              }}
+            >
+              {isPickerOpen ? "收起" : "换模型"}
+            </button>
+          )}
+        </div>
+      </div>
+    );
+  };
+
   const activePickerSlot = pickerRole ? roleSlots.find((s) => s.key === pickerRole) : undefined;
   const activePickerProfile = activePickerSlot?.boundProfile;
   const cachedPickerModels = activePickerProfile ? modelCache[activePickerProfile.name] : undefined;
@@ -516,7 +684,7 @@ export function ModelSettings({
     : undefined;
 
   return (
-    <div className={styles.root}>
+    <div className={styles.modelRoot}>
       <section
         className={styles.readiness}
         data-ready={ready || undefined}
@@ -546,10 +714,17 @@ export function ModelSettings({
               {ready ? "配置已就绪" : "还差一步"}
             </span>
             <strong className={styles.readyTitle}>
-              {ready
-                ? "同一连接可直接分配给多个角色，点「换模型」单独指定模型 ID"
-                : "当前选择还不能开始剧情"}
+              {ready ? "模型路由就绪，可随时开始剧情" : "当前配置还不能开始剧情"}
             </strong>
+            <div className={styles.readyMetaChips}>
+              <span className={styles.readyMetaChip}>已保存连接 {data.profiles.length}</span>
+              <span
+                className={styles.readyMetaChip}
+                data-active={enabledExtraCount > 0 || undefined}
+              >
+                扩展能力 {enabledExtraCount}/3
+              </span>
+            </div>
             {!ready && (
               <span className={styles.readyErrors}>
                 {[
@@ -559,120 +734,24 @@ export function ModelSettings({
               </span>
             )}
           </div>
-          <div className={styles.roleSlots}>
-            {roleSlots.map((slot) => {
-              const isSelected = Boolean(
-                slot.displayName && !adding && selected?.name === slot.displayName,
-              );
-              const isPickerOpen = pickerRole === slot.key;
-              const compatible = data.profiles.filter(
-                (p) =>
-                  isProfileCompatibleWithRole(p, slot.key) || p.name === slot.boundProfile?.name,
-              );
-              return (
-                <div
-                  key={slot.key}
-                  className={styles.roleSlot}
-                  data-state={slot.state}
-                  data-selected={isSelected || undefined}
-                  data-picker-open={isPickerOpen || undefined}
-                >
-                  <div className={styles.roleSlotHead}>
-                    <div className={styles.roleSlotTitleWrap}>
-                      <span className={styles.roleSlotLabel}>{slot.label}</span>
-                      {slot.overrideModel && (
-                        <span className={styles.roleOverrideTag}>独立模型</span>
-                      )}
-                    </div>
-                    {slot.displayName ? (
-                      <button
-                        type="button"
-                        className={styles.roleSlotEditBtn}
-                        onClick={() => {
-                          if (!slot.displayName || isSelected) return;
-                          requestSelect(slot.displayName);
-                        }}
-                      >
-                        {isSelected ? "编辑中" : "编辑"}
-                      </button>
-                    ) : (
-                      <span className={styles.roleSlotCode}>{slot.code}</span>
-                    )}
-                  </div>
-                  <select
-                    aria-label={`${slot.label}所用连接`}
-                    className={styles.roleSlotSelect}
-                    value={slot.boundProfile?.name ?? ""}
-                    disabled={assign.isPending || dirty}
-                    title={dirty ? "请先保存或撤销正在编辑的连接" : `切换${slot.label}的连接`}
-                    onChange={(e) => {
-                      const nextName = e.target.value;
-                      if (pickerRole === slot.key) setPickerRole(null);
-                      if (!nextName) {
-                        if (slot.optional) assign.mutate({ [slot.key]: null });
-                        return;
-                      }
-                      const revision = editorRevision.current;
-                      assign.mutate(
-                        { [slot.key]: nextName },
-                        {
-                          onSuccess: () => {
-                            // 等待保存期间的新输入或主动选择优先，不能被异步回调切走。
-                            if (editorRevision.current === revision) select(nextName);
-                          },
-                        },
-                      );
-                    }}
-                  >
-                    {slot.optional ? (
-                      <option value="">
-                        {slot.key === "embedding" && attachedEmbedding
-                          ? `跟随附挂（${attachedEmbedding.name}）`
-                          : "未启用（可选）"}
-                      </option>
-                    ) : (
-                      !slot.boundProfile && <option value="">未选择连接</option>
-                    )}
-                    {compatible.map((p) => (
-                      <option key={p.name} value={p.name}>
-                        {p.name}
-                        {p.keyStatus === "missing" ? " · 缺密钥" : ""}
-                      </option>
-                    ))}
-                  </select>
-                  <div className={styles.roleSlotModelRow}>
-                    <span
-                      className={styles.roleSlotModel}
-                      data-override={Boolean(slot.overrideModel) || undefined}
-                      title={slot.model}
-                    >
-                      {slot.model || (slot.boundProfile ? "未填模型名" : "未分配")}
-                    </span>
-                    {slot.boundProfile && (
-                      <button
-                        type="button"
-                        className={styles.roleSlotModelBtn}
-                        aria-expanded={isPickerOpen}
-                        disabled={assign.isPending || dirty}
-                        title={
-                          dirty ? "请先保存或撤销正在编辑的连接" : `为${slot.label}单独指定模型 ID`
-                        }
-                        onClick={() => {
-                          if (!slot.boundProfile) return;
-                          openRoleModelPicker(
-                            slot.key,
-                            slot.boundProfile.name,
-                            slot.overrideModel || defaultModelForRole(slot.boundProfile, slot.key),
-                          );
-                        }}
-                      >
-                        {isPickerOpen ? "收起" : "换模型"}
-                      </button>
-                    )}
-                  </div>
-                </div>
-              );
-            })}
+          <p className={styles.readyTip}>
+            同一连接可直接分配给多个角色，点任意槽位的「换模型」即可单独覆盖该角色的模型 ID。
+          </p>
+          <div className={styles.roleMatrix}>
+            <div className={styles.roleGroup}>
+              <div className={styles.roleGroupLabel}>
+                <span>核心对话</span>
+                <span className={styles.roleGroupSub}>必填 · 叙事与后台结算</span>
+              </div>
+              <div className={styles.roleSlotsCore}>{coreSlots.map(renderRoleSlot)}</div>
+            </div>
+            <div className={styles.roleGroup}>
+              <div className={styles.roleGroupLabel}>
+                <span>扩展能力</span>
+                <span className={styles.roleGroupSub}>可选 · 按需启用</span>
+              </div>
+              <div className={styles.roleSlotsExtra}>{extraSlots.map(renderRoleSlot)}</div>
+            </div>
           </div>
           {activePickerSlot && activePickerProfile && (
             <section className={styles.roleModelTray} aria-label="角色独立模型选择器">
@@ -875,8 +954,8 @@ export function ModelSettings({
         </p>
       )}
 
-      <div className={styles.workspace}>
-        <aside className={styles.sidebar} aria-label="模型连接列表">
+      <div className={styles.modelWorkspace}>
+        <aside className={`${styles.sidebar} ${styles.modelSidebar}`} aria-label="模型连接列表">
           <NineSlice
             id="notify.itemCellBg"
             slice={ITEM_CELL_SLICE}
@@ -904,12 +983,27 @@ export function ModelSettings({
               + 添加连接
             </Button>
           </div>
+          {data.profiles.length >= 6 && (
+            <div className={styles.sidebarSearch}>
+              <FrameBox>
+                <input
+                  aria-label="筛选我的连接"
+                  value={profileFilter}
+                  onChange={(e) => setProfileFilter(e.target.value)}
+                  spellCheck={false}
+                  placeholder={`筛选 ${data.profiles.length} 个连接（名称 / 模型 / 协议）…`}
+                />
+              </FrameBox>
+            </div>
+          )}
           <div className={styles.listScroll}>
             {data.profiles.length === 0 ? (
               <p className={styles.help}>还没有连接，请在右侧新增第一个模型连接。</p>
+            ) : visibleProfiles.length === 0 ? (
+              <p className={styles.help}>没有匹配「{profileFilter.trim()}」的连接。</p>
             ) : (
               <ul className={styles.list}>
-                {data.profiles.map((profile) => {
+                {visibleProfiles.map((profile) => {
                   const issues = problems(profile);
                   const isNarrator = data.narrator === profile.name;
                   const isAux = data.aux === profile.name;
@@ -1000,7 +1094,7 @@ export function ModelSettings({
           </div>
         </aside>
 
-        <section className={styles.editor} aria-label="编辑模型连接">
+        <section className={`${styles.editor} ${styles.modelEditor}`} aria-label="编辑模型连接">
           <NineSlice
             id="notify.itemCellBg"
             slice={ITEM_CELL_SLICE}
@@ -1013,7 +1107,7 @@ export function ModelSettings({
             tint="var(--cp-red-dim)"
             className={styles.slice}
           />
-          <div className={styles.editorScroll}>
+          <div className={styles.modelEditorBody}>
             {adding ? (
               <ConnectionForm
                 key={`new-${copyFrom?.name ?? ""}`}
@@ -1029,6 +1123,7 @@ export function ModelSettings({
               <div key={selected.name} className={styles.form}>
                 <ConnectionForm
                   profile={selected}
+                  isImageRole={data.image === selected.name}
                   names={data.profiles.map((p) => p.name)}
                   onDirty={onConnectionDirty}
                   onModelsFetched={(profileName, models) =>
@@ -1046,8 +1141,13 @@ export function ModelSettings({
                 />
                 <section className={styles.usage}>
                   <div className={styles.usageHead}>
-                    <span className={styles.kicker}>02 / 用于游戏</span>
-                    <h3>同一连接可同时承担多个角色，顶部槽位可按角色单独换模型。</h3>
+                    <div className={styles.usageTitleGroup}>
+                      <span className={styles.kicker}>02 / 用于游戏</span>
+                      <h3>同一连接可同时承担多个角色，顶部槽位可按角色单独换模型。</h3>
+                    </div>
+                    {dirty && (
+                      <span className={styles.dirtyLockHint}>请先保存上方修改后再切换角色</span>
+                    )}
                   </div>
                   {/* 用户定的：保留三个独立角色按钮，不要合并按钮和折叠区 */}
                   <div className={styles.roleActions}>
@@ -1275,6 +1375,7 @@ export function ModelSettings({
 function ConnectionForm({
   profile,
   copyFrom,
+  isImageRole = false,
   names,
   onDirty,
   onModelsFetched,
@@ -1282,6 +1383,7 @@ function ConnectionForm({
 }: {
   readonly profile?: PublicProfile;
   readonly copyFrom?: PublicProfile;
+  readonly isImageRole?: boolean;
   readonly names: readonly string[];
   readonly onDirty: (dirty: boolean) => void;
   readonly onModelsFetched?: (profileName: string, models: readonly string[]) => void;
@@ -1615,11 +1717,21 @@ function ConnectionForm({
     medium: "中",
     high: "高",
   }[thinkingLevel];
+  const supportsThinking =
+    currentType === "gemini" || currentType === "vertex" || currentType === "openai";
+  const supportsImage = currentType !== "anthropic";
+  const isImageNative =
+    currentType === "sdwebui" || currentType === "comfyui" || currentType === "novelai";
+  const showImageProtocolInMain =
+    supportsImage && (isImageNative || isImageRole || imageProtocol !== "auto");
+  const imageProtocolLabel =
+    IMAGE_PROTOCOLS.find((p) => p.id === imageProtocol)?.label.split(" ")[0] ?? imageProtocol;
   const advSummaryParts = [
     `窗口 ${contextWindow.trim() ? Number(contextWindow).toLocaleString() : "—"}`,
-    `采样 ${samplerFields.filter((field) => sampling[field.key].trim() !== "").length} 项`,
     `输出 ${maxOutput.trim() || "默认"}`,
-    `思考 ${thinkingLabel ?? "默认"}`,
+    ...(supportsThinking ? [`思考 ${thinkingLabel ?? "默认"}`] : []),
+    `采样 ${samplerFields.filter((field) => sampling[field.key].trim() !== "").length} 项`,
+    ...(supportsImage && imageProtocol !== "auto" ? [`生图 ${imageProtocolLabel}`] : []),
   ];
 
   return (
@@ -1631,9 +1743,12 @@ function ConnectionForm({
             {profile ? profile.name : copyFrom ? `复制「${copyFrom.name}」` : "添加一个模型连接"}
           </h3>
         </div>
-        {(profile ?? copyFrom) && (
-          <span className={styles.typePill}>接口：{(profile ?? copyFrom)?.type}</span>
-        )}
+        <div className={styles.editorHeadBadges}>
+          {edited && <span className={styles.dirtyPill}>未保存修改</span>}
+          {(profile ?? copyFrom) && (
+            <span className={styles.typePill}>接口：{(profile ?? copyFrom)?.type}</span>
+          )}
+        </div>
       </div>
       {copyFrom && (
         <div className={styles.notice}>
@@ -1656,24 +1771,37 @@ function ConnectionForm({
           {!profile && !copyFrom && (
             <div className={`${styles.field} ${styles.span2}`}>
               <span>接入方式</span>
-              <fieldset className={styles.presetGrid} aria-label="选择接入方式">
-                {(Object.entries(PRESETS) as [Preset, (typeof PRESETS)[Preset]][]).map(
-                  ([id, value]) => (
-                    <button
-                      key={id}
-                      type="button"
-                      className={styles.presetCard}
-                      aria-pressed={preset === id}
-                      disabled={persisted.current !== null || save.isPending}
-                      onClick={() => selectPreset(id)}
-                    >
-                      <CellFrame />
-                      <strong className={styles.presetCardTitle}>{value.title}</strong>
-                      <span className={styles.presetCardHint}>{value.hint}</span>
-                    </button>
-                  ),
-                )}
-              </fieldset>
+              <div className={styles.presetGroups}>
+                {PRESET_GROUPS.map((group) => {
+                  const items = (
+                    Object.entries(PRESETS) as [Preset, (typeof PRESETS)[Preset]][]
+                  ).filter(([, value]) => value.group === group.id);
+                  return (
+                    <div key={group.id} className={styles.presetGroup}>
+                      <span className={styles.presetGroupTitle}>{group.label}</span>
+                      <fieldset className={styles.presetGrid} aria-label={group.label}>
+                        {items.map(([id, value]) => (
+                          <button
+                            key={id}
+                            type="button"
+                            className={styles.presetCard}
+                            aria-pressed={preset === id}
+                            disabled={persisted.current !== null || save.isPending}
+                            onClick={() => selectPreset(id)}
+                          >
+                            <CellFrame />
+                            <div className={styles.presetCardTop}>
+                              <strong className={styles.presetCardTitle}>{value.title}</strong>
+                              <span className={styles.presetCardBadge}>{value.badge}</span>
+                            </div>
+                            <span className={styles.presetCardHint}>{value.hint}</span>
+                          </button>
+                        ))}
+                      </fieldset>
+                    </div>
+                  );
+                })}
+              </div>
             </div>
           )}
           {!profile && (
@@ -1885,22 +2013,24 @@ function ConnectionForm({
                   : "没有密钥也可以先保存连接，但不能用于剧情或文生图。")}
             </small>
           </div>
-          <label className={styles.field}>
-            <span>文生图协议（用于「设为文生图模型」时）</span>
-            <FrameBox>
-              <select
-                value={imageProtocol}
-                onChange={(e) => setImageProtocol(e.target.value as ImageProtocol)}
-              >
-                {IMAGE_PROTOCOLS.map((p) => (
-                  <option key={p.id} value={p.id}>
-                    {p.label}
-                  </option>
-                ))}
-              </select>
-            </FrameBox>
-            <small>中转站若把图像模型挂在对话接口上，请选「OpenAI Chat 模态」。</small>
-          </label>
+          {showImageProtocolInMain && (
+            <label className={styles.field}>
+              <span>文生图协议（用于「设为文生图模型」时）</span>
+              <FrameBox>
+                <select
+                  value={imageProtocol}
+                  onChange={(e) => setImageProtocol(e.target.value as ImageProtocol)}
+                >
+                  {IMAGE_PROTOCOLS.map((p) => (
+                    <option key={p.id} value={p.id}>
+                      {p.label}
+                    </option>
+                  ))}
+                </select>
+              </FrameBox>
+              <small>中转站若把图像模型挂在对话接口上，请选「OpenAI Chat 模态」。</small>
+            </label>
+          )}
           {isComfy && (
             <label className={`${styles.field} ${styles.span2}`}>
               <span>ComfyUI API 工作流 JSON（可选，留空用内置文生图流程）</span>
@@ -1926,7 +2056,7 @@ function ConnectionForm({
                 tint="currentColor"
                 className={styles.advArrow}
               />
-              <span>高级参数</span>
+              <span>高级参数（思考强度 / 窗口 / 采样 / 扩展能力）</span>
             </span>
             <span className={styles.advMeta}>{advSummaryParts.join(" · ")}</span>
           </summary>
@@ -1945,6 +2075,19 @@ function ConnectionForm({
                     onChange={(e) => setContextWindow(e.target.value)}
                   />
                 </FrameBox>
+                <div className={styles.quickChips}>
+                  {CONTEXT_WINDOW_PRESETS.map((item) => (
+                    <button
+                      key={item.value}
+                      type="button"
+                      className={styles.quickChip}
+                      aria-pressed={contextWindow.trim() === item.value}
+                      onClick={() => setContextWindow(item.value)}
+                    >
+                      {item.label}
+                    </button>
+                  ))}
+                </div>
                 <small>按服务商文档填写，非单次输出字数。</small>
               </label>
               <label className={styles.field}>
@@ -1955,14 +2098,31 @@ function ConnectionForm({
                     autoComplete="off"
                     data-lpignore="true"
                     inputMode="numeric"
+                    placeholder="默认（由系统与模型决定）"
                     value={maxOutput}
                     onChange={(e) => setMaxOutput(e.target.value)}
                   />
                 </FrameBox>
+                <div className={styles.quickChips}>
+                  {MAX_OUTPUT_PRESETS.map((item) => (
+                    <button
+                      key={item.label}
+                      type="button"
+                      className={styles.quickChip}
+                      aria-pressed={maxOutput.trim() === item.value}
+                      onClick={() => setMaxOutput(item.value)}
+                    >
+                      {item.label}
+                    </button>
+                  ))}
+                </div>
+                <small>留空时按步骤需求自动控制，避免无谓截断或超限。</small>
               </label>
-              {(currentType === "gemini" || currentType === "vertex") && (
+              {supportsThinking && (
                 <label className={styles.field}>
-                  <span>思考强度（Gemini 思考模型）</span>
+                  <span>
+                    思考强度（{currentType === "openai" ? "思考模型 / 中转站" : "Gemini 思考模型"}）
+                  </span>
                   <FrameBox>
                     <select
                       value={thinkingLevel}
@@ -1972,7 +2132,7 @@ function ConnectionForm({
                         )
                       }
                     >
-                      <option value="">默认（跟随模型）</option>
+                      <option value="">默认（跟随模型与步骤）</option>
                       <option value="off">关闭（辅助抽取推荐）</option>
                       <option value="minimal">极低（防长思考超时）</option>
                       <option value="low">低（省 token）</option>
@@ -1981,9 +2141,28 @@ function ConnectionForm({
                     </select>
                   </FrameBox>
                   <small>
-                    这里只控制 Gemini 内部思考量；故事中只显示预设输出的思考标签，不混入 Gemini
-                    原生摘要。选「低」可减少思考 token 开销。
+                    {currentType === "openai"
+                      ? "对支持 reasoning_effort 的模型生效（如 Gemini 2.5/3、DeepSeek 思考版、GPT-5 / o 系列）；中转站作辅助模型时推荐「关闭」或「极低」。"
+                      : "控制 Gemini 内部思考量；故事中只展示预设输出的思考标签，不混入原生摘要。"}
                   </small>
+                </label>
+              )}
+              {supportsImage && !showImageProtocolInMain && (
+                <label className={styles.field}>
+                  <span>文生图协议（设为文生图模型时）</span>
+                  <FrameBox>
+                    <select
+                      value={imageProtocol}
+                      onChange={(e) => setImageProtocol(e.target.value as ImageProtocol)}
+                    >
+                      {IMAGE_PROTOCOLS.map((p) => (
+                        <option key={p.id} value={p.id}>
+                          {p.label}
+                        </option>
+                      ))}
+                    </select>
+                  </FrameBox>
+                  <small>中转站若把图像模型挂在对话接口上，请选「OpenAI Chat 模态」。</small>
                 </label>
               )}
               {(currentType === "openai" ||
@@ -2058,15 +2237,28 @@ function ConnectionForm({
           </div>
         </details>
 
-        <div className={styles.actions}>
-          <Button primary type="submit" disabled={save.isPending || (Boolean(profile) && !edited)}>
-            {save.isPending ? "保存中…" : profile ? "保存连接" : "保存连接，继续"}
-          </Button>
-          {profile && (
-            <Button disabled={save.isPending || !edited} onClick={reset}>
-              撤销未保存修改
+        <div className={styles.saveBar} data-dirty={edited || undefined}>
+          <div className={styles.actions}>
+            <Button
+              primary
+              type="submit"
+              disabled={save.isPending || (Boolean(profile) && !edited)}
+            >
+              {save.isPending ? "保存中…" : profile ? "保存连接" : "保存连接，继续"}
             </Button>
-          )}
+            {profile && (
+              <Button disabled={save.isPending || !edited} onClick={reset}>
+                撤销未保存修改
+              </Button>
+            )}
+          </div>
+          <span className={styles.saveBarNote}>
+            {edited
+              ? "有未保存修改；保存后才能在下方切换角色或测试连接。"
+              : profile
+                ? "当前资料已同步到本地浏览器。"
+                : "仅保存到当前浏览器，不会主动发送模型请求。"}
+          </span>
         </div>
       </fieldset>
       {save.isPending && (
