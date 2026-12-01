@@ -2555,7 +2555,7 @@ export function StoryScreen() {
         )}
         {failure?.kind === "error" && (
           <Dialog
-            title="生成出错"
+            title={failure.code ? "断点保存失败" : "生成出错"}
             tone="danger"
             onClose={story.dismiss}
             actions={
@@ -2576,7 +2576,7 @@ export function StoryScreen() {
             {activeCheckpoint && (
               <p>已保存进度：{activeCheckpoint.completedLabels.join("、")}，不会从头重跑。</p>
             )}
-            {!failure.retryable && (
+            {!failure.retryable && !failure.code && (
               <p>
                 请按上方错误说明检查模型连接与输出设置。
                 {activeCheckpoint ? "调整后可从断点重试，继续完成剩余步骤。" : "调整后再重试。"}

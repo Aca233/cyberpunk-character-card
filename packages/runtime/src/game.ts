@@ -92,7 +92,11 @@ import { type BackgroundWorldStatus, backgroundVersionCompatible } from "./backg
 import type { BackgroundWorldEvents } from "./background-world-events";
 import { BackgroundWorldWorker } from "./background-world-worker";
 import type { CharacterStore } from "./characters";
-import { TurnCheckpointCorruptError, type TurnCheckpointStore } from "./checkpoints";
+import {
+  TurnCheckpointCorruptError,
+  type TurnCheckpointStore,
+  TurnCheckpointValidationError,
+} from "./checkpoints";
 import type { ConfigService } from "./config";
 import type { EmbeddingCacheStore } from "./embedding-cache";
 import { GenerationTrace } from "./generation";
@@ -222,11 +226,26 @@ class VersionMovedError extends Error {
 
 class CheckpointWriteError extends Error {
   override name = "CheckpointWriteError";
+  readonly code: "checkpoint_invalid" | "checkpoint_storage";
 
-  constructor() {
+  constructor(cause: unknown) {
+    const invalid = cause instanceof TurnCheckpointValidationError;
+    const name = cause instanceof Error ? cause.name : "";
+    const storageReason =
+      name === "QuotaExceededError"
+        ? "浏览器站点存储空间不足，阶段断点未能保存。"
+        : name === "SecurityError" || name === "NotAllowedError"
+          ? "浏览器拒绝了站点存储访问，阶段断点未能保存。"
+          : name === "InvalidStateError"
+            ? "浏览器存储连接已关闭或不可用，阶段断点未能保存。"
+            : "阶段断点未能写入浏览器存储；请检查站点存储空间与访问权限。";
     super(
-      "阶段断点未能写入浏览器存储，本轮尚未提交；请检查站点存储空间与权限后再继续。最新生成结果尚未可靠保存，请勿刷新页面。",
+      invalid
+        ? cause.message
+        : `${storageReason}本轮尚未提交，已有存档未改动。最新生成结果尚未可靠保存，请勿刷新页面或清除站点数据。`,
+      { cause },
     );
+    this.code = invalid ? "checkpoint_invalid" : "checkpoint_storage";
   }
 }
 
@@ -1901,8 +1920,10 @@ export class GameService {
             if (!this.deps.checkpoints) return;
             try {
               await this.deps.checkpoints.save(run.saveId, safeCheckpoint);
-            } catch {
-              throw new CheckpointWriteError();
+            } catch (cause) {
+              const error = new CheckpointWriteError(cause);
+              this.deps.log(`断点保存失败（${cp.stage}）：${redact(error.message)}`);
+              throw error;
             }
             latestCheckpoint = safeCheckpoint;
           },
@@ -2004,7 +2025,12 @@ export class GameService {
       ) {
         hub.push(run, { type: "stopped" });
       } else if (error instanceof CheckpointWriteError) {
-        hub.push(run, { type: "error", message: `${error.message}${savedHint}`, retryable: false });
+        hub.push(run, {
+          type: "error",
+          code: error.code,
+          message: `${error.message}${savedHint}`,
+          retryable: false,
+        });
       } else if (error instanceof NarratorBlockedError) {
         hub.push(run, { type: "blocked", reason: `${redact(error.message)}${savedHint}` });
       } else if (

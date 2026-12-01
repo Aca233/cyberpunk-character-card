@@ -4,6 +4,21 @@ import { type DocStore, isSaveId } from "./ports";
 
 const CHECKPOINTS_FOLDER = "turn-checkpoints";
 
+/** 生成产物在写盘前未通过当前断点契约；与浏览器存储故障分开报告。 */
+export class TurnCheckpointValidationError extends Error {
+  override name = "TurnCheckpointValidationError";
+
+  constructor(
+    readonly fields: readonly string[],
+    cause: unknown,
+  ) {
+    super(
+      `本轮断点保存前校验失败（${fields.join("、")}），未覆盖已有断点，正式存档也未改动。请保留当前页面并反馈此错误；清除旧断点无法修复本次生成结果的结构问题。`,
+      { cause },
+    );
+  }
+}
+
 /** 原始断点继续保存在 DocStore，错误信息只暴露字段路径，不包含提示词、正文或密钥。 */
 export class TurnCheckpointCorruptError extends Error {
   override name = "TurnCheckpointCorruptError";
@@ -71,10 +86,9 @@ export class TurnCheckpointStore {
         // 按落盘后的 JSON 复核，及时发现 undefined / 非有限数值等无法可靠重放的数据。
         readCheckpoint(saveId, JSON.parse(serialized));
       } catch (error) {
-        const where =
-          error instanceof TurnCheckpointCorruptError ? error.fields.join("、") : "JSON";
-        throw new Error(
-          `本轮断点保存前校验失败（${where}），未覆盖已有断点，正式存档也未改动。请保留当前页面并反馈此错误；清除旧断点无法修复本次生成结果的结构问题。`,
+        throw new TurnCheckpointValidationError(
+          error instanceof TurnCheckpointCorruptError ? error.fields : ["JSON"],
+          error,
         );
       }
       if (this.docs) await this.docs.write(path, serialized);

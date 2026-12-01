@@ -117,7 +117,12 @@ export type TurnEvent =
       readonly eddies: number;
     }
   | { readonly type: "stopped" }
-  | { readonly type: "error"; readonly message: string; readonly retryable: boolean };
+  | {
+      readonly type: "error";
+      readonly message: string;
+      readonly retryable: boolean;
+      readonly code?: "checkpoint_invalid" | "checkpoint_storage";
+    };
 
 export type TerminalTurnEvent = Extract<
   TurnEvent,

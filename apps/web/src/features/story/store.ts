@@ -44,6 +44,7 @@ export interface Failure {
   readonly kind: FailureKind;
   readonly message: string;
   readonly retryable: boolean;
+  readonly code?: Extract<TurnEvent, { type: "error" }>["code"];
 }
 
 export type LiveBoost = Extract<TurnEvent, { type: "boost" }>;
@@ -429,7 +430,12 @@ export const useStory = create<StoryState>()((set, get) => {
               boost: null,
               stage: null,
               stageTrace: [],
-              failure: { kind: "error", message: event.message, retryable: event.retryable },
+              failure: {
+                kind: "error",
+                message: event.message,
+                retryable: event.retryable,
+                ...(event.code ? { code: event.code } : {}),
+              },
             });
             void refresh().catch(() => {});
             return;

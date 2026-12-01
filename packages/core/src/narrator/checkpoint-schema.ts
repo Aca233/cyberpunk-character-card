@@ -21,6 +21,7 @@ import {
   turnNarrativeFingerprint,
 } from "./checkpoint";
 import { readEventPlan } from "./event-plan";
+import { evidenceMatches } from "./evidence";
 import { BuyProposalSchema, CounterHackRulingSchema, JudgeRulingSchema } from "./stages";
 
 const count = z.number().int().nonnegative();
@@ -473,9 +474,12 @@ export const TurnCheckpointSchema: z.ZodType<TurnCheckpoint> = z
           message: "抽取批次与已保存正文不一致",
         });
     }
-    const liveInput = checkpoint.prepared.sandevistanBoosted
-      ? { ...checkpoint.input, sandevistan: true }
-      : checkpoint.input;
+    // 自动追加加速标志后仍按输入 schema 排序，避免 JSON 键顺序被误判成行动变化。
+    const liveInput = TurnInputSchema.parse(
+      checkpoint.prepared.sandevistanBoosted
+        ? { ...checkpoint.input, sandevistan: true }
+        : checkpoint.input,
+    );
     if (turnInputKey(checkpoint.prepared.liveInput) !== turnInputKey(liveInput))
       ctx.addIssue({
         code: "custom",
@@ -489,7 +493,7 @@ export const TurnCheckpointSchema: z.ZodType<TurnCheckpoint> = z
         message: "已启用加速但缺少对应设备",
       });
     for (const [index, row] of (checkpoint.prepared.actionPreflight ?? []).entries()) {
-      if (!checkpoint.input.text.includes(row.intent.evidence))
+      if (!evidenceMatches(checkpoint.input.text, row.intent.evidence))
         ctx.addIssue({
           code: "custom",
           path: ["prepared", "actionPreflight", index, "intent", "evidence"],
