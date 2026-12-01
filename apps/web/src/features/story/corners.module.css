@@ -3231,6 +3231,10 @@ button.bioUrgent:focus-visible {
   .side > .block:not([data-open]) {
     display: none;
   }
+
+  .side > .block[data-open] {
+    width: 100%;
+  }
 }
 
 /* ———— 动效 ———— */

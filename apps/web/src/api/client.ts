@@ -562,7 +562,7 @@ export interface PublicProfile {
   readonly seed?: number;
   readonly maxOutputTokens?: number;
   readonly contextWindow: number;
-  readonly thinkingLevel?: "low" | "medium" | "high";
+  readonly thinkingLevel?: "off" | "minimal" | "low" | "medium" | "high";
   readonly safety?: "off" | "blockNone";
   readonly embeddingModel?: string;
   readonly imageProtocol?: ImageProtocol;

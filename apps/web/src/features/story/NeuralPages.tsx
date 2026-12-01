@@ -918,6 +918,7 @@ type MessagesTab = "dm" | "news";
 /** 消息（T）：私信和新闻；四个频道的完整版在 U4 */
 export function MessagesPage({
   view,
+  visible,
   onReply,
   onMessageNpc,
   onSendChat,
@@ -938,6 +939,7 @@ export function MessagesPage({
   hideTabs = false,
 }: {
   readonly view: View;
+  readonly visible: boolean;
   /** 切到新闻栏：把新闻记成已读 */
   readonly onNews: () => void;
   readonly initialTab?: MessagesTab;
@@ -979,13 +981,17 @@ export function MessagesPage({
       )}
       {hideTabs ? (
         tab === "dm" ? (
-          <PhoneBody view={view} {...actions} />
+          <PhoneBody view={view} visible={visible} {...actions} />
         ) : (
           <NewsBody view={view} />
         )
       ) : (
         <Panel as="section" title={tab === "dm" ? "私信" : "新闻"} line="var(--cp-cyan)" frame>
-          {tab === "dm" ? <PhoneBody view={view} {...actions} /> : <NewsBody view={view} />}
+          {tab === "dm" ? (
+            <PhoneBody view={view} visible={visible} {...actions} />
+          ) : (
+            <NewsBody view={view} />
+          )}
         </Panel>
       )}
     </>

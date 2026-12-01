@@ -2744,7 +2744,7 @@
 .v2ZoneBlock {
   position: relative;
   z-index: 1;
-  flex: 1;
+  flex: none;
   min-height: 0;
   display: flex;
   flex-direction: column;

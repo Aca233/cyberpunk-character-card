@@ -1576,12 +1576,10 @@
 /* ———— Step 04：义体拓扑与货架（左栏固定撑满无底空，右栏独立滚动控制义体清单） ———— */
 
 .chromeWorkspace {
-  flex: 1;
-  min-height: 0;
   display: grid;
-  grid-template-columns: clamp(188px, 21%, 236px) minmax(0, 1fr);
-  gap: 10px;
-  align-items: stretch;
+  grid-template-columns: clamp(188px, 20%, 232px) minmax(0, 1fr);
+  gap: 12px;
+  align-items: start;
   animation: wbSubPaneIn 220ms var(--ease-snap) both;
 }
 
@@ -1591,20 +1589,21 @@
   flex-direction: column;
   gap: 10px;
   min-width: 0;
-  min-height: 0;
+}
+
+.chromeLeft {
+  position: sticky;
+  top: 66px;
 }
 
 .shelfPanel {
   position: relative;
   isolation: isolate;
-  flex: 1;
-  min-height: 0;
   display: flex;
   flex-direction: column;
   gap: 10px;
-  padding: 12px 14px;
+  padding: 12px 14px 16px;
   min-width: 0;
-  overflow: hidden;
   --box-fill: var(--cp-surface-strong);
   --box-line: var(--cp-red-dim);
 }
@@ -2514,8 +2513,11 @@
   }
 
   .chromeWorkspace {
-    flex: none;
     grid-template-columns: minmax(0, 1fr);
+  }
+
+  .chromeLeft {
+    position: static;
   }
 
   .shelfPanel {
@@ -2754,11 +2756,15 @@
 
 .v2ChromeStack {
   display: flex;
-  flex: 1 1 0;
   flex-direction: column;
   gap: 10px;
   min-width: 0;
-  min-height: 0;
+}
+
+.v2ChromeStack > :first-child {
+  position: sticky;
+  top: 0;
+  z-index: 6;
 }
 
 .catNav {

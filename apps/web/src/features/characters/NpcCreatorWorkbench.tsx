@@ -455,12 +455,7 @@ export function NpcCreatorWorkbench({
       {/* —————— 中央双栏：主编辑舞台 + 右侧常驻 NC LIVE DOSSIER —————— */}
       <div className={wb.mainSplit}>
         <div className={wb.stageShell}>
-          <section
-            ref={stageRef}
-            className={wb.stageScroll}
-            data-locked-scroll={activeStep === "gear" && gearTab === "topology" ? "" : undefined}
-            aria-label={currentStep?.title}
-          >
+          <section ref={stageRef} className={wb.stageScroll} aria-label={currentStep?.title}>
             <header className={wb.stageHead}>
               <div className={wb.stageHeadRow}>
                 <span className={wb.stageCode}>STEP {currentStep?.code}</span>

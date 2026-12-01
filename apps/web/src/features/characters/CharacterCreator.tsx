@@ -582,14 +582,7 @@ export function CharacterCreator({
       {/* —————— 中央双栏：开放主编辑舞台 + 常驻右侧 NC LIVE DOSSIER —————— */}
       <div className={wb.mainSplit} inert={busy}>
         <div className={wb.stageShell}>
-          <section
-            ref={stageRef}
-            className={wb.stageScroll}
-            data-locked-scroll={
-              activeStep === "cyberware" && cyberTab === "topology" ? "" : undefined
-            }
-            aria-label={currentStep?.title}
-          >
+          <section ref={stageRef} className={wb.stageScroll} aria-label={currentStep?.title}>
             <header className={wb.stageHead}>
               <div className={wb.stageHeadRow}>
                 <span className={wb.stageCode}>STEP {currentStep?.code}</span>

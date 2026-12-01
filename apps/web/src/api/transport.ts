@@ -137,6 +137,49 @@ export interface TurnSubscriber {
 }
 
 /**
+ * 持久化后台状态变化后重新读取存档。注册完成时同步通知一次，
+ * 补上初次读取与异步取得本地后端之间可能漏掉的更新。
+ */
+export function followLocalBackground(
+  saveId: string,
+  onChange: () => void,
+  onLost?: (reason: string) => void,
+): () => void {
+  let closed = false;
+  let unsubscribe: (() => void) | undefined;
+  let unwatchTab: (() => void) | undefined;
+  const close = () => {
+    if (closed) return;
+    closed = true;
+    unsubscribe?.();
+    unwatchTab?.();
+  };
+  const lost = (reason: string) => {
+    if (closed) return;
+    close();
+    onLost?.(reason);
+  };
+  unwatchTab = subscribeTab(() => {
+    if (tabState() === "taken") lost(new TabTakenError().message);
+  });
+  void (async () => {
+    const local = await localBackend();
+    if (closed) return;
+    if (tabState() === "taken") {
+      lost(new TabTakenError().message);
+      return;
+    }
+    unsubscribe = local.backgroundEvents.subscribe(saveId, () => {
+      if (!closed) onChange();
+    });
+    onChange();
+  })().catch((error: unknown) => {
+    lost(`读取后台更新进度出错：${error instanceof Error ? error.message : String(error)}`);
+  });
+  return close;
+}
+
+/**
  * 本地模式下订阅一轮的事件：直接跟内存里的 TurnHub，从第一个事件开始补收，到终止事件为止。
  * 返回取消订阅的函数
  */

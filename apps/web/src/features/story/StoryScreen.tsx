@@ -18,6 +18,7 @@ import {
   type SaveImageUnbindTarget,
   turnImagesOf,
 } from "../../api/client";
+import { followLocalBackground } from "../../api/transport";
 import { useStoryPreload } from "../../assets/usePreload";
 import { Button } from "../../ui/Button";
 import { Dialog } from "../../ui/Dialog";
@@ -296,10 +297,6 @@ export function StoryScreen() {
     queryFn: () => api.state(saveId),
     enabled: saveId !== "",
     retry: (count, error) => !(error instanceof ApiError && error.status === 404) && count < 2,
-    refetchInterval: (state) => {
-      const status = state.state.data?.background?.status;
-      return status === "pending" || status === "running" ? 1000 : false;
-    },
   });
   const view = query.data;
   useMemo(() => {
@@ -601,6 +598,43 @@ export function StoryScreen() {
     const toast: Toast = { key: `${key}-${Date.now()}`, icon: "notify.warning", text, tone: "bad" };
     setToasts((t) => [...t, toast].slice(-6));
   }, []);
+
+  useEffect(() => {
+    if (!saveId) return;
+    let active = true;
+    let queued = false;
+    let refreshing = false;
+    const current = () => active && saveContextRef.current === saveContext;
+    const refreshBackground = () => {
+      if (!current()) return;
+      queued = true;
+      if (refreshing) return;
+      refreshing = true;
+      void (async () => {
+        try {
+          // 初次读取仍在进行时也保留后续通知，完成后再读取一次最新结果。
+          while (current() && queued) {
+            queued = false;
+            await client.refetchQueries(
+              { queryKey: ["state", saveId], exact: true },
+              { cancelRefetch: false },
+            );
+          }
+        } catch (error) {
+          if (current()) warn("background-refresh", error);
+        } finally {
+          refreshing = false;
+        }
+      })();
+    };
+    const unsubscribe = followLocalBackground(saveId, refreshBackground, (reason) => {
+      if (current()) warn("background-subscription", reason);
+    });
+    return () => {
+      active = false;
+      unsubscribe();
+    };
+  }, [client, saveContext, saveId, warn]);
 
   const [retryingBackground, setRetryingBackground] = useState(false);
   const retryBackground = useCallback(async () => {
@@ -1742,6 +1776,7 @@ export function StoryScreen() {
         <MessagesPage
           key={unreadTab}
           view={view}
+          visible={expand === "unread"}
           initialTab={unreadTab === "news" ? "news" : "dm"}
           hideTabs
           onNews={() => void readNews()}

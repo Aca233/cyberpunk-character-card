@@ -761,6 +761,7 @@ function ThreadHead({
 /** 消息页的私信栏：左栏支持搜索与未读/职能/在场筛选，右栏展示全息对话、委托快捷回填与加密私聊输入 */
 export function PhoneBody({
   view,
+  visible,
   onReply,
   onMessageNpc,
   onSendChat,
@@ -776,7 +777,7 @@ export function PhoneBody({
   onOpenPeople,
   focusContact,
   onConsumeFocus,
-}: { readonly view: View } & PhoneActions) {
+}: { readonly view: View; readonly visible: boolean } & PhoneActions) {
   const contacts = contactDirectory(view);
   const { counts, tabs } = computeFilterTabs(contacts);
   const [filter, setFilter] = useState<ContactFilter>("all");
@@ -848,7 +849,7 @@ export function PhoneBody({
     });
   };
 
-  // 只把当前打开这个联系人名下的未读消息标已读；不改动其他联系人的未读角标
+  // 仅在面板展开时把当前联系人名下的未读消息标已读；不改动其他联系人的未读角标
   const currentKey = current?.key ?? "";
   const unreadKey = thread
     .filter((m) => m.sender !== "player" && !m.read)
@@ -857,10 +858,10 @@ export function PhoneBody({
   const onReadRef = useRef(onReadThread);
   onReadRef.current = onReadThread;
   useEffect(() => {
-    if (!currentKey || unreadKey === "") return;
+    if (!visible || !currentKey || unreadKey === "") return;
     const ids = unreadKey.split(",").map(Number).filter(Number.isFinite);
     if (ids.length > 0) onReadRef.current?.(ids);
-  }, [currentKey, unreadKey]);
+  }, [visible, currentKey, unreadKey]);
 
   // 切换联系人或收到/发出新消息/显示输入中状态时自动滚到最底端
   const scrollSig = `${currentKey}:${bubbles.length}:${pendingForCurrent !== null ? 1 : 0}`;

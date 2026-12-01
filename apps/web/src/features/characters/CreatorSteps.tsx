@@ -1106,11 +1106,18 @@ export function LoadoutPicker({
                   : `已选 ${kit.weapons.length} 把（无数量限制，前 3 把进快捷栏，其余入背包）· 共 ${weapons.length} 款`}
               </small>
             </h4>
-            {!itemEditor && (
-              <Button small onClick={() => setItemEditor({ mode: "create", kind: "weapon" })}>
-                ＋ 自建武器
-              </Button>
-            )}
+            <div className={styles.slotActions}>
+              {kit.weapons.length > 0 && (
+                <Button small onClick={() => syncKit({ weapons: [] })}>
+                  清空全部武器
+                </Button>
+              )}
+              {!itemEditor && (
+                <Button small onClick={() => setItemEditor({ mode: "create", kind: "weapon" })}>
+                  ＋ 自建武器
+                </Button>
+              )}
+            </div>
           </div>
           {kit.weapons.length > 0 && (
             <section className={styles.itemSelectedBar} aria-label="已选随身武器清单">
@@ -1369,11 +1376,18 @@ export function LoadoutPicker({
                   : `已选 ${kitItems.length} 种（共 ${totalKitItemUnits} 件）· 目录 ${items.length} 款`}
               </small>
             </h4>
-            {!itemEditor && (
-              <Button small onClick={() => setItemEditor({ mode: "create", kind: "healing" })}>
-                ＋ 自建物品
-              </Button>
-            )}
+            <div className={styles.slotActions}>
+              {kitItems.length > 0 && (
+                <Button small onClick={() => syncKit({ items: [] })}>
+                  清空全部物品
+                </Button>
+              )}
+              {!itemEditor && (
+                <Button small onClick={() => setItemEditor({ mode: "create", kind: "healing" })}>
+                  ＋ 自建物品
+                </Button>
+              )}
+            </div>
           </div>
 
           {kitItems.length > 0 && (
@@ -2206,7 +2220,24 @@ export function CyberwareShelf({
 
       {mountedInCategory.length > 0 && (
         <section className={styles.equippedStrip} aria-label="该分区已装自选义体">
-          <span className={styles.equippedLabel}>已装 ({mountedInCategory.length})</span>
+          <div className={styles.equippedHead}>
+            <span className={styles.equippedLabel}>已装 ({mountedInCategory.length})</span>
+            {mountedInCategory.length > 1 && (
+              <button
+                type="button"
+                className={styles.equippedClearZone}
+                onClick={() => {
+                  const zoneIds = new Set(mountedInCategory.map((item) => item.id));
+                  commit({
+                    ...board,
+                    cyberware: board.cyberware.filter((c) => !zoneIds.has(c.id)),
+                  });
+                }}
+              >
+                卸除本区
+              </button>
+            )}
+          </div>
           <div className={styles.equippedChips}>
             {mountedInCategory.map((item) => {
               const side =

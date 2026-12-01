@@ -1316,9 +1316,9 @@ function ConnectionForm({
   const [contextWindow, setContextWindow] = useState(String(source?.contextWindow ?? 128000));
   const [sampling, setSampling] = useState(() => readSamplingInputs(source));
   const [maxOutput, setMaxOutput] = useState(source?.maxOutputTokens?.toString() ?? "");
-  const [thinkingLevel, setThinkingLevel] = useState<"" | "low" | "medium" | "high">(
-    source?.thinkingLevel ?? "",
-  );
+  const [thinkingLevel, setThinkingLevel] = useState<
+    "" | "off" | "minimal" | "low" | "medium" | "high"
+  >(source?.thinkingLevel ?? "");
   const [embeddingModel, setEmbeddingModel] = useState(source?.embeddingModel ?? "");
   const [imageProtocol, setImageProtocol] = useState<ImageProtocol>(
     source?.imageProtocol ?? "auto",
@@ -1607,7 +1607,14 @@ function ConnectionForm({
         : isLocalNoKey
           ? { label: "本地免密钥", tone: "dim" as const }
           : { label: "未填写", tone: "warn" as const };
-  const thinkingLabel = { "": "默认", low: "低", medium: "中", high: "高" }[thinkingLevel];
+  const thinkingLabel = {
+    "": "默认",
+    off: "关闭",
+    minimal: "极低",
+    low: "低",
+    medium: "中",
+    high: "高",
+  }[thinkingLevel];
   const advSummaryParts = [
     `窗口 ${contextWindow.trim() ? Number(contextWindow).toLocaleString() : "—"}`,
     `采样 ${samplerFields.filter((field) => sampling[field.key].trim() !== "").length} 项`,
@@ -1960,10 +1967,14 @@ function ConnectionForm({
                     <select
                       value={thinkingLevel}
                       onChange={(e) =>
-                        setThinkingLevel(e.target.value as "" | "low" | "medium" | "high")
+                        setThinkingLevel(
+                          e.target.value as "" | "off" | "minimal" | "low" | "medium" | "high",
+                        )
                       }
                     >
                       <option value="">默认（跟随模型）</option>
+                      <option value="off">关闭（辅助抽取推荐）</option>
+                      <option value="minimal">极低（防长思考超时）</option>
                       <option value="low">低（省 token）</option>
                       <option value="medium">中</option>
                       <option value="high">高</option>

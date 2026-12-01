@@ -1,4 +1,10 @@
-import { type GenerationStep, type TurnEvent, type TurnInput, TurnInputSchema } from "@cp/core";
+import {
+  type GenerationStep,
+  type GenerationStepDelta,
+  type TurnEvent,
+  type TurnInput,
+  TurnInputSchema,
+} from "@cp/core";
 import { create } from "zustand";
 import { ApiError, api, newRequestId } from "../../api/client";
 import { followTurn } from "../../api/events";
@@ -11,6 +17,12 @@ import { beginProgress, type EndCategory, type ProgressHandle } from "../../prog
  */
 
 export type Pending = { readonly kind: "input"; readonly input: TurnInput };
+
+type PendingStepDelta = {
+  output: string;
+  thought: string;
+  timing?: GenerationStepDelta["timing"];
+};
 
 export type FailureKind =
   /** 被安全过滤拦截 */
@@ -157,7 +169,7 @@ export const useStory = create<StoryState>()((set, get) => {
   let generation = 0;
   let pendingText = "";
   let pendingThought = "";
-  const pendingStepText = new Map<string, { output: string; thought: string }>();
+  const pendingStepText = new Map<string, PendingStepDelta>();
   let flushRaf = 0;
 
   const clearPendingStream = () => {
@@ -192,6 +204,7 @@ export const useStory = create<StoryState>()((set, get) => {
               if (!delta) return step;
               return {
                 ...step,
+                ...delta.timing,
                 ...(delta.output !== "" ? { output: (step.output ?? "") + delta.output } : {}),
                 ...(delta.thought !== "" ? { thought: (step.thought ?? "") + delta.thought } : {}),
               };
@@ -296,8 +309,12 @@ export const useStory = create<StoryState>()((set, get) => {
             return;
           }
           case "stepDelta": {
-            const delta = pendingStepText.get(event.id) ?? { output: "", thought: "" };
+            const delta: PendingStepDelta = pendingStepText.get(event.id) ?? {
+              output: "",
+              thought: "",
+            };
             delta[event.channel] += event.text;
+            if (event.timing) delta.timing = { ...delta.timing, ...event.timing };
             pendingStepText.set(event.id, delta);
             scheduleStreamFlush();
             return;
