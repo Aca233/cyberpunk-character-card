@@ -62,7 +62,7 @@ const EXTRACT_SEMANTICS: Readonly<Record<string, string>> = {
   factions:
     "只记组织实际获知的大事，态度每次最多变两档；私人交情另记人物。入职/晋升/脱离/违约/站队/地盘各按事实；政变须真实活领袖，不能凭空易主；自动对头联动不重复写。",
   commerce:
-    "对方明确给出的有效报价即使玩家尚未接受也记offer，evidence引正文；未知且无人物卡的现场服务者通过offer.party登记真实name与当前location，seller用独立稳定身份，不把地点当交易对方。旧报价不重建，成交沿同一报价/旧件条件，勿重记钱货。service仅现场体验实际开始/暂停/恢复/完成/退出。",
+    "对方明确给出的有效报价即使玩家尚未接受也记offer，evidence引正文；正文展示目录外待售实物时用 offer.definition+origin 登记对方持有，报价不发玩家物品也不扣款。未知且无人物卡的现场服务者通过offer.party登记真实name与当前location，seller用独立稳定身份，不把地点当交易对方。正文前已核验并当轮成交的同条件报价不重复新建offer，成交沿原报价/旧件条件，勿重记钱货。service仅现场体验实际开始/暂停/恢复/完成/退出。",
   city: "rumorHeard 只在玩家本轮确实听到对应编号的新传闻时记，幕后存在或已知不重记。",
   logistics: "route 只记真实封路/恢复，写具体地点与证据；正常到货代码按供货单推进，不手动补库存。",
   merchant:
@@ -96,7 +96,7 @@ const EXTRACT_SEMANTICS: Readonly<Record<string, string>> = {
   trauma:
     "会籍购入/续费/升级/退会须明确授权，统一报价不重复付钱；有效期不降级，到期不自动续费。rescue须真实医护到达稳定 down/dying 且满足已存资格，待命/承诺不算救援。",
   safehouse:
-    "itemPlace 只记明确留置/取回及真实位置，穿戴物留下代码自动脱下；现场新实物须 definition/origin。home只记实际获得/失去住处；复合回家拿取再出门同轮全记。",
+    "itemPlace 只记明确留置/取回及真实位置，where 必须表达带类型的容器身份：home:<住所id>、vehicle:<车辆id>、place:<地点id>，人物用人物id；住所内的架子/柜子写 note，不用子位置名或裸地点 id 代替容器。当前位置住处/场景可省略 where；穿戴物留下代码自动脱下；现场新实物须 definition/origin。home只记实际获得/失去住处；复合回家拿取再出门同轮全记。",
   suppressant:
     "suppressant 须背包有且本轮真实吞服/注射；仅压症状，不删除诱因或记 recover，耐药依赖由代码结算。",
   cyberpsychosis:

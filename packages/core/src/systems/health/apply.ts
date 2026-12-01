@@ -144,7 +144,13 @@ export function applyDamage(
 }
 function loseLimb(draft: Health, limb: Limb, ctx: SystemContext): string {
   const chrome = ChromeLimbsFactSchema.safeParse(ctx.facts.chrome ?? {});
-  const part = chrome.success ? chrome.data[limbSlot(limb)] : undefined;
+  const part = chrome.success
+    ? limb === "left-arm"
+      ? (chrome.data.leftArm ?? chrome.data.arms)
+      : limb === "right-arm"
+        ? (chrome.data.rightArm ?? chrome.data.arms)
+        : chrome.data.legs
+    : undefined;
   if (part) {
     if (!draft.brokenChrome.includes(part.id)) draft.brokenChrome.push(part.id);
     return `${LIMB_LABELS[limb]}的${part.name}损坏，修复前失去对应能力`;
@@ -246,7 +252,45 @@ export function treatInjury(
     signals: ["health.treated"],
   };
 }
-export function applyHeal(draft: Health, command: HealCommand, ctx: SystemContext): ApplyOutcome {
+function atMedicalVenue(location: string | null, data: Readonly<Record<string, unknown>>): boolean {
+  if (!location) return false;
+  if (Array.isArray(data.ripperdocs)) {
+    for (const row of data.ripperdocs) {
+      if (typeof row === "object" && row !== null) {
+        const r = row as { id?: unknown; location?: unknown };
+        if (r.location === location || r.id === location) return true;
+      }
+    }
+  }
+  if (Array.isArray(data.locations)) {
+    for (const row of data.locations) {
+      if (typeof row === "object" && row !== null) {
+        const r = row as { id?: unknown; name?: unknown; kind?: unknown };
+        if (r.id !== location) continue;
+        const text = `${String(r.id ?? "")} ${String(r.name ?? "")} ${String(r.kind ?? "")}`;
+        if (/clinic|ripper|hospital|med|诊所|义体医生|医院|医务/i.test(text)) return true;
+      }
+    }
+  }
+  if (Array.isArray(data.merchantSites)) {
+    for (const row of data.merchantSites) {
+      if (typeof row === "object" && row !== null) {
+        const r = row as { location?: unknown; kind?: unknown; services?: unknown };
+        if (r.location !== location) continue;
+        if (r.kind === "ripperdoc" || r.kind === "clinic" || r.kind === "med") return true;
+        if (Array.isArray(r.services) && r.services.includes("medical")) return true;
+      }
+    }
+  }
+  return false;
+}
+
+export function applyHeal(
+  draft: Health,
+  command: HealCommand,
+  ctx: SystemContext,
+  options: { readonly paidMedical?: boolean } = {},
+): ApplyOutcome {
   if (draft.condition === "dead") return fail("角色已经死亡");
   if (command.source === "maxdoc") {
     if (draft.condition !== "up") return fail("角色无法自行用药，需要现场救援");
@@ -262,7 +306,22 @@ export function applyHeal(draft: Health, command: HealCommand, ctx: SystemContex
     };
   }
   if (command.source === "ripperdoc") {
+    if (!options.paidMedical) {
+      if (ctx.facts.inCombat === true) {
+        return fail("交战中无法接受诊所清创救治，请先脱离战斗或呼叫救援");
+      }
+      const world = ctx.read<{ location?: string | null }>("world");
+      if (!atMedicalVenue(world?.location ?? null, ctx.data)) {
+        return fail(
+          "当前不在义体医生诊所或医疗机构，无法凭空清创救治；请前往诊所付费看伤或使用随身急救品",
+        );
+      }
+    }
+    const untreated = draft.injuries.filter((i) => !i.treated);
     const wasDisabled = draft.condition !== "up";
+    if (!wasDisabled && untreated.length === 0) {
+      return ok("目前没有需要医生清创处理的伤势");
+    }
     const rulingId = rulingFact(ctx.facts)?.id;
     for (const injury of draft.injuries) treatInjury(draft, injury.id, ctx.now, rulingId);
     if (wasDisabled) {
@@ -284,9 +343,14 @@ export function revive(draft: Health, now: number, rulingId?: string): ApplyOutc
     if (injury.tier === "lethal") treatInjury(draft, injury.id, now, rulingId);
   draft.condition = "up";
   draft.stabilizedBy = rulingId ?? null;
+  const remainingHeavy = draft.injuries.filter((i) => i.tier === "heavy" && !i.treated).length;
   return {
     ok: true,
-    notes: ["救援稳定了生命体征，具体伤势仍在恢复中"],
+    notes: [
+      remainingHeavy > 0
+        ? `救援稳定了生命体征，但尚有 ${remainingHeavy} 处重创未清创，需尽快前往诊所处理`
+        : "救援稳定了生命体征，具体伤势仍在恢复中",
+    ],
     signals: ["health.treated"],
   };
 }

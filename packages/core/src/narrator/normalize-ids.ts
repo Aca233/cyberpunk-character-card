@@ -147,6 +147,19 @@ export function buildIdLookup(
         id: id.trim(),
         aliases: typeof definition.name === "string" ? catalogNameAliases(definition.name) : [],
       });
+    } else if (
+      rec.type === "commerce.offer" &&
+      rec.kind === "item" &&
+      rec.action === "buy" &&
+      typeof rec.definition === "object" &&
+      rec.definition !== null
+    ) {
+      const definition = rec.definition as { id?: unknown; name?: unknown };
+      if (typeof definition.id !== "string" || !definition.id.trim()) continue;
+      newItemEntries.push({
+        id: definition.id.trim(),
+        aliases: typeof definition.name === "string" ? catalogNameAliases(definition.name) : [],
+      });
     } else if (rec.type === "cyberware.part" && typeof rec.part === "string" && rec.part.trim()) {
       newItemEntries.push({ id: rec.part.trim(), aliases: [] });
     } else if (rec.type === "world.place" && typeof rec.id === "string" && rec.id.trim()) {
@@ -227,6 +240,39 @@ export function buildIdLookup(
       ...Object.values(parties).map((party) => ({ id: party.id, aliases: [party.name] })),
     ]),
   };
+}
+
+/** 判断交易与抽取共用唯一名称映射；不猜报价、实物或订单身份，不增补交易条件。 */
+export function normalizeBuyIds(
+  raw: unknown,
+  lookup: IdLookup,
+): { readonly value: unknown; readonly notes: readonly string[] } {
+  if (Array.isArray(raw)) {
+    const rows = raw.map((proposal) => normalizeBuyIds(proposal, lookup));
+    return { value: rows.map((row) => row.value), notes: rows.flatMap((row) => row.notes) };
+  }
+  if (typeof raw !== "object" || raw === null) return { value: raw, notes: [] };
+  const proposal = raw as Record<string, unknown>;
+  const next = { ...proposal };
+  const notes: string[] = [];
+  const replace = (field: string, index: NameIndex) => {
+    const mapped = resolveUnique(proposal[field], index);
+    if (!mapped) return;
+    next[field] = mapped;
+    notes.push(`已将 buy.${field}「${String(proposal[field])}」归一为 id ${mapped}`);
+  };
+  const cyberware =
+    proposal.cyberware !== undefined ||
+    proposal.operation !== undefined ||
+    proposal.serviceOrder !== undefined;
+  replace("with", cyberware ? lookup.clinics : proposal.gunsmith ? lookup.shops : lookup.providers);
+  replace("destination", lookup.locations);
+  replace("item", lookup.items);
+  replace("cyberware", lookup.cyberware);
+  replace("weapon", lookup.items);
+  replace("mod", lookup.items);
+  replace("replace", proposal.gunsmith ? lookup.items : lookup.cyberware);
+  return { value: notes.length > 0 ? next : raw, notes };
 }
 
 /** 需要引用已有 NPC 卡 id 的指令集合 */

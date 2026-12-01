@@ -1,7 +1,7 @@
 import { z } from "zod";
 import { stateOf } from "../../domains";
 import type { WorldReadModel } from "../../kernel/query";
-import { agreedQuote, merchantProvider } from "../commerce";
+import { agreedQuote, invalidQuote, merchantProvider, type QuoteFailure } from "../commerce";
 import { chromeCareStatus, EconomyStateSchema, MONEY_CAP } from "../economy";
 import { HealthStateSchema } from "../health";
 import { type ShopMood, shopMood } from "../inventory";
@@ -84,7 +84,7 @@ export interface CyberwareQuote {
 
 export type CyberwareQuoteResult =
   | { readonly ok: true; readonly quote: CyberwareQuote }
-  | { readonly ok: false; readonly reason: string };
+  | QuoteFailure;
 
 /** 见面就打的势力所属义体诊所拒诊 */
 export function clinicMoodLock(mood: ShopMood | undefined): string | null {
@@ -111,7 +111,7 @@ export function quoteCyberware(
 ): CyberwareQuoteResult {
   const state = CyberwareStateSchema.parse(stateOf(world, "cyberware"));
   const doc = ripperdocList(data, state).find((d) => d.id === request.doc);
-  if (!doc) return { ok: false, reason: `没有叫 ${request.doc} 的义体医生` };
+  if (!doc) return invalidQuote(`没有登记义体医生 ${request.doc}，请核对医生 id`);
   const location = WorldClockStateSchema.parse(stateOf(world, "world")).location;
   if (!merchantAt(data, doc.id, doc.location, location))
     return { ok: false, reason: `不在${doc.name}的诊所，先去那里` };
@@ -168,7 +168,7 @@ export function quoteCyberware(
       request.credit ||
       request.disposition
     ) {
-      return { ok: false, reason: "还清义体欠款只需指定医生，不接受商品、换件或改价条件" };
+      return invalidQuote("还清义体欠款只需指定医生，不接受商品、换件或改价条件");
     }
     if (!debtAmount) return { ok: false, reason: `不欠${doc.name}的钱` };
     return {
@@ -208,13 +208,22 @@ export function quoteCyberware(
       request.replace ||
       request.tradeIn ||
       request.credit ||
-      request.disposition ||
-      request.offer
+      request.disposition
     )
-      return { ok: false, reason: "神经校准维护只需指定医生，不接受商品、换件、赊账或改价条件" };
+      return invalidQuote("神经校准维护不涉及商品、换件、旧件处置或赊账");
     const care = chromeCareStatus(world, data);
     if (!care) return { ok: false, reason: "当前神经承载未达重度门槛，暂不需要定期神经校准" };
-    const cost = Math.max(500, Math.round((care.cost * doc.priceFactor * moodFactor) / 100) * 100);
+    const agreement = agreedQuote(world, {
+      seller: doc.id,
+      kind: "service",
+      action: "service",
+      target: "neural-calibration",
+      offer: request.offer,
+    });
+    if (!agreement.ok) return agreement;
+    const cost =
+      agreement.quote?.price ??
+      Math.max(500, Math.round((care.cost * doc.priceFactor * moodFactor) / 100) * 100);
     return {
       ok: true,
       quote: {
@@ -231,7 +240,7 @@ export function quoteCyberware(
         credit: 0,
         receive: 0,
         replaces: null,
-        offer: null,
+        offer: agreement.quote?.id ?? null,
         blocked:
           care.calibrated && !care.dueSoon
             ? `本期已完成神经校准，维护有效期还剩 ${care.daysLeft} 天，无需重复付费`
@@ -246,7 +255,7 @@ export function quoteCyberware(
   const catalog = cyberwareCatalog(data);
   const owned = request.part ? state.parts[request.part] : undefined;
   const def = catalog.get(request.id ?? owned?.model ?? "");
-  if (!def) return { ok: false, reason: `义体表里没有 ${request.id ?? "指定义体"}` };
+  if (!def) return invalidQuote(`未登记义体 ${request.id ?? "指定义体"}，请核对型号或自带实物 id`);
   if (
     request.part &&
     (!owned ||
@@ -260,7 +269,7 @@ export function quoteCyberware(
     return { ok: false, reason: "指定自带义体不在玩家实际持有的可用实物中" };
   const disposition = request.disposition ?? (request.tradeIn === true ? "sell" : undefined);
   if (request.tradeIn === true && disposition !== "sell")
-    return { ok: false, reason: "旧件出售授权与处置方式冲突" };
+    return invalidQuote("旧件出售授权与处置方式冲突");
   const installed = state.installed.some((c) => c.id === def.id);
   let price = 0;
   let tradeIn = 0;
@@ -270,7 +279,7 @@ export function quoteCyberware(
   const servicePrice = Math.round((fullPrice * doc.serviceRate) / 100) * 100;
   if (request.action === "install" || request.action === "buy") {
     if (request.action === "buy" && (request.part || request.replace || disposition))
-      return { ok: false, reason: "只买下义体不拆旧、不安装自带件" };
+      return invalidQuote("只买下义体不拆旧、不安装自带件");
     if (!request.part && actualStock(state, doc, def.id, world.time, data) < 1)
       return { ok: false, reason: `${doc.name}没有${def.name}的实际现货，须等待有来源的供货` };
     if (installed && request.action === "install")
@@ -298,7 +307,7 @@ export function quoteCyberware(
         );
       });
       if (!old) return { ok: false, reason: "指定换下的义体没有装在对应部位或互斥组，不能替换" };
-      if (!disposition) return { ok: false, reason: `尚未授权${old.name}的保留、出售或报废去向` };
+      if (!disposition) return invalidQuote(`尚未填写玩家授权的${old.name}保留、出售或报废去向`);
       const after = checkCyberwareInstall(candidate, installedProbes, { ignoreIds: [old.id] });
       if (!after.ok) {
         return { ok: false, reason: `换下${old.name}后仍无法安装：${after.reason}` };
@@ -311,25 +320,24 @@ export function quoteCyberware(
         return { ok: false, reason: check.reason };
       }
       if (disposition) {
-        return { ok: false, reason: "折抵旧件需要指定实际换下的义体" };
+        return invalidQuote("折抵旧件需要指定实际换下的义体");
       }
     } else if (disposition) {
-      return { ok: false, reason: "折抵旧件需要指定实际换下的义体" };
+      return invalidQuote("折抵旧件需要指定实际换下的义体");
     }
     price =
       request.action === "buy" ? fullPrice - servicePrice : request.part ? servicePrice : fullPrice;
     tradeIn = Math.min(price, tradeIn);
   } else {
     if (!installed && !request.part) return { ok: false, reason: `没有装着${def.name}` };
-    if (request.replace || request.credit)
-      return { ok: false, reason: "拆卸和维修不接受替换目标或新赊账" };
+    if (request.replace || request.credit) return invalidQuote("拆卸和维修不接受替换目标或新赊账");
     if (request.action === "remove") {
       if (request.part) return { ok: false, reason: "未安装实物不能再次拆卸" };
-      if (!disposition) return { ok: false, reason: `尚未授权${def.name}的保留、出售或报废去向` };
+      if (!disposition) return invalidQuote(`尚未填写玩家授权的${def.name}保留、出售或报废去向`);
       if (disposition === "sell") receive = tradeInValue(def);
       else price = Math.round(servicePrice / 200) * 100;
     } else {
-      if (disposition) return { ok: false, reason: "维修不会处置义体" };
+      if (disposition) return invalidQuote("维修不会处置义体");
       if (
         request.part
           ? owned?.condition !== "damaged"

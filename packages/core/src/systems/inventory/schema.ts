@@ -682,6 +682,13 @@ export function availableQuickSupply(
 
 /** 只能由代码发出：其他系统消耗实际携带的补给、留置与车辆同步 */
 export const InventoryInternalSchemas = {
+  /** 报价系统登记正文已展示的目录外待售实物；不向玩家交付或支付。 */
+  "inventory.offerItem": z.strictObject({
+    type: z.literal("inventory.offerItem"),
+    offer: z.string().min(1).max(80),
+    definition: ItemDefSchema,
+    origin: z.string().trim().min(1).max(240),
+  }),
   /** 商店面板为同行同伴购买：与普通 trade 共用原子钱货结算。 */
   "inventory.buyForNpc": z.strictObject({
     type: z.literal("inventory.buyForNpc"),

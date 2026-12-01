@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { ItemDefSchema } from "../inventory/schema";
 import { GameTimeSchema } from "../world/schema";
 
 /** 轻量在场服务会话：记录场所、服务者/作品与进行状态，不强制五元组报价表单。 */
@@ -23,7 +24,9 @@ export const QuoteTermsSchema = z.object({
     .trim()
     .min(1)
     .max(80)
-    .describe("这一件商品、义体或服务的 id；一份报价对应一次单件交付"),
+    .describe(
+      "这一件商品、义体或服务的 id；一份报价对应一次单件交付。神经校准固定为 neural-calibration，kind:service、action:service，成交仍用 cyberware calibrate",
+    ),
   replace: z.string().min(1).optional().describe("安装义体需要替换时，双方明确约定拆下的旧义体 id"),
   part: z.string().min(1).optional().describe("自带义体实物 id；该报价不含另一件义体的购入"),
   disposition: z.enum(["keep", "sell", "scrap"]).optional().describe("旧件明确去向"),
@@ -76,6 +79,16 @@ export const OfferCommandSchema = QuoteTermsSchema.extend({
       "逐字引用本轮正文中对方报出或接受价格与交易条件的原话；不能只引用玩家出价、意向、假设或未获回应的要求",
     ),
   expiresAt: GameTimeSchema.optional().describe("仅对方明确说了报价有效期时填写，不自行设截止时间"),
+  definition: ItemDefSchema.optional().describe(
+    "目录外且正文明确展示的待售实物首次登记定义；仅 item/buy，与 origin 同填，id 必须等于 target，不覆盖已有定义",
+  ),
+  origin: z
+    .string()
+    .trim()
+    .min(1)
+    .max(240)
+    .optional()
+    .describe("该待售实物的真实来源及卖方持有依据；与 definition 同填，仅登记对方持有，不给予玩家"),
   party: z
     .object({ name: z.string().trim().min(1).max(40), location: z.string().min(1) })
     .optional()
@@ -102,6 +115,26 @@ export const OfferCommandSchema = QuoteTermsSchema.extend({
         offer.disposition !== undefined)
     )
       ctx.addIssue({ code: "custom", message: "只有义体报价可以约定旧件" });
+    if (offer.definition !== undefined || offer.origin !== undefined) {
+      if (offer.kind !== "item" || offer.action !== "buy")
+        ctx.addIssue({
+          code: "custom",
+          path: ["definition"],
+          message: "只有物品买入报价（kind=item、action=buy）可以登记卖方待售实物",
+        });
+      if (offer.definition === undefined || offer.origin === undefined)
+        ctx.addIssue({
+          code: "custom",
+          path: [offer.definition === undefined ? "definition" : "origin"],
+          message: "登记卖方待售实物必须同时填写 definition 与 origin",
+        });
+      if (offer.definition !== undefined && offer.definition.id !== offer.target)
+        ctx.addIssue({
+          code: "custom",
+          path: ["definition", "id"],
+          message: "待售实物 definition.id 必须与报价 target 一致",
+        });
+    }
   })
   .describe(
     "保存对方已认可的报价，不扣款、不交货、不代表玩家接受。后续成交引用 offer id；未成交的报价会持续保留。",

@@ -2,7 +2,13 @@ import type { Draft } from "immer";
 import { stateOf } from "../../domains";
 import { querySnapshot, type WorldReadModel } from "../../kernel/query";
 import type { ApplyOutcome, Command, SystemContext } from "../../kernel/system";
-import { checkNarratedPurchase, type NarratedPurchase, tradeEvidence } from "../commerce";
+import {
+  checkNarratedPurchase,
+  invalidQuote,
+  type NarratedPurchase,
+  type QuoteFailure,
+  tradeEvidence,
+} from "../commerce";
 import type { HealthState } from "../health";
 import { merchantAt, type WorldClockState } from "../world";
 import { applyDebt, cyberwareCatalog, install, remove, ripperdocList } from "./apply";
@@ -14,6 +20,8 @@ import {
   CyberwareStateSchema,
   type CyberwareTerms,
   CyberwareTermsSchema,
+  checkCyberwareInstall,
+  cyberwareExclusiveGroup,
 } from "./schema";
 import { clinicState, ensureClinic, partId } from "./stock";
 import type { ServiceCommand } from "./workshop-schema";
@@ -32,6 +40,7 @@ export function cyberwareSettlement(q: CyberwareQuote, terms: CyberwareTerms): N
     tradeIn: q.disposition === "sell",
     part: q.part ?? undefined,
     disposition: q.disposition ?? undefined,
+    armSide: terms.armSide,
     startsAt: q.startsAt,
     endsAt: q.endsAt,
     provider: q.providerId,
@@ -205,24 +214,80 @@ export function beginService(
 
 function providerReady(
   service: CyberwareService,
-  draft: Draft<CyberwareState>,
-  ctx: SystemContext,
-): string | undefined {
-  const doc = ripperdocList(ctx.data).find((d) => d.id === service.terms.doc);
-  if (!doc) return "诊所已不存在";
-  const clinic = clinicState(draft, doc, ctx.now);
-  if (!clinic.open || !clinic.equipment.includes("surgery")) return "诊所或手术设备当前不可用";
-  if (!merchantAt(ctx.data, doc.id, doc.location, ctx.read<WorldClockState>("world").location))
-    return "玩家不在提供手术的诊所";
+  state: CyberwareState,
+  world: WorldReadModel,
+  data: Readonly<Record<string, unknown>>,
+): QuoteFailure | undefined {
+  const doc = ripperdocList(data).find((d) => d.id === service.terms.doc);
+  if (!doc) return invalidQuote("诊所已不存在");
+  const clinic = clinicState(state, doc, world.time);
+  if (!clinic.open || !clinic.equipment.includes("surgery"))
+    return { ok: false, reason: "诊所或手术设备当前不可用" };
+  if (
+    !merchantAt(data, doc.id, doc.location, (stateOf(world, "world") as WorldClockState).location)
+  )
+    return { ok: false, reason: "玩家不在提供手术的诊所" };
   if (service.provider !== doc.id && !clinic.staff.includes(service.provider))
-    return "原定医生已不在服务名单中";
+    return { ok: false, reason: "原定医生已不在服务名单中" };
   const provider = clinicProvider(
     doc,
-    DoctorRosterSchema.parse(ctx.read("npc")).npcs,
+    DoctorRosterSchema.parse(stateOf(world, "npc")).npcs,
     [service.provider],
-    ctx.data,
+    data,
   );
-  return provider.ok ? undefined : provider.reason;
+  return provider.ok ? undefined : provider;
+}
+
+/** 报价与实际完成/恢复服务共用现场检查，不能到正文之后才发现医生或实物不在场。 */
+function progressIssue(
+  action: "complete" | "resume",
+  service: CyberwareService,
+  state: CyberwareState,
+  world: WorldReadModel,
+  data: Readonly<Record<string, unknown>>,
+  startAt = world.time,
+): QuoteFailure | undefined {
+  const unavailable = providerReady(service, state, world, data);
+  if (unavailable) return unavailable;
+  if (action === "resume") {
+    if (startAt > world.time) return { ok: false, reason: "尚未到继续手术的开始时刻" };
+    const competing = Object.values(state.services).some(
+      (s) =>
+        s.id !== service.id &&
+        s.provider === service.provider &&
+        ["active", "booked"].includes(s.status) &&
+        s.scheduledAt < startAt + service.remaining &&
+        s.endsAt > startAt,
+    );
+    if (competing) return { ok: false, reason: "医生剩余时段与已有预约冲突" };
+    if (service.part && state.parts[service.part]?.holder !== `service:${service.id}`)
+      return { ok: false, reason: "服务实物已移出，不能直接继续" };
+    return undefined;
+  }
+  if (service.terms.action === "install") {
+    const physical = service.part ? state.parts[service.part] : undefined;
+    if (!physical || physical.holder !== `service:${service.id}`)
+      return { ok: false, reason: "手术所需实物已不在当前订单中" };
+    const catalog = cyberwareCatalog(data);
+    const def = catalog.get(physical.model);
+    if (!def) return invalidQuote(`义体表里没有 ${physical.model}`);
+    if (state.installed.some((c) => c.id === def.id))
+      return { ok: false, reason: `${def.name}已经装着了` };
+    const installed = state.installed.flatMap((c) => {
+      const installedDef = catalog.get(c.id);
+      return installedDef
+        ? [c.armSide ? { ...installedDef, armSide: c.armSide } : installedDef]
+        : [];
+    });
+    const armSide = cyberwareExclusiveGroup(def) === "armMount" ? service.terms.armSide : undefined;
+    const check = checkCyberwareInstall(armSide ? { ...def, armSide } : def, installed);
+    if (!check.ok) return check;
+  } else if (service.terms.action === "repair" && service.part) {
+    const physical = state.parts[service.part];
+    if (!physical || physical.holder !== `service:${service.id}`)
+      return { ok: false, reason: "维修中的实物已不在本订单内" };
+  }
+  return undefined;
 }
 
 export function finishService(
@@ -233,8 +298,8 @@ export function finishService(
   const service = draft.services[id];
   if (service?.status !== "active")
     return { ok: false, reason: "服务未在进行中，不能重复或越过中断直接完成" };
-  const unavailable = providerReady(service, draft, ctx);
-  if (unavailable) return { ok: false, reason: unavailable };
+  const unavailable = progressIssue("complete", service, draft, serviceWorld(draft, ctx), ctx.data);
+  if (unavailable) return unavailable;
   const emit: Command[] = [];
   const finishNotes: string[] = [];
   if (service.terms.action === "install") {
@@ -316,7 +381,7 @@ export function quoteCyberwareService(
       detail: string;
       quote?: CyberwareQuote;
     }
-  | { ok: false; reason: string } {
+  | QuoteFailure {
   const state = CyberwareStateSchema.parse(stateOf(world, "cyberware"));
   const service = state.services[command.id];
   if (command.action === "book" || command.action === "start") {
@@ -325,18 +390,19 @@ export function quoteCyberwareService(
         ? service !== undefined || !command.request
         : service?.status !== "booked"
     )
-      return { ok: false, reason: "预约需新订单，开始需已有未开始订单" };
+      return invalidQuote("预约需新订单，开始需已有未开始订单");
     const terms = command.action === "book" ? command.request : service?.terms;
     if (!terms || !["install", "remove", "repair"].includes(terms.action))
-      return { ok: false, reason: "预约必须对应具体义体手术" };
+      return invalidQuote("预约必须对应具体义体手术");
     const startAt =
       command.action === "book"
         ? (command.scheduledAt ?? world.time)
         : (command.startAt ?? world.time);
-    if (
-      (command.action === "book" && startAt < world.time) ||
-      (service && startAt < service.scheduledAt)
-    )
+    if (command.action === "book" && startAt < world.time)
+      return invalidQuote("预约不能早于当前时间");
+    if (command.action === "start" && startAt > world.time)
+      return { ok: false, reason: "预约尚未到开始时间" };
+    if (service && startAt < service.scheduledAt)
       return { ok: false, reason: "尚未到约定开始时间" };
     const result = quoteCyberware(
       world,
@@ -370,7 +436,7 @@ export function quoteCyberwareService(
       detail: `${q.provider} ${command.action === "book" ? "预约" : "开始"}${q.name}；起止 ${q.startsAt}—${q.endsAt}；服务总对价 ${q.total}，本次现金 ${settlement.cash}，借款 ${settlement.credit}；订单 ${command.id}`,
     };
   }
-  if (!service) return { ok: false, reason: "服务订单不存在" };
+  if (!service) return invalidQuote("服务订单不存在");
   if (command.action === "complete" && service.status !== "active")
     return { ok: false, reason: "只有进行中的服务可以完成" };
   if (command.action === "resume" && service.status !== "interrupted")
@@ -381,6 +447,10 @@ export function quoteCyberwareService(
     command.action === "resume"
       ? (command.startAt ?? world.time)
       : (service.startedAt ?? service.scheduledAt);
+  if (command.action === "complete" || command.action === "resume") {
+    const issue = progressIssue(command.action, service, state, world, data, startsAt);
+    if (issue) return issue;
+  }
   const endsAt = command.action === "resume" ? startsAt + service.remaining : service.endsAt;
   const settlement: NarratedPurchase = {
     seller: service.terms.doc,
@@ -396,6 +466,7 @@ export function quoteCyberwareService(
     replace: service.terms.replace,
     disposition: service.terms.disposition ?? (service.terms.tradeIn ? "sell" : undefined),
     tradeIn: service.terms.disposition === "sell" || service.terms.tradeIn === true,
+    armSide: service.terms.armSide,
     startsAt,
     endsAt,
     provider: service.provider,
@@ -502,21 +573,16 @@ export function applyService(
   }
   if (command.action === "resume") {
     if (existing.status !== "interrupted") return { ok: false, reason: "只有已中断的手术才能继续" };
-    const unavailable = providerReady(existing, draft, ctx);
-    if (unavailable) return { ok: false, reason: unavailable };
     const resumeStart = command.startAt ?? ctx.now;
-    if (resumeStart > ctx.now) return { ok: false, reason: "尚未到继续手术的开始时刻" };
-    const competing = Object.values(draft.services).some(
-      (s) =>
-        s.id !== existing.id &&
-        s.provider === existing.provider &&
-        ["active", "booked"].includes(s.status) &&
-        s.scheduledAt < resumeStart + existing.remaining &&
-        s.endsAt > resumeStart,
+    const unavailable = progressIssue(
+      "resume",
+      existing,
+      draft,
+      serviceWorld(draft, ctx),
+      ctx.data,
+      resumeStart,
     );
-    if (competing) return { ok: false, reason: "医生剩余时段与已有预约冲突" };
-    if (existing.part && draft.parts[existing.part]?.holder !== `service:${existing.id}`)
-      return { ok: false, reason: "服务实物已移出，不能直接继续" };
+    if (unavailable) return unavailable;
     existing.endsAt = resumeStart + existing.remaining;
     existing.status = "active";
     return { ok: true, notes: ["按剩余服务时间继续，不重复收款"] };

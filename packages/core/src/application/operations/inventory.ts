@@ -51,7 +51,7 @@ import {
 import { shopsView } from "../../systems/inventory/shops";
 import { inventoryStatus } from "../../systems/inventory/status";
 import { applyShopOrder, progressSupplies, supplyOrderLines } from "../../systems/inventory/supply";
-import { applyTrade } from "../../systems/inventory/trade";
+import { applyTrade, registerOfferedItem } from "../../systems/inventory/trade";
 import { inventoryView } from "../../systems/inventory/view";
 import type { LogisticsState } from "../../systems/logistics";
 import type { NpcState } from "../../systems/npc";
@@ -122,8 +122,22 @@ export const inventoryOperations = defineOperationModule<
             ctx.read<WorldClockState>("world").location,
             ctx.read<NpcState>("npc").npcs,
           );
+        case "inventory.offerItem":
         case "inventory.buyForNpc":
-        case "trade":
+        case "trade": {
+          const world = querySnapshot(ctx.now, {
+            inventory: draft,
+            economy: ctx.read("economy"),
+            world: ctx.read("world"),
+            npc: ctx.read("npc"),
+            factions: ctx.read("factions"),
+            commerce: ctx.read("commerce"),
+            logistics: ctx.read("logistics"),
+            hacking: ctx.read("hacking"),
+            cyberware: ctx.read("cyberware"),
+          });
+          if (command.type === "inventory.offerItem")
+            return registerOfferedItem(draft, command, world, ctx.data);
           return applyTrade(
             draft,
             command.type === "trade"
@@ -135,21 +149,12 @@ export const inventoryOperations = defineOperationModule<
                   with: command.shop,
                   reason: command.reason,
                 },
-            querySnapshot(ctx.now, {
-              inventory: draft,
-              economy: ctx.read("economy"),
-              world: ctx.read("world"),
-              npc: ctx.read("npc"),
-              factions: ctx.read("factions"),
-              commerce: ctx.read("commerce"),
-              logistics: ctx.read("logistics"),
-              hacking: ctx.read("hacking"),
-              cyberware: ctx.read("cyberware"),
-            }),
+            world,
             ctx.data,
             ctx.facts,
             command.type === "inventory.buyForNpc" ? { recipient: command.npc } : {},
           );
+        }
         case "gunsmith":
           return applyGunsmith(
             draft,

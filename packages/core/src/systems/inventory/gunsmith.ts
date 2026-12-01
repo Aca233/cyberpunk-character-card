@@ -3,7 +3,13 @@ import { z } from "zod";
 import { stateOf } from "../../domains";
 import type { WorldReadModel } from "../../kernel/query";
 import type { ApplyOutcome, Command } from "../../kernel/system";
-import { agreedQuote, checkNarratedPurchase, type NarratedPurchase } from "../commerce";
+import {
+  agreedQuote,
+  checkNarratedPurchase,
+  invalidQuote,
+  type NarratedPurchase,
+  type QuoteFailure,
+} from "../commerce";
 import { EconomyStateSchema, MONEY_CAP } from "../economy";
 import { LogisticsStateSchema } from "../logistics";
 import { merchantAt, merchantSites, type WorldClockState } from "../world";
@@ -109,7 +115,7 @@ export interface GunsmithQuote {
 
 export type GunsmithQuoteResult =
   | { readonly ok: true; readonly quote: GunsmithQuote }
-  | { readonly ok: false; readonly reason: string };
+  | QuoteFailure;
 
 /** 显式标明 gunsmith 的商店或武器/近战专卖店提供枪匠工坊服务 */
 export function isGunsmithShop(shop: Shop, data: Readonly<Record<string, unknown>>): boolean {
@@ -140,14 +146,15 @@ function resolveGunsmithShop(
       readonly catalog: ReadonlyMap<string, ItemDef>;
       readonly mood: ShopMood | undefined;
     }
-  | { readonly ok: false; readonly reason: string } {
+  | QuoteFailure {
   const inventory = InventoryStateSchema.parse(stateOf(world, "inventory"));
   const data = withWorldObjects(withMerchants(rawData, inventory.merchants), inventory.objects);
   const shop = shopList(data).find((s) => s.id === shopId);
-  if (!shop) return { ok: false, reason: `没有叫 ${shopId} 的商店` };
+  if (!shop) return invalidQuote(`没有叫 ${shopId} 的商店`);
   if (!isGunsmithShop(shop, data)) return { ok: false, reason: `${shop.name}不提供枪匠工坊服务` };
   const location = (stateOf(world, "world") as WorldClockState).location;
-  if (location === null || !merchantAt(data, shop.id, shop.location, location)) {
+  if (location === null) return invalidQuote("当前位置尚未登记，无法核对枪匠服务现场");
+  if (!merchantAt(data, shop.id, shop.location, location)) {
     return { ok: false, reason: `不在${shop.name}，先去那里` };
   }
   const catalog = itemCatalog(data);
@@ -186,7 +193,7 @@ export function quoteGunsmith(
   const weaponObj = inventory.objects[request.weapon];
   const weaponDef = catalog.get(request.weapon) ?? weaponObj?.definition;
   if (weaponDef?.kind !== "weapon" || weaponDef.category === undefined) {
-    return { ok: false, reason: `没有武器 ${request.weapon}` };
+    return invalidQuote(`没有武器 ${request.weapon}`);
   }
   const carried = inventory.backpack[request.weapon] ?? 0;
   if (carried < 1 || (weaponObj && weaponObj.holder !== "player")) {
@@ -209,11 +216,11 @@ export function quoteGunsmith(
   let serviceFee = 0;
 
   if (request.action === "install") {
-    if (!request.mod) return { ok: false, reason: "安装改装件需要指定 mod" };
-    if (request.conversion) return { ok: false, reason: "安装改装件不接受改造模式参数" };
+    if (!request.mod) return invalidQuote("安装改装件需要指定 mod");
+    if (request.conversion) return invalidQuote("安装改装件不接受改造模式参数");
     const modDef = catalog.get(request.mod);
     if (modDef?.kind !== "mod" || modDef.modSlot === undefined) {
-      return { ok: false, reason: `没有改装件 ${request.mod}` };
+      return invalidQuote(`没有改装件 ${request.mod}`);
     }
     if (request.slot !== undefined && request.slot !== modDef.modSlot) {
       return {
@@ -235,10 +242,9 @@ export function quoteGunsmith(
     }
     const existingModId = ws?.mods[slot];
     if (request.replace !== undefined && existingModId !== request.replace) {
-      return {
-        ok: false,
-        reason: `${weaponDef.name}的${MOD_SLOT_LABELS[slot]}当前没有装着 ${request.replace}`,
-      };
+      return invalidQuote(
+        `${weaponDef.name}的${MOD_SLOT_LABELS[slot]}当前没有装着 ${request.replace}`,
+      );
     }
     if (existingModId) {
       replaces = { id: existingModId, name: catalog.get(existingModId)?.name ?? existingModId };
@@ -255,10 +261,7 @@ export function quoteGunsmith(
         return { ok: false, reason: `背包里没有${modDef.name}` };
       }
       if (!isSlotLocked && !lock) {
-        return {
-          ok: false,
-          reason: "该槽位未锁定，背包里的改装件可在物品栏直接免费装卸",
-        };
+        return invalidQuote("该槽位未锁定，背包里的改装件可在物品栏直接免费装卸");
       }
       partsFee = 0;
       serviceFee = laborFee(modDef.price ?? 500, shop, mood);
@@ -266,10 +269,10 @@ export function quoteGunsmith(
     label = `${weaponDef.name} ${replaces ? "换装" : "加装"} ${modDef.name}`;
   } else if (request.action === "detach") {
     if (request.replace || request.source || request.lock || request.conversion) {
-      return { ok: false, reason: "拆除锁定改装件不接受换装、来源或固锁参数" };
+      return invalidQuote("拆除锁定改装件不接受换装、来源或固锁参数");
     }
     if (!request.mod && !request.slot) {
-      return { ok: false, reason: "拆除锁定改装件需要指定 mod 或 slot" };
+      return invalidQuote("拆除锁定改装件需要指定 mod 或 slot");
     }
     const modsEntries = Object.entries(ws?.mods ?? {}) as [ModSlot, string | undefined][];
     const matched = request.mod
@@ -283,10 +286,9 @@ export function quoteGunsmith(
       return { ok: false, reason: `${weaponDef.name}上没有安装指定改装件` };
     }
     if (!ws?.lockedSlots.includes(foundSlot)) {
-      return {
-        ok: false,
-        reason: `${weaponDef.name}的${MOD_SLOT_LABELS[foundSlot]}未锁定，可在物品栏直接免费拆下`,
-      };
+      return invalidQuote(
+        `${weaponDef.name}的${MOD_SLOT_LABELS[foundSlot]}未锁定，可在物品栏直接免费拆下`,
+      );
     }
     const modDef = catalog.get(foundModId);
     slot = foundSlot;
@@ -298,12 +300,12 @@ export function quoteGunsmith(
     label = `${weaponDef.name} 拆下并解锁 ${modName}`;
   } else {
     if (request.mod || request.source || request.replace || request.lock) {
-      return { ok: false, reason: "枪匠结构改造不接受改装件来源或替换参数" };
+      return invalidQuote("枪匠结构改造不接受改装件来源或替换参数");
     }
     conversion = request.conversion ?? (request.slot ? "precision-lock" : "smart-link");
     if (conversion === "smart-link") {
       if (request.slot !== undefined) {
-        return { ok: false, reason: "智能靶向联锁模块不占用常规改装槽位" };
+        return invalidQuote("智能靶向联锁模块不占用常规改装槽位");
       }
       if (weaponDef.weaponType !== "smart") {
         return {
@@ -319,7 +321,7 @@ export function quoteGunsmith(
       label = `${weaponDef.name} 加装智能靶向联锁模块`;
     } else {
       if (!request.slot) {
-        return { ok: false, reason: "精工固锁需要指定改装槽位" };
+        return invalidQuote("精工固锁需要指定改装槽位");
       }
       if (MELEE_CATEGORIES.has(weaponDef.category)) {
         return { ok: false, reason: "精工固锁改造仅适用于远程枪械" };
@@ -379,7 +381,7 @@ export function quoteGunsmith(
     (total === 0 && !agreement.quote) ||
     !Number.isSafeInteger(total)
   ) {
-    return { ok: false, reason: "这项枪匠服务没有有效现金报价，须先商定报价" };
+    return invalidQuote("这项枪匠服务没有有效现金报价，须先商定报价");
   }
   let resolvedPartsFee = partsFee ?? 0;
   let resolvedServiceFee = serviceFee;
@@ -397,9 +399,7 @@ export function quoteGunsmith(
   if (total > eddies && options.checkFunds !== false) {
     blocked = `欧元不够：${label}要 ${total}，身上只有 ${eddies}`;
   }
-  if (total > MONEY_CAP) {
-    blocked = `本次现金对价超过单笔 ${MONEY_CAP} 欧元的结算范围，需要重新约定交易条件`;
-  }
+  if (total > MONEY_CAP) return invalidQuote(`本次现金对价超过单笔 ${MONEY_CAP} 欧元的结算范围`);
 
   return {
     ok: true,

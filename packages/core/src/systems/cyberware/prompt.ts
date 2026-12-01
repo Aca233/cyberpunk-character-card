@@ -26,7 +26,7 @@ export const cyberwareRules: RuleModule<CyberwareState> = {
 - 处于高压重改或极限超载（未在压制剂药效内）且叠装、连开加速、高烈度战斗或重伤时，如实写出脊柱灼痛、耳鸣、视野色散、鼻血或情绪抽离等负荷反噬。
 - 买卖实物、手术预约/实施、校准维护与行为芯片状态（安全词退回 off 后保留记忆断层）一律按【当前状态】与【本轮已定的事】自然衔接，不重复收费或凭空生效。`,
   text: `- 【当前状态】里的「义体」是角色身上真的装着的东西，写着的能力角色真的做得到：装着螳螂刀就能爬墙，装着义眼就能扫描，不用再问；没装的义体角色做不到。
-- cyberware：buy 只买下实物；install 购买并安装，或 part 指定自己实际持有的零件；remove 拆下；repair 修复已损坏的装机或自带件；repay 还清指定医生欠款；calibrate 完成重度/高压义体神经校准维护，只写 doc 与 reason，不写 id。校准必须用 cyberware action:calibrate 同时结算费用与维护有效期，不能用 favor/medical 的 trade 只扣钱不更新状态。doc、id 和授权时间来自共同报价，不写任意 price，不另发 money/trade 重复收费。议价引用双方已确认的 offer。
+- cyberware：buy 只买下实物；install 购买并安装，或 part 指定自己实际持有的零件；remove 拆下；repair 修复已损坏的装机或自带件；repay 还清指定医生欠款；calibrate 完成重度/高压义体神经校准维护，写 doc 与 reason，可引用校准报价 offer，不写 id。校准必须用 cyberware action:calibrate 同时结算费用与维护有效期，不能用 favor/medical 的 trade 只扣钱不更新状态。doc、id 和授权时间来自共同报价，不写任意 price，不另发 money/trade 重复收费。议价引用双方已确认的 offer。
 - 满位必须指定 replace；拆卸或替换必须明确 disposition:keep（旧件带走）、sell（出售回诊所）、scrap（报废），不能自行选最早旧件或出售。tradeIn:true 也是出售旧件授权，不能与 keep/scrap 同写。未安装实物记录在「未安装义体」里，不能当作身体能力。
 - 预约与复杂手术使用 cyberware.service：book 只预约；start 才付款并交接实物/拆旧；complete 按原结束时刻完成。中断只在真实事件发生时 interrupt，resume 继续剩余时间，cancel 保留已付款和实际实物去向，不自动退款或复原身体。开始、继续和取消须有玩家意图，不能靠抽取擅自替玩家接受手术。
 - cyberware.part 记录有来源的捡拾、赠与、转交和检测：从诊所批量现货实际取走用 takeStock 并写 from 诊所，扣同一库存；已有独立实物用 transfer，不能 record 复制同一件。已安装或进行中手术的实物不能直接拿走；取消/中断后仍须实际交回。

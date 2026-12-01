@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { NpcCreateBodyItemDefsItemSchema } from "./shared";
 
 /** 模型语义协议的显式定义；不导入领域指令或运行时注册表。 */
 export const CommerceSemantics = {
@@ -20,7 +21,9 @@ export const CommerceSemantics = {
         .string()
         .min(1)
         .max(80)
-        .describe("这一件商品、义体或服务的 id；一份报价对应一次单件交付"),
+        .describe(
+          "这一件商品、义体或服务的 id；一份报价对应一次单件交付。神经校准固定为 neural-calibration，kind:service、action:service，成交仍用 cyberware calibrate",
+        ),
       replace: z
         .string()
         .min(1)
@@ -53,12 +56,46 @@ export const CommerceSemantics = {
         .describe("仅对方明确说了报价有效期时填写，不自行设截止时间")
         .meta({ modelDoc: "文本" })
         .optional(),
+      definition: NpcCreateBodyItemDefsItemSchema.optional().describe(
+        "目录外且正文明确展示的待售实物首次登记定义；仅 item/buy，与 origin 同填，id 必须等于 target，不覆盖已有定义",
+      ),
+      origin: z
+        .string()
+        .trim()
+        .min(1)
+        .max(240)
+        .optional()
+        .describe(
+          "该待售实物的真实来源及卖方持有依据；与 definition 同填，仅登记对方持有，不给予玩家",
+        ),
       party: z
         .strictObject({ name: z.string().min(1).max(40), location: z.string().min(1) })
         .describe(
           "尚无人物卡的现场服务者，首次报价时登记姓名和当前地点；已有商店/医生/人物不用重复登记",
         )
         .optional(),
+    })
+    .superRefine((offer, ctx) => {
+      if (offer.definition !== undefined || offer.origin !== undefined) {
+        if (offer.kind !== "item" || offer.action !== "buy")
+          ctx.addIssue({
+            code: "custom",
+            path: ["definition"],
+            message: "只有物品买入报价（kind=item、action=buy）可以登记卖方待售实物",
+          });
+        if (offer.definition === undefined || offer.origin === undefined)
+          ctx.addIssue({
+            code: "custom",
+            path: [offer.definition === undefined ? "definition" : "origin"],
+            message: "登记卖方待售实物必须同时填写 definition 与 origin",
+          });
+        if (offer.definition !== undefined && offer.definition.id !== offer.target)
+          ctx.addIssue({
+            code: "custom",
+            path: ["definition", "id"],
+            message: "待售实物 definition.id 必须与报价 target 一致",
+          });
+      }
     })
     .describe(
       "保存对方已认可的报价，不扣款、不交货、不代表玩家接受。后续成交引用 offer id；未成交的报价会持续保留。",

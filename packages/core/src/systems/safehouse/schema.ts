@@ -82,12 +82,24 @@ export const ItemPlaceCommandSchema = z
     count: z.number().int().min(1).max(99).optional(),
     /** 仅 leave：明确从背包、当前穿着或快捷栏取出；省略时按实际随身状态取。 */
     source: z.enum(["backpack", "worn", "quick"]).optional(),
-    /** 放在/取自哪里：安全屋 id、车辆 id、地点 id 或人物 id；在安全屋或当前地点时可省略 */
-    where: z.string().min(1).optional(),
+    /** 目标容器身份；容器里的具体架子/房间写 note，不写 where。 */
+    where: z
+      .string()
+      .min(1)
+      .optional()
+      .describe(
+        "目标容器身份：住所写 home:<住所id>，车辆写 vehicle:<车辆id>，场景地点写 place:<地点id>，人物写人物id；不能把住所所在的地图地点id当作住所。当前住处或当前场景可省略 where；住处里的武器架、柜子等细节写 note。",
+      ),
     /** 首次把现场物品/尸体直接放进车里或留在某处时提供 */
     definition: ItemDefSchema.optional(),
     origin: z.string().min(1).max(240).optional(),
-    note: z.string().trim().min(1).max(120).optional(),
+    note: z
+      .string()
+      .trim()
+      .min(1)
+      .max(120)
+      .optional()
+      .describe("可选的容器内具体位置，例如武器架、床头柜；不能代替 where 的容器身份。"),
     reason: z.string().trim().min(1).max(80),
   })
   .superRefine((command, ctx) => {
@@ -103,7 +115,7 @@ export const ItemPlaceCommandSchema = z
     }
   })
   .describe(
-    "留置与取回：只有玩家明确把东西留在家、放进车里、留在某处或暂交某人，或从这些地方拿回随身时才写；普通杂物不建档。回家换装拿物再出门在同一轮里一起完成，穿戴中或快捷栏的物品留下时自动脱下。",
+    "留置与取回：只有玩家明确把东西留在家、放进车里、留在现场或暂交某人，或从这些地方拿回随身时才写；普通杂物不建档。容器目标用带类型的身份：住所 home:<住所id>、车辆 vehicle:<车辆id>、场景 place:<地点id>、人物用人物id；家里的架子/柜子等具体位置写 note，不能填进 where。当前位置的本地住处或场景可省略 where。回家换装拿物再出门在同一轮里一起完成，穿戴中或快捷栏的物品留下时自动脱下。",
   );
 export type ItemPlaceCommand = z.infer<typeof ItemPlaceCommandSchema>;
 

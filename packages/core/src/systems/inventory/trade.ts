@@ -2,7 +2,14 @@ import type { Draft } from "immer";
 import { stateOf } from "../../domains";
 import type { WorldReadModel } from "../../kernel/query";
 import type { ApplyOutcome, Command } from "../../kernel/system";
-import { agreedQuote, checkNarratedPurchase, registeredParty } from "../commerce";
+import {
+  agreedQuote,
+  type CommerceState,
+  checkNarratedPurchase,
+  invalidQuote,
+  type QuoteFailure,
+  registeredParty,
+} from "../commerce";
 import {
   CyberwareStateSchema,
   clinicProvider,
@@ -15,11 +22,19 @@ import { LogisticsStateSchema } from "../logistics";
 // NPC 入口经 perceived 反向初始化 inventory，读取独立 schema 避免循环。
 import { NPC_GEAR_MAX, NPC_NOTE_CHARS, type NpcState } from "../npc/schema";
 import { merchantAt, merchantServices, type WorldClockState } from "../world";
-import { applyItem, itemCatalog, shopList, withWorldObjects } from "./apply";
+import {
+  applyItem,
+  defaultInstanceStateFromDef,
+  itemCatalog,
+  shopList,
+  validateWeaponState,
+  withWorldObjects,
+} from "./apply";
 import { ensureMerchant, merchantState, shopUnavailable, withMerchants } from "./merchants";
 import { moodLock, moodPrice, shopMood } from "./mood";
 import {
   carriedItemCounts,
+  type InventoryInternal,
   type InventoryState,
   InventoryStateSchema,
   type ItemDef,
@@ -91,7 +106,7 @@ export type TradeQuote =
       left?: number;
       quote: SavedQuote;
     }
-  | { ok: false; reason: string; price?: number };
+  | (QuoteFailure & { price?: number });
 
 /** 稳定 ID 优先；名字只接受唯一匹配，绝不从玩家所在店铺猜交易对象。 */
 function shopForKeeper(
@@ -169,6 +184,68 @@ function counterparty(
       : `没有登记交易对象 ${id}，需先确认真实身份与所在地点`;
 }
 
+/** 报价与真实货源同成同撤；先登记卖方持有，成交仍由 trade 原子交付。 */
+export function registerOfferedItem(
+  draft: Draft<InventoryState>,
+  command: Extract<InventoryInternal, { type: "inventory.offerItem" }>,
+  world: WorldReadModel,
+  data: Readonly<Record<string, unknown>>,
+): ApplyOutcome {
+  const offer = (stateOf(world, "commerce") as CommerceState).quotes[command.offer];
+  const def = command.definition;
+  if (
+    offer?.status !== "offered" ||
+    offer.kind !== "item" ||
+    offer.action !== "buy" ||
+    offer.target !== def.id
+  )
+    return invalidQuote("待售实物必须对应同一件有效购入报价");
+  data = withMerchants(data, draft.merchants);
+  const catalog = itemCatalog(withWorldObjects(data, draft.objects));
+  if (catalog.has(def.id)) return invalidQuote("已有物件不可重新定义，报价直接引用原 id");
+  const party = counterparty(world, data, offer.seller, false);
+  if (typeof party === "string") return invalidQuote(party);
+  const location = (stateOf(world, "world") as WorldClockState).location;
+  if (
+    location === null ||
+    (party.shop
+      ? !merchantAt(data, party.id, party.location as string, location)
+      : party.location !== location)
+  )
+    return { ok: false, reason: "未在交易现场，不能登记卖方展示的实物" };
+  if (party.npc?.alive === false) return { ok: false, reason: "已死亡的人物不能展示待售实物" };
+  const initialWs = defaultInstanceStateFromDef(def);
+  if (initialWs) {
+    const issue = validateWeaponState(def, initialWs, catalog);
+    if (issue) return invalidQuote(issue);
+  }
+  if (party.shop) {
+    const unavailable = shopUnavailable(world, party.shop, data);
+    if (unavailable) return { ok: false, reason: unavailable };
+    const merchant = ensureMerchant(draft, party.shop, catalog, world.time);
+    if (!merchant.open) return { ok: false, reason: merchant.closureReason ?? "商店当前停业" };
+    merchant.stock[def.id] = 1;
+  }
+  draft.objects[def.id] = {
+    kind: "story",
+    definition: def,
+    origin: command.origin,
+    holder: party.shop ? `shop:${party.id}` : party.id,
+    location: party.shop ? null : location,
+    changedAt: world.time,
+    lastChange: "卖方展示实物并报价，尚未向玩家交付",
+    remaining: def.charges ?? null,
+    ...(initialWs ? { weaponState: initialWs } : {}),
+  };
+  return {
+    ok: true,
+    notes: [`已登记${party.name}持有的${def.name}；尚未付款或交付`],
+    ...(party.npc
+      ? { emit: [{ type: "npcGear", id: party.npc.id, action: "add", item: def.id }] }
+      : {}),
+  };
+}
+
 /** 货架、正文和执行入口共用报价；checkFunds:false 用于展示仍可询价但暂时买不起的货。 */
 function quickhackAlreadyOwned(
   world: WorldReadModel,
@@ -195,10 +272,37 @@ export function quoteTrade(
   request: TradeRequest,
   options: { checkFunds?: boolean } = {},
 ): TradeQuote {
+  if (
+    request.action === "service"
+      ? request.service === undefined || request.item !== undefined
+      : request.item === undefined || request.service !== undefined
+  )
+    return invalidQuote("普通买卖只指定物件，服务消费只指定服务类型");
+  if (
+    request.amount !== undefined &&
+    (request.action !== "service" ||
+      !UNIVERSAL_STORY_SERVICES.has(request.service ?? "") ||
+      !Number.isSafeInteger(request.amount) ||
+      request.amount < 1 ||
+      request.amount > MONEY_CAP)
+  )
+    return invalidQuote(
+      "amount 仅用于 favor/info 服务的有效正整数金额，不能改变商品或固定服务报价",
+    );
   const inventory = InventoryStateSchema.parse(stateOf(world, "inventory"));
   data = withMerchants(data, inventory.merchants);
   const party = counterparty(world, data, request.with, request.action === "service");
-  if (typeof party === "string") return { ok: false, reason: party };
+  if (typeof party === "string") return invalidQuote(party);
+  const catalog = itemCatalog(withWorldObjects(data, inventory.objects));
+  const item =
+    request.action === "service" || request.item === undefined
+      ? undefined
+      : catalog.get(request.item);
+  const service = request.service === undefined ? undefined : SERVICES[request.service];
+  if (request.action === "service" ? !service : !item)
+    return invalidQuote(
+      request.action === "service" ? "服务不存在" : `未登记物件 ${request.item ?? ""}`,
+    );
   const location = (stateOf(world, "world") as WorldClockState).location;
   if (
     location === null ||
@@ -217,7 +321,7 @@ export function quoteTrade(
     !universalService &&
     (request.action !== "service" || request.service !== "medical")
   )
-    return { ok: false, reason: "诊所的普通服务只处理看伤；义体购买、安装和维修需走义体交易" };
+    return invalidQuote("诊所的普通服务只处理看伤；义体购买、安装和维修需走义体交易");
   if (
     request.action === "service" &&
     !universalService &&
@@ -225,17 +329,6 @@ export function quoteTrade(
     !services.includes(request.service ?? "")
   )
     return { ok: false, reason: `${party.name}没有已登记的这项服务` };
-  const catalog = itemCatalog(withWorldObjects(data, inventory.objects));
-  const item =
-    request.action === "service" || request.item === undefined
-      ? undefined
-      : catalog.get(request.item);
-  const service = request.service === undefined ? undefined : SERVICES[request.service];
-  if (request.action === "service" ? !service : !item)
-    return {
-      ok: false,
-      reason: request.action === "service" ? "服务不存在" : `未登记物件 ${request.item ?? ""}`,
-    };
   const quoteSelector = {
     kind: request.action === "service" ? ("service" as const) : ("item" as const),
     action: request.action,
@@ -258,8 +351,10 @@ export function quoteTrade(
   }
   const customAmount =
     universalService && request.amount !== undefined ? request.amount : undefined;
-  if (!match.ok && customAmount === undefined) return match;
-  const matchedOffer = match.ok ? match.quote : null;
+  if (!match.ok) return match;
+  const matchedOffer = match.quote;
+  if (request.offer && customAmount !== undefined && matchedOffer?.price !== customAmount)
+    return invalidQuote("指定服务金额与已引用报价不一致，不能以 amount 改写报价条件");
   if (request.action === "service" && request.service === "adult-service" && party.npc) {
     const subject = party.npc;
     if (
@@ -296,9 +391,10 @@ export function quoteTrade(
     (price === 0 && !matchedQuote) ||
     !Number.isSafeInteger(price)
   )
-    return { ok: false, reason: "这笔交易没有有效现金报价；赠与使用实际物件转交" };
+    return invalidQuote("这笔交易没有有效现金报价；赠与使用实际物件转交");
   const fail = (reason: string): TradeQuote => ({ ok: false, reason, price });
-  if (price > MONEY_CAP) return fail("这笔报价超过当前单笔现金结算额度，尚不能交付");
+  const invalid = (reason: string): TradeQuote => ({ ...invalidQuote(reason), price });
+  if (price > MONEY_CAP) return invalid("这笔报价超过当前单笔现金结算额度，尚不能交付");
   if (party.clinic && !universalService) {
     const state = CyberwareStateSchema.parse(stateOf(world, "cyberware"));
     const clinic = clinicState(state, party.clinic, world.time);
@@ -351,7 +447,7 @@ export function quoteTrade(
       const holder =
         object && !heldByShop ? (stateOf(world, "npc") as NpcState).npcs[object.holder] : undefined;
       if (holder && !holder.body?.gear.includes(item.id))
-        return fail(`${holder.name}已经不再带着${item.name}，现有归属记录不能证明能够交付`);
+        return invalid(`${holder.name}的装备与实物归属记录不一致，不能确认${item.name}的交付来源`);
       const objectLocation = object ? (holder?.location ?? object.location) : null;
       if (
         objectLocation !== null &&
@@ -368,17 +464,17 @@ export function quoteTrade(
         if (!party.npc.body?.gear.includes(item.id))
           return fail(`${party.name}并未持有${item.name}`);
         left = 1;
-      } else if (!object) return fail(`${party.name}没有这件实物的持有记录，不能凭目录出货`);
+      } else if (!object) return invalid(`${party.name}没有这件实物的持有记录，不能凭目录出货`);
     } else if (request.action === "sell") {
       const carried = carriedItemCounts(inventory).get(item.id) ?? 0;
       if (carried < 1 || (object && object.holder !== "player"))
         return fail(`背包里没有${item.name}；穿着的衣服或快捷栏里的药/雷先脱下`);
       if (party.npc?.body?.gear.includes(item.id))
-        return fail(`${party.name}已有同款装备，目前无法将另一件合并到其持有记录`);
+        return invalid(`${party.name}已有同款装备，目前无法将另一件合并到其持有记录`);
       if (party.npc && (party.npc.body?.gear.length ?? 0) >= NPC_GEAR_MAX)
         return fail(`${party.name}当前无法再接收装备，交易尚不能交付`);
       if (!shop && !party.npc && !object)
-        return fail("无人物装备记录的交易对象只能接收已经登记的独立物件");
+        return invalid("无人物装备记录的交易对象只能接收已经登记的独立物件");
     }
   }
   const eddies = (stateOf(world, "economy") as EconomyState).eddies;
@@ -412,9 +508,9 @@ export function applyTrade(
     ? (stateOf(world, "npc") as NpcState).npcs[options.recipient]
     : undefined;
   if (options.recipient) {
-    if (command.action !== "buy" || !quoted.item)
-      return { ok: false, reason: "只能为同行同伴购买实物装备" };
-    if (!recipient?.met || !recipient.alive) return { ok: false, reason: "找不到这位在场的同伴" };
+    if (command.action !== "buy" || !quoted.item) return invalidQuote("只能为同行同伴购买实物装备");
+    if (!recipient) return invalidQuote("同伴装备交付引用了未登记的人物");
+    if (!recipient.met || !recipient.alive) return { ok: false, reason: "找不到这位在场的同伴" };
     if (!recipient.following)
       return { ok: false, reason: `${recipient.name}当前没有与你同行，先结伴同行再为其配装` };
     if (recipient.location !== (stateOf(world, "world") as WorldClockState).location)
@@ -431,7 +527,7 @@ export function applyTrade(
     target: quoted.item?.id ?? (command.service as string),
     price: quoted.price,
   });
-  if (changed) return { ok: false, reason: changed };
+  if (changed) return invalidQuote(changed);
   const emitted: Command[] = [];
   const signals: string[] = [...(command.action === "sell" ? ["inventory.changed"] : [])];
   const serviceNotes: string[] = [];
@@ -441,6 +537,7 @@ export function applyTrade(
     const location = (stateOf(world, "world") as WorldClockState).location;
     const object = draft.objects[item.id];
     if (command.action === "buy" && item.quickhackId && !recipient) {
+      const sourceNpc = object ? npcs[object.holder] : quoted.party.npc;
       if (!draft.claimedQuickhacks.includes(item.quickhackId)) {
         draft.claimedQuickhacks.push(item.quickhackId);
       }
@@ -452,10 +549,10 @@ export function applyTrade(
         object.changedAt = world.time;
         object.lastChange = `购入并收录至接入仓芯片库：${command.reason}`;
       }
-      if (!object && quoted.party.npc) {
+      if (sourceNpc?.body?.gear.includes(item.id)) {
         emitted.push({
           type: "npcGear",
-          id: quoted.party.npc.id,
+          id: sourceNpc.id,
           action: "remove",
           item: item.id,
         });
@@ -499,7 +596,7 @@ export function applyTrade(
         const receivedId = Object.keys(draft.backpack).find(
           (id) => (draft.backpack[id] ?? 0) > (backpackBefore[id] ?? 0),
         );
-        if (!receivedId) return { ok: false, reason: "成交未产生可向同伴交付的实物" };
+        if (!receivedId) return invalidQuote("成交未产生可向同伴交付的实物");
         const transferred = applyItem(
           draft,
           {

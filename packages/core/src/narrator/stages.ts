@@ -1,7 +1,7 @@
 import { z } from "zod";
 import { stateOf } from "../domains";
 import type { WorldState } from "../kernel/world";
-import type { NarratedPurchase } from "../systems/commerce/quotes";
+import { invalidQuote, type NarratedPurchase, type QuoteFailure } from "../systems/commerce/quotes";
 import { quoteCyberware } from "../systems/cyberware/quote";
 import { cyberwareSettlement, quoteCyberwareService } from "../systems/cyberware/service";
 import {
@@ -10,9 +10,10 @@ import {
   MONEY_CAP,
   ServiceSchema,
 } from "../systems/economy/schema";
+import { HealthStateSchema } from "../systems/health/schema";
 import { gunsmithSettlement, quoteGunsmith } from "../systems/inventory/gunsmith";
 import { quoteTrade } from "../systems/inventory/trade";
-import { quoteTraumaMembership, TraumaStateSchema } from "../systems/trauma";
+import { membershipBlock, quoteTraumaMembership, TraumaStateSchema } from "../systems/trauma";
 import { vehicleCatalog } from "../systems/travel/vehicles";
 import { formatGameTime } from "../systems/world";
 import { ActionIntentsSchema } from "./action-preflight";
@@ -47,7 +48,9 @@ export const BuyProposalSchema = z
     operation: z
       .enum(["buy", "install", "remove", "repair", "repay", "calibrate"])
       .optional()
-      .describe("义体操作；calibrate 为神经校准维护，只指定 with 医生，不填 cyberware 或 service"),
+      .describe(
+        "义体操作；calibrate 为神经校准维护，指定 with 医生，可引用神经校准报价 offer，不填 cyberware、service 或换件条件",
+      ),
     part: z
       .string()
       .min(1)
@@ -66,6 +69,10 @@ export const BuyProposalSchema = z
     serviceAction: z.enum(["book", "start", "complete", "resume", "cancel"]).optional(),
     scheduledAt: z.number().int().optional().describe("预约开始游戏分钟，仅预约操作填写"),
     replace: z.string().min(1).optional().describe("玩家明确同意拆下的旧义体 id"),
+    armSide: z
+      .enum(["left", "right", "both"])
+      .optional()
+      .describe("玩家确认的手臂义体安装侧别：left 左臂、right 右臂、both 双臂同款"),
     tradeIn: z.boolean().optional().describe("玩家明确同意出售旧件时才为 true"),
     credit: z.boolean().optional().describe("玩家明确申请赊账时才为 true"),
     service: ServiceSchema.optional().describe(
@@ -78,7 +85,7 @@ export const BuyProposalSchema = z
       .max(MONEY_CAP)
       .optional()
       .describe(
-        "仅限 favor / info 自由剧情服务：当玩家明确支付约定金额（如 500 定金或 1000 全款）时填正整数欧元；普通物品/义体/其他服务不填",
+        "仅限 favor / info 自由剧情服务：玩家明确支付约定金额时填正整数欧元；同时引用 offer 时须与其金额一致，另谈新金额不引用旧 offer。普通物品/义体/其他服务不填",
       ),
     gunsmith: z
       .enum(["install", "detach", "convert"])
@@ -143,7 +150,26 @@ export const BuyProposalSchema = z
   })
   .refine((b) => b.amount === undefined || b.service === "favor" || b.service === "info", {
     message: "amount 仅用于 favor 或 info 自由剧情服务",
-  });
+  })
+  .refine((b) => b.armSide === undefined || b.cyberware !== undefined, {
+    message: "armSide 仅用于指定型号的义体交易",
+  })
+  .refine(
+    (b) =>
+      !["repay", "calibrate"].includes(b.operation ?? "") ||
+      (b.part === undefined &&
+        b.replace === undefined &&
+        b.tradeIn !== true &&
+        b.credit !== true &&
+        b.disposition === undefined &&
+        b.serviceOrder === undefined &&
+        b.scheduledAt === undefined &&
+        (b.operation !== "repay" || b.offer === undefined)),
+    {
+      message:
+        "还款和神经校准不填实物、换件、旧件处置、赊账或分阶段订单；校准可引用已确认的神经校准 offer，还款不引用 offer",
+    },
+  );
 export type BuyProposal = z.infer<typeof BuyProposalSchema>;
 
 /** 一项代表一次单件交易；多笔或多件按玩家授权的实际顺序逐项列出。 */
@@ -236,7 +262,7 @@ export const JudgeDocSchema = z.object({
       "仅当在场敌方网络黑客本轮对玩家发起攻击或控制破解时填写（独立裁决是否穿过自我 ICE 与造成的真实神经伤害）；没有敌方黑客反制时写 null",
     ),
   buy: TransactionIntentSchema.nullable().describe(
-    "玩家明确授权买入、卖出、服务、安装、拆卸、维修或还款时填写；一笔写对象，多笔或多件按实际顺序逐件列数组，不写价钱。询价、砍价或未同意成交写 null",
+    "玩家明确授权买入、卖出、服务、安装、拆卸、维修或还款时填写；一笔写对象，多笔或多件按实际顺序逐件列数组。固定商品和服务不自填价钱，favor/info 可按 amount 规则记约定金额。询价、砍价或未同意成交写 null",
   ),
   actionIntents: ActionIntentsSchema.optional().describe(
     "按玩家明确授权顺序识别用掉物品、启动加速义体、快速破解/入侵、进入受安检地点；每项逐字引用输入 evidence，只提出意图供代码只读预演，不代表已成功。物品写实物/目录 id，医疗针写 maxdoc，抑制剂写 suppressant；普通拿取、穿戴、提问不列入。无则 []",
@@ -422,7 +448,7 @@ export type PurchaseQuote =
       readonly detail: string;
       readonly settlement?: NarratedPurchase;
     }
-  | { readonly ok: false; readonly reason: string };
+  | QuoteFailure;
 
 /** 与货架和成交共用报价；只读，不因查询价格而交付、扣款或消费报价。 */
 export function purchaseQuote(
@@ -431,9 +457,18 @@ export function purchaseQuote(
   buy: BuyProposal,
 ): PurchaseQuote {
   if (buy.trauma !== undefined) {
+    const blocked = membershipBlock(
+      HealthStateSchema.parse(stateOf(world, "health")).condition,
+      (stateOf(world, "combat") as { active: unknown }).active !== null,
+    );
+    if (blocked) return { ok: false, reason: blocked };
     const state = TraumaStateSchema.parse(stateOf(world, "trauma") ?? {});
     const quote = quoteTraumaMembership(state, buy.trauma, buy.tier, world.time);
     if (!quote.ok) return quote;
+    const eddies = EconomyStateSchema.parse(stateOf(world, "economy")).eddies;
+    if (quote.price > MONEY_CAP) return invalidQuote("会籍报价超过单笔现金结算范围");
+    if (quote.price > eddies)
+      return { ok: false, reason: `${quote.label}需要 ${quote.price} 欧元，身上只有 ${eddies}` };
     return {
       ok: true,
       label: quote.label,
@@ -451,6 +486,7 @@ export function purchaseQuote(
             id: buy.cyberware,
             part: buy.part,
             replace: buy.replace,
+            armSide: buy.armSide,
             disposition: buy.disposition,
             tradeIn: buy.tradeIn,
             credit: buy.credit,
@@ -475,12 +511,13 @@ export function purchaseQuote(
     };
   }
   if (buy.cyberware !== undefined || buy.operation === "repay" || buy.operation === "calibrate") {
-    if (!buy.with) return { ok: false, reason: "义体交易需要明确医生" };
+    if (!buy.with) return invalidQuote("义体交易缺少医生 id");
     const result = quoteCyberware(world, data, {
       action: buy.operation ?? "install",
       doc: buy.with,
       id: buy.cyberware,
       replace: buy.replace,
+      armSide: buy.armSide,
       tradeIn: buy.tradeIn,
       credit: buy.credit,
       offer: buy.offer,
@@ -491,6 +528,8 @@ export function purchaseQuote(
     if (!result.ok) return result;
     const q = result.quote;
     if (q.blocked) return { ok: false, reason: q.blocked };
+    if (q.startsAt > world.time && q.action !== "repay")
+      return { ok: false, reason: "还没到服务开始时间；须实际等到约定时刻才能付款开始" };
     return {
       ok: true,
       label: q.name,
@@ -518,19 +557,21 @@ export function purchaseQuote(
         q.endsAt,
         q.stockRevision,
         q.debtDue,
+        buy.armSide,
       ]),
-      detail: `${q.docName} ${q.name}：${q.action === "remove" && q.disposition === "sell" ? `经玩家明确授权拆卸回收，玩家所得 ${q.receive} 欧元` : `应付 ${q.total} 欧元，本次现金 ${q.cash}${q.credit ? `、赊欠 ${q.credit}` : ""}`}${q.replaces ? `；已授权旧件 ${q.replaces.name} 去向 ${q.disposition}` : ""}${q.part ? `；自带实物 ${q.part}` : ""}${q.offer ? `；报价 ${q.offer}` : ""}；服务人员 ${q.provider}；起止 ${q.startsAt}—${q.endsAt}，正文使用此时刻，不能再次累加耗时${q.action === "calibrate" ? "；完成后统一扣款并续期 14 天神经维护，不另记 favor/medical/trade 或重复校准" : ""}`,
+      detail: `${q.docName} ${q.name}：${q.action === "remove" && q.disposition === "sell" ? `经玩家明确授权拆卸回收，玩家所得 ${q.receive} 欧元` : `应付 ${q.total} 欧元，本次现金 ${q.cash}${q.credit ? `、赊欠 ${q.credit}` : ""}`}${q.replaces ? `；已授权旧件 ${q.replaces.name} 去向 ${q.disposition}` : ""}${buy.armSide ? `；已授权安装侧别 ${buy.armSide}` : ""}${q.part ? `；自带实物 ${q.part}` : ""}${q.offer ? `；报价 ${q.offer}` : ""}；服务人员 ${q.provider}；起止 ${q.startsAt}—${q.endsAt}，正文使用此时刻，不能再次累加耗时${q.action === "calibrate" ? "；完成后统一扣款并续期 14 天神经维护，不另记 favor/medical/trade 或重复校准" : ""}`,
       settlement: cyberwareSettlement(q, {
         action: q.action,
         doc: q.doc,
         replace: buy.replace,
+        armSide: buy.armSide,
         credit: buy.credit,
       }),
     };
   }
   if (buy.gunsmith !== undefined) {
-    if (!buy.with) return { ok: false, reason: "枪匠服务需要明确商店" };
-    if (!buy.weapon) return { ok: false, reason: "枪匠服务需要明确随身武器" };
+    if (!buy.with) return invalidQuote("枪匠服务缺少商店 id");
+    if (!buy.weapon) return invalidQuote("枪匠服务缺少随身武器 id");
     const result = quoteGunsmith(world, data, {
       shop: buy.with,
       action: buy.gunsmith,
@@ -570,9 +611,14 @@ export function purchaseQuote(
     };
   }
   if (buy.item !== undefined && vehicleCatalog(data).has(buy.item)) {
-    if (buy.action === "sell") return { ok: false, reason: "车辆出售尚未实现，不能按购车结算" };
+    if (buy.action === "sell") return invalidQuote("车辆出售尚未实现，不能按购车结算");
     const car = vehicleCatalog(data).get(buy.item) as { name: string; price: number };
     const price = car.price;
+    if (!Number.isSafeInteger(price) || price <= 0 || price > MONEY_CAP)
+      return invalidQuote("车辆价格超出当前单笔现金结算范围");
+    const eddies = EconomyStateSchema.parse(stateOf(world, "economy")).eddies;
+    if (price > eddies)
+      return { ok: false, reason: `欧元不够：${car.name}要 ${price} 欧元，身上只有 ${eddies}` };
     return {
       ok: true,
       label: car.name,
@@ -581,8 +627,7 @@ export function purchaseQuote(
       detail: `${car.name}：${price} 欧元`,
     };
   }
-  if (!buy.with)
-    return { ok: false, reason: "交易对方尚未确定；先询价，不能直接付款或凭目录取得商品" };
+  if (!buy.with) return invalidQuote("交易意图缺少对方 id，不能将字段缺项解释成人物拒售");
   const action = buy.service ? "service" : (buy.action ?? "buy");
   const q = quoteTrade(world, data, {
     action,

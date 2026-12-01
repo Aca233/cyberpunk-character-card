@@ -109,6 +109,7 @@ const NarratedPurchaseSchema = QuoteTermsSchema.pick({
     cash: count.optional(),
     credit: count.optional(),
     creditAllowed: z.boolean().optional(),
+    armSide: z.enum(["left", "right", "both"]).optional(),
     startsAt: z.number().int().optional(),
     endsAt: z.number().int().optional(),
     provider: z.string().optional(),
@@ -137,7 +138,7 @@ const PurchaseQuoteSchema = z.discriminatedUnion("ok", [
       ...quote,
       ...(settlement !== undefined ? { settlement } : {}),
     })),
-  z.strictObject({ ok: z.literal(false), reason: z.string() }),
+  z.strictObject({ ok: z.literal(false), reason: z.string(), invalid: z.literal(true).optional() }),
 ]);
 const PreparedPurchaseSchema = z
   .strictObject({
@@ -258,6 +259,16 @@ const PreparedSchema: z.ZodType<PreparedCheckpointData> = z
     notes: strings,
     dropped: z.array(DroppedSchema),
     flags: strings,
+  })
+  .superRefine((prepared, ctx) => {
+    prepared.purchases.forEach(({ quote }, index) => {
+      if (!quote.ok && quote.invalid)
+        ctx.addIssue({
+          code: "custom",
+          path: ["purchases", index, "quote"],
+          message: `交易信息校验未通过，不能恢复正文生成：${quote.reason}`,
+        });
+    });
   })
   .transform((prepared) => ({
     ...prepared,

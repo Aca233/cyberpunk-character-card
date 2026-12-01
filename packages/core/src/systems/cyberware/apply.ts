@@ -319,8 +319,17 @@ export function applyCyberware(
       ok: true,
       notes: [`在${q.docName}完成${q.name}（${q.cash} 欧元，维护有效期已更新）`],
       emit: [
-        { type: "money", delta: -q.cash, reason: `在${q.docName}做${q.name}（14 天周期）` },
+        ...(q.cash
+          ? [
+              {
+                type: "money" as const,
+                delta: -q.cash,
+                reason: `在${q.docName}做${q.name}（14 天周期）`,
+              },
+            ]
+          : []),
         { type: "economy.payChromeCare", paidUntil },
+        ...(q.offer ? [{ type: "commerce.used" as const, id: q.offer }] : []),
       ],
     };
   }

@@ -221,14 +221,28 @@ function resolveWhere(
       : undefined;
   if (locEntry) {
     if (!reachable(locEntry.id, movedThisTurn)) return `不在${locEntry.name}`;
+    const coLocatedHome = state.homes.find((entry) => homeAt(entry, locEntry.id, ctx.data));
+    if (!container && coLocatedHome) {
+      return `${locEntry.name}同时对应${coLocatedHome.name}；请用 home:${coLocatedHome.id} 表示住所，或 place:${locEntry.id} 表示场景`;
+    }
     return { kind: "place", target: locEntry.id, location: locEntry.id, label: locEntry.name };
   }
 
   if (container) return `找不到要留置或取回的位置 ${command.where}`;
-  if (here !== null) {
-    return { kind: "place", target: here, location: here, label: where };
+  // Narration can name an interior fixture (such as a weapon rack) instead of the home id.
+  const localHome =
+    state.homes.find((h) => homeAt(h, here, ctx.data)) ??
+    (startLoc !== null ? state.homes.find((h) => homeAt(h, startLoc, ctx.data)) : undefined);
+  if (localHome) {
+    if (localHome.locked) return `${localHome.name}因欠缴房租水电已被电子锁门，缴清后才能进门存取`;
+    return {
+      kind: "home",
+      target: localHome.id,
+      location: localHome.location,
+      label: localHome.name,
+    };
   }
-  return `找不到要留置或取回的位置 ${where}`;
+  return `无法识别留置位置 ${where}；请使用 home:<住所id>、vehicle:<车辆id>、place:<地点id>，或省略 where 表示当前位置`;
 }
 
 export function applyItemPlace(

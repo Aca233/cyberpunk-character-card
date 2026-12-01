@@ -1,6 +1,7 @@
 import { stateOf } from "../domains";
 import type { ApplyBatchResult, ApplyContext, Command } from "../kernel/system";
 import type { WorldState } from "../kernel/world";
+import { checkNarratedPurchase, invalidQuote } from "../systems/commerce/quotes";
 import { EconomyStateSchema, isBigSpend } from "../systems/economy/schema";
 import { registry } from "../systems/registry";
 import { autoMove, tripFact, tripWorldOf } from "../systems/travel";
@@ -42,6 +43,7 @@ function purchaseCommand(p: BuyProposal, q: PurchaseQuote): Command {
               id: p.cyberware,
               part: p.part,
               replace: p.replace,
+              armSide: p.armSide,
               disposition: p.disposition,
               tradeIn: p.tradeIn,
               credit: p.credit,
@@ -60,6 +62,7 @@ function purchaseCommand(p: BuyProposal, q: PurchaseQuote): Command {
       doc: p.with,
       id: p.cyberware,
       replace: p.replace,
+      armSide: p.armSide,
       tradeIn: p.tradeIn,
       credit: p.credit,
       offer: p.offer,
@@ -250,7 +253,7 @@ export function preparePurchases(
       proposal.startAt !== undefined &&
       proposal.startAt < preview.time &&
       (!proposal.serviceAction || ["book", "start", "resume"].includes(proposal.serviceAction))
-        ? { ok: false, reason: "开始时间不能早于本轮实际可开始时刻；过去的手术只能按已有订单完成" }
+        ? invalidQuote("开始时间不能早于本轮实际可开始时刻；过去的手术只能按已有订单完成")
         : purchaseQuote(preview, data, proposal);
     if (quote.ok) {
       const trial = registry.applyCommands(preview, [purchaseCommand(proposal, quote)], {
@@ -259,7 +262,8 @@ export function preparePurchases(
         facts: { tradeNarrative: "已授权交易的只读核验", tradeQuote: quote.settlement },
       });
       const failure = trial.results.find((r) => !r.result.ok)?.result;
-      if (failure && !failure.ok) quote = { ok: false, reason: failure.reason };
+      if (failure && !failure.ok)
+        quote = invalidQuote(`交易报价与只读试算不一致：${failure.reason}`);
       else preview = trial.world;
     }
     purchases.push({ proposal, quote, ...(journey ? { journey } : {}) });
@@ -436,7 +440,16 @@ export function applyMerchantCommands(
           destination: candidate.proposal.destination,
           startAt: proposal.startAt ?? candidate.quote.settlement?.startsAt,
         });
-        if (actual.ok && actual.quoteKey === candidate.quote.quoteKey) {
+        if (
+          actual.ok &&
+          (actual.quoteKey === candidate.quote.quoteKey ||
+            (actual.settlement !== undefined &&
+              candidate.quote.settlement !== undefined &&
+              checkNarratedPurchase(
+                { tradeQuote: candidate.quote.settlement },
+                actual.settlement,
+              ) === undefined))
+        ) {
           authorized = i;
           if (
             (command.type === "cyberware" || command.type === "cyberware.service") &&

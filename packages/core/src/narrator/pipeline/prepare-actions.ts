@@ -5,6 +5,7 @@ import { ActionIntentsSchema } from "../action-preflight";
 import { NarratorStageError } from "../checkpoint";
 import { evidenceMatches } from "../evidence";
 import { preparePurchases } from "../merchant-settlement";
+import { buildIdLookup, normalizeBuyIds } from "../normalize-ids";
 import { hardHackBlockReason, type NarratorPlan } from "../prompts";
 import {
   type CounterHackRuling,
@@ -49,8 +50,11 @@ export async function validatePreparedActions(
         raw: judge.counterHack,
         schema: CounterHackRulingSchema,
       });
-    if (judge.buy !== undefined && judge.buy !== null)
-      judgeEntries.push({ key: "buy", raw: judge.buy, schema: TransactionIntentSchema });
+    if (judge.buy !== undefined && judge.buy !== null) {
+      const normalized = normalizeBuyIds(judge.buy, buildIdLookup(world, deps.data ?? {}));
+      b.notes.push(...normalized.notes);
+      judgeEntries.push({ key: "buy", raw: normalized.value, schema: TransactionIntentSchema });
+    }
     if (judge.actionIntents !== undefined)
       judgeEntries.push({
         key: "actionIntents",
@@ -253,6 +257,18 @@ export function prepareTurnFacts(
     buy,
     travelFailure ? { blockedJourney: travelFailure } : {},
   );
+  const invalid = prepared.purchases.flatMap(({ quote }) =>
+    !quote.ok && quote.invalid ? [quote.reason] : [],
+  );
+  if (invalid.length > 0) {
+    const error = new NarratorStageError(
+      "judge",
+      `交易信息校验失败：${invalid.join("；")}。本轮未生成剧情、未扣款，也未推进存档。`,
+      true,
+    );
+    b.failStep(prepareStep, error);
+    throw error;
+  }
   const confirmation = prepared.confirmation;
   if (
     confirmation &&
@@ -270,10 +286,12 @@ export function prepareTurnFacts(
     decided.push(
       quote.ok
         ? `【本次交易报价】${proposal.destination ? `以实际到达 ${proposal.destination} 为前提；` : ""}${quote.detail}。这一条只对应一件或一次服务；玩家本轮已明确付款或同意交付时当轮爽快收款推进，不得另改交易对象、价钱或旧件处理，也不要编造额外转账通道故障拖延成交。`
-        : `【本次交易尚不能成立】${quote.reason}。直接说明这一真实障碍即可，不要编造互相矛盾的付款通道借口；未解决前不能先写成已付款、拿货或安装。`,
+        : `【本次交易尚不能成立】${quote.reason}。只承接其中由现场事实证实的障碍；内部记账缺项不转化为剧情手续。未解决前不能先写成已付款、拿货或安装。`,
     );
   }
   const extractDecided = [...decided];
+  // 判断阶段的剧情预测早于交易预检；条件被否决后不能再当成既定事实注入正文。
+  const tradeBlocked = prepared.purchases.some(({ quote }) => !quote.ok);
   const foes =
     !ooc && typeof judge.foes === "string" && judge.foes.trim() !== ""
       ? judge.foes.trim().slice(0, FOES_CHARS)
@@ -281,7 +299,11 @@ export function prepareTurnFacts(
   if (foes)
     decided.push(`对手这一轮的打算（对手不会只等着挨打；按局面写进对手的行动，可以改）：${foes}`);
   const npcPulse =
-    !ooc && !inFlashback && typeof judge.npcPulse === "string" && judge.npcPulse.trim() !== ""
+    !ooc &&
+    !inFlashback &&
+    !tradeBlocked &&
+    typeof judge.npcPulse === "string" &&
+    judge.npcPulse.trim() !== ""
       ? judge.npcPulse.trim().slice(0, 220)
       : undefined;
   if (npcPulse) {
@@ -290,14 +312,14 @@ export function prepareTurnFacts(
     );
   }
   if (!ooc && !inFlashback) {
-    const beat = judge.beat?.trim().slice(0, 180);
+    const beat = tradeBlocked ? undefined : judge.beat?.trim().slice(0, 180);
     if (beat) decided.push(`【本轮回应落点（保留玩家后续决定）】${beat}`);
     const voiceCues = (judge.voiceCues ?? [])
       .map((cue) => cue.trim().slice(0, 120))
       .filter(Boolean)
       .slice(0, 4);
     if (voiceCues.length > 0) decided.push(`【本轮人物辨识线索】${voiceCues.join("；")}`);
-    const continuityPins = (judge.continuityPins ?? [])
+    const continuityPins = (tradeBlocked ? [] : (judge.continuityPins ?? []))
       .map((pin) => pin.trim().slice(0, 160))
       .filter(Boolean)
       .slice(0, 3);

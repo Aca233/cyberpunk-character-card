@@ -270,14 +270,25 @@ export const InventorySemantics = {
       item: z.string().min(1),
       count: z.number().int().min(1).max(99).optional(),
       source: z.enum(["backpack", "worn", "quick"]).optional(),
-      where: z.string().min(1).optional(),
+      where: z
+        .string()
+        .min(1)
+        .optional()
+        .describe(
+          "目标容器身份：住所 home:<住所id>、车辆 vehicle:<车辆id>、场景 place:<地点id>、人物用人物id。住所内的架子/柜子等子位置写 note，不写 where；当前位置的本地住处或场景可省略 where。不能把住所所在地图地点id当作住所。",
+        ),
       definition: NpcCreateBodyItemDefsItemSchema.optional(),
       origin: z.string().min(1).max(240).optional(),
-      note: z.string().min(1).max(120).optional(),
+      note: z
+        .string()
+        .min(1)
+        .max(120)
+        .optional()
+        .describe("可选的容器内具体位置，例如武器架、床头柜；不能代替 where 的容器身份。"),
       reason: z.string().min(1).max(80),
     })
     .describe(
-      "留置与取回：只有玩家明确把东西留在家、放进车里、留在某处或暂交某人，或从这些地方拿回随身时才写；普通杂物不建档。回家换装拿物再出门在同一轮里一起完成，穿戴中或快捷栏的物品留下时自动脱下。",
+      "留置与取回：只有玩家明确把东西留在家、放进车里、留在某处或暂交某人，或从这些地方拿回随身时才写；普通杂物不建档。容器目标必须使用带类型的身份：住所 home:<住所id>、车辆 vehicle:<车辆id>、场景 place:<地点id>、人物用人物id；住所内架子/柜子等具体位置放在 note。不能用住所的地图地点id代替住所，若在当前位置的本地住处或场景可省略 where。回家换装拿物再出门在同一轮里一起完成，穿戴中或快捷栏的物品留下时自动脱下。",
     ),
   "safehouse.home": z
     .strictObject({

@@ -2,6 +2,17 @@ import { stateOf } from "../../domains";
 import type { WorldReadModel } from "../../kernel/query";
 import { type AgreedQuote, CommerceStateSchema } from "./schema";
 
+/** 协议/登记错误留在生成流程处理，不能成为故事里的拒售或付款故障。 */
+export interface QuoteFailure {
+  readonly ok: false;
+  readonly reason: string;
+  readonly invalid?: true | undefined;
+}
+
+export function invalidQuote(reason: string): QuoteFailure {
+  return { ok: false, reason, invalid: true };
+}
+
 export type QuoteWorld = WorldReadModel;
 export interface QuoteSelector {
   readonly seller: string;
@@ -29,6 +40,7 @@ export interface NarratedPurchase {
   readonly part?: string | undefined;
   readonly disposition?: "keep" | "sell" | "scrap" | undefined;
   readonly startsAt?: number | undefined;
+  readonly armSide?: "left" | "right" | "both" | undefined;
   readonly endsAt?: number | undefined;
   readonly provider?: string | undefined;
   readonly stockRevision?: number | undefined;
@@ -68,6 +80,7 @@ export function checkNarratedPurchase(
     (expected.disposition ?? (expected.tradeIn ? "sell" : undefined)) !==
       (actual.disposition ?? (actual.tradeIn ? "sell" : undefined)) ||
     expected.startsAt !== actual.startsAt ||
+    expected.armSide !== actual.armSide ||
     expected.endsAt !== actual.endsAt ||
     expected.provider !== actual.provider ||
     expected.stockRevision !== actual.stockRevision ||
@@ -101,14 +114,13 @@ export function sameQuoteTerms(a: QuoteSelector, b: QuoteSelector): boolean {
 export function agreedQuote(
   world: QuoteWorld,
   selector: QuoteSelector,
-):
-  | { readonly ok: true; readonly quote: AgreedQuote | null }
-  | { readonly ok: false; readonly reason: string } {
+): { readonly ok: true; readonly quote: AgreedQuote | null } | QuoteFailure {
   const quotes = CommerceStateSchema.parse(stateOf(world, "commerce") ?? {}).quotes;
   if (selector.offer !== undefined) {
     const quote = quotes[selector.offer];
     if (!quote || !sameQuoteTerms(quote, selector))
-      return { ok: false, reason: "报价不存在或交易对象、物件、旧件条件不一致" };
+      return invalidQuote("报价不存在或交易对象、物件、旧件条件不一致");
+    if (quote.status === "used") return invalidQuote("报价已经结算，不能再次引用同一报价成交");
     if (quote.status !== "offered" || (quote.expiresAt !== null && quote.expiresAt <= world.time))
       return { ok: false, reason: "报价已使用、撤回或到期，需要重新确认条件" };
     return { ok: true, quote };

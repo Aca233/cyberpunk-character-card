@@ -410,7 +410,12 @@ export class TurnBuilder {
   /** 调一次模型，收完全部文字 */
   async call(request: LlmRequest, trace?: { stage: TurnStage; label: string }): Promise<Reply> {
     this.checkAborted();
-    const output = request.maxOutputTokens ?? this.deps.auxMaxOutputTokens ?? 4_096;
+    const auxWindow = this.deps.auxContextWindow ?? this.deps.contextWindow ?? DEFAULT_WINDOW;
+    // 判断等辅助调用也可能把思考计入输出；未配置时与抽取共用窗口比例，避免固定 4K 提前截断。
+    const output =
+      request.maxOutputTokens ??
+      this.deps.auxMaxOutputTokens ??
+      Math.max(1, Math.min(16_384, Math.floor(auxWindow / 4)));
     request = { ...request, maxOutputTokens: output };
     const callStage = trace ?? generationCallStage(request);
     const stepId = this.beginStep(callStage.stage, callStage.label, generationInput(request), {
@@ -425,12 +430,7 @@ export class TurnBuilder {
             ? "场景摘要阶段"
             : "辅助阶段";
     try {
-      assertRequestBudget(
-        request,
-        this.deps.auxContextWindow ?? this.deps.contextWindow ?? DEFAULT_WINDOW,
-        output,
-        label,
-      );
+      assertRequestBudget(request, auxWindow, output, label);
       let text = "";
       let thoughtChars = 0;
       let usage: LlmUsage | undefined;
@@ -469,7 +469,7 @@ export class TurnBuilder {
       this.checkAborted();
       if (!completeFinish(finishReason)) {
         const detail = isLengthFinish(finishReason)
-          ? `输出达到上限（${usage ? `已用 ${usage.outputTokens} token，` : ""}请求上限 ${output} token，含模型思考），请提高辅助模型的最大输出后重试`
+          ? `上游返回输出截断（结束原因：${finishReason}；${usage ? `上游报告输出 ${usage.outputTokens} token；` : "上游未报告用量；"}本次请求上限 ${output} token），未采用不完整结果。思考可能占用输出额度，中转站也可能另设上限；请检查该连接的实际输出限制与思考预算后重试`
           : `模型回复未正常结束（结束原因：${finishReason || "未提供"}），未采用不完整结果`;
         this.finishStep(stepId, "error", {
           error: detail,

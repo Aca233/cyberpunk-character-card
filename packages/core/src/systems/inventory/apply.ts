@@ -85,7 +85,7 @@ export function defaultInstanceStateFromDef(def: ItemDef): WeaponInstanceState |
   };
 }
 
-function validateWeaponState(
+export function validateWeaponState(
   weaponDef: ItemDef,
   ws: WeaponInstanceState,
   catalog: ReadonlyMap<string, ItemDef>,

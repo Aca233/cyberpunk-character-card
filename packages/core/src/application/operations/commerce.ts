@@ -12,6 +12,8 @@ import {
   WithdrawOfferSchema,
 } from "../../systems/commerce/schema";
 import { applyService, serviceSessionText } from "../../systems/commerce/services";
+import { itemCatalog, withWorldObjects } from "../../systems/inventory/apply";
+import type { InventoryState } from "../../systems/inventory/schema";
 import type { NpcState } from "../../systems/npc";
 import { merchantAt, type WorldClockState } from "../../systems/world";
 
@@ -21,7 +23,7 @@ export const commerceOperations = defineOperationModule<
   CommerceInternal
 >({
   id: "commerce",
-  queries: ["world", "npc"],
+  queries: ["world", "npc", "inventory"],
   commands: {
     "commerce.offer": OfferCommandSchema,
     "commerce.withdraw": WithdrawOfferSchema,
@@ -54,6 +56,14 @@ export const commerceOperations = defineOperationModule<
       return { ok: false, reason: "报价 id 已存在，不能覆盖已确认条件" };
     if (command.expiresAt !== undefined && command.expiresAt <= ctx.now)
       return { ok: false, reason: "新报价已经到期" };
+    if (command.kind === "item" && command.definition === undefined) {
+      const inventory = ctx.read<InventoryState>("inventory");
+      if (!itemCatalog(withWorldObjects(ctx.data, inventory.objects)).has(command.target))
+        return {
+          ok: false,
+          reason: `未登记报价物件 ${command.target}：首次展示待售实物需附 definition 与 origin`,
+        };
+    }
     const people = ctx.read<NpcState>("npc").npcs;
     const known = [ctx.data.shops, ctx.data.ripperdocs].some(
       (rows) => Array.isArray(rows) && rows.some((row) => row?.id === command.seller),
@@ -69,14 +79,20 @@ export const commerceOperations = defineOperationModule<
     for (const old of Object.values(draft.quotes)) {
       if (old.status === "offered" && sameQuoteTerms(old, command)) old.status = "withdrawn";
     }
-    const { type: _type, party: _party, expiresAt, ...terms } = command;
+    const { type: _type, party: _party, expiresAt, definition, origin, ...terms } = command;
     draft.quotes[command.id] = {
       ...terms,
       at: ctx.now,
       expiresAt: expiresAt ?? null,
       status: "offered",
     };
-    return { ok: true, notes: ["已记录对方报价；报价本身不支付或交付"] };
+    return {
+      ok: true,
+      notes: ["已记录对方报价；报价本身不支付或交付"],
+      ...(definition && origin
+        ? { emit: [{ type: "inventory.offerItem", offer: command.id, definition, origin }] }
+        : {}),
+    };
   },
   rules: [
     {
