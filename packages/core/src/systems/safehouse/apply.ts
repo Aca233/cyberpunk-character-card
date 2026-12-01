@@ -1,7 +1,13 @@
 import type { Draft } from "immer";
 import { settleHousingRentBill } from "../../district-laws";
 import type { ApplyOutcome, SystemContext, TimeSpan } from "../../kernel/system";
-import { parseContainerHolder, physicalTransferIssue } from "../../shared/containers";
+import {
+  capacityAllowsNetChange,
+  containerItemUsage,
+  parseContainerHolder,
+  physicalTransferIssue,
+  placedContainerId,
+} from "../../shared/containers";
 import { rulingFact } from "../../shared/physical";
 import { type CyberwareState, cyberwareCatalog } from "../cyberware";
 import type { EconomyState } from "../economy";
@@ -244,12 +250,37 @@ export function applyItemPlace(
         inv.objects[command.item]?.definition.name)) ??
     command.item;
 
+  const capacityIssue = (incoming: number): string | undefined => {
+    if (command.action !== "leave") return undefined;
+    const capacity =
+      resolved.kind === "home"
+        ? draft.homes.find((home) => home.id === resolved.target)?.capacity
+        : resolved.kind === "vehicle"
+          ? ctx
+              .read<TravelState>("travel")
+              .vehicles.find((vehicle) => vehicle.id === resolved.target)?.capacity
+          : undefined;
+    if (capacity == null) return undefined;
+    const before = containerItemUsage(
+      placedContainerId(resolved.kind, resolved.target),
+      inv,
+      cyber,
+    );
+    return capacityAllowsNetChange(capacity, before, before + incoming)
+      ? undefined
+      : `${resolved.label}存放空间不足：容量 ${capacity} 件，已存 ${before} 件，无法再放入 ${incoming} 件`;
+  };
+
   if (physical) {
     if (physicalTransferIssue({ quantity: command.count ?? 1, available: 1, unique: true }))
       return fail("独立义体实物每次只能转移一件，不能用数量复制同一实物");
     if (command.source === "worn" || command.source === "quick") {
       return fail("未安装义体不在穿着或快捷栏中，无法从该来源存放");
     }
+    const issue = capacityIssue(
+      physical.holder === placedHolderTag(resolved.kind, resolved.target) ? 0 : 1,
+    );
+    if (issue) return fail(issue);
     return {
       ok: true,
       notes: [
@@ -270,6 +301,11 @@ export function applyItemPlace(
   }
 
   const count = command.count ?? 1;
+  const object = inv.objects[command.item];
+  const issue = capacityIssue(
+    object ? (object.holder === placedHolderTag(resolved.kind, resolved.target) ? 0 : 1) : count,
+  );
+  if (issue) return fail(issue);
   const qty = count > 1 ? `×${count}` : "";
   return {
     ok: true,
@@ -308,6 +344,9 @@ export function applyHome(
     if (location === null) return fail("新增住所需要明确所在地点");
     const name = command.name ?? command.id;
     if (draft.homes.some((h) => h.id === command.id)) return { ok: true, notes: [] };
+    const definition =
+      homeCatalog(ctx.data).find((home) => home.id === command.id) ??
+      apartmentList(ctx.data).find((home) => home.id === command.id);
     draft.homes.push({
       id: command.id,
       name,
@@ -315,6 +354,7 @@ export function applyHome(
       since: ctx.now,
       tenure: "owned",
       locked: false,
+      ...(definition?.capacity !== undefined ? { capacity: definition.capacity } : {}),
     });
     return { ok: true, notes: [`新住处：${name}（${command.reason}）`] };
   }
@@ -339,6 +379,7 @@ export function seedHome(
     since: now,
     tenure,
     locked: false,
+    ...(command.capacity !== undefined ? { capacity: command.capacity } : {}),
     ...(tenure === "rented"
       ? {
           rentAmount: command.rentAmount ?? 1200,

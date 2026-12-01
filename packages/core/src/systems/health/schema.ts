@@ -46,7 +46,23 @@ export const BODY_PART_LABELS: Readonly<Record<BodyPart, string>> = {
   "right-leg": "右腿",
 };
 
-/** 具体伤势：非战斗伤害（跌落、电击、爆破、代价等）记下部位、原因、档位与愈合时间；战斗伤口由 combat.wounds 单独留档 */
+/** 战斗致伤来源；与具体伤口一起保存，不另建一份生理状态。 */
+export const CombatInjurySourceSchema = z.object({
+  by: z.string().min(1).max(30),
+  gang: z.string().min(1).max(30).nullable(),
+  weapon: z.string().min(1).max(30),
+  district: z.string().nullable(),
+});
+export type CombatInjurySource = z.infer<typeof CombatInjurySourceSchema>;
+
+/** 深层战斗创伤愈合后永久留疤，保留部位、受伤时间和致伤来源。 */
+export const ScarSchema = CombatInjurySourceSchema.extend({
+  part: BodyPartSchema,
+  at: z.number().int(),
+});
+export type Scar = z.infer<typeof ScarSchema>;
+
+/** 具体伤势：战斗与非战斗伤共用部位、原因、档位及恢复时刻。 */
 export const INJURY_TIER_LABELS = {
   graze: "擦伤",
   heavy: "重创",
@@ -64,6 +80,7 @@ export const InjurySchema = z.object({
   source: z.enum(["injury", "combat"]).default("injury"),
   /** 裁决、事件、部位与致伤来源组成的稳定身份；同一伤不能随指令顺序重复登记 */
   origin: z.string().min(1).nullable().optional(),
+  combatSource: CombatInjurySourceSchema.optional(),
 });
 export type Injury = z.infer<typeof InjurySchema>;
 
@@ -103,8 +120,21 @@ export const HealthStateSchema = z.object({
   painSuppressedUntil: z.number().int().nullable().default(null),
   /** 本轮已通过医疗或救援稳定过生命体征，旧裁决不得再次使其失能或死亡 */
   stabilizedBy: z.string().min(1).nullable().default(null),
-  /** 具体伤势档案（部位、原因、愈合期）；战斗伤口由 combat.wounds 单独留档 */
-  injuries: z.array(InjurySchema).default([]),
+  /** 所有玩家伤口的唯一档案；战斗伤额外保存致伤来源。 */
+  injuries: z
+    .array(
+      InjurySchema.superRefine((injury, ctx) => {
+        if (injury.combatSource && (injury.part === null || injury.source !== "combat")) {
+          ctx.addIssue({
+            code: "custom",
+            path: ["combatSource"],
+            message: "战斗来源必须关联实际战斗伤口和明确部位",
+          });
+        }
+      }),
+    )
+    .default([]),
+  scars: z.array(ScarSchema).default([]),
   /** 断了还没装义肢的部位 */
   lostLimbs: z.array(LimbSchema).default([]),
   /** 被打坏、还没修的义体 id；修好前失去能力 */
@@ -166,14 +196,25 @@ export const HealthInternalSchemas = {
     name: z.string().min(1).optional(),
   }),
   /** 代码内部记伤（战斗伤口或敌方神经快速破解等），和非战斗伤势共用身体事实 */
-  "health.hit": z.object({
-    type: z.literal("health.hit"),
-    tier: DamageTierSchema,
-    part: BodyPartSchema.optional(),
-    source: z.enum(["injury", "combat"]).optional(),
-    injuryId: z.string().min(1).optional(),
-    reason: z.string().min(1),
-  }),
+  "health.hit": z
+    .object({
+      type: z.literal("health.hit"),
+      tier: DamageTierSchema,
+      part: BodyPartSchema.optional(),
+      source: z.enum(["injury", "combat"]).optional(),
+      injuryId: z.string().min(1).optional(),
+      reason: z.string().min(1),
+      combatSource: CombatInjurySourceSchema.optional(),
+    })
+    .superRefine((command, ctx) => {
+      if (command.combatSource && (command.part === undefined || command.source === "injury")) {
+        ctx.addIssue({
+          code: "custom",
+          path: ["combatSource"],
+          message: "战斗来源必须关联战斗伤口和明确部位",
+        });
+      }
+    }),
   "health.treat": z.object({ type: z.literal("health.treat"), id: z.string().min(1) }),
 };
 export type HealthInternal = z.infer<

@@ -4,12 +4,9 @@ import {
   BehaviorChipStateSchema,
   BehaviorChipTermsSchema,
   CyberwareDefSchema,
-  // biome-ignore lint/style/noRestrictedImports: cyberware 入口经 health/inventory 反向加载人物 schema，固定设备结构需避开入口初始化循环。
 } from "../cyberware/schema";
-// biome-ignore lint/style/noRestrictedImports: health 入口经 inventory 反向加载本文件；定义结构时只读取独立 schema，避免初始化循环。
 import { BodyPartSchema, ConditionSchema, InjurySchema } from "../health/schema";
-import { NeuralSymptomSchema } from "../humanity";
-// biome-ignore lint/style/noRestrictedImports: inventory 入口经 health 反向加载人物 schema，定义结构时只读取独立 schema，避免初始化循环。
+import { NeuralSymptomSchema } from "../humanity/schema";
 import { ItemDefSchema } from "../inventory/schema";
 
 /** 人物卡上「不属于任何势力」的写法，档案里显示「无」（用户 2026-10-31："没有就填无"） */
@@ -355,11 +352,12 @@ export const TIES_KEPT = 12;
 /** 认识的人的关系一句的长度上限 */
 export const TIE_CHARS = 120;
 
-/** 一个人认识的另一个有卡的人：对方 id、一句关系（从这个人的角度写）、外人看不看得出来 */
+/** 关系事实、公开性与玩家知情分别记账；认识双方不代表已经知道这段关系。 */
 export const NpcTieSchema = z.object({
   id: z.string().min(1),
   text: z.string().min(1).max(TIE_CHARS),
   open: z.boolean().default(true),
+  playerKnown: z.boolean(),
   at: z.number().int(),
 });
 export type NpcTie = z.infer<typeof NpcTieSchema>;
@@ -461,7 +459,7 @@ const BaseNpcSchema = NpcCardSchema.extend({
       nextInjuryId: z.number().int().min(1).default(1),
       hurtAt: z.number().int().nullable(),
       scannedAt: z.number().int().nullable(),
-      injuries: z.array(InjurySchema.omit({ source: true })).default([]),
+      injuries: z.array(InjurySchema.omit({ source: true, combatSource: true })).default([]),
       symptoms: z.array(NeuralSymptomSchema).default([]),
     })
     .nullable()
@@ -509,7 +507,7 @@ export const NewNpcSchema = NpcCardSchema.omit({ canon: true, initialDoing: true
     location: LocationSchema.optional(),
   })
   .describe(
-    "新人物建卡：和玩家角色有了实质互动（交谈、交易、冲突、人情）或推动剧情（递货、接头、对暗号、要玩家角色跟着走、开口谈条件）就建；正文没给名字时 name 用正文里的称呼（例如「兜帽男」）。擦肩路人不建。look、outfit、voice、samples、want、limit、secret 与 body 要趁这一笔立完整，别建成空壳「普通人」",
+    "新人物建卡：和玩家角色有实质互动（交谈、交易、冲突、人情）或推动剧情（递货、接头、对暗号、开条件）就建；被玩家定向观察、扫描、跟踪或偷听且已成为具体行动目标或线索来源的现场人物也须建卡，不要求先搭话、知道姓名或保证再次出场。name 沿用正文里可区分的称呼（例如「高个子年轻人」）；仅一笔带过的背景路人不建。look、outfit、voice、samples、want、limit、secret 与 body 要趁这一笔立完整，别建成空壳「普通人」",
   );
 export type NewNpc = z.infer<typeof NewNpcSchema>;
 
@@ -558,7 +556,7 @@ export const MeetSchema = z
     location: LocationSchema.optional(),
   })
   .describe(
-    "已有人物卡的人出场（第一次见面也用这条），或换了地点；id 必须是【人物】里有卡的。没卡的路人（酒保、店员、路过的帮派成员）不写 meet；要和他有实质来往、以后还会出场，先写 npc 建卡",
+    "已有卡人物本轮明确来到/留在当前现场，或与玩家、同场人物当面互动时记录出场，即使地点未变也要刷新，不要求实质互动；第一次见面或换地点同样用这条。电话、短信、视频、照片、回忆和第三人提及不算现场出场。id 必须是【人物】里有卡的；没卡且符合新人物建卡条件时用 npc 建卡",
   );
 export type Meet = z.infer<typeof MeetSchema>;
 
@@ -666,9 +664,22 @@ export const TieSchema = z
       .boolean()
       .default(true)
       .describe("外人看得出来的关系写 true；暗中勾结、私情、卧底这类见不得光的写 false"),
+    aPlayerKnown: z
+      .boolean()
+      .default(false)
+      .describe(
+        "本轮正文中玩家亲眼确认或明确得知 aToB 这段关系时为 true；公开关系、双方见过面或模型读到幕后资料不算获知",
+      ),
+    bPlayerKnown: z
+      .boolean()
+      .default(false)
+      .describe(
+        "本轮正文中玩家明确得知 bToA 这段关系时为 true；得知 a 的态度不代表得知 b 的想法，场外新关系为 false",
+      ),
+    evidence: z.string().trim().min(1).optional().meta({ hideFromModelDoc: true }),
   })
   .describe(
-    "两个有卡的人之间的关系：认识、搭档、亲人、旧情、上下家、结仇；正文或场外推演里透出来、或者关系变了才写，会替换两人之间旧的那条；和玩家角色的关系写 relation",
+    "两个有卡的人之间的关系：认识、搭档、亲人、旧情、上下家、结仇；发生变化或玩家新获知时写，会替换对应方向的旧关系。公开性 open 与玩家知情分开；未知真相或未证实传闻不能标玩家已知，传闻另写 learn；和玩家角色的关系写 relation",
   );
 export type Tie = z.infer<typeof TieSchema>;
 
@@ -855,7 +866,7 @@ function normalizeTextField(
   return false;
 }
 
-/** 运行期对模型发出的 npc / npcUpdate 做温和规整（修小超长、非法字符 id、去重与剥离旧版冗余字段） */
+/** 运行期对当前 npc / npcUpdate 提议做文本、稳定 id 与重复项规整。 */
 export function normalizeNpcProposal(
   raw: Readonly<Record<string, unknown>>,
 ): { readonly value: Record<string, unknown>; readonly note: string } | undefined {
@@ -939,14 +950,6 @@ export function normalizeNpcProposal(
           bodyChanged = true;
         }
       }
-    }
-    if ("tier" in body) {
-      delete body.tier;
-      bodyChanged = true;
-    }
-    if ("attributes" in body) {
-      delete body.attributes;
-      bodyChanged = true;
     }
     if (bodyChanged) {
       out.body = body;
@@ -1041,6 +1044,13 @@ export const NpcOffscreenDeathSchema = z.object({
 });
 export type NpcOffscreenDeath = z.infer<typeof NpcOffscreenDeathSchema>;
 
+export const SeedNpcBatchSchema = z.strictObject({
+  type: z.literal("npc.seedBatch"),
+  people: z.array(SeedNpcSchema.omit({ type: true })),
+  ties: z.array(TieSchema.omit({ type: true })).default([]),
+});
+export type SeedNpcBatch = z.infer<typeof SeedNpcBatchSchema>;
+
 export const NpcConditionSchema = z.object({
   type: z.literal("npc.condition"),
   id: NpcIdSchema,
@@ -1050,6 +1060,7 @@ export const NpcConditionSchema = z.object({
 export type NpcCondition = z.infer<typeof NpcConditionSchema>;
 export type NpcInternal =
   | SeedNpc
+  | SeedNpcBatch
   | NpcMemoryEdit
   | NpcPast
   | NpcOffscreenDeath

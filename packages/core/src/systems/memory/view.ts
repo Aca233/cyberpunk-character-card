@@ -1,3 +1,4 @@
+import { stateOf } from "../../domains";
 import type { ViewContext } from "../../kernel/system";
 import { NpcStateSchema } from "../npc";
 import { formatGameTime } from "../world";
@@ -8,8 +9,8 @@ export const MEMORY_EDITS_SHOWN = 20;
 
 /** 记忆面板：场景摘要（新的在前）和最近的修改记录；共同记忆在 npcs 里 */
 export function memoryView({ world }: ViewContext) {
-  const m = MemoryStateSchema.parse(world.slices.memory ?? {});
-  const npcs = NpcStateSchema.parse(world.slices.npc);
+  const m = MemoryStateSchema.parse(stateOf(world, "memory") ?? {});
+  const npcs = NpcStateSchema.parse(stateOf(world, "npc"));
   return {
     scenes: [...m.scenes].reverse().map((s) => ({
       scene: s.scene,

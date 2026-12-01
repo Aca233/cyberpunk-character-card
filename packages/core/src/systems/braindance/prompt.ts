@@ -1,7 +1,10 @@
+import { stateOf } from "../../domains";
 import type { RuleModule } from "../../kernel/system";
 import type { WorldState } from "../../kernel/world";
 import type { ContentMedia } from "../../schemas/content-media";
-import { formatGameTime, WorldClockStateSchema } from "../world";
+import type { InventoryState } from "../inventory/schema";
+import type { ShardsState } from "../shards/schema";
+import { formatGameTime, type WorldClockState, WorldClockStateSchema } from "../world";
 import { braindanceCatalog, braindanceSources, braindanceWork } from "./apply";
 import {
   BD_LAYER_LABELS,
@@ -77,7 +80,7 @@ export function braindanceSection(
       (w) => !braindanceCatalog(data).some((a) => a.id === w.id),
     ),
   ];
-  const here = world ? WorldClockStateSchema.parse(world.slices.world).location : null;
+  const here = world ? WorldClockStateSchema.parse(stateOf(world, "world")).location : null;
   const active = state.active;
   const recent = state.history.at(-1);
   const focusId =
@@ -98,7 +101,13 @@ export function braindanceSection(
     );
     for (const work of selected) {
       lines.push(`- 固定作品：${publicWork(work)}`);
-      const sources = world ? braindanceSources(work, data, world.slices) : [];
+      const sources = world
+        ? braindanceSources(work, data, {
+            world: stateOf<WorldClockState>(world, "world"),
+            inventory: stateOf<InventoryState>(world, "inventory"),
+            shards: stateOf<ShardsState>(world, "shards"),
+          })
+        : [];
       for (const option of sources) {
         lines.push(
           `  - 可用来源：${sourceLabel(option.source, stage)}；支持编辑图层：${option.analysis.map((l) => `${l}(${BD_LAYER_LABELS[l]})`).join("、") || "仅沉浸回放"}`,

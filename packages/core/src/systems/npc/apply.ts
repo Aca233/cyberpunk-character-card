@@ -258,18 +258,30 @@ export function applyOffscreenDoing(
 }
 
 /** 在一个人的卡上记下认识的人：替换和同一个人的旧关系，满了删最早的 */
-function putTie(npc: Draft<Npc>, other: string, text: string, open: boolean, now: number): void {
+function putTie(
+  npc: Draft<Npc>,
+  other: string,
+  text: string,
+  open: boolean,
+  playerKnown: boolean,
+  now: number,
+): void {
   const at = npc.ties.findIndex((t) => t.id === other);
   if (at !== -1) npc.ties.splice(at, 1);
-  npc.ties.push({ id: other, text, open, at: now });
+  npc.ties.push({ id: other, text, open, playerKnown, at: now });
   if (npc.ties.length > TIES_KEPT) npc.ties.splice(0, npc.ties.length - TIES_KEPT);
 }
 
 /**
  * 两个有卡的人之间的关系（用户 2026-10-31："npc也有自己的生活，也有认识的npc"）：两边各记一份。
- * 死了的人也能有关系（「死去的哥哥」），两个都死了不再记
+ * 死了的人也能有关系（「死去的哥哥」）；两人都死后只允许披露既有关系，不再新增或改写。
  */
-export function applyTie(draft: Draft<NpcState>, command: Tie, now: number): ApplyOutcome {
+export function applyTie(
+  draft: Draft<NpcState>,
+  command: Tie,
+  now: number,
+  facts: Readonly<Record<string, unknown>> = {},
+): ApplyOutcome {
   if (command.a === command.b) return { ok: false, reason: "tie 的 a 和 b 不能是同一个人" };
   const a = draft.npcs[command.a];
   const b = draft.npcs[command.b];
@@ -277,13 +289,32 @@ export function applyTie(draft: Draft<NpcState>, command: Tie, now: number): App
     const missing = [command.a, command.b].filter((id) => !draft.npcs[id]);
     return { ok: false, reason: `没有 id 为 ${missing.join("、")} 的人物卡，先用 npc 建卡` };
   }
-  if (!a.alive && !b.alive) return { ok: false, reason: `${a.name}和${b.name}都死了` };
+  const aPrevious = a.ties.find((tie) => tie.id === b.id);
+  const bPrevious = b.ties.find((tie) => tie.id === a.id);
+  const aUnchanged = aPrevious?.text === command.aToB && aPrevious.open === command.open;
+  const bUnchanged = bPrevious?.text === command.bToA && bPrevious.open === command.open;
+  if (!a.alive && !b.alive && !(aUnchanged && bUnchanged)) {
+    return { ok: false, reason: `${a.name}和${b.name}都死了，不能新增或改写关系` };
+  }
+  if (
+    (command.aPlayerKnown || command.bPlayerKnown) &&
+    (typeof command.evidence !== "string" ||
+      command.evidence.trim() === "" ||
+      typeof facts.tradeNarrative !== "string" ||
+      !facts.tradeNarrative.includes(command.evidence))
+  ) {
+    return { ok: false, reason: "关系知情缺少本轮定稿正文的逐字证据，不能把幕后关系写成玩家已知" };
+  }
+  const aKnown = command.aPlayerKnown || Boolean(aUnchanged && aPrevious?.playerKnown);
+  const bKnown = command.bPlayerKnown || Boolean(bUnchanged && bPrevious?.playerKnown);
   const same =
-    a.ties.some((t) => t.id === b.id && t.text === command.aToB && t.open === command.open) &&
-    b.ties.some((t) => t.id === a.id && t.text === command.bToA && t.open === command.open);
+    aUnchanged &&
+    aPrevious?.playerKnown === aKnown &&
+    bUnchanged &&
+    bPrevious?.playerKnown === bKnown;
   if (same) return { ok: true };
-  putTie(a, b.id, command.aToB, command.open, now);
-  putTie(b, a.id, command.bToA, command.open, now);
+  putTie(a, b.id, command.aToB, command.open, aKnown, now);
+  putTie(b, a.id, command.bToA, command.open, bKnown, now);
   return { ok: true };
 }
 
@@ -389,7 +420,7 @@ export function applyNpc(
     };
     return { ok: true, notes };
   }
-  if (command.type === "tie") return applyTie(draft, command, now);
+  if (command.type === "tie") return applyTie(draft, command, now, facts);
 
   const npc = draft.npcs[command.id];
   if (!npc) {

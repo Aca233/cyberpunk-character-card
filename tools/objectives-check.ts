@@ -11,28 +11,38 @@ import {
   ripperdocs,
   shops,
 } from "@cp/content";
-import { newGameWorld, projectState, registry, withAllSlices } from "@cp/core";
-import { readSocialOffscreen } from "../packages/core/src/narrator/offscreen";
+import {
+  applyDomainEvents,
+  eventsForOperation,
+  newGameWorld,
+  type OperationStateId,
+  projectState,
+  registry,
+  stateOf,
+} from "@cp/core";
+import {
+  buildOffscreenWorldPulse,
+  readSocialOffscreen,
+} from "../packages/core/src/narrator/offscreen";
 
 type World = ReturnType<typeof newGameWorld>;
 type Slice = Record<string, unknown>;
 
-const base: World = withAllSlices(
-  newGameWorld(
-    {
-      startTime: Date.UTC(2077, 9, 1, 22) / 60000,
-      opening: DEFAULT_OPENING,
-      loadouts: [DEFAULT_LOADOUT],
-    },
-    gameContent,
-  ),
+const base: World = newGameWorld(
+  {
+    startTime: Date.UTC(2077, 9, 1, 22) / 60000,
+    opening: DEFAULT_OPENING,
+    loadouts: [DEFAULT_LOADOUT],
+  },
+  gameContent,
 );
 
-function slice(world: World, name: string): Slice {
-  return ((world.slices as Readonly<Record<string, unknown>>)[name] ?? {}) as Slice;
+function slice(world: World, name: OperationStateId): Slice {
+  return stateOf<Slice>(world, name);
 }
-function set(world: World, name: string, value: Slice): World {
-  return { ...world, slices: { ...world.slices, [name]: { ...slice(world, name), ...value } } };
+function set(world: World, name: OperationStateId, value: Slice): World {
+  const before = slice(world, name);
+  return applyDomainEvents(world, eventsForOperation(name, before, { ...before, ...value })).world;
 }
 
 let failed = 0;
@@ -164,8 +174,12 @@ const text = (v: ReturnType<typeof view>) => JSON.stringify([v.objectives, v.thr
     overdue: false,
     dueHandled: false,
     paid: null,
+    paymentTotal: null,
+    paymentHeld: 0,
+    receipts: [],
     summary: null,
     humanityAtAccept: null,
+    crew: [],
     settlement: null,
   };
   const withJob = (j: Slice) =>
@@ -205,7 +219,7 @@ const text = (v: ReturnType<typeof view>) => JSON.stringify([v.objectives, v.thr
         arcs: {
           [seed.npc]: {
             unlockedAt: at,
-            concerns: { [concern.id]: p },
+            concerns: { [concern.id]: { onset: null, ...p } },
             doneAt: null,
           },
         },
@@ -429,15 +443,25 @@ const run = (world: World, commands: Parameters<typeof registry.applyCommands>[1
   const id = Object.keys(npcs)[0];
   expect("有可测的来电人物", id !== undefined);
   if (id) {
-    const ready = set(base, "npc", {
+    const acquainted = set(base, "npc", {
       npcs: {
         ...npcs,
         [id]: { ...npcs[id], met: true, alive: true, relation: { text: "熟络旧识", at: 0 } },
       },
     });
+    const ready = set(acquainted, "phone", {
+      contacts: {
+        ...(slice(acquainted, "phone").contacts as Slice),
+        [id]: { addedAt: base.time, source: "opening" },
+      },
+    });
     const about = "仅供叙事模型的来电用意";
-    const raw = JSON.stringify({ npcs: [], messages: [], calls: [{ from: id, about }] });
-    const got = readSocialOffscreen(raw, ready, { data: gameData, messages: 2 });
+    const pulse = buildOffscreenWorldPulse(ready);
+    const source = pulse.facts.find((fact) => fact.id === `npc:${id}`);
+    if (!source) throw new Error("来电人物缺少自身事实来源");
+    const causes = [{ source: source.id, evidence: source.text.slice(0, 80) }];
+    const raw = JSON.stringify({ npcs: [], messages: [], calls: [{ from: id, about, causes }] });
+    const got = readSocialOffscreen(raw, ready, { data: gameData, messages: 2, pulse });
     expect(
       "场外提议产生一通来电",
       got.commands.filter((c) => c.type === "phone.call").length === 1,
@@ -445,7 +469,7 @@ const run = (world: World, commands: Parameters<typeof registry.applyCommands>[1
     const v = view(run(ready, got.commands));
     expect("场外来电接入玩家投影", v.calls.incoming?.from === id);
     expect("场外来意不进玩家投影", !JSON.stringify(v).includes(about));
-    const full = readSocialOffscreen(raw, ready, { data: gameData, messages: 0 });
+    const full = readSocialOffscreen(raw, ready, { data: gameData, messages: 0, pulse });
     expect("联系额度用完不能来电", !full.commands.some((c) => c.type === "phone.call"));
   }
 }
@@ -454,6 +478,8 @@ const run = (world: World, commands: Parameters<typeof registry.applyCommands>[1
 {
   const shard = {
     type: "shard",
+    contentId: "objectives-dock-email",
+    partId: "body",
     kind: "email",
     title: "给老莫的邮件",
     from: "无名氏",
@@ -530,6 +556,7 @@ const run = (world: World, commands: Parameters<typeof registry.applyCommands>[1
             unlockedAt: base.time,
             concerns: {
               [concern.id]: {
+                onset: null,
                 status: "resolved",
                 toldAt: base.time,
                 notes: [{ text: "场外推了一步", at: base.time, by: "offscreen" }],

@@ -1,6 +1,7 @@
 import type { Draft } from "immer";
+import { stateOf } from "../../domains";
+import type { WorldReadModel } from "../../kernel/query";
 import type { ApplyOutcome, Command } from "../../kernel/system";
-import type { WorldState } from "../../kernel/world";
 import { agreedQuote, checkNarratedPurchase, registeredParty } from "../commerce";
 import {
   CyberwareStateSchema,
@@ -11,7 +12,7 @@ import {
 } from "../cyberware";
 import { type EconomyState, MONEY_CAP, type Rarity, SERVICES } from "../economy";
 import { LogisticsStateSchema } from "../logistics";
-// biome-ignore lint/style/noRestrictedImports: NPC 入口经 perceived 反向初始化 inventory，读取独立 schema 避免循环。
+// NPC 入口经 perceived 反向初始化 inventory，读取独立 schema 避免循环。
 import { NPC_GEAR_MAX, NPC_NOTE_CHARS, type NpcState } from "../npc/schema";
 import { merchantAt, merchantServices, type WorldClockState } from "../world";
 import { applyItem, itemCatalog, shopList, withWorldObjects } from "./apply";
@@ -109,17 +110,17 @@ function shopForKeeper(
 }
 
 function counterparty(
-  world: WorldState,
+  world: WorldReadModel,
   data: Readonly<Record<string, unknown>>,
   id: string,
   service: boolean,
 ): Counterparty | string {
   const shops = shopList(data);
   const clinics = service
-    ? ripperdocList(data, CyberwareStateSchema.parse(world.slices.cyberware ?? {}))
+    ? ripperdocList(data, CyberwareStateSchema.parse(stateOf(world, "cyberware") ?? {}))
     : [];
-  const npcs = Object.values((world.slices.npc as NpcState).npcs);
-  const location = (world.slices.world as WorldClockState).location;
+  const npcs = Object.values((stateOf(world, "npc") as NpcState).npcs);
+  const location = (stateOf(world, "world") as WorldClockState).location;
   const npc = npcs.find((n) => n.id === id);
   const shop =
     shops.find((s) => s.id === id) ??
@@ -170,12 +171,12 @@ function counterparty(
 
 /** 货架、正文和执行入口共用报价；checkFunds:false 用于展示仍可询价但暂时买不起的货。 */
 function quickhackAlreadyOwned(
-  world: WorldState,
+  world: WorldReadModel,
   inventory: InventoryState,
   quickhackId: string,
 ): boolean {
   if (inventory.claimedQuickhacks.includes(quickhackId)) return true;
-  const rawHacking = world.slices.hacking;
+  const rawHacking = stateOf(world, "hacking");
   if (typeof rawHacking === "object" && rawHacking !== null) {
     const h = rawHacking as {
       readonly programs?: readonly string[];
@@ -189,16 +190,16 @@ function quickhackAlreadyOwned(
 }
 
 export function quoteTrade(
-  world: WorldState,
+  world: WorldReadModel,
   data: Readonly<Record<string, unknown>>,
   request: TradeRequest,
   options: { checkFunds?: boolean } = {},
 ): TradeQuote {
-  const inventory = InventoryStateSchema.parse(world.slices.inventory);
+  const inventory = InventoryStateSchema.parse(stateOf(world, "inventory"));
   data = withMerchants(data, inventory.merchants);
   const party = counterparty(world, data, request.with, request.action === "service");
   if (typeof party === "string") return { ok: false, reason: party };
-  const location = (world.slices.world as WorldClockState).location;
+  const location = (stateOf(world, "world") as WorldClockState).location;
   if (
     location === null ||
     (party.shop || party.clinic
@@ -299,12 +300,12 @@ export function quoteTrade(
   const fail = (reason: string): TradeQuote => ({ ok: false, reason, price });
   if (price > MONEY_CAP) return fail("这笔报价超过当前单笔现金结算额度，尚不能交付");
   if (party.clinic && !universalService) {
-    const state = CyberwareStateSchema.parse(world.slices.cyberware);
+    const state = CyberwareStateSchema.parse(stateOf(world, "cyberware"));
     const clinic = clinicState(state, party.clinic, world.time);
     if (!clinic.open) return fail(`诊所暂停服务：${clinic.reason}`);
     const provider = clinicProvider(
       party.clinic,
-      (world.slices.npc as NpcState).npcs,
+      (stateOf(world, "npc") as NpcState).npcs,
       clinic.staff,
       data,
     );
@@ -348,7 +349,7 @@ export function quoteTrade(
         return fail(`${item.name}不属于${party.name}，不能从别人的持有记录取得`);
       // 店铺在库商品挂在店铺库存里，不要求同名店主随身携带；只有个人 NPC 持有的物件才检查其 gear
       const holder =
-        object && !heldByShop ? (world.slices.npc as NpcState).npcs[object.holder] : undefined;
+        object && !heldByShop ? (stateOf(world, "npc") as NpcState).npcs[object.holder] : undefined;
       if (holder && !holder.body?.gear.includes(item.id))
         return fail(`${holder.name}已经不再带着${item.name}，现有归属记录不能证明能够交付`);
       const objectLocation = object ? (holder?.location ?? object.location) : null;
@@ -380,7 +381,7 @@ export function quoteTrade(
         return fail("无人物装备记录的交易对象只能接收已经登记的独立物件");
     }
   }
-  const eddies = (world.slices.economy as EconomyState).eddies;
+  const eddies = (stateOf(world, "economy") as EconomyState).eddies;
   if (request.action !== "sell" && options.checkFunds !== false && price > eddies)
     return fail(`欧元不够：${item?.name ?? service?.label}要 ${price}，身上只有 ${eddies}`);
   return {
@@ -400,7 +401,7 @@ export function quoteTrade(
 export function applyTrade(
   draft: Draft<InventoryState>,
   command: TradeCommand,
-  world: WorldState,
+  world: WorldReadModel,
   data: Readonly<Record<string, unknown>>,
   facts: Readonly<Record<string, unknown>> = {},
   options: { readonly recipient?: string } = {},
@@ -408,7 +409,7 @@ export function applyTrade(
   const quoted = quoteTrade(world, data, command);
   if (!quoted.ok) return quoted;
   const recipient = options.recipient
-    ? (world.slices.npc as NpcState).npcs[options.recipient]
+    ? (stateOf(world, "npc") as NpcState).npcs[options.recipient]
     : undefined;
   if (options.recipient) {
     if (command.action !== "buy" || !quoted.item)
@@ -416,7 +417,7 @@ export function applyTrade(
     if (!recipient?.met || !recipient.alive) return { ok: false, reason: "找不到这位在场的同伴" };
     if (!recipient.following)
       return { ok: false, reason: `${recipient.name}当前没有与你同行，先结伴同行再为其配装` };
-    if (recipient.location !== (world.slices.world as WorldClockState).location)
+    if (recipient.location !== (stateOf(world, "world") as WorldClockState).location)
       return { ok: false, reason: `${recipient.name}不在现场，无法交付装备` };
     if (recipient.body?.gear.includes(quoted.item.id))
       return { ok: false, reason: `${recipient.name}身上已经有这件装备了` };
@@ -436,8 +437,8 @@ export function applyTrade(
   const serviceNotes: string[] = [];
   const item = quoted.item;
   if (item) {
-    const npcs = (world.slices.npc as NpcState).npcs;
-    const location = (world.slices.world as WorldClockState).location;
+    const npcs = (stateOf(world, "npc") as NpcState).npcs;
+    const location = (stateOf(world, "world") as WorldClockState).location;
     const object = draft.objects[item.id];
     if (command.action === "buy" && item.quickhackId && !recipient) {
       if (!draft.claimedQuickhacks.includes(item.quickhackId)) {
@@ -566,7 +567,7 @@ export function applyTrade(
           merchant.definition,
           item,
           world.time,
-          LogisticsStateSchema.parse(world.slices.logistics ?? {}),
+          LogisticsStateSchema.parse(stateOf(world, "logistics") ?? {}),
         );
       }
     }

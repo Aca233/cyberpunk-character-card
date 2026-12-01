@@ -1,9 +1,10 @@
+import { stateOf } from "../../domains";
 import type { Threat, ViewContext } from "../../kernel/system";
 import { HeatStateSchema } from "./schema";
 
 /** 警方交的威胁：整星的热度一条，没了结的悬赏各一条；有赏金猎人登场的算正在追杀 */
 export function heatThreats({ world }: ViewContext): readonly Threat[] {
-  const state = HeatStateSchema.parse(world.slices.heat);
+  const state = HeatStateSchema.parse(stateOf(world, "heat"));
   const result: Threat[] = [];
   const stars = Math.floor(state.stars);
   if (stars > 0) {

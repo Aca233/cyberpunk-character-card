@@ -1,5 +1,10 @@
 import { districtLawFor } from "../../district-laws";
+import { stateOf } from "../../domains";
 import type { ViewContext } from "../../kernel/system";
+import type { CombatState } from "../combat/schema";
+import type { EconomyState } from "../economy/schema";
+import type { HealthState } from "../health/schema";
+import type { HeatState } from "../heat/schema";
 import { formatGameTime, locationCatalog, WorldClockStateSchema, withSavedPlaces } from "../world";
 import {
   dispatchCheck,
@@ -12,16 +17,14 @@ import { TRAUMA_PERIOD, TRAUMA_PRICES, TRAUMA_TIER_LABELS, TraumaStateSchema } f
 
 /** 同一套内核报价与资格分别投影保障待命、实际救援和会员办理。 */
 export function traumaView({ world, data }: ViewContext) {
-  const clock = WorldClockStateSchema.parse(world.slices.world);
+  const clock = WorldClockStateSchema.parse(stateOf(world, "world"));
   const places = locationCatalog(withSavedPlaces(data, world));
   const now = world.time;
-  const state = TraumaStateSchema.parse(world.slices.trauma);
-  const slices = world.slices as Record<string, { readonly [k: string]: unknown } | undefined>;
+  const state = TraumaStateSchema.parse(stateOf(world, "trauma"));
   const active = isActive(state, now);
-  const condition =
-    (slices.health?.condition as "up" | "down" | "dying" | "dead" | undefined) ?? "up";
-  const inCombat = (slices.combat?.active ?? null) !== null;
-  const eddies = Number(slices.economy?.eddies ?? 0);
+  const condition = stateOf<HealthState>(world, "health").condition;
+  const inCombat = stateOf<CombatState>(world, "combat").active !== null;
+  const eddies = stateOf<EconomyState>(world, "economy").eddies;
   const district = clock.location === null ? null : (places.get(clock.location)?.district ?? null);
   const law = districtLawFor(data, district);
   const input = {
@@ -30,7 +33,7 @@ export function traumaView({ world, data }: ViewContext) {
     condition,
     inCombat,
     district,
-    stars: Number(slices.heat?.stars ?? 0),
+    stars: stateOf<HeatState>(world, "heat").stars,
     traumaCoverage: law?.traumaCoverage,
   };
   const rescue = dispatchCheck(input);

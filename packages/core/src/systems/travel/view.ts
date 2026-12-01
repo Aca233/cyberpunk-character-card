@@ -1,3 +1,4 @@
+import { stateOf } from "../../domains";
 import type { ViewContext } from "../../kernel/system";
 import {
   landmarkAnchors,
@@ -16,7 +17,7 @@ export function travelView({ world, data }: ViewContext) {
   const w = tripWorldOf(world);
   const mapRoutes = (to: string) => routeOptions(w, data, to, { listVehicles: true });
   const book = new Map(
-    WorldClockStateSchema.parse(world.slices.world).places.map((p) => [p.id, p]),
+    WorldClockStateSchema.parse(stateOf(world, "world")).places.map((p) => [p.id, p]),
   );
   const destinations = [...locationCatalog(data).values()].flatMap((p) => {
     const saved = book.get(p.id);

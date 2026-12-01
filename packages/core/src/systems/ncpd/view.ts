@@ -1,3 +1,4 @@
+import { stateOf } from "../../domains";
 import type { ViewContext } from "../../kernel/system";
 import { HeatStateSchema } from "../heat";
 import { formatGameTime, locationCatalog, WorldClockStateSchema } from "../world";
@@ -6,9 +7,9 @@ import { NCPD_BOUNTY_BLOCK_STARS, NcpdStateSchema } from "./schema";
 
 /** 扫描器上挂着的 NCPD 警情；附带涉事帮派势力、火拼区态势与高星通缉赏金冻结状态 */
 export function ncpdView({ world, data }: ViewContext) {
-  const { location } = WorldClockStateSchema.parse(world.slices.world);
-  const state = NcpdStateSchema.parse(world.slices.ncpd ?? {});
-  const heat = HeatStateSchema.parse(world.slices.heat ?? {});
+  const { location } = WorldClockStateSchema.parse(stateOf(world, "world"));
+  const state = NcpdStateSchema.parse(stateOf(world, "ncpd") ?? {});
+  const heat = HeatStateSchema.parse(stateOf(world, "heat") ?? {});
   const bountyFrozen = heat.stars >= NCPD_BOUNTY_BLOCK_STARS;
   const places = locationCatalog(data);
   const here = location === null ? undefined : places.get(location);
@@ -17,7 +18,7 @@ export function ncpdView({ world, data }: ViewContext) {
     bountyFrozen,
     alerts: state.alerts.map((a) => {
       const place = places.get(a.location);
-      const fctx = resolveAlertFaction(a, data, world.slices.factions);
+      const fctx = resolveAlertFaction(a, data, stateOf(world, "factions"));
       return {
         id: a.id,
         label: a.label,

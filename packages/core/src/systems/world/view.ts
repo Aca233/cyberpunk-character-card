@@ -1,4 +1,5 @@
 import { districtLawFor, normalizeDistrictId } from "../../district-laws";
+import { stateOf } from "../../domains";
 import type { ViewContext } from "../../kernel/system";
 import {
   formatGameTime,
@@ -41,7 +42,7 @@ function ambientSliceFor(
 
 /** 玩家看到的时间、四段相位时钟、疲劳状态、天气、地点、城区法制、场景号和还没处理的期限 */
 export function worldView({ world, data }: ViewContext) {
-  const clock = WorldClockStateSchema.parse(world.slices.world);
+  const clock = WorldClockStateSchema.parse(stateOf(world, "world"));
   const period = periodOf(world.time);
   const phaseClock = phaseClockOf(world.time, clock.startedAt ?? clock.sceneStartedAt);
   const district =

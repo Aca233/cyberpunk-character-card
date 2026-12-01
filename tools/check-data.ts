@@ -47,6 +47,7 @@ import {
   CharacterCardSchema,
   contentPriceIssues,
   cyberwareRules,
+  domainDefinitions,
   EXTRACT_STAGE,
   factionsRules,
   falloutRules,
@@ -72,20 +73,39 @@ import {
   sidegigRules,
   TwistCatalogSchema,
   travelRules,
-  withAllSlices,
   worldRules,
 } from "@cp/core";
 import type { z } from "zod";
+import { architectureBoundaryIssues } from "./architecture-boundaries";
 import { ROOT } from "./assets/manifest";
 import { merchantDataIssues } from "./merchant-data";
 
 /**
- * pnpm check-data：用 schema 检查 packages/content 的所有数据，再查跨表引用和重复 id。
+ * pnpm check-data：检查架构边界、content schema、跨表引用和重复 id。
  * 有本机的官方译名表（pnpm terms 生成的 data/lore/terms.json）时顺带核对名字，只提醒不算失败
  */
 
 const errors: string[] = [];
 const notes: string[] = [];
+errors.push(...architectureBoundaryIssues(ROOT));
+{
+  const byId = new Map(domainDefinitions.map((d) => [d.id, d]));
+  for (const domain of domainDefinitions) {
+    if (![0, 1, 2, 3].includes(domain.layer)) {
+      errors.push(`领域分层：${domain.id} 的 layer(${String(domain.layer)}) 超出 0–3 范围`);
+    }
+    for (const dep of domain.dependsOn) {
+      const target = byId.get(dep);
+      if (!target) {
+        errors.push(`领域分层：${domain.id} 声明了不存在的依赖 ${dep}`);
+      } else if (target.layer >= domain.layer) {
+        errors.push(
+          `领域分层：${domain.id}(L${domain.layer}) 不得依赖同层或高层 ${target.id}(L${target.layer})`,
+        );
+      }
+    }
+  }
+}
 
 function schema(label: string, s: z.ZodType, data: unknown): void {
   const r = s.safeParse(data);
@@ -501,15 +521,13 @@ for (const o of openings) {
     jobs: baseJobs.map((j) => ({ ...j, twist: `${TWIST_MARK}${j.id}` })),
   };
   planted += probe.jobs.length;
-  const world = withAllSlices(
-    newGameWorld(
-      {
-        startTime: Date.UTC(2077, 9, 1, 22) / 60000,
-        opening: probe.id,
-        loadouts: [DEFAULT_LOADOUT],
-      },
-      { ...gameContent, openings: [probe] },
-    ),
+  const world = newGameWorld(
+    {
+      startTime: Date.UTC(2077, 9, 1, 22) / 60000,
+      opening: probe.id,
+      loadouts: [DEFAULT_LOADOUT],
+    },
+    { ...gameContent, openings: [probe] },
   );
   const view = projectState(world, [], gameData);
   const walk = (v: unknown, path: string): void => {
@@ -574,18 +592,16 @@ for (const card of sampleCharacters) {
     const start = boardStart(card);
     const startLocation =
       card.board.startLocation ?? pickStartLocation(matchInput, loadouts, "megabuilding-h10");
-    withAllSlices(
-      newGameWorld(
-        {
-          startTime: Date.UTC(2077, 9, 1, 22) / 60000,
-          opening: DEFAULT_OPENING,
-          character: saveCharacter(card),
-          loadouts: pickLoadouts(matchInput, loadouts, DEFAULT_LOADOUT),
-          startLocation,
-          ...(start ? { board: start } : {}),
-        },
-        gameContent,
-      ),
+    newGameWorld(
+      {
+        startTime: Date.UTC(2077, 9, 1, 22) / 60000,
+        opening: DEFAULT_OPENING,
+        character: saveCharacter(card),
+        loadouts: pickLoadouts(matchInput, loadouts, DEFAULT_LOADOUT),
+        startLocation,
+        ...(start ? { board: start } : {}),
+      },
+      gameContent,
     );
   } catch (error) {
     errors.push(

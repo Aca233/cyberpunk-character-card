@@ -55,6 +55,7 @@ export const CityEventSchema = CityEventFieldsSchema.extend({
   updatedAt: z.number().int(),
 });
 export type CityEvent = z.infer<typeof CityEventSchema>;
+export const CityEventKeySchema = z.string().min(1).max(160);
 
 /** 传闻和真相差多少：属实、夸大、走样 */
 export const RumorTruthSchema = z.enum(["true", "exaggerated", "garbled"]);
@@ -153,37 +154,90 @@ export function emptyOffscreenCursor(): OffscreenCursor {
 }
 
 /** 城里的动静：玩家没看着的地方在发生的事，只给模型看；新闻快讯玩家在侧栏看得到 */
-export const CityStateSchema = z.object({
-  events: z.array(CityEventSchema).default([]),
-  /** 街头传闻，旧的在前，最多 RUMORS_KEPT 条；只给模型看 */
-  rumors: z.array(RumorSchema).default([]),
-  nextRumor: z.number().int().min(1).default(1),
-  /** 新闻快讯和电台插段，旧的在前，最多 BULLETINS_KEPT 条 */
-  bulletins: z.array(BulletinSchema).default([]),
-  nextBulletin: z.number().int().min(1).default(1),
-  /** 双路场外推演的独立游标：宏观局势（macro）与人物生活/社交（social）互不拖累 */
-  macro: OffscreenCursorSchema.default(emptyOffscreenCursor),
-  social: OffscreenCursorSchema.default(emptyOffscreenCursor),
-  /** 汇总游标（与双路同步，便于诊断查看） */
-  lastScene: z.number().int().nullable().default(null),
-  lastAt: z.number().int().nullable().default(null),
-  /** 已成功推演到的回合序号；-1 表示尚未处理任何回合。 */
-  processedThrough: z.number().int().min(-1).default(-1),
-  /** 只处理完部分历史；后续回合继续下一批，不视为已追上当前世界。 */
-  backlog: z.boolean().default(false),
-  /** 失败尝试独立记录，不覆盖最后成功的时刻。 */
-  lastAttemptAt: z.number().int().nullable().default(null),
-  retryAt: z.number().int().nullable().default(null),
-  retrySeq: z.number().int().nullable().default(null),
-  failures: z.number().int().min(0).default(0),
-});
+export const CityStateSchema = z
+  .object({
+    /** 最近事实的有序索引；事实正文只在 eventFacts 保存一次。 */
+    events: z.array(CityEventKeySchema).default([]),
+    eventFacts: z.record(CityEventKeySchema, CityEventSchema).default({}),
+    /** 被上层业务引用的事实，不受最近 CITY_KEPT 项索引淘汰影响。 */
+    eventPins: z.array(CityEventKeySchema).default([]),
+    /** 街头传闻，旧的在前，最多 RUMORS_KEPT 条；只给模型看 */
+    rumors: z.array(RumorSchema).default([]),
+    nextRumor: z.number().int().min(1).default(1),
+    /** 新闻快讯和电台插段，旧的在前，最多 BULLETINS_KEPT 条 */
+    bulletins: z.array(BulletinSchema).default([]),
+    nextBulletin: z.number().int().min(1).default(1),
+    /** 双路场外推演的独立游标：宏观局势（macro）与人物生活/社交（social）互不拖累 */
+    macro: OffscreenCursorSchema.default(emptyOffscreenCursor),
+    social: OffscreenCursorSchema.default(emptyOffscreenCursor),
+    /** 汇总游标（与双路同步，便于诊断查看） */
+    lastScene: z.number().int().nullable().default(null),
+    lastAt: z.number().int().nullable().default(null),
+    /** 已成功推演到的回合序号；-1 表示尚未处理任何回合。 */
+    processedThrough: z.number().int().min(-1).default(-1),
+    /** 只处理完部分历史；后续回合继续下一批，不视为已追上当前世界。 */
+    backlog: z.boolean().default(false),
+    /** 失败尝试独立记录，不覆盖最后成功的时刻。 */
+    lastAttemptAt: z.number().int().nullable().default(null),
+    retryAt: z.number().int().nullable().default(null),
+    retrySeq: z.number().int().nullable().default(null),
+    failures: z.number().int().min(0).default(0),
+  })
+  .superRefine((state, ctx) => {
+    const referenced = new Set<string>();
+    const ids = new Set<string>();
+    for (const [index, key] of state.events.entries()) {
+      const fact = state.eventFacts[key];
+      if (!fact || referenced.has(key) || ids.has(fact.id)) {
+        ctx.addIssue({
+          code: "custom",
+          path: ["events", index],
+          message: "城市动静索引缺失事实或重复",
+        });
+      }
+      referenced.add(key);
+      if (fact) ids.add(fact.id);
+    }
+    const pinned = new Set<string>();
+    for (const [index, key] of state.eventPins.entries()) {
+      if (!state.eventFacts[key] || pinned.has(key)) {
+        ctx.addIssue({
+          code: "custom",
+          path: ["eventPins", index],
+          message: "城市事实引用缺失或重复",
+        });
+      }
+      pinned.add(key);
+      referenced.add(key);
+    }
+    for (const key of Object.keys(state.eventFacts)) {
+      if (!referenced.has(key)) {
+        ctx.addIssue({
+          code: "custom",
+          path: ["eventFacts", key],
+          message: "城市事实没有保留索引或业务引用",
+        });
+      }
+    }
+  });
 export type CityState = z.infer<typeof CityStateSchema>;
 
 /** 只能由代码发出：场外推演写的一条动静 */
 export const CityEventCommandSchema = CityEventFieldsSchema.extend({
   type: z.literal("city.event"),
+  /** 显式事实身份；同名局势重新开立时与旧的收场事实区分。 */
+  key: CityEventKeySchema.optional(),
+  retain: z.boolean().optional(),
+  /** 仅创建调度事实而尚未进入城市动静时不放入最近索引。 */
+  indexed: z.boolean().optional(),
 });
 export type CityEventCommand = z.infer<typeof CityEventCommandSchema>;
+
+export const CityEventReleaseSchema = z.object({
+  type: z.literal("city.event.release"),
+  keys: z.array(CityEventKeySchema),
+});
+export type CityEventRelease = z.infer<typeof CityEventReleaseSchema>;
 
 /** 只能由代码发出：场外推演写的一条传闻 */
 export const CityRumorCommandSchema = RumorFieldsSchema.extend({
@@ -214,6 +268,7 @@ export const CityFailedSchema = z.object({
 
 export type CityInternal =
   | CityEventCommand
+  | CityEventRelease
   | CityRumorCommand
   | CityBulletinCommand
   | z.infer<typeof CityFailedSchema>

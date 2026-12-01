@@ -1,5 +1,6 @@
 import { z } from "zod";
-import { ItemDefSchema } from "../inventory";
+import { ContainerCapacitySchema } from "../../shared/containers";
+import { ItemDefSchema } from "../inventory/schema";
 
 /** 住所产权类型：租住（周期交租，逾期断水电锁门）或自有买断（免房租） */
 export const HomeTenureSchema = z.enum(["rented", "owned"]);
@@ -20,6 +21,7 @@ export const HomeDefSchema = z.object({
   name: z.string().min(1).max(24),
   /** 地点表里的 id */
   location: z.string().min(1),
+  capacity: ContainerCapacitySchema,
   /** 与此住所连通的地图服务点（如 poi:v_room），在这些入口也视为身处住所 */
   poiIds: z.array(z.string().min(1)).optional(),
   /** 产权形态：H10 胶囊公寓为租住（rented），恶土拖车与买断公寓为自有（owned） */
@@ -40,6 +42,7 @@ export const ApartmentDefSchema = z.object({
   name: z.string().min(1).max(24),
   /** 地点表里的 id */
   location: z.string().min(1),
+  capacity: ContainerCapacitySchema,
   /** 对应的地图服务点（rent / apartment POI，如 poi:japantown、poi:dlc6_apart_wbr_jpn） */
   poiIds: z.array(z.string().min(1)).optional(),
   price: z.number().int().min(1000).max(500_000),
@@ -53,6 +56,7 @@ export const HomeSchema = z.object({
   id: z.string().min(1),
   name: z.string().min(1),
   location: z.string().min(1),
+  capacity: ContainerCapacitySchema,
   since: z.number().int(),
   tenure: HomeTenureSchema.default("owned"),
   rentAmount: z.number().int().min(0).optional(),
@@ -125,6 +129,7 @@ export const SafehouseInternalSchemas = {
     id: z.string().min(1),
     name: z.string().min(1),
     location: z.string().min(1),
+    capacity: ContainerCapacitySchema,
     tenure: HomeTenureSchema.optional(),
     rentAmount: z.number().int().min(0).optional(),
     rentPeriodDays: z.number().int().min(1).max(90).optional(),

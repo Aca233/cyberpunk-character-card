@@ -9,7 +9,7 @@
 import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { gameContent, gameData, openingPremise } from "@cp/content";
+import { gameData, openingPremise } from "@cp/content";
 import {
   buildExtractPrompt,
   buildJudgePrompt,
@@ -21,15 +21,14 @@ import {
   type LogRecord,
   memoryPool,
   type NarratorPlan,
-  newGameWorld,
-  parseLog,
   replay,
   type SaveMeta,
-  SaveMetaSchema,
+  type Snapshot,
   type TurnInput,
   TurnInputSchema,
   type TurnRecord,
 } from "@cp/core";
+import { readSaveBundle } from "./read-save";
 
 const ROOT = fileURLToPath(new URL("..", import.meta.url));
 const SAVES = join(ROOT, "data", "saves");
@@ -44,11 +43,12 @@ interface Stage {
 /** 和 GameService.context 一样重建一轮；record 为 undefined 时按当前状态拼下一轮 */
 function stagesFor(
   meta: SaveMeta,
+  initial: Snapshot,
   before: readonly LogRecord[],
   input: TurnInput,
   record?: TurnRecord,
 ): Stage[] {
-  const world = replay({ nextSeq: 0, world: newGameWorld(meta, gameContent) }, before);
+  const world = replay(initial, before);
   const plan: NarratorPlan = { kind: "action", input };
   const extras = {
     data: gameData,
@@ -90,8 +90,9 @@ function stagesFor(
 /** 一个存档每一轮的情境；最后一项是按当前状态拼的下一轮 */
 function situations(id: string): string {
   const dir = join(SAVES, id);
-  const meta = SaveMetaSchema.parse(JSON.parse(readFileSync(join(dir, "meta.json"), "utf8")));
-  const { records } = parseLog(readFileSync(join(dir, "turns.jsonl"), "utf8"));
+  const { meta, records, snapshots } = readSaveBundle(dir);
+  const initial = snapshots.find((snapshot) => snapshot.nextSeq === 0);
+  if (!initial) throw new Error("存档缺少初始快照");
   const rows: { seq: number | "next"; stages?: Stage[]; error?: string }[] = [];
   for (const record of effectiveTurns(records)) {
     const input = TurnInputSchema.safeParse(record.input);
@@ -102,14 +103,14 @@ function situations(id: string): string {
     try {
       rows.push({
         seq: record.seq,
-        stages: stagesFor(meta, records.slice(0, record.seq), input.data, record),
+        stages: stagesFor(meta, initial, records.slice(0, record.seq), input.data, record),
       });
     } catch (error) {
       rows.push({ seq: record.seq, error: error instanceof Error ? error.message : String(error) });
     }
   }
   const next = TurnInputSchema.parse({ text: "看看四周" });
-  rows.push({ seq: "next", stages: stagesFor(meta, records, next) });
+  rows.push({ seq: "next", stages: stagesFor(meta, initial, records, next) });
   return `${JSON.stringify(rows, null, 2)}\n`;
 }
 

@@ -3,9 +3,9 @@ import type { ApplyOutcome, Command, SystemContext } from "../../kernel/system";
 import type { CyberwareState } from "../cyberware";
 import type { HealthState } from "../health";
 import { HumanityStateSchema, isImmunosuppressed, neuralStage, STAGE_LABELS } from "../humanity";
-import { InventoryStateSchema, itemCatalog } from "../inventory";
-import { chipContentCatalog, ShardsStateSchema } from "../shards";
-import { merchantAt, merchantSites, type WorldClockState } from "../world";
+import { type InventoryState, InventoryStateSchema, itemCatalog } from "../inventory";
+import { chipContentCatalog, type ShardsState, ShardsStateSchema } from "../shards";
+import { merchantAt, merchantSites, type WorldClockState, WorldClockStateSchema } from "../world";
 import {
   BD_LAYER_LABELS,
   BD_MODE_LABELS,
@@ -66,13 +66,19 @@ export interface BdSourceOption {
   analysis: readonly BdLayer[];
 }
 
+export interface BdSourceState {
+  readonly world: Pick<WorldClockState, "location">;
+  readonly inventory: InventoryState;
+  readonly shards: ShardsState;
+}
+
 export function braindanceSources(
   work: BdWork,
   data: Data,
-  slices: Readonly<Record<string, unknown>>,
+  state: BdSourceState,
 ): readonly BdSourceOption[] {
-  const here = (slices.world as WorldClockState).location;
-  const inventory = InventoryStateSchema.parse(slices.inventory);
+  const here = state.world.location;
+  const inventory = state.inventory;
   const catalog = itemCatalog(data);
   const accessible = (id: string): boolean => {
     const obj = inventory.objects[id];
@@ -91,7 +97,7 @@ export function braindanceSources(
     .filter(accessible)
     .map((id) => ({ id, definition: inventory.objects[id]?.definition ?? catalog.get(id) }));
   const devices = available.filter((d) => d.definition?.braindanceDevice?.playback);
-  const contents = chipContentCatalog(data, ShardsStateSchema.parse(slices.shards));
+  const contents = chipContentCatalog(data, state.shards);
   const result: BdSourceOption[] = [];
 
   for (const site of merchantSites(data).values()) {
@@ -124,10 +130,9 @@ export function braindanceSources(
 
 function sourceOptions(work: BdWork, ctx: SystemContext) {
   return braindanceSources(work, ctx.data, {
-    world: ctx.read("world"),
-    inventory: ctx.read("inventory"),
-    commerce: ctx.read("commerce"),
-    shards: ctx.read("shards"),
+    world: WorldClockStateSchema.parse(ctx.read("world")),
+    inventory: InventoryStateSchema.parse(ctx.read("inventory")),
+    shards: ShardsStateSchema.parse(ctx.read("shards")),
   });
 }
 

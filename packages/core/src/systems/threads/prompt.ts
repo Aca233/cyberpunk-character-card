@@ -1,8 +1,10 @@
+import { stateOf } from "../../domains";
 import type { RuleModule, SectionContext, SystemSection } from "../../kernel/system";
 import { CITY_STATUS_LABELS } from "../city";
 import { NpcStateSchema, onStage } from "../npc";
 import { formatGameTime, locationCatalog, WorldClockStateSchema } from "../world";
-import { THREAD_KIND_LABELS, type Thread, type ThreadsState, ThreadsStateSchema } from "./schema";
+import { type ProjectedThread, type ProjectedThreads, projectedThreads } from "./query";
+import { THREAD_KIND_LABELS, type ThreadsState } from "./schema";
 
 /** 高相关现场风声最多展示几条，避免后台全城账本挤占正文注意力 */
 const LOCAL_FOCUS_MAX = 3;
@@ -20,15 +22,17 @@ export const threadRules: RuleModule<ThreadsState> = {
 - 玩家亲手插手了才写 thread：帮它办成关键一步写 push（马上到点）；拖住它（毁货、抓人、报信）写 stall；彻底搅黄它（干掉主事者、端据点、证据交对头）写 derail，此事收场。reason 一句话写玩家做了什么。只是听说、议论不算插手。`,
 };
 
-function stepLine(t: Thread): string {
+function stepLine(t: ProjectedThread): string {
   const recent = t.steps.slice(-2).map((s) => {
     const who = s.kind === "move" ? "" : "玩家插手：";
-    return `${formatGameTime(s.at)} ${who}${s.text}（${s.told ? "玩家已知" : "玩家尚未听说"}）`;
+    const known =
+      s.news === null ? "仅幕后事实，尚无公开说法" : s.told ? "玩家已知" : "玩家尚未听说";
+    return `${formatGameTime(s.at)} ${who}${s.text}（${known}）`;
   });
   return recent.length > 0 ? `｜最近：${recent.join("；")}` : "｜刚起头，尚无公开进展";
 }
 
-function metaTag(t: Thread): string {
+function metaTag(t: ProjectedThread): string {
   const parts = [
     t.district ?? "全城",
     CITY_STATUS_LABELS[t.status],
@@ -37,20 +41,20 @@ function metaTag(t: Thread): string {
   return `［${parts.join("，")}］`;
 }
 
-function detailedLine(t: Thread): string {
+function detailedLine(t: ProjectedThread): string {
   return `- ${t.id}｜${THREAD_KIND_LABELS[t.kind]}·${t.title}${metaTag(t)}：想要${t.want}｜眼下：${t.stage}${stepLine(t)}`;
 }
 
-function compactLine(t: Thread): string {
-  const latest = t.steps.at(-1);
+function compactLine(t: ProjectedThread): string {
+  const latest = t.steps.findLast((step) => step.news !== null);
   const tail = latest
     ? `${latest.news}（${latest.told ? "玩家已知" : "玩家尚未听说"}）`
-    : `${t.stage}（尚无新进展）`;
+    : `${t.stage}（${t.steps.length > 0 ? "只有幕后变化，尚无公开说法" : "尚无新进展"}）`;
   return `- ${t.id}｜${THREAD_KIND_LABELS[t.kind]}·${t.title}${metaTag(t)}：${tail}`;
 }
 
 function relevanceScore(
-  t: Thread,
+  t: ProjectedThread,
   district: string | undefined,
   stageNpcs: ReadonlySet<string>,
   stageTies: ReadonlySet<string>,
@@ -70,20 +74,20 @@ function relevanceScore(
 }
 
 function partitionThreads(ctx: SectionContext): {
-  readonly focus: readonly Thread[];
-  readonly distant: readonly Thread[];
-  readonly closed: ThreadsState["closed"];
+  readonly focus: readonly ProjectedThread[];
+  readonly distant: readonly ProjectedThread[];
+  readonly closed: ProjectedThreads["closed"];
 } {
-  const state = ThreadsStateSchema.parse(ctx.world.slices.threads ?? {});
+  const state = projectedThreads(ctx.world);
   if (state.threads.length === 0) {
     return { focus: [], distant: [], closed: state.closed };
   }
-  const clock = WorldClockStateSchema.parse(ctx.world.slices.world);
+  const clock = WorldClockStateSchema.parse(stateOf(ctx.world, "world"));
   const district =
     clock.location !== null && ctx.data
       ? locationCatalog(ctx.data).get(clock.location)?.district
       : undefined;
-  const roster = NpcStateSchema.parse(ctx.world.slices.npc ?? {}).npcs;
+  const roster = NpcStateSchema.parse(stateOf(ctx.world, "npc") ?? {}).npcs;
   const stage = { location: clock.location, sceneStartedAt: clock.sceneStartedAt };
   const stageNpcs = new Set<string>();
   const stageTies = new Set<string>();
@@ -109,8 +113,8 @@ function partitionThreads(ctx: SectionContext): {
   return { focus, distant, closed: state.closed };
 }
 
-/** 兼容直接调用：返回完整城中局势文本 */
-export function threadSection(state: ThreadsState): string | undefined {
+/** 由只读事实投影返回完整城中局势文本。 */
+export function threadSection(state: ProjectedThreads): string | undefined {
   const lines = state.threads.map(detailedLine);
   for (const t of state.closed.slice(-3)) {
     lines.push(`- ${t.id}｜已收场·${t.title}：${t.end}`);
@@ -134,7 +138,7 @@ export const threadSections: readonly SystemSection[] = [
     order: 110.5,
     title: "城中远方脉动",
     render: (ctx) => {
-      const state = ThreadsStateSchema.parse(ctx.world.slices.threads ?? {});
+      const state = projectedThreads(ctx.world);
       if (ctx.stage === "extract") {
         // 抽取阶段给全部活跃与近期收场局势的精简索引，便于核对 thread / threadTold id
         const lines = [

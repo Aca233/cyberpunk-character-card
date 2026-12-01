@@ -126,7 +126,12 @@ export type WorldClockState = z.infer<typeof WorldClockStateSchema>;
 
 export const NewPlaceSchema = z.object({
   name: z.string().min(1),
-  in: z.string().min(1),
+  in: z
+    .string()
+    .min(1)
+    .describe(
+      "所属城区的中文名（如恶土、沃森）或地图城区 id（如 badlands、watson），不是具体地点 id",
+    ),
   /** 可选街区中文名（如 北区、歌舞伎、日本街、谷地），用于同城跨街区精确定位 */
   sub: z.string().min(1).optional(),
   note: z.string().min(1).optional(),
@@ -146,7 +151,7 @@ export const WorldCommandSchema = z
     location: z.union([z.string().min(1), NewPlaceSchema]).optional(),
   })
   .describe(
-    "每轮一条：activity 记这一轮主要做了什么；time 写这一轮结束时是几点（YYYY-MM-DD HH:mm），不能早于现在，没写就是时间没动；rest 也必须记录实际耗时，连续休息满六小时才清除熬夜疲劳，短歇或零耗时不会清空疲劳；location 是换到的地点：【地点】里有的写 id，没有的新地方写 {name, in（城区中文名，必填）, sub?（街区中文名）, note?}，不写坐标",
+    "每轮一条：activity 记这一轮主要做了什么；time 写这一轮结束时是几点（YYYY-MM-DD HH:mm），不能早于现在，没写就是时间没动；rest 也必须记录实际耗时，连续休息满六小时才清除熬夜疲劳，短歇或零耗时不会清空疲劳；location 是换到的地点：【地点】里有的写 id，没有的新地方写 {name, in（城区中文名或地图城区 id，必填）, sub?（街区中文名）, note?}，不写坐标",
   );
 export type WorldCommand = z.infer<typeof WorldCommandSchema>;
 

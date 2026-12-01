@@ -1,3 +1,4 @@
+import { stateOf } from "../../domains";
 import type { ViewContext } from "../../kernel/system";
 import { NpcStateSchema } from "../npc";
 import { formatGameTime, locationCatalog } from "../world";
@@ -16,15 +17,15 @@ export const JOBS_CLOSED_SHOWN = 5;
 
 /** 委托和中间人；隐藏的转折只给模型看，不在这里 */
 export function jobsView({ world, data }: ViewContext) {
-  const jobs = JobsStateSchema.parse(world.slices.jobs);
-  const npcs = NpcStateSchema.parse(world.slices.npc);
+  const jobs = JobsStateSchema.parse(stateOf(world, "jobs"));
+  const npcs = NpcStateSchema.parse(stateOf(world, "npc"));
   const places = locationCatalog(data);
   const closed = jobs.jobs.filter((j) => !isOpen(j));
   const recentClosed = closed.slice(-JOBS_CLOSED_SHOWN);
   return {
     fixers: Object.values(jobs.fixers).map((f) => {
       const card = npcs.npcs[f.id];
-      const side = factionSide(card?.faction, data, world.slices.factions);
+      const side = factionSide(card?.faction, data, stateOf(world, "factions"));
       const blocked = side !== undefined && fixerBlocked(side.attitude);
       const locId = card?.location ?? null;
       const place = locId === null ? undefined : places.get(locId);

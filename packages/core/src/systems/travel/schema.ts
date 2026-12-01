@@ -1,5 +1,6 @@
 import { z } from "zod";
-import { DeedReachSchema } from "../character";
+import { ContainerCapacitySchema } from "../../shared/containers";
+import { DeedReachSchema } from "../character/schema";
 
 /** 出行方式：不做快速移动，路线面板只给这几种 */
 export const TravelModeSchema = z.enum(["walk", "metro", "taxi", "car", "stolen"]);
@@ -135,6 +136,7 @@ export const VehicleDefSchema = z.object({
   /** 速度档 1–5：开车出行的耗时按它折算 */
   speed: z.number().int().min(1).max(5),
   seats: z.number().int().min(1).max(8),
+  capacity: ContainerCapacitySchema,
   price: z.number().int().min(1000).max(100_000),
   note: z.string().min(1).optional(),
 });
@@ -154,6 +156,7 @@ export const OwnedVehicleSchema = z.object({
   /** 这辆车的 id，例如 thorton-galena-1 */
   id: z.string().min(1),
   model: z.string().min(1),
+  capacity: ContainerCapacitySchema,
   condition: VehicleConditionSchema,
   /** 车辆实际停放位置；驾驶出行时由代码同步到目的地。 */
   location: z.string().nullable(),
@@ -204,6 +207,7 @@ export type VehicleCommand = z.infer<typeof VehicleCommandSchema>;
 export const VehicleGrantSchema = z.object({
   type: z.literal("vehicle.grant"),
   model: z.string().min(1),
+  capacity: ContainerCapacitySchema,
   reason: z.string().min(1),
 });
 export type VehicleGrant = z.infer<typeof VehicleGrantSchema>;

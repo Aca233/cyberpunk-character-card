@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { stateOf } from "../../domains";
 import { defineAction } from "../../kernel/system";
 import { HealthStateSchema } from "../health";
 import {
@@ -21,12 +22,12 @@ export const psychosisActions = {
   useSuppressant: defineAction({
     schema: UseSuppressantActionSchema,
     commands: (_action, { world, data }) => {
-      if ((world.slices.combat as { active?: unknown } | undefined)?.active) {
+      if ((stateOf(world, "combat") as { active?: unknown } | undefined)?.active) {
         return "战斗中注射压制剂要花一个动作，在行动里写";
       }
-      const health = HealthStateSchema.parse(world.slices.health);
+      const health = HealthStateSchema.parse(stateOf(world, "health"));
       if (health.condition !== "up") return "当前无法自行注射，需要别人救治";
-      const inventory = InventoryStateSchema.parse(world.slices.inventory);
+      const inventory = InventoryStateSchema.parse(stateOf(world, "inventory"));
       const catalog =
         data.items !== undefined
           ? itemCatalog(withWorldObjects(data, inventory.objects))
@@ -34,7 +35,7 @@ export const psychosisActions = {
       if (!findSuppressantId(inventory.backpack, catalog, SUPPRESSANT_ID)) {
         return "背包里没有神经压制剂";
       }
-      const psychosis = PsychosisStateSchema.parse(world.slices.psychosis);
+      const psychosis = PsychosisStateSchema.parse(stateOf(world, "psychosis"));
       const status = suppressantStatus(psychosis.doses, world.time);
       if (status.until !== null) {
         return `压制剂仍在起效中（到 ${formatGameTime(status.until)}），不用重复注射`;

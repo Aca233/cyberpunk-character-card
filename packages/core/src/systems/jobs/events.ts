@@ -1,12 +1,15 @@
+import { stateOf } from "../../domains";
 import type { EventContext, SystemEvent } from "../../kernel/system";
 import { JOB_STATUS_LABELS } from "./apply";
 import { JobsStateSchema } from "./schema";
 
 /** 委托交的系统通知：正式接下或结局/中止时提示；刚口头或私信提起的活（offered）由对话/消息本身通知，不抢发系统弹窗 */
 export function jobsEvents({ before, after }: EventContext): readonly SystemEvent[] {
-  const was = new Map(JobsStateSchema.parse(before.world.slices.jobs).jobs.map((j) => [j.id, j]));
+  const was = new Map(
+    JobsStateSchema.parse(stateOf(before.world, "jobs")).jobs.map((j) => [j.id, j]),
+  );
   const result: SystemEvent[] = [];
-  for (const job of JobsStateSchema.parse(after.world.slices.jobs).jobs) {
+  for (const job of JobsStateSchema.parse(stateOf(after.world, "jobs")).jobs) {
     const old = was.get(job.id);
     if (!old) {
       if (job.status === "offered") continue;

@@ -1,5 +1,6 @@
 import { z } from "zod";
-import type { WorldState } from "../../kernel/world";
+import { stateOf } from "../../domains";
+import type { WorldReadModel } from "../../kernel/query";
 import { agreedQuote, merchantProvider } from "../commerce";
 import { chromeCareStatus, EconomyStateSchema, MONEY_CAP } from "../economy";
 import { HealthStateSchema } from "../health";
@@ -103,22 +104,22 @@ export function clinicMoodLabel(mood: ShopMood): string {
 
 /** 只读报价：面板、按钮、判断与实际成交共用，不扣款、不借款、不消费报价。 */
 export function quoteCyberware(
-  world: WorldState,
+  world: WorldReadModel,
   data: Readonly<Record<string, unknown>>,
   request: CyberwareQuoteRequest,
   options: { service?: string; checkFunds?: boolean } = {},
 ): CyberwareQuoteResult {
-  const state = CyberwareStateSchema.parse(world.slices.cyberware);
+  const state = CyberwareStateSchema.parse(stateOf(world, "cyberware"));
   const doc = ripperdocList(data, state).find((d) => d.id === request.doc);
   if (!doc) return { ok: false, reason: `没有叫 ${request.doc} 的义体医生` };
-  const location = WorldClockStateSchema.parse(world.slices.world).location;
+  const location = WorldClockStateSchema.parse(stateOf(world, "world")).location;
   if (!merchantAt(data, doc.id, doc.location, location))
     return { ok: false, reason: `不在${doc.name}的诊所，先去那里` };
   const clinic = clinicState(state, doc, world.time);
   if (!clinic.open) return { ok: false, reason: `诊所暂停服务：${clinic.reason}` };
   const provider = clinicProvider(
     doc,
-    DoctorRosterSchema.parse(world.slices.npc ?? {}).npcs,
+    DoctorRosterSchema.parse(stateOf(world, "npc") ?? {}).npcs,
     clinic.staff,
     data,
   );
@@ -153,7 +154,7 @@ export function quoteCyberware(
     stockRevision: clinic.revision,
     debtDue: request.credit && doc.creditDays !== null ? startsAt + doc.creditDays * 1440 : null,
   } as const;
-  const eddies = EconomyStateSchema.parse(world.slices.economy).eddies;
+  const eddies = EconomyStateSchema.parse(stateOf(world, "economy")).eddies;
   const docDebts = state.debts.filter((d) => d.doc === doc.id);
   const debtAmount = docDebts.reduce((sum, d) => sum + d.amount, 0);
   const hasOverdueDebt = docDebts.some((d) => d.due !== null && d.due <= world.time);
@@ -199,7 +200,7 @@ export function quoteCyberware(
   if (moodLockReason) return { ok: false, reason: moodLockReason };
   const moodFactor = mood?.factor ?? 1;
   if (request.action === "calibrate") {
-    if ((world.slices.combat as { active?: unknown } | undefined)?.active)
+    if ((stateOf(world, "combat") as { active?: unknown } | undefined)?.active)
       return { ok: false, reason: "交火中没法做义体神经校准，先脱战" };
     if (
       request.id ||
@@ -332,7 +333,7 @@ export function quoteCyberware(
       if (
         request.part
           ? owned?.condition !== "damaged"
-          : !HealthStateSchema.parse(world.slices.health).brokenChrome.includes(def.id)
+          : !HealthStateSchema.parse(stateOf(world, "health")).brokenChrome.includes(def.id)
       ) {
         return { ok: false, reason: `${def.name}没坏` };
       }

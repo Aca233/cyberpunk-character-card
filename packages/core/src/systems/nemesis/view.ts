@@ -1,3 +1,4 @@
+import { stateOf } from "../../domains";
 import type { ViewContext } from "../../kernel/system";
 import { formatGameTime } from "../world";
 import { NEMESIS_END_LABELS, NEMESIS_STYLE_LABELS, NemesisStateSchema } from "./schema";
@@ -8,7 +9,7 @@ import { NEMESIS_END_LABELS, NEMESIS_STYLE_LABELS, NemesisStateSchema } from "./
  */
 export function nemesisCardsView({ world }: ViewContext) {
   // 旧存档没有宿敌系统
-  const state = NemesisStateSchema.parse(world.slices.nemesis ?? {});
+  const state = NemesisStateSchema.parse(stateOf(world, "nemesis") ?? {});
   const cards: Record<
     string,
     {
@@ -45,7 +46,7 @@ export function nemesisCardsView({ world }: ViewContext) {
 /** 了结了的宿敌：界面按新出现的弹结算卡；旧的在前。屏幕外的动静和没揭露的准备不在这里 */
 export function nemesesEndedView({ world }: ViewContext) {
   // 旧存档没有宿敌系统
-  const state = NemesisStateSchema.parse(world.slices.nemesis ?? {});
+  const state = NemesisStateSchema.parse(stateOf(world, "nemesis") ?? {});
   return state.ended.map((e) => ({
     npc: e.npc,
     name: e.name,

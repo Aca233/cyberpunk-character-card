@@ -1,3 +1,4 @@
+import { stateOf } from "../../domains";
 import type { FeedItem, ViewContext } from "../../kernel/system";
 import { NpcStateSchema } from "../npc";
 import { PhoneStateSchema } from "../phone";
@@ -10,11 +11,11 @@ import { ArcsStateSchema } from "./schema";
  * 只写他的名字和这件事的标题（他说出口时玩家就看得到）；结果原文、场外进展和原作结局都只给叙事模型
  */
 export function arcsFeed({ world, data }: ViewContext): readonly FeedItem[] {
-  if (world.slices.arcs === undefined) return [];
-  const state = ArcsStateSchema.parse(world.slices.arcs);
+  if (stateOf(world, "arcs") === undefined) return [];
+  const state = ArcsStateSchema.parse(stateOf(world, "arcs"));
   const seeds = arcCatalog(data ?? {});
-  const npcs = NpcStateSchema.parse(world.slices.npc ?? {}).npcs;
-  const read = new Set(PhoneStateSchema.parse(world.slices.phone ?? {}).feedRead);
+  const npcs = NpcStateSchema.parse(stateOf(world, "npc") ?? {}).npcs;
+  const read = new Set(PhoneStateSchema.parse(stateOf(world, "phone") ?? {}).feedRead);
   const items: FeedItem[] = [];
   for (const [npc, arc] of Object.entries(state.arcs)) {
     const seed = seeds.get(npc);

@@ -1,5 +1,6 @@
 import { z } from "zod";
-import type { WorldState } from "../../kernel/world";
+import { stateOf } from "../../domains";
+import type { WorldReadModel } from "../../kernel/query";
 import { locationCatalog } from "../world";
 
 /**
@@ -56,10 +57,11 @@ export interface ShopMood {
 }
 
 /** 只读人物卡上的所属势力，不引用 npc 的入口（npc 引用了 inventory） */
-function keeperFaction(world: WorldState, id: string | undefined): string | undefined {
+function keeperFaction(world: WorldReadModel, id: string | undefined): string | undefined {
   if (id === undefined) return undefined;
-  const npcs = (world.slices.npc as { npcs?: Record<string, { faction?: unknown }> } | undefined)
-    ?.npcs;
+  const npcs = (
+    stateOf(world, "npc") as { npcs?: Record<string, { faction?: unknown }> } | undefined
+  )?.npcs;
   const faction = npcs?.[id]?.faction;
   return typeof faction === "string" && faction.length > 0 && faction !== "none"
     ? faction
@@ -71,7 +73,7 @@ function keeperFaction(world: WorldState, id: string | undefined): string | unde
  * 优先认店主人物卡登记的所属势力，其次认门店/诊所显式声明的势力归属；不把城区地盘一刀切当作每家店的立场。
  */
 export function shopMood(
-  world: WorldState,
+  world: WorldReadModel,
   data: Readonly<Record<string, unknown>>,
   shop: {
     readonly location: string;
@@ -79,7 +81,7 @@ export function shopMood(
     readonly faction?: string | undefined;
   },
 ): ShopMood | undefined {
-  const state = StancesSchema.parse(world.slices.factions ?? {});
+  const state = StancesSchema.parse(stateOf(world, "factions") ?? {});
   const district = locationCatalog(data).get(shop.location)?.district;
   const contested = district !== undefined && state.contested[district] !== undefined;
 

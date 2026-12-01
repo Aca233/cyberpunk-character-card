@@ -1,3 +1,4 @@
+import { stateOf } from "../../domains";
 import type { LogRecord } from "../../kernel/turnlog";
 import type { WorldState } from "../../kernel/world";
 import { MemoryStateSchema } from "./schema";
@@ -9,7 +10,7 @@ export function memoryRecords(world: WorldState, records: readonly LogRecord[]):
   const byRecords = memoryRecordsCache.get(world);
   const hit = byRecords?.get(records);
   if (hit !== undefined) return hit;
-  const corrections = MemoryStateSchema.parse(world.slices.memory ?? {}).corrections;
+  const corrections = MemoryStateSchema.parse(stateOf(world, "memory") ?? {}).corrections;
   const filtered = records.filter((record) => {
     if (record.kind !== "turn") return true;
     if (record.draft === true || record.unsettled !== undefined) return false;

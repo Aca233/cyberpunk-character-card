@@ -1,4 +1,5 @@
 import type { RuleModule } from "../../kernel/system";
+import { listCityEvents } from "./query";
 import {
   CITY_STATUS_LABELS,
   type CityState,
@@ -17,7 +18,8 @@ export const cityRules: RuleModule<CityState> = {
   id: "city",
   title: "城里的动静",
   commands: ["rumorHeard"],
-  when: (state) => state.events.some((e) => e.status !== "over") || state.rumors.length > 0,
+  when: (state) =>
+    listCityEvents(state).some((e) => e.status !== "over") || state.rumors.length > 0,
   judge: "",
   narrate: NARRATE,
   text: `- 正文里有人把【街头传闻】里带编号的某一条说给玩家听了（原话或差不多的意思），写 {"type": "rumorHeard", "id": 编号}；只是幕后存在、正文没让玩家听到的不写，玩家已经听说过的不再写。`,
@@ -56,7 +58,7 @@ export function citySection(
   state: CityState,
   excludeIds?: ReadonlySet<string>,
 ): string | undefined {
-  const live = state.events
+  const live = listCityEvents(state)
     .filter((e) => e.status !== "over" && !(excludeIds?.has(e.id) ?? false))
     .sort((a, b) => b.updatedAt - a.updatedAt);
   if (live.length === 0) return undefined;

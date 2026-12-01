@@ -1,7 +1,7 @@
 /**
  * S1 投影拆分的验收：把 data/saves 下每个存档的玩家投影存成基准，改完再逐字比对。
  * 只读存档：不用 SaveStore（它读到半行会截断日志），自己读 meta、日志和快照，
- * 重放流程照服务端 GameService.load：挑快照 → withAllSlices → replay → projectState。
+ * 先在内存转换整包旧存档，再按当前 GameService.load 挑快照、重放与投影。
  *
  *   pnpm --filter @cp/tools exec tsx projection-baseline.ts          存基准
  *   pnpm --filter @cp/tools exec tsx projection-baseline.ts --check  和基准比对
@@ -9,61 +9,21 @@
 import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { gameContent, gameData } from "@cp/content";
-import {
-  newGameWorld,
-  parseLog,
-  pickSnapshot,
-  projectState,
-  replay,
-  SaveMetaSchema,
-  type Snapshot,
-  withAllSlices,
-} from "@cp/core";
+import { gameData } from "@cp/content";
+import { pickSnapshot, projectState, replay } from "@cp/core";
+import { readSaveBundle } from "./read-save";
 
 const ROOT = fileURLToPath(new URL("..", import.meta.url));
 const SAVES = join(ROOT, "data", "saves");
 const OUT = "/tmp/projection-baseline";
-const SNAPSHOT_FILE = /^\d{8}\.json$/;
 const check = process.argv.includes("--check");
-
-function isSnapshot(raw: unknown): raw is Snapshot {
-  if (typeof raw !== "object" || raw === null) return false;
-  const s = raw as { nextSeq?: unknown; world?: { time?: unknown; slices?: unknown } };
-  return (
-    Number.isInteger(s.nextSeq) &&
-    typeof s.world === "object" &&
-    s.world !== null &&
-    Number.isInteger(s.world.time) &&
-    typeof s.world.slices === "object" &&
-    s.world.slices !== null
-  );
-}
-
-/** 和 SaveStore.readSnapshots 一样：坏掉的快照跳过，按 nextSeq 排 */
-function readSnapshots(dir: string): Snapshot[] {
-  if (!existsSync(dir)) return [];
-  const out: Snapshot[] = [];
-  for (const file of readdirSync(dir).filter((f) => SNAPSHOT_FILE.test(f))) {
-    try {
-      const raw: unknown = JSON.parse(readFileSync(join(dir, file), "utf8"));
-      if (isSnapshot(raw)) out.push(raw);
-    } catch {
-      // 快照只是缓存，坏了就从更早的快照或从头重放
-    }
-  }
-  return out.sort((a, b) => a.nextSeq - b.nextSeq);
-}
 
 function project(id: string): string {
   const dir = join(SAVES, id);
-  const meta = SaveMetaSchema.parse(JSON.parse(readFileSync(join(dir, "meta.json"), "utf8")));
-  const { records } = parseLog(readFileSync(join(dir, "turns.jsonl"), "utf8"));
-  const snapshot = pickSnapshot(readSnapshots(join(dir, "snapshots")), records) ?? {
-    nextSeq: 0,
-    world: newGameWorld(meta, gameContent),
-  };
-  const world = replay({ ...snapshot, world: withAllSlices(snapshot.world) }, records);
+  const { records, snapshots } = readSaveBundle(dir);
+  const snapshot = pickSnapshot(snapshots, records);
+  if (!snapshot) throw new Error("存档缺少可重放的初始快照");
+  const world = replay(snapshot, records);
   return `${JSON.stringify(projectState(world, records, gameData), null, 2)}\n`;
 }
 

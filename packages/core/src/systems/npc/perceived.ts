@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { stateOf } from "../../domains";
 import type { ViewContext } from "../../kernel/system";
 import { CharacterStateSchema, type KnownDeed, reputationOverview } from "../character";
 import { CyberwareStateSchema, cyberwareCatalog, SLOT_LABELS } from "../cyberware";
@@ -117,12 +118,12 @@ export function perceivedLine(
 
 /** 别人眼里的你：交给叙事模型，NPC 的第一反应照这一行写 */
 export function perceivedView({ world, data }: ViewContext): string {
-  const character = CharacterStateSchema.parse(world.slices.character);
-  const inventory = InventoryStateSchema.parse(world.slices.inventory);
-  const health = HealthStateSchema.parse(world.slices.health);
-  const { installed } = CyberwareStateSchema.parse(world.slices.cyberware ?? {});
+  const character = CharacterStateSchema.parse(stateOf(world, "character"));
+  const inventory = InventoryStateSchema.parse(stateOf(world, "inventory"));
+  const health = HealthStateSchema.parse(stateOf(world, "health"));
+  const { installed } = CyberwareStateSchema.parse(stateOf(world, "cyberware") ?? {});
   // 旧快照里没有热度系统
-  const heat = HeatStarsSchema.parse(world.slices.heat ?? {});
+  const heat = HeatStarsSchema.parse(stateOf(world, "heat") ?? {});
   const items = data.items === undefined ? new Map<string, ItemDef>() : itemCatalog(data);
   return perceivedLine(
     {

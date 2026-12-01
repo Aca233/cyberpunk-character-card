@@ -1,3 +1,4 @@
+import { stateOf } from "../../domains";
 import type { ViewContext } from "../../kernel/system";
 import { NpcStateSchema } from "../npc";
 import { formatGameTime } from "../world";
@@ -7,8 +8,9 @@ import { EVENT_LABELS, HEAT_DECAY_MINUTES, HeatStateSchema } from "./schema";
 /** 警方热度：整星，另标有没有攒着半星；自然下降还要多久（分钟） */
 export function heatView({ world }: ViewContext) {
   // 旧快照里没有热度系统
-  const heat = world.slices.heat === undefined ? null : HeatStateSchema.parse(world.slices.heat);
-  const npcs = NpcStateSchema.parse(world.slices.npc);
+  const heat =
+    stateOf(world, "heat") === undefined ? null : HeatStateSchema.parse(stateOf(world, "heat"));
+  const npcs = NpcStateSchema.parse(stateOf(world, "npc"));
   return {
     stars: shownStars(heat?.stars ?? 0),
     half: (heat?.stars ?? 0) % 1 !== 0,

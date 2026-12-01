@@ -1,12 +1,12 @@
 import { z } from "zod";
-import { ConcernFateSchema } from "../arcs";
-import { CityStatusSchema, CityWeightSchema } from "../city";
-import { TurfChangeSchema } from "../factions";
+import { ConcernFateSchema } from "../arcs/schema";
+import { CityWeightSchema } from "../city/schema";
+import { TurfChangeSchema } from "../factions/schema";
 
 /**
  * 城里在发酵的事（统一城中局势账本）：
  * 城中突发与余波（civic）、势力打算（faction）、宿敌报复（nemesis）、人物心事（concern）并成一张单子，
- * 每件带一个按游戏日走的定时器；同时自动同步到底层 city.events，消灭重复记账。
+ * 每件仅保存调度与知情记录，共享城市事实由 eventKey 引用底层 city。
  */
 
 /** 同时最多挂几件活跃局势 */
@@ -54,17 +54,34 @@ export const THREAD_MOVE_LABELS: Readonly<Record<ThreadMove, string>> = {
 };
 
 /** 一件事走过的一步：move 是场外推演写的，push / stall / derail 是玩家插手 */
-export const ThreadStepSchema = z.object({
-  at: z.number().int(),
-  kind: z.enum(["move", "push", "stall", "derail"]),
-  /** 只给模型：实际发生了什么、谁在背后 */
-  text: z.string().min(1).max(THREAD_TEXT_MAX),
-  /** 传开以后玩家听到的说法 */
-  news: z.string().min(1).max(THREAD_NEWS_MAX),
-  turf: TurfChangeSchema.nullable().default(null),
-  told: z.boolean().default(false),
-});
+export const ThreadStepSchema = z
+  .object({
+    at: z.number().int(),
+    kind: z.enum(["move", "push", "stall", "derail"]),
+    /** 只给模型：实际发生了什么、谁在背后 */
+    text: z.string().min(1).max(THREAD_TEXT_MAX),
+    /** 传开以后玩家听到的说法；null 表示仍是幕后变化，没有可公开转述的版本。 */
+    news: z.string().trim().min(1).max(THREAD_NEWS_MAX).nullable().default(null),
+    turf: TurfChangeSchema.nullable().default(null),
+    told: z.boolean().default(false),
+  })
+  .superRefine((step, ctx) => {
+    if (step.news === null && step.told) {
+      ctx.addIssue({
+        code: "custom",
+        path: ["told"],
+        message: "没有公开说法的幕后进展不能标为玩家已知",
+      });
+    }
+  });
 export type ThreadStep = z.infer<typeof ThreadStepSchema>;
+
+/** 已核验的最近一组推进前因；属于幕后调度依据，不等于公开消息。 */
+export const ThreadCauseSchema = z.object({
+  source: z.string().min(1),
+  evidence: z.string().trim().min(2).max(240),
+});
+export type ThreadCause = z.infer<typeof ThreadCauseSchema>;
 
 export const ThreadSchema = z.object({
   id: SlugSchema,
@@ -73,13 +90,9 @@ export const ThreadSchema = z.object({
   owner: z.string().min(1).nullable().default(null),
   /** 照着开的种子：势力动向 id、心事 id 或 2077 背景节点 id；即兴开的没有 */
   seed: z.string().min(1).nullable().default(null),
-  title: z.string().min(1).max(THREAD_TITLE_MAX),
-  /** 主要波及城区（用于现场相关性过滤与 NCPD 动荡联动） */
-  district: z.string().trim().min(1).max(20).nullable().default(null),
-  /** 传播量级：minor 街角小事，normal 几个街区在传，major 头条大事 */
-  weight: CityWeightSchema.default("normal"),
-  /** 当前热度状态 */
-  status: CityStatusSchema.default("brewing"),
+  causes: z.array(ThreadCauseSchema).max(4).default([]),
+  /** 城市事实的稳定身份；正文、标题、地区与热度只由 city 保存。 */
+  eventKey: z.string().min(1).max(160),
   want: z.string().min(1).max(THREAD_WANT_MAX),
   /** 眼下走到哪一步了 */
   stage: z.string().min(1).max(THREAD_STAGE_MAX),
@@ -95,8 +108,6 @@ export type Thread = z.infer<typeof ThreadSchema>;
 
 export const ClosedThreadSchema = ThreadSchema.extend({
   closedAt: z.number().int(),
-  /** 只给模型：怎么收场的 */
-  end: z.string().min(1).max(THREAD_TEXT_MAX),
 });
 export type ClosedThread = z.infer<typeof ClosedThreadSchema>;
 
@@ -148,6 +159,7 @@ export const ThreadOpenSchema = z.object({
   stage: z.string().trim().min(1).max(THREAD_STAGE_MAX),
   /** 可选：开立时同步到城市事件索引的摘要文本（默认用 stage） */
   body: z.string().trim().min(1).max(THREAD_TEXT_MAX).optional(),
+  causes: z.array(ThreadCauseSchema).max(4).default([]),
   days: DaysSchema,
 });
 export type ThreadOpen = z.infer<typeof ThreadOpenSchema>;
@@ -157,12 +169,13 @@ export const ThreadStepCommandSchema = z.object({
   type: z.literal("thread.step"),
   id: z.string().trim().min(1),
   text: z.string().trim().min(1).max(THREAD_TEXT_MAX),
-  news: z.string().trim().min(1).max(THREAD_NEWS_MAX),
+  news: z.string().trim().min(1).max(THREAD_NEWS_MAX).nullable().default(null),
   stage: z.string().trim().min(1).max(THREAD_STAGE_MAX).optional(),
   district: z.string().trim().min(1).max(20).nullable().optional(),
   weight: CityWeightSchema.optional(),
   status: LiveStatusSchema.optional(),
   turf: TurfChangeSchema.nullable().default(null),
+  causes: z.array(ThreadCauseSchema).max(4).optional(),
   days: DaysSchema,
 });
 export type ThreadStepCommand = z.infer<typeof ThreadStepCommandSchema>;

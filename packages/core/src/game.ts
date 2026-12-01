@@ -1,3 +1,4 @@
+import { applyDomainEvents, eventsForOperation, stateOf } from "./domains";
 /** 新存档的初始世界和给玩家看的状态投影；后端和网页共用 */
 
 import { feedDeliveries } from "./kernel/system";
@@ -54,20 +55,8 @@ import type { jobsView } from "./systems/jobs";
 import type { memoryView } from "./systems/memory";
 import type { ncpdView } from "./systems/ncpd";
 import type { nemesesEndedView, nemesisCardsView } from "./systems/nemesis";
-import {
-  type InitialNpcTie,
-  type NpcCard,
-  NpcStateSchema,
-  type npcsView,
-  type perceivedView,
-} from "./systems/npc";
-import {
-  type ContactEntry,
-  PhoneStateSchema,
-  type phoneCallsView,
-  phoneFeedUnread,
-  type phoneMessagesView,
-} from "./systems/phone";
+import type { InitialNpcTie, NpcCard, npcsView, perceivedView } from "./systems/npc";
+import { type phoneCallsView, phoneFeedUnread, type phoneMessagesView } from "./systems/phone";
 import {
   blackoutTurns,
   episodeOf,
@@ -465,20 +454,17 @@ export function newGameWorld(
       : merged;
   };
   const base = registry.initialWorld(meta.startTime);
-  const clock = WorldClockStateSchema.parse(base.slices.world);
-  const world: WorldState = {
-    ...base,
-    slices: {
-      ...base.slices,
-      world: {
-        ...clock,
-        // 先放在开场自带的地点；建档时选了开局地点的，由最后那条 world 指令换过去并记进存档（见 commands 末尾）
-        location: opening?.location ?? clock.location,
-        startedAt: meta.startTime,
-        sceneStartedAt: meta.startTime,
-      },
-    },
-  };
+  const clock = WorldClockStateSchema.parse(stateOf(base, "world"));
+  const world = applyDomainEvents(
+    base,
+    eventsForOperation("world", clock, {
+      ...clock,
+      // 先放在开场自带的地点；建档时选了开局地点的，由最后那条 world 指令换过去并记进存档（见 commands 末尾）
+      location: opening?.location ?? clock.location,
+      startedAt: meta.startTime,
+      sceneStartedAt: meta.startTime,
+    }),
+  ).world;
   const baseCyberware = content.cyberware ?? [];
   const extraCyberware = customCyberwareDefs(
     meta.board?.customCyberware,
@@ -516,11 +502,12 @@ export function newGameWorld(
   const initialTies = (content.npcTies ?? []).filter(
     (t) => seededNpcIds.has(t.a) && seededNpcIds.has(t.b),
   );
+  const seedPeople = [...cast.map((card) => castSeed(card)), ...boardPeople];
   const commands: unknown[] = [
     ...(meta.character ? [{ type: "character.set", ...meta.character }] : []),
-    ...cast.map((card) => ({ type: "npc.seed", ...castSeed(card) })),
-    ...boardPeople.map((p) => ({ type: "npc.seed", ...p })),
-    ...initialTies.map((t) => ({ type: "tie", ...t })),
+    ...(seedPeople.length > 0 || initialTies.length > 0
+      ? [{ type: "npc.seedBatch", people: seedPeople, ties: initialTies }]
+      : []),
     ...(content.fixers ?? [])
       .filter((f) => inCast(f.id))
       .map((f) => ({ type: "jobs.seedFixer", ...f })),
@@ -632,6 +619,7 @@ function homeSeed(content: GameContent, origin: string | undefined): unknown[] {
           name: home.name,
           location: home.location,
           tenure: home.tenure,
+          ...(home.capacity !== undefined ? { capacity: home.capacity } : {}),
           ...(home.rentAmount !== undefined ? { rentAmount: home.rentAmount } : {}),
           ...(home.rentPeriodDays !== undefined ? { rentPeriodDays: home.rentPeriodDays } : {}),
         },
@@ -651,72 +639,19 @@ export function sandevistanBlock(
   return sandevistanOf(world, data) ? null : "没装能用的加速义体";
 }
 
-/** 旧存档还没有独立通讯录字段时，把已有通讯往来和曾见过面的人物一次性迁入 contacts */
-function migrateLegacyPhoneContacts(
-  rawPhone: Record<string, unknown>,
-  rawNpc: unknown,
-  now: number,
-): Record<string, unknown> {
-  if ("contacts" in rawPhone) return rawPhone;
-  const parsedPhone = PhoneStateSchema.safeParse(rawPhone);
-  const contacts: Record<string, ContactEntry> = {};
-  if (parsedPhone.success) {
-    for (const m of parsedPhone.data.messages) {
-      if (contacts[m.from] === undefined) {
-        contacts[m.from] = { addedAt: m.at, source: "inbound" };
-      }
-    }
-    for (const c of parsedPhone.data.calls) {
-      if (contacts[c.from] === undefined) {
-        contacts[c.from] = { addedAt: c.at, source: "inbound" };
-      }
-    }
-  }
-  const parsedNpc = NpcStateSchema.safeParse(rawNpc);
-  if (parsedNpc.success) {
-    for (const npc of Object.values(parsedNpc.data.npcs)) {
-      if (npc.met && contacts[npc.id] === undefined) {
-        contacts[npc.id] = { addedAt: npc.lastSeenAt ?? now, source: "legacy" };
-      }
-    }
-  }
-  return { ...rawPhone, contacts };
-}
-
-/** 旧快照里没有后来加的系统和字段：缺的系统用初始值，缺的字段用 schema 默认值补上 */
-export function withAllSlices(world: WorldState): WorldState {
-  const base = registry.initialWorld(world.time);
-  const slices: Record<string, unknown> = { ...world.slices };
-  for (const system of registry.order) {
-    let raw = slices[system.id];
-    if (raw === undefined) {
-      slices[system.id] = base.slices[system.id];
-      continue;
-    }
-    if (system.id === "phone" && typeof raw === "object" && raw !== null) {
-      raw = migrateLegacyPhoneContacts(raw as Record<string, unknown>, slices.npc, world.time);
-    }
-    // 后来加的字段按 schema 的默认值补上；旧字段原样保留
-    const parsed = system.state.safeParse(raw);
-    if (parsed.success && typeof raw === "object" && raw !== null) {
-      slices[system.id] = { ...raw, ...(parsed.data as object) };
-    }
-  }
-  return { ...world, slices };
-}
-
 /**
  * 当前场景从哪条记录开始：最后一次换场景之后的第一条记录。
  * initial 是新存档的初始世界；整局都在第一个场景里时是 0
  */
 export function sceneStartSeq(initial: WorldState, records: readonly LogRecord[]): number {
   const voided = voidedSeqs(records);
-  const sceneOf = (w: WorldState) => (w.slices.world as { scene?: number } | undefined)?.scene ?? 0;
+  const sceneOf = (w: WorldState) =>
+    (stateOf(w, "world") as { scene?: number } | undefined)?.scene ?? 0;
   let world = initial;
   let scene = sceneOf(world);
   let start = 0;
   for (const record of records) {
-    if (record.kind === "void" || record.kind === "check" || voided.has(record.seq)) continue;
+    if (record.kind === "void" || record.kind === "audit" || voided.has(record.seq)) continue;
     world = applyRecordPatches(world, record.patches);
     const now = sceneOf(world);
     if (now !== scene) {
@@ -768,14 +703,14 @@ function computePlayerView(
 ) {
   const views = registry.project({ world, records, data });
   const clockView = views.clock as ReturnType<typeof worldView>;
-  const clock = WorldClockStateSchema.parse(world.slices.world);
-  const health = HealthStateSchema.parse(world.slices.health);
+  const clock = WorldClockStateSchema.parse(stateOf(world, "world"));
+  const health = HealthStateSchema.parse(stateOf(world, "health"));
   const turns = effectiveTurns(records);
   const voided = voidedSeqs(records);
   const activeRecords = records.filter(
     (record) => record.kind !== "void" && !voided.has(record.seq),
   );
-  const blackouts = blackoutTurns(turns, world.slices.psychosis, activeRecords);
+  const blackouts = blackoutTurns(turns, stateOf(world, "psychosis"), activeRecords);
   const feed = registry.feed({ world, records, data });
   const carried = looseCyberwareView(
     views.inventory as ReturnType<typeof inventoryView>,
@@ -845,7 +780,7 @@ function computePlayerView(
       const docs = ripperdocList(data);
       const stores = shopList(data);
       const places = locationCatalog(withSavedPlaces(data, world));
-      const debts = CyberwareStateSchema.parse(world.slices.cyberware ?? {}).debts;
+      const debts = CyberwareStateSchema.parse(stateOf(world, "cyberware") ?? {}).debts;
       const placeLabel = (loc: string) => places.get(loc)?.name ?? loc;
       return (views.npcs as ReturnType<typeof npcsView>).map((n) => {
         const doc = n.met ? docs.find((d) => d.keeperNpc === n.id) : undefined;
@@ -984,7 +919,6 @@ function computePlayerView(
         media: t.media ?? [],
         imageContext: t.imageContext ?? null,
         draft: t.draft === true,
-        dice: t.dice,
         /** 未采用的生成内容或记忆引用条数，不代表本轮数值未结算。 */
         dropped: t.dropped.length,
         /** 未定稿的原因：正文和账目对不上，界面提示并给“重新生成” */

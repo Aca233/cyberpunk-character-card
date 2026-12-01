@@ -1,10 +1,12 @@
 import type { Draft } from "immer";
 import type { ApplyOutcome } from "../../kernel/system";
+import { findCityEvent, listCityEvents } from "./query";
 import {
   BULLETINS_KEPT,
   CITY_KEPT,
   type CityBulletinCommand,
   type CityEventCommand,
+  type CityEventRelease,
   type CityRumorCommand,
   type CityState,
   RUMORS_KEPT,
@@ -18,7 +20,7 @@ export function applyRumor(
   now: number,
 ): ApplyOutcome {
   const { type: _type, ...rumor } = command;
-  if (rumor.event !== undefined && !draft.events.some((e) => e.id === rumor.event)) {
+  if (rumor.event !== undefined && !findCityEvent(draft, rumor.event)) {
     return { ok: false, reason: `没有 id 为 ${rumor.event} 的动静` };
   }
   if (draft.rumors.some((r) => r.text === rumor.text)) return { ok: true };
@@ -52,24 +54,72 @@ export function applyBulletin(
   return { ok: true };
 }
 
-/** 按 id 合并：已有的整条替换、保留开始时间；尚不存在的事件若直接同步为 over 则安全忽略。 */
+/** 最近索引与上层引用都已释放的事实才删除；city 无需反向读取任何调度系统。 */
+function pruneEventFacts(draft: Draft<CityState>): void {
+  const kept = new Set([...draft.events, ...draft.eventPins]);
+  for (const key of Object.keys(draft.eventFacts)) {
+    if (!kept.has(key)) delete draft.eventFacts[key];
+  }
+}
+
+export function releaseCityEvents(
+  draft: Draft<CityState>,
+  command: CityEventRelease,
+): ApplyOutcome {
+  const released = new Set(command.keys);
+  draft.eventPins = draft.eventPins.filter((key) => !released.has(key));
+  pruneEventFacts(draft);
+  return { ok: true };
+}
+
+/** 唯一事实写入：最近索引最多 CITY_KEPT 项，上层引用仅延长正文保留、不扩大公开索引。 */
 export function applyCityEvent(
   draft: Draft<CityState>,
   command: CityEventCommand,
   now: number,
 ): ApplyOutcome {
-  const { type: _type, ...event } = command;
-  const old = draft.events.find((e) => e.id === event.id);
+  const { type: _type, key: explicitKey, retain, indexed = true, ...event } = command;
+  const priorIndex = draft.events.findIndex((key) => draft.eventFacts[key]?.id === event.id);
+  const priorKey = priorIndex >= 0 ? draft.events[priorIndex] : undefined;
+  const priorIndexedFact = priorKey !== undefined ? draft.eventFacts[priorKey] : undefined;
+  // 未指定身份的写入继续按当前城市动静 id 更新，不能生成同一保留条目的可写副本。
+  let key = explicitKey ?? priorKey ?? `event:${event.id}`;
+  // 收场正文是被引用业务实例的历史结局；后来同名动静另立事实，不能改写旧结局。
+  if (
+    explicitKey === undefined &&
+    priorIndexedFact?.status === "over" &&
+    priorKey !== undefined &&
+    draft.eventPins.includes(priorKey)
+  ) {
+    const base = `event:${event.id}`;
+    key = base;
+    for (let suffix = 1; draft.eventPins.includes(key); suffix += 1) key = `${base}:${suffix}`;
+  }
+  const old = draft.eventFacts[key];
+  if (old && old.id !== event.id) return { ok: false, reason: "城市事实身份与事件 id 不一致" };
+  const wasIndexed = draft.events.includes(key);
   if (old) {
     Object.assign(old, event, { updatedAt: now });
-    // 整条替换：这次没写城区就去掉旧的
     if (event.district === undefined) delete old.district;
-    return { ok: true };
+    // 被最近索引淘汰后重新出现，仍按原城市动静规则重置该次收录的开始时间。
+    if (indexed && !wasIndexed) old.startedAt = priorIndexedFact?.startedAt ?? now;
+  } else {
+    draft.eventFacts[key] = {
+      ...event,
+      startedAt: indexed ? (priorIndexedFact?.startedAt ?? now) : now,
+      updatedAt: now,
+    };
   }
-  draft.events.push({ ...event, startedAt: now, updatedAt: now });
+  if (retain === true && !draft.eventPins.includes(key)) draft.eventPins.push(key);
+  if (indexed && !wasIndexed) {
+    // 同 id 重新开立是新调度实例；最近索引仍只有一项，旧关闭实例的事实由 pin 保留。
+    if (priorIndex >= 0) draft.events[priorIndex] = key;
+    else draft.events.push(key);
+  }
   while (draft.events.length > CITY_KEPT) {
-    const over = draft.events.findIndex((e) => e.status === "over");
+    const over = listCityEvents(draft).findIndex((event) => event.status === "over");
     draft.events.splice(Math.max(over, 0), 1);
   }
+  pruneEventFacts(draft);
   return { ok: true };
 }

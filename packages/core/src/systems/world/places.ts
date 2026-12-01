@@ -6,7 +6,9 @@
  * 地图形状、城区中心、服务点由 content 包放在 data.mapAreas、data.servicePoints。
  */
 import type { Draft } from "immer";
+import { stateOf } from "../../domains";
 import type { ApplyOutcome, RuleModule, SystemSection } from "../../kernel/system";
+import type { WorldState } from "../../kernel/world";
 import { METERS_PER_PERCENT, radarAround } from "./radar";
 import {
   type LocationDef,
@@ -579,10 +581,11 @@ export function createPlace(
 ): ApplyOutcome {
   const areas = areasOf(data);
   if (!areas) return fail("没有地图数据，建不了地点");
-  const district = place.in.trim();
+  const rawDistrict = place.in.trim();
+  const district = districtNameById(areas, rawDistrict) ?? rawDistrict;
   if (!areas.centers.has(district)) {
     return fail(
-      `in 要写城区的中文名（${[...areas.centers.keys()].join("、")}），写的是「${district}」`,
+      `in 要写城区的中文名或地图城区 id（${[...areas.centers.keys()].join("、")}），写的是「${rawDistrict}」`,
     );
   }
   const name = place.name.trim();
@@ -662,11 +665,8 @@ export function withPlaces(data: Data, places: readonly SavedPlace[] | undefined
 }
 
 /** 不经过注册表的地方（叙事流程、出行检查）用：按这个世界存档记下的地点并好 */
-export function withSavedPlaces(
-  data: Data,
-  world: { readonly slices: Readonly<Record<string, unknown>> },
-): Data {
-  const slice = world.slices.world as { readonly places?: readonly SavedPlace[] } | undefined;
+export function withSavedPlaces(data: Data, world: WorldState): Data {
+  const slice = stateOf(world, "world") as { readonly places?: readonly SavedPlace[] } | undefined;
   return withPlaces(data, slice?.places);
 }
 
@@ -762,7 +762,7 @@ export const placeSections: readonly SystemSection[] = [
     order: 75,
     title: "地点",
     render: ({ world, data, stage }) =>
-      placesText(WorldClockStateSchema.parse(world.slices.world), data, stage),
+      placesText(WorldClockStateSchema.parse(stateOf(world, "world")), data, stage),
   },
 ];
 
@@ -773,7 +773,7 @@ export const placeRules: RuleModule<WorldClockState> = {
   // 什么时候会到新地方说不准，宁可多带（RuleModule 的约定）
   when: () => true,
   judge: `- 判断目的地与店铺位置以【地点】为准；要去某类店优先对应【地点】里已有的店，涉及跨区或进高安区场所时按实际城区与门禁裁决。`,
-  narrate: `- 要去或提起某类店铺（武器店、义体医生、酒吧等），优先从【地点】里已有地点中选取，不凭空编造重复门店；新进入表外小场所时，自然交代其所在城区与街区。`,
+  narrate: `- 找店铺优先用【地点】已有场所，不编造重复店；进入表外小场所时自然交代城区与街区。`,
   text: `- 去【地点】里有的地方：world 的 location 写它的 id。要找某一类店（武器店、义体医生、酒吧……），从【地点】里按括号里的类别挑，不要自己编店。
 - 【地点】里没有的新地方：location 写 {"name": "中文名", "in": "城区", "sub": "街区（可选）"}，in 必填（沃森、威斯特布鲁克、市政中心、海伍德、圣多明戈、太平洲、狗镇、恶土），跨街区或明确街区时写 sub（如 北区、歌舞伎、小唐人街、日本街、谷地），可加 note；不写坐标，代码定位置，同名的用原来那一条。`,
 };

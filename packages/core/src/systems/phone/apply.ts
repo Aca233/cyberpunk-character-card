@@ -1,4 +1,5 @@
 import type { Draft } from "immer";
+import { stateOf } from "../../domains";
 import type { ApplyOutcome } from "../../kernel/system";
 import type { WorldState } from "../../kernel/world";
 import {
@@ -289,7 +290,7 @@ export function tickCalls(draft: Draft<PhoneState>, to: number): void {
 
 /** 后端在调模型前检查：要回复的消息得还在消息记录里 */
 export function replyBlock(world: WorldState, id: number): string | undefined {
-  const phone = PhoneStateSchema.parse(world.slices.phone ?? {});
+  const phone = PhoneStateSchema.parse(stateOf(world, "phone") ?? {});
   const message = phone.messages.find((m) => m.id === id);
   if (!message) return `消息记录里没有第 ${id} 条消息`;
   return isContactBlocked(phone, message.from)

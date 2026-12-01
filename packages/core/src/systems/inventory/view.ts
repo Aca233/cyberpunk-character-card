@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { stateOf } from "../../domains";
 import type { ViewContext } from "../../kernel/system";
 import { RARITY_LABELS, type Rarity } from "../economy";
 import { itemCatalog, rarityOf, withWorldObjects } from "./apply";
@@ -83,7 +84,7 @@ function buildChipBraindanceIds(
   for (const row of ChipCategoryIndexSchema.parse(data.chipContents ?? [])) {
     if (row.category === "braindance" || row.braindance) ids.add(row.id);
   }
-  const slice = world.slices.shards as
+  const slice = stateOf(world, "shards") as
     | { contents?: Record<string, { id?: string; category?: string; braindance?: string }> }
     | undefined;
   for (const row of Object.values(slice?.contents ?? {})) {
@@ -130,15 +131,15 @@ function itemSubLabel(def: ItemDef, neuralGroup: NeuralGroup): string {
 
 /** 玩家看到的背包：统一随身背包与武器、快捷栏、服装、改装件及随身大件统计 */
 export function inventoryView({ world, data }: ViewContext) {
-  const inventory = InventoryStateSchema.parse(world.slices.inventory);
+  const inventory = InventoryStateSchema.parse(stateOf(world, "inventory"));
   const items =
     data.items === undefined
       ? new Map<string, ItemDef>()
       : itemCatalog(withWorldObjects(data, inventory.objects));
   const counts = carriedItemCounts(inventory);
   const weaponIds = carriedWeaponIds(inventory, items);
-  const cyber = InstalledChromeSliceSchema.parse(world.slices.cyberware ?? {});
-  const health = BrokenChromeSliceSchema.parse(world.slices.health ?? {});
+  const cyber = InstalledChromeSliceSchema.parse(stateOf(world, "cyberware") ?? {});
+  const health = BrokenChromeSliceSchema.parse(stateOf(world, "health") ?? {});
   const loadout = loadoutSummary(inventory, items, {
     installed: cyber.installed,
     brokenChrome: health.brokenChrome,

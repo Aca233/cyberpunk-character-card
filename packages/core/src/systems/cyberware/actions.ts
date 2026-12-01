@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { stateOf } from "../../domains";
 import { type Command, defineAction } from "../../kernel/system";
 import type { WorldState } from "../../kernel/world";
 import { EconomyStateSchema } from "../economy";
@@ -83,7 +84,7 @@ function ripperdocCommands(
 ): Command[] | string {
   let command: CyberwareCommand;
   if (action.type === "buyCyberware") {
-    const state = CyberwareStateSchema.parse(world.slices.cyberware);
+    const state = CyberwareStateSchema.parse(stateOf(world, "cyberware"));
     const doc = ripperdocList(data, state).find((d) => d.id === action.doc);
     if (!doc) return `没有叫 ${action.doc} 的义体医生`;
     const installed = state.installed;
@@ -98,14 +99,14 @@ function ripperdocCommands(
       ]),
     ];
     if (action.forNpc) {
-      const location = WorldClockStateSchema.parse(world.slices.world).location;
+      const location = WorldClockStateSchema.parse(stateOf(world, "world")).location;
       if (location === null || !merchantAt(data, doc.id, doc.location, location)) {
         return `当前不在${doc.name}，无法为同伴安装义体`;
       }
       const mood = shopMood(world, data, doc);
       const lock = clinicMoodLock(mood);
       if (lock) return lock;
-      const npc = CompanionChromeProbeSchema.parse(world.slices.npc ?? {}).npcs[action.forNpc];
+      const npc = CompanionChromeProbeSchema.parse(stateOf(world, "npc") ?? {}).npcs[action.forNpc];
       if (!npc?.met || !npc.alive) return "找不到这位在场的同伴";
       if (!npc.following) return `${npc.name}当前没有与你同行，先结伴同行再为其安装义体`;
       const chrome = npc.body?.cyberware ?? [];
@@ -115,7 +116,7 @@ function ripperdocCommands(
       const def = cyberwareCatalog(data).get(action.id);
       if (!def) return `义体表里没有 ${action.id}`;
       const price = Math.round((def.price * doc.priceFactor * (mood?.factor ?? 1)) / 100) * 100;
-      const eddies = EconomyStateSchema.parse(world.slices.economy).eddies;
+      const eddies = EconomyStateSchema.parse(stateOf(world, "economy")).eddies;
       if (eddies < price) {
         return `欧元不够：为${npc.name}安装${def.name}需要 ${price.toLocaleString("en-US")} 欧元`;
       }

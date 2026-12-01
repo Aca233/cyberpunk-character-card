@@ -4,7 +4,7 @@ import {
   WeaponConcealmentSchema,
   type WeaponNoise,
 } from "../../shared/physical";
-import { MONEY_CAP, RaritySchema, ServiceSchema } from "../economy";
+import { MONEY_CAP, RaritySchema, ServiceSchema } from "../economy/schema";
 
 export const ItemKindSchema = z.enum([
   "weapon",

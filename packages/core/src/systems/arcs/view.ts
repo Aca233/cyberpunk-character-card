@@ -1,3 +1,4 @@
+import { stateOf } from "../../domains";
 import type { ViewContext } from "../../kernel/system";
 import { arcCatalog } from "./apply";
 import { ArcsStateSchema, CONCERN_STATUS_LABELS, type ConcernStatus } from "./schema";
@@ -9,7 +10,7 @@ import { ArcsStateSchema, CONCERN_STATUS_LABELS, type ConcernStatus } from "./sc
  */
 export function arcCardsView({ world, data }: ViewContext) {
   // 旧存档没有心事
-  const state = ArcsStateSchema.parse(world.slices.arcs ?? {});
+  const state = ArcsStateSchema.parse(stateOf(world, "arcs") ?? {});
   const seeds = arcCatalog(data ?? {});
   const cards: Record<
     string,

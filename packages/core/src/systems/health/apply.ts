@@ -8,6 +8,7 @@ import {
   BODY_PART_LABELS,
   type BodyPart,
   ChromeLimbsFactSchema,
+  type CombatInjurySource,
   type Condition,
   type DamageCommand,
   type HealCommand,
@@ -92,6 +93,7 @@ function recordInjury(
     source?: "injury" | "combat";
     id?: string;
     origin: string | null;
+    combatSource?: CombatInjurySource;
   },
 ): Injury {
   const id = entry.id ?? `injury-${draft.nextInjuryId++}`;
@@ -105,6 +107,7 @@ function recordInjury(
     treated: false,
     source: entry.source ?? "injury",
     origin: entry.origin,
+    ...(entry.combatSource ? { combatSource: entry.combatSource } : {}),
   };
   draft.injuries.push(injury);
   if (entry.tier === "lethal") {
@@ -193,6 +196,7 @@ export function applyHit(
     source: command.source ?? "combat",
     origin,
     ...(command.injuryId ? { id: command.injuryId } : {}),
+    ...(command.combatSource ? { combatSource: command.combatSource } : {}),
   });
   return ok(
     `${command.part ? BODY_PART_LABELS[command.part] : "身体"}${DAMAGE_LABELS[command.tier]}：${command.reason}`,
@@ -294,7 +298,13 @@ export function die(draft: Health, reason: string): ApplyOutcome {
 /** 只有浅伤或已治疗且到了恢复时间的伤口会愈合；不按日扣血或切场洗伤。 */
 export function recoverInjuries(draft: Health, span: TimeSpan): void {
   if (draft.condition === "dead") return;
-  draft.injuries = draft.injuries.filter((injury) => !injuryRecovered(injury, span.to));
+  draft.injuries = draft.injuries.filter((injury) => {
+    if (!injuryRecovered(injury, span.to)) return true;
+    if (injury.combatSource && injury.part !== null && injury.tier !== "graze") {
+      draft.scars.push({ ...injury.combatSource, part: injury.part, at: injury.at });
+    }
+    return false;
+  });
   if (draft.painSuppressedUntil !== null && span.to >= draft.painSuppressedUntil) {
     draft.painSuppressed = false;
     draft.painSuppressedUntil = null;

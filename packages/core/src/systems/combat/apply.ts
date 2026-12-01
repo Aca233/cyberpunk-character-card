@@ -3,7 +3,7 @@ import type { Rng } from "../../kernel/ports";
 import type { ApplyOutcome, Command, SystemContext, TimeSpan } from "../../kernel/system";
 import { SERVICES } from "../economy";
 import { currentAttitude, type FactionDef, type FactionsState, factionCatalog } from "../factions";
-import { type HealthState, injuryOf, injuryRecovered } from "../health";
+import { type HealthState, injuryOf } from "../health";
 import {
   canAttachMod,
   defaultInstanceStateFromDef,
@@ -29,7 +29,6 @@ import {
   DriftSchema,
   FOE_STATE_LABELS,
   FOOTAGE_DUE_MINUTES,
-  HEAL_MINUTES,
   HOLDER_LABELS,
   type Holder,
   LOOT_EXTRA_KINDS,
@@ -41,13 +40,11 @@ import {
   RECKON_MINUTES,
   RUMOR_HOP_MINUTES,
   RUMOR_MAX_HOPS,
-  SCARRING_TIERS,
 } from "./schema";
-import { woundPhysiology } from "./wounds";
 
 /**
  * 战斗只记后果：开打登记谁在场，某人倒下、死了、跑了，玩家挨了哪一下，收场时起流言、定录像在谁手里；
- * 时间推进时伤长好或留疤、死者家里人找不找上门、流言往外传并走样、录像到期出事
+ * 时间推进时死者家里人找不找上门、流言往外传并走样、录像到期出事；伤口交给健康系统
  */
 
 type Combat = Draft<CombatState>;
@@ -400,7 +397,7 @@ export function setFoe(draft: Combat, command: CombatCommand, ctx: SystemContext
   };
 }
 
-/** 玩家挨了一下：伤口记下谁、用什么、打在哪、什么时候长好；扣血交给 health */
+/** 玩家挨了一下：只解析战斗来源，伤口与恢复期统一交给 health。 */
 export function wound(draft: Combat, command: CombatCommand, ctx: SystemContext): ApplyOutcome {
   const { by, weapon, part, tier } = command;
   if (by === undefined || weapon === undefined || part === undefined || tier === undefined) {
@@ -408,46 +405,45 @@ export function wound(draft: Combat, command: CombatCommand, ctx: SystemContext)
   }
   // by 写的是场上那人的 id 时换成名字，帮派跟着他
   const foe = draft.active?.foes.find((f) => f.id === by || f.npc === by || f.name === by);
-  const w = {
-    id: newId(draft, "w"),
+  const id = newId(draft, "w");
+  const combatSource = {
     by: foe?.name ?? by,
     gang: foe?.gang ?? null,
     weapon,
-    part,
-    tier,
-    at: ctx.now,
     district: draft.active?.district ?? districtHere(ctx),
-    healsAt: tier === "graze" ? ctx.now + HEAL_MINUTES[tier] : null,
-    treated: false,
   };
-  draft.wounds.push(w);
-  const from = w.gang ? `${w.gang}的${w.by}` : w.by;
+  const from = combatSource.gang ? `${combatSource.gang}的${combatSource.by}` : combatSource.by;
   return {
     ok: true,
     notes: [`${BODY_PART_LABELS[part]}挨了${from}的${weapon}`],
-    emit: [{ type: "health.hit", tier, part, injuryId: w.id, reason: `${from}的${weapon}` }],
+    emit: [
+      { type: "health.hit", tier, part, injuryId: id, combatSource, reason: `${from}的${weapon}` },
+    ],
   };
 }
 
 /** 处理一处伤：稳定创口并开始恢复；医疗费与治疗由内核连锁事务一起结算，失败一起回滚 */
-export function treat(draft: Combat, target: string | undefined, ctx: SystemContext): ApplyOutcome {
-  const w = draft.wounds.find((x) => x.id === target);
-  if (!w) return fail(`没有 ${target} 这处伤`);
-  const injury = injuryOf(ctx.read<HealthState>("health"), w.id);
-  if (!injury) return fail(`伤口 ${w.id} 缺少对应的健康伤势记录，不能再次治疗或扣费`);
+export function treat(
+  _draft: Combat,
+  target: string | undefined,
+  ctx: SystemContext,
+): ApplyOutcome {
+  const injury =
+    target === undefined ? undefined : injuryOf(ctx.read<HealthState>("health"), target);
+  if (!injury?.combatSource || injury.part === null) return fail(`没有 ${target} 这处战斗伤`);
   if (injury.treated) return ok();
-  const part = injury.part ?? w.part;
+  const part = injury.part;
   return {
     ok: true,
     notes: [
-      `${BODY_PART_LABELS[part]}的伤处理过了，进入恢复期${SCARRING_TIERS.includes(injury.tier) ? "；深层创伤愈合后仍会留疤" : ""}`,
+      `${BODY_PART_LABELS[part]}的伤处理过了，进入恢复期${injury.tier !== "graze" ? "；深层创伤愈合后仍会留疤" : ""}`,
     ],
     emit: [
-      { type: "health.treat", id: w.id },
+      { type: "health.treat", id: injury.id },
       {
         type: "money",
         delta: -SERVICES.medical.price,
-        reason: `处理伤口 ${w.id}（${BODY_PART_LABELS[part]}）`,
+        reason: `处理伤口 ${injury.id}（${BODY_PART_LABELS[part]}）`,
       },
     ],
   };
@@ -620,31 +616,9 @@ function hop(r: Combat["rumors"][number], districts: readonly string[], at_: num
   r.nextAt = at_ + RUMOR_HOP_MINUTES;
 }
 
-/** 时间推进：伤长好（深层创伤留疤）、死者那边掷找不找上门、流言往外传、录像到期出事 */
+/** 时间推进：死者那边掷找不找上门、流言往外传、录像到期出事。 */
 export function tickCombat(draft: Combat, span: TimeSpan, ctx: SystemContext): void {
   const now = span.to;
-  const health = ctx.read<HealthState>("health");
-  for (const w of [...draft.wounds]) {
-    const injury = injuryOf(health, w.id);
-    const physiology = woundPhysiology(w, health);
-    if (injury) {
-      w.healsAt = injury.healsAt;
-      w.treated = injury.treated;
-    }
-    // 缺少健康记录本身不能证明已愈合；旧来源档案也必须有明确到期时间。
-    if (!injuryRecovered(physiology, now)) continue;
-    if (SCARRING_TIERS.includes(w.tier)) {
-      draft.scars.push({
-        by: w.by,
-        gang: w.gang,
-        weapon: w.weapon,
-        part: w.part,
-        at: w.at,
-        district: w.district,
-      });
-    }
-    draft.wounds.splice(draft.wounds.indexOf(w), 1);
-  }
   for (const d of draft.dead) {
     if (d.reckonAt === null || d.reckonAt > now) continue;
     d.reckonAt = null;

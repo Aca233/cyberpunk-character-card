@@ -1,11 +1,12 @@
+import { stateOf } from "../../domains";
 import type { EventContext, SystemEvent } from "../../kernel/system";
 import { shownStars } from "./apply";
 import { HeatStateSchema } from "./schema";
 
 /** 悬赏新挂、涨价、了结与通缉星级上升；不读取赏金猎人的隐藏资料 */
 export function heatEvents({ before, after }: EventContext): readonly SystemEvent[] {
-  const prevState = HeatStateSchema.parse(before.world.slices.heat);
-  const nextState = HeatStateSchema.parse(after.world.slices.heat);
+  const prevState = HeatStateSchema.parse(stateOf(before.world, "heat"));
+  const nextState = HeatStateSchema.parse(stateOf(after.world, "heat"));
   const was = prevState.bounties.filter((b) => b.resolvedAt === null);
   const now = nextState.bounties.filter((b) => b.resolvedAt === null);
   const result: SystemEvent[] = [];

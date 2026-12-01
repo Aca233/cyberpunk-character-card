@@ -1,3 +1,4 @@
+import { stateOf } from "../../domains";
 import type { ViewContext } from "../../kernel/system";
 import { chromeCareStatus, RARITY_LABELS } from "../economy";
 import { HealthStateSchema } from "../health";
@@ -28,8 +29,8 @@ import { bonusText } from "./view";
 
 /** 当前地点开着的义体医生；不在诊所时是 null */
 export function ripperdocView({ world, data }: ViewContext) {
-  const state = CyberwareStateSchema.parse(world.slices.cyberware ?? {});
-  const location = WorldClockStateSchema.parse(world.slices.world).location;
+  const state = CyberwareStateSchema.parse(stateOf(world, "cyberware") ?? {});
+  const location = WorldClockStateSchema.parse(stateOf(world, "world")).location;
   const doc =
     location === null
       ? undefined
@@ -37,8 +38,8 @@ export function ripperdocView({ world, data }: ViewContext) {
   if (!doc) return null;
   const { installed, debts } = state;
   const clinic = clinicState(state, doc, world.time);
-  const broken = HealthStateSchema.parse(world.slices.health).brokenChrome;
-  const npcs = DoctorRosterSchema.parse(world.slices.npc ?? {}).npcs;
+  const broken = HealthStateSchema.parse(stateOf(world, "health")).brokenChrome;
+  const npcs = DoctorRosterSchema.parse(stateOf(world, "npc") ?? {}).npcs;
   const parts = cyberwareCatalog(data);
   const owed = debts.filter((d) => d.doc === doc.id);
   const due = owed.flatMap((d) => (d.due === null ? [] : [d.due])).sort((a, b) => a - b)[0];
@@ -201,7 +202,7 @@ export function ripperdocView({ world, data }: ViewContext) {
 
 /** 欠义体医生的钱 */
 export function ripperdocDebtsView({ world, data }: ViewContext) {
-  const state = CyberwareStateSchema.parse(world.slices.cyberware ?? {});
+  const state = CyberwareStateSchema.parse(stateOf(world, "cyberware") ?? {});
   const docs = new Map(ripperdocList(data, state).map((doc) => [doc.id, doc]));
   return state.debts.map((d) => ({
     docId: d.doc,

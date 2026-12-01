@@ -1,3 +1,4 @@
+import { stateOf } from "../../domains";
 import type { ViewContext } from "../../kernel/system";
 import { HealthStateSchema } from "../health";
 import { JOB_OUTCOME_LABELS, type Job, type JobOutcome, JobsStateSchema } from "../jobs";
@@ -74,7 +75,7 @@ export function chronicleEntries(input: {
 /** 玩家结束了故事（退休或停在这里）；没结束是 null。和死透了一样，之后存档只读 */
 export function endedView({ world }: ViewContext) {
   // 旧存档没有履历系统
-  const state = ChronicleStateSchema.parse(world.slices.chronicle ?? {});
+  const state = ChronicleStateSchema.parse(stateOf(world, "chronicle") ?? {});
   return (
     state.ended && {
       how: state.ended.how,
@@ -88,10 +89,10 @@ export function endedView({ world }: ViewContext) {
 /** 履历：叙事模型写的段落、结束的委托、死亡和结束故事，按游戏时间从早到晚 */
 export function chronicleView({ world }: ViewContext) {
   // 旧存档没有履历系统
-  const state = ChronicleStateSchema.parse(world.slices.chronicle ?? {});
-  const jobs = JobsStateSchema.parse(world.slices.jobs);
-  const health = HealthStateSchema.parse(world.slices.health);
-  const clock = WorldClockStateSchema.parse(world.slices.world);
+  const state = ChronicleStateSchema.parse(stateOf(world, "chronicle") ?? {});
+  const jobs = JobsStateSchema.parse(stateOf(world, "jobs"));
+  const health = HealthStateSchema.parse(stateOf(world, "health"));
+  const clock = WorldClockStateSchema.parse(stateOf(world, "world"));
   return chronicleEntries({
     chronicle: state,
     jobs: jobs.jobs,

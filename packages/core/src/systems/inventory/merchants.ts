@@ -1,6 +1,7 @@
 import type { Draft } from "immer";
+import { stateOf } from "../../domains";
+import type { WorldReadModel } from "../../kernel/query";
 import type { ApplyOutcome, SystemContext } from "../../kernel/system";
-import type { WorldState } from "../../kernel/world";
 import { findCityEvent } from "../city";
 import { merchantOperationEvidence, merchantProvider } from "../commerce";
 import type { NpcState } from "../npc";
@@ -120,13 +121,13 @@ export function applyShopBusiness(
 
 /** 只有明确登记的店主或代班店员能接待；尚未记录位置不等于离场。 */
 export function shopUnavailable(
-  world: WorldState,
+  world: WorldReadModel,
   shop: Shop,
   data: Readonly<Record<string, unknown>>,
 ): string | undefined {
   const ids = [...(shop.keeperNpc ? [shop.keeperNpc] : []), ...shop.serviceNpcs];
   if (ids.length === 0) return undefined;
-  const people = (world.slices.npc as NpcState).npcs;
+  const people = (stateOf(world, "npc") as NpcState).npcs;
   if (merchantProvider(shop, people, ids, data)) return undefined;
   return `${shop.name}当前没有已登记的在场店主或代班店员，暂时不能交易`;
 }

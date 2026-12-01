@@ -1,3 +1,4 @@
+import { stateOf } from "../../domains";
 import type { Objective, ViewContext } from "../../kernel/system";
 import { NpcStateSchema } from "../npc";
 import { arcCatalog } from "./apply";
@@ -5,8 +6,8 @@ import { ArcsStateSchema, CONCERN_STATUS_LABELS } from "./schema";
 
 /** 只列说出口、尚未拒绝或了结的心事；未公开的场外结局不改变待办 */
 export function arcsObjectives({ world, data }: ViewContext): readonly Objective[] {
-  const state = ArcsStateSchema.parse(world.slices.arcs ?? {});
-  const npcs = NpcStateSchema.parse(world.slices.npc).npcs;
+  const state = ArcsStateSchema.parse(stateOf(world, "arcs") ?? {});
+  const npcs = NpcStateSchema.parse(stateOf(world, "npc")).npcs;
   const result: Objective[] = [];
   for (const seed of arcCatalog(data).values()) {
     for (const concern of seed.concerns) {

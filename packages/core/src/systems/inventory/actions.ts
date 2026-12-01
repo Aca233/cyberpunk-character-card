@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { stateOf } from "../../domains";
 import { type Command, defineAction } from "../../kernel/system";
 import type { WorldState } from "../../kernel/world";
 import { HealthStateSchema } from "../health";
@@ -96,7 +97,7 @@ function shopCommands(
 }
 
 function inCombat(world: WorldState): boolean {
-  return Boolean((world.slices.combat as { active?: unknown } | undefined)?.active);
+  return Boolean((stateOf(world, "combat") as { active?: unknown } | undefined)?.active);
 }
 
 /** 装备栏、工作台和商店的操作：只翻成指令，统一由操作入口结算 */
@@ -105,7 +106,7 @@ export const inventoryActions = {
     schema: UseHealingActionSchema,
     commands: (action, { world, data }) => {
       if (inCombat(world)) return "交战中治疗需要结合掩护和当前处境，请在行动里描述";
-      const inventory = InventoryStateSchema.parse(world.slices.inventory);
+      const inventory = InventoryStateSchema.parse(stateOf(world, "inventory"));
       const def = inventory.objects[action.id]?.definition ?? itemCatalog(data).get(action.id);
       if (def?.kind !== "healing") return "这件物品不是治疗品";
       const held = inventory.healing;
@@ -117,7 +118,7 @@ export const inventoryActions = {
         ? availableQuickSupply(inventory, "healing")
         : (inventory.objects[action.id]?.remaining ?? def.charges ?? 1) > 0;
       if (!available) return "这份补给已经耗尽，需要实际取得补充品";
-      const health = HealthStateSchema.parse(world.slices.health);
+      const health = HealthStateSchema.parse(stateOf(world, "health"));
       if (health.condition !== "up") return "当前无法自行治疗，需要别人救治";
       if (health.injuries.length === 0 || health.painSuppressed)
         return "当前不需要再次使用急救药剂";
@@ -189,9 +190,9 @@ export const inventoryActions = {
     schema: UseFieldAidActionSchema,
     commands: (action, { world }) => {
       if (inCombat(world)) return "交战中来不及自行包扎，请在行动里描述";
-      const health = HealthStateSchema.parse(world.slices.health);
+      const health = HealthStateSchema.parse(stateOf(world, "health"));
       if (health.condition !== "up") return "当前伤势过重，无法自行包扎";
-      const inventory = InventoryStateSchema.parse(world.slices.inventory);
+      const inventory = InventoryStateSchema.parse(stateOf(world, "inventory"));
       if ((inventory.backpack[action.id] ?? 0) < 1) {
         return action.id === "med-kit" ? "背包里没有急救绷带包" : "背包里没有战地止血凝露";
       }

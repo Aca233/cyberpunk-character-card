@@ -1,3 +1,4 @@
+import { stateOf } from "../../domains";
 import type { Threat, ViewContext } from "../../kernel/system";
 import { NEMESIS_STYLE_LABELS, NemesisStateSchema } from "./schema";
 
@@ -6,7 +7,7 @@ import { NEMESIS_STYLE_LABELS, NemesisStateSchema } from "./schema";
  * 准备只有玩家打听到了才写、才抬等级，免得没揭露的准备从等级上露出来
  */
 export function nemesisThreats({ world }: ViewContext): readonly Threat[] {
-  const state = NemesisStateSchema.parse(world.slices.nemesis ?? {});
+  const state = NemesisStateSchema.parse(stateOf(world, "nemesis") ?? {});
   return state.nemeses.map((n) => {
     const prep = n.known ? n.prep : null;
     return {

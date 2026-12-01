@@ -12,10 +12,10 @@ import {
   TurnInputSchema,
   type TurnRecord,
   type WorldState,
-  withAllSlices,
   worldRules,
 } from "@cp/core";
 import { z } from "zod";
+import { validateCurrentWorld } from "../../packages/runtime/src/save-migration";
 
 /**
  * 测评用例：一个开局状态、几轮历史、这一轮的玩家输入，以及期望。
@@ -187,7 +187,6 @@ export function buildScenario(c: EvalCase): Scenario {
       requestId: `setup-${seq}`,
       baseVersion: seq,
       input: turn.input,
-      dice: [],
       commands: applied.commands,
       dropped: [],
       text: turn.text,
@@ -200,8 +199,9 @@ export function buildScenario(c: EvalCase): Scenario {
 
 /** 从存档截出的用例：世界和回合日志原样保留 */
 function fromSnapshot(c: EvalCase, snapshot: NonNullable<EvalCase["setup"]["snapshot"]>): Scenario {
+  validateCurrentWorld(snapshot.world);
   return {
-    world: withAllSlices(snapshot.world),
+    world: snapshot.world,
     records: snapshot.records,
     opening: snapshot.opening,
     plan: { kind: "action", input: c.input },

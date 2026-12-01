@@ -1,9 +1,10 @@
+import { stateOf } from "../../domains";
 import type { EventContext, SystemEvent } from "../../kernel/system";
 import { BD_LAYER_LABELS, BD_MODE_LABELS, BraindanceStateSchema } from "./schema";
 
 export function braindanceEvents({ before, after }: EventContext): readonly SystemEvent[] {
-  const was = BraindanceStateSchema.parse(before.world.slices.braindance ?? {});
-  const now = BraindanceStateSchema.parse(after.world.slices.braindance ?? {});
+  const was = BraindanceStateSchema.parse(stateOf(before.world, "braindance") ?? {});
+  const now = BraindanceStateSchema.parse(stateOf(after.world, "braindance") ?? {});
   const events: SystemEvent[] = [];
   if (now.active && now.active.id !== was.active?.id) {
     events.push({

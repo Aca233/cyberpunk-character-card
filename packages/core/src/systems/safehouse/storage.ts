@@ -1,3 +1,4 @@
+import { stateOf } from "../../domains";
 import type { WorldState } from "../../kernel/world";
 import { containerHolderTag } from "../../shared/containers";
 import { HealthStateSchema } from "../health";
@@ -23,13 +24,13 @@ export function ownStorageTargets(
   world: WorldState,
   data: Readonly<Record<string, unknown>>,
 ): StorageTarget[] {
-  const here = WorldClockStateSchema.parse(world.slices.world).location;
-  const homes = SafehouseStateSchema.parse(world.slices.safehouse ?? {}).homes;
-  const vehicles = TravelStateSchema.parse(world.slices.travel).vehicles;
+  const here = WorldClockStateSchema.parse(stateOf(world, "world")).location;
+  const homes = SafehouseStateSchema.parse(stateOf(world, "safehouse") ?? {}).homes;
+  const vehicles = TravelStateSchema.parse(stateOf(world, "travel")).vehicles;
   const models = vehicleCatalog(data);
   const places = locationCatalog(data);
-  const health = HealthStateSchema.safeParse(world.slices.health);
-  const commonBlocked = (world.slices.combat as { active?: unknown } | undefined)?.active
+  const health = HealthStateSchema.safeParse(stateOf(world, "health"));
+  const commonBlocked = (stateOf(world, "combat") as { active?: unknown } | undefined)?.active
     ? "交战中存取物品需要在行动里描述"
     : !health.success || health.data.condition !== "up"
       ? "当前无法自行存取物品"

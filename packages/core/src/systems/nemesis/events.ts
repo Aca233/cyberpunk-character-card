@@ -1,13 +1,14 @@
+import { stateOf } from "../../domains";
 import type { EventContext, SystemEvent } from "../../kernel/system";
 import { NEMESIS_STYLE_LABELS, NemesisStateSchema } from "./schema";
 
 /** 宿敌出现和准备被看穿；未公开的准备与场外动静不触发通知 */
 export function nemesisEvents({ before, after }: EventContext): readonly SystemEvent[] {
   const was = new Map(
-    NemesisStateSchema.parse(before.world.slices.nemesis ?? {}).nemeses.map((n) => [n.npc, n]),
+    NemesisStateSchema.parse(stateOf(before.world, "nemesis") ?? {}).nemeses.map((n) => [n.npc, n]),
   );
   const result: SystemEvent[] = [];
-  for (const n of NemesisStateSchema.parse(after.world.slices.nemesis ?? {}).nemeses) {
+  for (const n of NemesisStateSchema.parse(stateOf(after.world, "nemesis") ?? {}).nemeses) {
     const old = was.get(n.npc);
     const prep = n.known ? n.prep : null;
     const previous = old?.known ? old.prep : null;

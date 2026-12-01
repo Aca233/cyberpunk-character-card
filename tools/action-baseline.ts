@@ -18,12 +18,15 @@ import {
   shops,
 } from "@cp/content";
 import {
+  applyDomainEvents,
   applyPlayerAction,
   chronicleRules,
+  eventsForOperation,
   memoryRules,
   newGameWorld,
+  type OperationStateId,
   PlayerActionSchema,
-  withAllSlices,
+  stateOf,
 } from "@cp/core";
 
 const DIR = "/tmp/action-baseline";
@@ -33,27 +36,34 @@ const check = process.argv.includes("--check");
 type World = ReturnType<typeof newGameWorld>;
 type Slice = Record<string, unknown>;
 
-const base: World = withAllSlices(
-  newGameWorld(
-    {
-      startTime: Date.UTC(2077, 9, 1, 22) / 60000,
-      opening: DEFAULT_OPENING,
-      loadouts: [DEFAULT_LOADOUT],
-    },
-    gameContent,
-  ),
+const base: World = newGameWorld(
+  {
+    startTime: Date.UTC(2077, 9, 1, 22) / 60000,
+    opening: DEFAULT_OPENING,
+    loadouts: [DEFAULT_LOADOUT],
+  },
+  gameContent,
 );
 
-function slice(world: World, name: string): Slice {
-  return ((world.slices as Readonly<Record<string, unknown>>)[name] ?? {}) as Slice;
+function slice(world: World, name: OperationStateId): Slice {
+  return stateOf<Slice>(world, name);
 }
-function set(world: World, name: string, value: Slice): World {
-  return { ...world, slices: { ...world.slices, [name]: { ...slice(world, name), ...value } } };
+function set(world: World, name: OperationStateId, value: Slice): World {
+  const before = slice(world, name);
+  return applyDomainEvents(world, eventsForOperation(name, before, { ...before, ...value })).world;
 }
 const at = (world: World, location: string): World => set(world, "world", { location });
 const rich = (world: World): World => set(world, "economy", { eddies: 999_999 });
 const poor = (world: World): World => set(world, "economy", { eddies: 0 });
-const fight = (world: World): World => set(world, "combat", { active: { current: 0 } });
+const fight = (world: World): World =>
+  set(world, "combat", {
+    active: {
+      startedAt: world.time,
+      district: null,
+      location: slice(world, "world").location,
+      foes: [],
+    },
+  });
 
 const inventory = slice(base, "inventory");
 const backpack = Object.keys((inventory.backpack ?? {}) as Record<string, number>);
@@ -100,7 +110,7 @@ for (const doc of ripperdocs) {
     });
     add("buyCyberware 没钱", broke, { type: "buyCyberware", doc: doc.id, id: c.id });
   }
-  add("buyCyberware 恢复期", set(here, "psychosis", { crisis: { status: "recovering" } }), {
+  add("buyCyberware 发作中", set(here, "psychosis", { episodeScene: slice(here, "world").scene }), {
     type: "buyCyberware",
     doc: doc.id,
     id: cyberware[0]?.id ?? "x",

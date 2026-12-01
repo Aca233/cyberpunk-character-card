@@ -1,4 +1,5 @@
 import type { Draft } from "immer";
+import { stateOf } from "../../domains";
 import type { Rng } from "../../kernel/ports";
 import type { ApplyOutcome, SystemContext } from "../../kernel/system";
 import { CharacterStateSchema, hasDeedAtLeast, type KnownDeed } from "../character";
@@ -113,8 +114,8 @@ export function tripWorldOf(world: {
   readonly time: number;
   readonly slices: Readonly<Record<string, unknown>>;
 }): TripWorld {
-  const clock = WorldClockStateSchema.parse(world.slices.world);
-  const npcSlice = world.slices.npc as
+  const clock = WorldClockStateSchema.parse(stateOf(world, "world"));
+  const npcSlice = stateOf(world, "npc") as
     | {
         readonly npcs?: Readonly<
           Record<
@@ -135,12 +136,12 @@ export function tripWorldOf(world: {
     now: world.time,
     scene: clock.scene,
     location: clock.location,
-    heat: HeatStateSchema.parse(world.slices.heat).stars,
-    deeds: CharacterStateSchema.parse(world.slices.character).deeds,
-    eddies: EconomyStateSchema.parse(world.slices.economy).eddies,
-    inCombat: CombatStateSchema.parse(world.slices.combat).active !== null,
+    heat: HeatStateSchema.parse(stateOf(world, "heat")).stars,
+    deeds: CharacterStateSchema.parse(stateOf(world, "character")).deeds,
+    eddies: EconomyStateSchema.parse(stateOf(world, "economy")).eddies,
+    inCombat: CombatStateSchema.parse(stateOf(world, "combat")).active !== null,
     travel: TravelStateSchema.parse(
-      world.slices.travel ?? {
+      stateOf(world, "travel") ?? {
         trips: [],
         encounterScene: null,
         encounter: null,
@@ -148,10 +149,12 @@ export function tripWorldOf(world: {
         nextVehicleId: 1,
       },
     ),
-    ...(world.slices.factions !== undefined
-      ? { factions: FactionsStateSchema.parse(world.slices.factions) }
+    ...(stateOf(world, "factions") !== undefined
+      ? { factions: FactionsStateSchema.parse(stateOf(world, "factions")) }
       : {}),
-    ...(world.slices.ncpd !== undefined ? { ncpd: NcpdStateSchema.parse(world.slices.ncpd) } : {}),
+    ...(stateOf(world, "ncpd") !== undefined
+      ? { ncpd: NcpdStateSchema.parse(stateOf(world, "ncpd")) }
+      : {}),
     partySize: 1 + companions,
   };
 }

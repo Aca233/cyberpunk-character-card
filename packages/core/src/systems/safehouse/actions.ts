@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { stateOf } from "../../domains";
 import { type Command, defineAction } from "../../kernel/system";
 import { EconomyStateSchema } from "../economy";
 import { apartmentAt, apartmentList, apartmentLocked } from "./apply";
@@ -128,15 +129,15 @@ export const safehouseActions = {
     commands: (action, { world, data }) => {
       const def = apartmentList(data).find((a) => a.id === action.id);
       if (!def) return `没有叫 ${action.id} 的公寓`;
-      const here = (world.slices.world as { location?: unknown } | undefined)?.location;
+      const here = (stateOf(world, "world") as { location?: unknown } | undefined)?.location;
       if (typeof here !== "string" || !apartmentAt(def, here))
         return `不在${def.name}那里，先过去看房`;
-      const combat = (world.slices.combat as { active?: unknown } | undefined)?.active;
+      const combat = (stateOf(world, "combat") as { active?: unknown } | undefined)?.active;
       if (combat) return "打斗中顾不上买房";
-      const homes = SafehouseStateSchema.parse(world.slices.safehouse ?? {}).homes;
+      const homes = SafehouseStateSchema.parse(stateOf(world, "safehouse") ?? {}).homes;
       const locked = apartmentLocked(homes, def);
       if (locked) return locked;
-      const eddies = EconomyStateSchema.parse(world.slices.economy).eddies;
+      const eddies = EconomyStateSchema.parse(stateOf(world, "economy")).eddies;
       if (def.price > eddies) return `欧元不够：${def.name}要 ${def.price}，身上只有 ${eddies}`;
       const pay: Command[] = [];
       for (let left = def.price; left > 0; left -= MONEY_STEP) {
@@ -150,6 +151,7 @@ export const safehouseActions = {
           name: def.name,
           location: def.location,
           tenure: "owned",
+          ...(def.capacity !== undefined ? { capacity: def.capacity } : {}),
         },
       ];
     },
@@ -158,14 +160,14 @@ export const safehouseActions = {
   payRent: defineAction({
     schema: PayRentActionSchema,
     commands: (action, { world }) => {
-      const homes = SafehouseStateSchema.parse(world.slices.safehouse ?? {}).homes;
+      const homes = SafehouseStateSchema.parse(stateOf(world, "safehouse") ?? {}).homes;
       const home = homes.find((h) => h.id === action.id);
       if (!home) return `没有叫 ${action.id} 的住所`;
       if (home.tenure !== "rented") return `${home.name}是买断自有房产，不需要交房租`;
-      const combat = (world.slices.combat as { active?: unknown } | undefined)?.active;
+      const combat = (stateOf(world, "combat") as { active?: unknown } | undefined)?.active;
       if (combat) return "交火中顾不上转账交房租";
       const amount = home.rentAmount ?? 1200;
-      const eddies = EconomyStateSchema.parse(world.slices.economy).eddies;
+      const eddies = EconomyStateSchema.parse(stateOf(world, "economy")).eddies;
       if (eddies < amount)
         return `欧元不够：${home.name}本期房租水电要 ${amount}，身上只有 ${eddies}`;
       return [{ type: "safehouse.payRent", id: home.id }];

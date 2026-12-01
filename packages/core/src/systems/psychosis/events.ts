@@ -1,3 +1,4 @@
+import { stateOf } from "../../domains";
 import type { EventContext, SystemEvent } from "../../kernel/system";
 import { formatGameTime } from "../world";
 import { suppressantStatus } from "./apply";
@@ -5,8 +6,8 @@ import { PsychosisStateSchema } from "./schema";
 
 /** 赛博精神病系统交的系统通知：压制剂药效、耐受、依赖、戒断、发作与失控 */
 export function psychosisEvents({ before, after }: EventContext): readonly SystemEvent[] {
-  const was = PsychosisStateSchema.parse(before.world.slices.psychosis);
-  const now = PsychosisStateSchema.parse(after.world.slices.psychosis);
+  const was = PsychosisStateSchema.parse(stateOf(before.world, "psychosis"));
+  const now = PsychosisStateSchema.parse(stateOf(after.world, "psychosis"));
   const wasS = suppressantStatus(was.doses, before.world.time);
   const nowS = suppressantStatus(now.doses, after.world.time);
   const events: SystemEvent[] = [];

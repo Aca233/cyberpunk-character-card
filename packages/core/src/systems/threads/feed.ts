@@ -1,3 +1,4 @@
+import { stateOf } from "../../domains";
 import type { FeedItem, ViewContext } from "../../kernel/system";
 import { PhoneStateSchema } from "../phone";
 import { formatGameTime } from "../world";
@@ -17,12 +18,12 @@ function newsDigest(text: string): string {
 
 /** 只发布听说过的说法，不暴露幕后主人（用户 2026-11-01 定的"全改"第 4 步） */
 export function threadsFeed({ world }: ViewContext): readonly FeedItem[] {
-  const state = ThreadsStateSchema.parse(world.slices.threads ?? {});
-  const read = new Set(PhoneStateSchema.parse(world.slices.phone ?? {}).feedRead);
+  const state = ThreadsStateSchema.parse(stateOf(world, "threads") ?? {});
+  const read = new Set(PhoneStateSchema.parse(stateOf(world, "phone") ?? {}).feedRead);
   const items = new Map<string, FeedItem>();
   for (const t of [...state.threads, ...state.closed]) {
     for (const s of t.steps) {
-      if (!s.told || s.kind !== "move") continue;
+      if (!s.told || s.kind !== "move" || s.news === null) continue;
       // 不用数组下标：旧步骤裁掉后，已读标记仍能对上；用定长哈希代替 encodeURIComponent(news)，同刻同文只留一条且不超 id 长度限制
       const id = `threads:${t.id}:${t.openedAt}:${s.at}:${newsDigest(s.news)}`;
       const isFaction = t.kind === "faction";

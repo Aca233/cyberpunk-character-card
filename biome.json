@@ -115,8 +115,8 @@
                     "message": "core 和 content 不能直接用 Node 模块，通过 kernel/ports.ts 的接口注入"
                   },
                   {
-                    "group": ["../*/*", "../*/**", "!../../**", "!../*/index"],
-                    "message": "系统之间只能引用对方目录的入口（../dice），不能读内部文件；依赖要写进 dependsOn"
+                    "group": ["../*/*", "../*/**", "!../../**", "!../*/index", "!../*/schema"],
+                    "message": "规则模块只通过公开入口或独立 schema 契约引用其他模块；跨域操作在 application 编排"
                   }
                 ]
               }

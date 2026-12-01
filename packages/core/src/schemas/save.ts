@@ -43,7 +43,9 @@ export type BoardStart = z.infer<typeof BoardStartSchema>;
 export type StartAcquaintance = BoardStart["acquaintances"][number];
 
 /** 存档目录里的 meta.json */
-export const SaveMetaSchema = z.object({
+export const SaveMetaSchema = z.strictObject({
+  /** 当前持久化所有权结构；旧结构只允许在一次性迁移入口读取。 */
+  schemaVersion: z.literal(3),
   title: z.string().min(1).max(80),
   characterId: z.string().min(1),
   createdAt: z.string().min(1),

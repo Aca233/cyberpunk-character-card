@@ -1,4 +1,5 @@
 import type { Draft } from "immer";
+import { querySnapshot } from "../../kernel/query";
 import type { ApplyOutcome, SystemContext } from "../../kernel/system";
 import { tradeEvidence } from "../commerce";
 import { advanceSupplyTransport, type LogisticsState } from "../logistics";
@@ -146,7 +147,7 @@ export function applyShopOrder(
   const location = ctx.read<WorldClockState>("world").location;
   if (!location || !merchantAt(ctx.data, shop.id, shop.location, location))
     return { ok: false, reason: "尚未在这家店落实订货条件" };
-  const world = { time: ctx.now, slices: { npc: ctx.read("npc") } };
+  const world = querySnapshot(ctx.now, { npc: ctx.read("npc") });
   const unavailable = shopUnavailable(world, shop, ctx.data);
   if (unavailable) return { ok: false, reason: unavailable };
   const existing = draft.supplyOrders[command.id];

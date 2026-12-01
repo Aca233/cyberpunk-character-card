@@ -1,3 +1,4 @@
+import { stateOf } from "../../domains";
 import type { SystemSection } from "../../kernel/system";
 import { districtResolver, WorldClockStateSchema } from "../world";
 import { castSection } from "./prompt";
@@ -131,12 +132,12 @@ export const npcSections: readonly SystemSection[] = [
     order: 10,
     title: "人物",
     render: ({ world, data, input, stage, npcMentionText }) => {
-      const clock = WorldClockStateSchema.parse(world.slices.world);
-      return castSection(NpcStateSchema.parse(world.slices.npc), {
+      const clock = WorldClockStateSchema.parse(stateOf(world, "world"));
+      return castSection(NpcStateSchema.parse(stateOf(world, "npc")), {
         location: clock.location,
         sceneStartedAt: clock.sceneStartedAt,
         districtOf: districtResolver(data),
-        factionOf: factionResolver(data, world.slices.factions),
+        factionOf: factionResolver(data, stateOf(world, "factions")),
         data,
         now: world.time,
         input: input.text,
@@ -151,8 +152,8 @@ export const npcSections: readonly SystemSection[] = [
     render: ({ world, data, input, stage }) => {
       const rows = EverydayLifeSchema.safeParse(data?.everydayLife);
       if (!rows.success) return undefined;
-      const clock = WorldClockStateSchema.parse(world.slices.world);
-      const state = NpcStateSchema.parse(world.slices.npc);
+      const clock = WorldClockStateSchema.parse(stateOf(world, "world"));
+      const state = NpcStateSchema.parse(stateOf(world, "npc"));
       const people = NpcCardSchema.array().safeParse(data?.everydayPeople);
       const cards = people.success ? people.data : [];
       const cardById = new Map(cards.map((card) => [card.id, card]));

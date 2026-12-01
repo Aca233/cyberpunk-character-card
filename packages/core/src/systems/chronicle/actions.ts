@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { stateOf } from "../../domains";
 import { defineAction } from "../../kernel/system";
 import { EPITAPH_CHARS, StoryEndSchema } from "./schema";
 
@@ -14,7 +15,7 @@ export const chronicleActions = {
   endStory: defineAction({
     schema: EndStoryActionSchema,
     commands: (action, { world }) => {
-      const combat = (world.slices.combat as { active?: unknown } | undefined)?.active;
+      const combat = (stateOf(world, "combat") as { active?: unknown } | undefined)?.active;
       if (combat) return "还在打，先活过这一场再说收尾";
       return [{ type: "chronicle.end", how: action.how, epitaph: action.epitaph ?? null }];
     },

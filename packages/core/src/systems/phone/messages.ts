@@ -1,3 +1,4 @@
+import { stateOf } from "../../domains";
 import type { FeedItem, ViewContext } from "../../kernel/system";
 import { JOB_STATUS_LABELS, JobsStateSchema } from "../jobs";
 import { deathKnown, NpcStateSchema } from "../npc";
@@ -15,9 +16,9 @@ export function phoneFeedUnread(feed: readonly FeedItem[]) {
 
 /** 消息和联系人；只展示玩家知道的生死，不暴露场外死亡 */
 export function phoneMessagesView({ world }: ViewContext) {
-  const phoneState = PhoneStateSchema.parse(world.slices.phone ?? {});
-  const npcs = NpcStateSchema.parse(world.slices.npc);
-  const jobsState = JobsStateSchema.parse(world.slices.jobs);
+  const phoneState = PhoneStateSchema.parse(stateOf(world, "phone") ?? {});
+  const npcs = NpcStateSchema.parse(stateOf(world, "npc"));
+  const jobsState = JobsStateSchema.parse(stateOf(world, "jobs"));
   const jobs = new Map(jobsState.jobs.map((j) => [j.id, j]));
   // 存档已限制为最多 80 条；投影完整保留，避免有未读的旧会话变成不可阅读的空线程。
   const shown = [...phoneState.messages].reverse();

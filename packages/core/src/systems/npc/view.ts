@@ -1,9 +1,11 @@
 import { z } from "zod";
+import { stateOf } from "../../domains";
 import type { ViewContext } from "../../kernel/system";
 import { behaviorChipSummary, cyberwareCatalog } from "../cyberware";
 import { formatGameTime, locationCatalog, WorldClockStateSchema } from "../world";
 import { currentOutfit, deathKnown } from "./apply";
 import { bodyView } from "./body";
+import { isNpcOnStage } from "./presence";
 import {
   inferNpcCircle,
   KNOWN_SOURCE_LABELS,
@@ -46,12 +48,17 @@ const NemesisIdsSchema = z.object({
  * 宿敌和心事两栏由各自系统的视图给，组合层按 id 拼上
  */
 export function npcsView({ world, data }: ViewContext) {
-  const npcs = NpcStateSchema.parse(world.slices.npc);
+  const npcs = NpcStateSchema.parse(stateOf(world, "npc"));
   // 旧存档没有宿敌系统
-  const rivals = NemesisIdsSchema.parse(world.slices.nemesis ?? {});
-  const clock = WorldClockStateSchema.parse(world.slices.world);
+  const rivals = NemesisIdsSchema.parse(stateOf(world, "nemesis") ?? {});
+  const clock = WorldClockStateSchema.parse(stateOf(world, "world"));
   const places = locationCatalog(data);
   const chromeCatalog = cyberwareCatalog(data);
+  const relationKnownIds = new Set(
+    Object.values(npcs.npcs).flatMap((npc) =>
+      npc.ties.filter((tie) => tie.playerKnown).flatMap((tie) => [npc.id, tie.id]),
+    ),
+  );
   /** 地点 id 换成中文名；表外的地点只有本身是中文时才当名字，同 inventory 的 namesView */
   const placeName = (id: string | null | undefined) =>
     id == null ? null : (places.get(id)?.name ?? (/[㐀-鿿]/.test(id) ? id : null));
@@ -60,6 +67,7 @@ export function npcsView({ world, data }: ViewContext) {
       (n) =>
         n.met ||
         n.known.length > 0 ||
+        relationKnownIds.has(n.id) ||
         rivals.nemeses.some((x) => x.npc === n.id) ||
         rivals.ended.some((x) => x.npc === n.id),
     )
@@ -97,12 +105,15 @@ export function npcsView({ world, data }: ViewContext) {
       here:
         n.met &&
         !deathKnown(n) &&
-        (Boolean(n.following) ||
-          (n.lastSeenAt !== null &&
-            n.lastSeenAt >= clock.sceneStartedAt &&
-            (clock.location === null
-              ? n.lastKnownLocation === null
-              : n.lastKnownLocation === clock.location))),
+        isNpcOnStage(
+          {
+            alive: n.alive,
+            following: n.following,
+            lastSeenAt: n.lastSeenAt,
+            location: n.lastKnownLocation,
+          },
+          clock,
+        ),
       /** 最后一次见面的游戏时间；没见过面（只有消息往来）是 null */
       lastSeen: n.lastSeenAt === null ? null : formatGameTime(n.lastSeenAt),
       /** 最后出现的地点和常在的地点（中文名），人物档案信息栏用；没见过面的人不给 */
@@ -116,23 +127,19 @@ export function npcsView({ world, data }: ViewContext) {
       relation: n.relation?.text ?? null,
       doing: n.met ? (n.knownDoing?.text ?? null) : null,
       /**
-       * 认识的人（用户 2026-10-31："npc也有自己的生活，也有认识的npc"）：只给公开的、两边玩家都见过的；
-       * 私下的关系只给模型看。生死照玩家知道的显示，新的在前
+       * 只展示玩家已有证据获知的这一方向关系；公开性或见过双方不会自动授予知情。
+       * 已发现的私下关系也可展示，另一方向的内心看法仍须单独获知。
        */
-      ties: n.met
-        ? n.ties
-            .filter((t) => t.open && npcs.npcs[t.id]?.met === true)
-            .map((t) => {
-              const other = npcs.npcs[t.id];
-              return other
-                ? { id: other.id, name: other.name, text: t.text, alive: !deathKnown(other) }
-                : null;
-            })
-            .filter(
-              (t): t is { id: string; name: string; text: string; alive: boolean } => t !== null,
-            )
-            .reverse()
-        : [],
+      ties: n.ties
+        .filter((t) => t.playerKnown)
+        .map((t) => {
+          const other = npcs.npcs[t.id];
+          return other
+            ? { id: other.id, name: other.name, text: t.text, alive: !deathKnown(other) }
+            : null;
+        })
+        .filter((t): t is { id: string; name: string; text: string; alive: boolean } => t !== null)
+        .reverse(),
       /** 人情和仇：没了结的在前，各自旧的在前 */
       ledger: [
         ...n.ledger.filter((e) => e.settledAt === null),

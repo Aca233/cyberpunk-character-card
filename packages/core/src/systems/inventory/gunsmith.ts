@@ -1,7 +1,8 @@
 import type { Draft } from "immer";
 import { z } from "zod";
+import { stateOf } from "../../domains";
+import type { WorldReadModel } from "../../kernel/query";
 import type { ApplyOutcome, Command } from "../../kernel/system";
-import type { WorldState } from "../../kernel/world";
 import { agreedQuote, checkNarratedPurchase, type NarratedPurchase } from "../commerce";
 import { EconomyStateSchema, MONEY_CAP } from "../economy";
 import { LogisticsStateSchema } from "../logistics";
@@ -127,7 +128,7 @@ function laborFee(rawBase: number, shop: Shop, mood: ShopMood | undefined): numb
 }
 
 function resolveGunsmithShop(
-  world: WorldState,
+  world: WorldReadModel,
   rawData: Readonly<Record<string, unknown>>,
   shopId: string,
 ):
@@ -140,12 +141,12 @@ function resolveGunsmithShop(
       readonly mood: ShopMood | undefined;
     }
   | { readonly ok: false; readonly reason: string } {
-  const inventory = InventoryStateSchema.parse(world.slices.inventory);
+  const inventory = InventoryStateSchema.parse(stateOf(world, "inventory"));
   const data = withWorldObjects(withMerchants(rawData, inventory.merchants), inventory.objects);
   const shop = shopList(data).find((s) => s.id === shopId);
   if (!shop) return { ok: false, reason: `没有叫 ${shopId} 的商店` };
   if (!isGunsmithShop(shop, data)) return { ok: false, reason: `${shop.name}不提供枪匠工坊服务` };
-  const location = (world.slices.world as WorldClockState).location;
+  const location = (stateOf(world, "world") as WorldClockState).location;
   if (location === null || !merchantAt(data, shop.id, shop.location, location)) {
     return { ok: false, reason: `不在${shop.name}，先去那里` };
   }
@@ -163,7 +164,7 @@ function resolveGunsmithShop(
 
 /** 查询当前地点下某家商店的枪匠工坊可用性；可用返回 null，否则返回阻断原因 */
 export function gunsmithAvailability(
-  world: WorldState,
+  world: WorldReadModel,
   shop: Shop,
   data: Readonly<Record<string, unknown>>,
 ): string | null {
@@ -173,7 +174,7 @@ export function gunsmithAvailability(
 
 /** 只读报价：界面工坊页签、确定性操作与叙事抽取共用同一计算真源 */
 export function quoteGunsmith(
-  world: WorldState,
+  world: WorldReadModel,
   rawData: Readonly<Record<string, unknown>>,
   request: GunsmithQuoteRequest,
   options: { readonly checkFunds?: boolean } = {},
@@ -391,7 +392,7 @@ export function quoteGunsmith(
     }
   }
 
-  const eddies = EconomyStateSchema.parse(world.slices.economy).eddies;
+  const eddies = EconomyStateSchema.parse(stateOf(world, "economy")).eddies;
   let blocked: string | null = null;
   if (total > eddies && options.checkFunds !== false) {
     blocked = `欧元不够：${label}要 ${total}，身上只有 ${eddies}`;
@@ -449,7 +450,7 @@ export function gunsmithSettlement(q: GunsmithQuote): NarratedPurchase {
 export function applyGunsmith(
   draft: Draft<InventoryState>,
   command: GunsmithCommand,
-  world: WorldState,
+  world: WorldReadModel,
   rawData: Readonly<Record<string, unknown>>,
   facts: Readonly<Record<string, unknown>> = {},
 ): ApplyOutcome {
@@ -519,7 +520,7 @@ export function applyGunsmith(
         merchant.definition,
         modDef,
         world.time,
-        LogisticsStateSchema.parse(world.slices.logistics ?? {}),
+        LogisticsStateSchema.parse(stateOf(world, "logistics") ?? {}),
       );
     } else if (!takeFromBackpack(draft, q.mod)) {
       return { ok: false, reason: `背包里没有${modDef.name}` };

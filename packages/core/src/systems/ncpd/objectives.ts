@@ -1,10 +1,11 @@
+import { stateOf } from "../../domains";
 import type { Objective, ViewContext } from "../../kernel/system";
 import { formatGameTime, locationCatalog } from "../world";
 import { NcpdStateSchema } from "./schema";
 
 /** NCPD 警情交的待办：扫描器上挂着的每一条，期限是警情撤掉的时间；玩家可以不管 */
 export function ncpdObjectives({ world, data }: ViewContext): readonly Objective[] {
-  const state = NcpdStateSchema.parse(world.slices.ncpd ?? {});
+  const state = NcpdStateSchema.parse(stateOf(world, "ncpd") ?? {});
   const places = locationCatalog(data);
   return state.alerts.map((a) => ({
     id: `ncpd:${a.id}`,

@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { stateOf } from "../../domains";
 import { defineAction } from "../../kernel/system";
 import { CombatStateSchema } from "../combat";
 import { CyberwareStateSchema } from "../cyberware";
@@ -19,14 +20,14 @@ export const hackingActions = {
   deckLoad: defineAction({
     schema: DeckLoadActionSchema,
     commands: (action, { world, data }) => {
-      const installed = CyberwareStateSchema.parse(world.slices.cyberware ?? {}).installed;
-      const broken = HealthStateSchema.parse(world.slices.health).brokenChrome;
+      const installed = CyberwareStateSchema.parse(stateOf(world, "cyberware") ?? {}).installed;
+      const broken = HealthStateSchema.parse(stateOf(world, "health")).brokenChrome;
       const found = deckOf(installed, data, broken);
       if (!found?.deck) return "没装完好的网络接入仓，无法插拔存储插槽里的程序芯片";
-      if (CombatStateSchema.parse(world.slices.combat).active) {
+      if (CombatStateSchema.parse(stateOf(world, "combat")).active) {
         return "交火中没工夫腾手拆换接入仓里的程序芯片，脱战后再插拔";
       }
-      if (HackingStateSchema.parse(world.slices.hacking ?? {}).dive !== null) {
+      if (HackingStateSchema.parse(stateOf(world, "hacking") ?? {}).dive !== null) {
         return "潜网连接维持中不能热插拔接入仓里的程序芯片，先退回肉身再换槽";
       }
       return [DeckLoadCommandSchema.parse(action)];

@@ -1,3 +1,4 @@
+import { stateOf } from "../../domains";
 import type { SystemSection } from "../../kernel/system";
 import { JobsStateSchema } from "../jobs";
 import { deathKnown, NpcStateSchema } from "../npc";
@@ -11,9 +12,9 @@ export const phoneSections: readonly SystemSection[] = [
     title: "通讯录",
     stages: ["judge", "narrate", "extract"],
     render: ({ world }) => {
-      const phone = PhoneStateSchema.parse(world.slices.phone ?? {});
-      const npcs = NpcStateSchema.parse(world.slices.npc).npcs;
-      const fixers = JobsStateSchema.parse(world.slices.jobs).fixers;
+      const phone = PhoneStateSchema.parse(stateOf(world, "phone") ?? {});
+      const npcs = NpcStateSchema.parse(stateOf(world, "npc")).npcs;
+      const fixers = JobsStateSchema.parse(stateOf(world, "jobs")).fixers;
       const keys = new Set<string>([
         ...Object.keys(phone.contacts),
         ...phone.messages.map((m) => m.from),
@@ -44,7 +45,7 @@ export const phoneSections: readonly SystemSection[] = [
     title: "全息电话",
     stages: ["judge", "narrate"],
     render: ({ world }) => {
-      const { calls } = PhoneStateSchema.parse(world.slices.phone ?? {});
+      const { calls } = PhoneStateSchema.parse(stateOf(world, "phone") ?? {});
       if (calls.length === 0) return undefined;
       return calls
         .slice(-3)

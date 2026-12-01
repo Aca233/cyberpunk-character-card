@@ -1,3 +1,4 @@
+import { stateOf } from "../../domains";
 import type { EventContext, SystemEvent, ViewContext } from "../../kernel/system";
 import { NpcStateSchema } from "../npc";
 import { arcCatalog } from "./apply";
@@ -5,7 +6,7 @@ import { ArcsStateSchema, type ConcernStatus } from "./schema";
 
 /** 玩家知道的心事状态：场外暗中出的结局在听说之前按结局之前的状态算 */
 function knownStatuses({ world, data }: ViewContext): Map<string, ConcernStatus> {
-  const state = ArcsStateSchema.parse(world.slices.arcs ?? {});
+  const state = ArcsStateSchema.parse(stateOf(world, "arcs") ?? {});
   const result = new Map<string, ConcernStatus>();
   for (const seed of arcCatalog(data).values()) {
     for (const concern of seed.concerns) {
@@ -26,7 +27,7 @@ function knownStatuses({ world, data }: ViewContext): Map<string, ConcernStatus>
 export function arcsEvents({ before, after }: EventContext): readonly SystemEvent[] {
   const was = knownStatuses(before);
   const now = knownStatuses(after);
-  const npcs = NpcStateSchema.parse(after.world.slices.npc).npcs;
+  const npcs = NpcStateSchema.parse(stateOf(after.world, "npc")).npcs;
   const result: SystemEvent[] = [];
   for (const seed of arcCatalog(after.data).values()) {
     const name = npcs[seed.npc]?.name ?? seed.npc;

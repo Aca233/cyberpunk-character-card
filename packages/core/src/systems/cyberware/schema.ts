@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { RaritySchema } from "../economy";
+import { RaritySchema } from "../economy/schema";
 
 /** 义体部位，按原作分类；每个部位能装几件见 SLOT_CAPACITY */
 export const CYBERWARE_SLOTS = [

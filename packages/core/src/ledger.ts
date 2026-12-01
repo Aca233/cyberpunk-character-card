@@ -1,3 +1,4 @@
+import { stateOf } from "./domains";
 import { applyRecordPatches, type LogRecord, voidedSeqs } from "./kernel/turnlog";
 import type { Snapshot, WorldState } from "./kernel/world";
 import { healthDisplay } from "./systems/health/apply";
@@ -30,23 +31,17 @@ function num(slice: unknown, key: string): number | undefined {
   return typeof v === "number" ? v : undefined;
 }
 
-/** 欧元、人性、生命、通缉星、已知事迹数和每个人的好感；只读这几个字段，不校验整片状态 */
+/** 欧元、人性、生命、通缉星和已知事迹数；伤势与神经状态按当前 DTO 校验。 */
 export function hardStats(world: WorldState): ReadonlyMap<string, number> {
   const out = new Map<string, number>();
   const put = (label: string, v: number | undefined) => {
     if (v !== undefined) out.set(label, v);
   };
-  const s = world.slices as Readonly<Record<string, unknown>>;
-  put("欧元", num(s.economy, "eddies"));
-  const humanityParsed = HumanityStateSchema.safeParse(s.humanity);
-  put(
-    "人性",
-    humanityParsed.success ? neuralDisplay(humanityParsed.data) : num(s.humanity, "current"),
-  );
-  const healthParsed = HealthStateSchema.safeParse(s.health);
-  put("生命", healthParsed.success ? healthDisplay(healthParsed.data).hp : num(s.health, "hp"));
-  put("通缉星", num(s.heat, "stars") ?? 0);
-  const deeds = (s.character as Bag)?.deeds;
+  put("欧元", num(stateOf(world, "economy"), "eddies"));
+  put("人性", neuralDisplay(HumanityStateSchema.parse(stateOf(world, "humanity"))));
+  put("生命", healthDisplay(HealthStateSchema.parse(stateOf(world, "health"))).hp);
+  put("通缉星", num(stateOf(world, "heat"), "stars") ?? 0);
+  const deeds = (stateOf(world, "character") as Bag)?.deeds;
   if (Array.isArray(deeds)) put("外界事迹", deeds.length);
   return out;
 }
@@ -81,7 +76,7 @@ export function buildLedger(
   const entries: LedgerEntry[] = [];
   let world = base.world;
   for (const r of records.slice(base.nextSeq)) {
-    if (r.kind === "void" || r.kind === "check" || voided.has(r.seq)) continue;
+    if (r.kind === "void" || r.kind === "audit" || voided.has(r.seq)) continue;
     const next: WorldState = applyRecordPatches(world, r.patches);
     if (r.seq >= from && (r.kind === "turn" || r.kind === "action")) {
       const changes = diffStats(hardStats(world), hardStats(next));

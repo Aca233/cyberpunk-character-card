@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { stateOf } from "../../domains";
 import { defineAction } from "../../kernel/system";
 import { EconomyStateSchema } from "../economy";
 import {
@@ -76,14 +77,14 @@ export const travelActions = {
   buyVehicle: defineAction({
     schema: BuyVehicleActionSchema,
     commands: (action, { world, data }) => {
-      const combat = (world.slices.combat as { active?: unknown } | undefined)?.active;
+      const combat = (stateOf(world, "combat") as { active?: unknown } | undefined)?.active;
       if (combat) return "交战中无法操作好车中间人终端";
-      const location = WorldClockStateSchema.parse(world.slices.world).location;
+      const location = WorldClockStateSchema.parse(stateOf(world, "world")).location;
       const terminal = autofixerCatalogAt(data, location);
       if (!terminal) return "不在好车中间人终端附近，无法直接购车";
       const def = terminal.vehicles.find((v) => v.id === action.model);
       if (!def) return `该终端当前未上架车型 ${action.model}`;
-      const eddies = EconomyStateSchema.parse(world.slices.economy).eddies;
+      const eddies = EconomyStateSchema.parse(stateOf(world, "economy")).eddies;
       if (def.price > eddies) {
         return `欧元不够：${def.name}要 ${def.price} 欧元，身上只有 ${eddies} 欧元`;
       }
@@ -100,11 +101,11 @@ export const travelActions = {
   callVehicle: defineAction({
     schema: CallVehicleActionSchema,
     commands: (action, { world, data }) => {
-      const combat = (world.slices.combat as { active?: unknown } | undefined)?.active;
+      const combat = (stateOf(world, "combat") as { active?: unknown } | undefined)?.active;
       if (combat) return "交战中无法呼叫车辆自动驶来";
-      const location = WorldClockStateSchema.parse(world.slices.world).location;
+      const location = WorldClockStateSchema.parse(stateOf(world, "world")).location;
       if (!location) return "当前位置未知，车辆无法定位";
-      const travel = TravelStateSchema.parse(world.slices.travel);
+      const travel = TravelStateSchema.parse(stateOf(world, "travel"));
       const car = travel.vehicles.find((v) => v.id === action.id);
       if (!car) return `名下没有编号 ${action.id} 的车辆`;
       if (car.abandoned) return "这辆车已经弃置，无法远程呼叫";
@@ -119,7 +120,7 @@ export const travelActions = {
         return locationForTravel(travelData, loc)?.district === "狗镇";
       };
       if (isDogtown(location) !== isDogtown(car.location)) {
-        const factions = world.slices.factions as
+        const factions = stateOf(world, "factions") as
           | { readonly stances?: Readonly<Record<string, { readonly attitude?: string }>> }
           | undefined;
         const barghest = factions?.stances?.barghest?.attitude;

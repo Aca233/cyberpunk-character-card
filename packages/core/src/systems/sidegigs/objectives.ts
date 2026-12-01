@@ -1,3 +1,4 @@
+import { stateOf } from "../../domains";
 import type { Objective, ViewContext } from "../../kernel/system";
 import { WorldClockStateSchema } from "../world";
 import { sidegigsView } from "./apply";
@@ -7,8 +8,8 @@ import { sidegigsView } from "./apply";
  * 平时只在街区氛围和地图风声里自然存在，不提前列成预设待办
  */
 export function sidegigsObjectives({ world, data }: ViewContext): readonly Objective[] {
-  const clock = WorldClockStateSchema.parse(world.slices.world);
-  const view = sidegigsView(world.slices.sidegigs, data, clock.location, world.time);
+  const clock = WorldClockStateSchema.parse(stateOf(world, "world"));
+  const view = sidegigsView(stateOf(world, "sidegigs"), data, clock.location, world.time);
   const active = view.active;
   if (!active) return [];
   return [

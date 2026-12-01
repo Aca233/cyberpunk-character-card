@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { stateOf } from "../../domains";
 import { defineAction } from "../../kernel/system";
 import { CyberwareStateSchema, cyberwareCatalog } from "../cyberware";
 import { HealthStateSchema } from "../health";
@@ -49,15 +50,15 @@ export const npcActions = {
   scanNpc: defineAction({
     schema: ScanNpcActionSchema,
     commands: (action, { world, data }) => {
-      const npc = NpcStateSchema.parse(world.slices.npc).npcs[action.id];
+      const npc = NpcStateSchema.parse(stateOf(world, "npc")).npcs[action.id];
       if (!npc) return "没有这个人";
       if (deathKnown(npc) || !npc.alive) return `${npc.name} 已经死了`;
-      const clock = WorldClockStateSchema.parse(world.slices.world);
+      const clock = WorldClockStateSchema.parse(stateOf(world, "world"));
       const stage = { location: clock.location, sceneStartedAt: clock.sceneStartedAt };
       if (!onStage(npc, stage)) return `${npc.name} 不在这里，扫描不到`;
       // 眼部装着义眼才扫得了；打坏的义眼不算（旧存档没有义体或伤势时按没装算）
-      const installed = CyberwareStateSchema.parse(world.slices.cyberware ?? {}).installed;
-      const broken = HealthStateSchema.parse(world.slices.health ?? {}).brokenChrome;
+      const installed = CyberwareStateSchema.parse(stateOf(world, "cyberware") ?? {}).installed;
+      const broken = HealthStateSchema.parse(stateOf(world, "health") ?? {}).brokenChrome;
       const catalog = cyberwareCatalog(data);
       const eyes = installed.filter((c) => c.slot === "eyes" && catalog.has(c.id));
       if (eyes.length === 0) return "没装义眼，扫描不了；去义体医生那里装一副";
@@ -68,13 +69,13 @@ export const npcActions = {
   npcCompanion: defineAction({
     schema: CompanionActionSchema,
     commands: (action, { world }) => {
-      const combat = (world.slices.combat as { active?: unknown } | undefined)?.active;
+      const combat = (stateOf(world, "combat") as { active?: unknown } | undefined)?.active;
       if (combat) return "打斗中顾不上调整同行，先解决眼前局面";
-      const npc = NpcStateSchema.parse(world.slices.npc).npcs[action.id];
+      const npc = NpcStateSchema.parse(stateOf(world, "npc")).npcs[action.id];
       if (!npc?.met) return "没有这个已结识的人物";
       if (deathKnown(npc) || !npc.alive) return `${npc.name} 已经死了`;
       if (action.following) {
-        const clock = WorldClockStateSchema.parse(world.slices.world);
+        const clock = WorldClockStateSchema.parse(stateOf(world, "world"));
         const stage = { location: clock.location, sceneStartedAt: clock.sceneStartedAt };
         if (!onStage(npc, stage)) return `${npc.name} 不在现场，先碰面再结伴同行`;
         if (npc.ledger.some((e) => e.settledAt === null && e.kind === "grudge")) {
@@ -90,25 +91,25 @@ export const npcActions = {
   npcExchangeGear: defineAction({
     schema: NpcExchangeGearActionSchema,
     commands: (action, { world }) => {
-      const combat = (world.slices.combat as { active?: unknown } | undefined)?.active;
+      const combat = (stateOf(world, "combat") as { active?: unknown } | undefined)?.active;
       if (combat) return "交战中交接装备需要在行动里描述";
-      const health = HealthStateSchema.parse(world.slices.health);
+      const health = HealthStateSchema.parse(stateOf(world, "health"));
       if (health.condition !== "up") return "当前无法自行交接装备";
-      const npc = NpcStateSchema.parse(world.slices.npc).npcs[action.id];
+      const npc = NpcStateSchema.parse(stateOf(world, "npc")).npcs[action.id];
       if (!npc?.met) return "没有这个已结识的人物";
       if (deathKnown(npc) || !npc.alive) return `${npc.name} 已经死了`;
       if (!npc.following) return `${npc.name} 当前没有与你同行，先结伴同行再分配装备`;
-      const clock = WorldClockStateSchema.parse(world.slices.world);
+      const clock = WorldClockStateSchema.parse(stateOf(world, "world"));
       const stage = { location: clock.location, sceneStartedAt: clock.sceneStartedAt };
       if (!onStage(npc, stage)) return `${npc.name} 不在现场，无法当面交接装备`;
 
       const gear = npc.body?.gear ?? [];
-      const inventory = InventoryStateSchema.parse(world.slices.inventory);
+      const inventory = InventoryStateSchema.parse(stateOf(world, "inventory"));
       if (action.action === "give") {
         if ((inventory.backpack[action.item] ?? 0) < 1) {
           return "背包里没有这件物品（若正穿戴或挂在快捷栏，请先卸下放回背包）";
         }
-        const slotted = (world.slices.shards as { slotted?: readonly string[] } | undefined)
+        const slotted = (stateOf(world, "shards") as { slotted?: readonly string[] } | undefined)
           ?.slotted;
         if (slotted?.includes(action.item)) {
           return "请先从个人神经芯片槽拔下后再交给同伴";
@@ -160,7 +161,7 @@ export const npcActions = {
   setNpcRelation: defineAction({
     schema: SetNpcRelationActionSchema,
     commands: (action, { world }) => {
-      const npc = NpcStateSchema.parse(world.slices.npc).npcs[action.id];
+      const npc = NpcStateSchema.parse(stateOf(world, "npc")).npcs[action.id];
       if (!npc) return "没有这个人";
       if (!npc.met) return `还没正式结识 ${npc.name}，暂不能设定关系`;
       return [{ type: "relation", id: npc.id, text: action.text }];

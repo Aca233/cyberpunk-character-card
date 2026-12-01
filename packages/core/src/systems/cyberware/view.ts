@@ -1,3 +1,4 @@
+import { stateOf } from "../../domains";
 import type { ViewContext } from "../../kernel/system";
 import { RARITY_LABELS } from "../economy";
 import { HealthStateSchema } from "../health";
@@ -22,7 +23,7 @@ import {
 } from "./schema";
 
 export function cyberwarePartsView({ world, data }: ViewContext) {
-  const state = CyberwareStateSchema.parse(world.slices.cyberware ?? {});
+  const state = CyberwareStateSchema.parse(stateOf(world, "cyberware") ?? {});
   const catalog = cyberwareCatalog(data);
   return Object.values(state.parts)
     .filter((part) => part.holder === "player")
@@ -50,8 +51,10 @@ export function bonusText(def: CyberwareDef): string {
 
 /** 装着的义体，按装上的先后；打坏的标出来 */
 export function cyberwareView({ world, data }: ViewContext) {
-  const { installed, behaviorChips } = CyberwareStateSchema.parse(world.slices.cyberware ?? {});
-  const health = HealthStateSchema.parse(world.slices.health);
+  const { installed, behaviorChips } = CyberwareStateSchema.parse(
+    stateOf(world, "cyberware") ?? {},
+  );
+  const health = HealthStateSchema.parse(stateOf(world, "health"));
   const parts = cyberwareCatalog(data);
   const armSideMap = resolveArmSides(
     installed.map((c) => {

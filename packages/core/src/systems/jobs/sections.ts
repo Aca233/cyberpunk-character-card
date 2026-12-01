@@ -1,6 +1,7 @@
+import { stateOf } from "../../domains";
 import type { SystemSection, SystemStatus } from "../../kernel/system";
 import type { WorldState } from "../../kernel/world";
-import { NpcStateSchema, relationBrief } from "../npc";
+import { NpcStateSchema, onStage, relationBrief } from "../npc";
 import { formatGameTime, WorldClockStateSchema } from "../world";
 import { jobsSection } from "./prompt";
 import { JobsStateSchema } from "./schema";
@@ -29,8 +30,8 @@ export interface DueEvent {
 
 /** 已经到期、叙事模型还没回应的事：期限和超期的委托；一次跳过好几天时期间到期的一起列出 */
 export function dueEvents(world: WorldState): DueEvent[] {
-  const clock = WorldClockStateSchema.parse(world.slices.world);
-  const jobs = JobsStateSchema.parse(world.slices.jobs);
+  const clock = WorldClockStateSchema.parse(stateOf(world, "world"));
+  const jobs = JobsStateSchema.parse(stateOf(world, "jobs"));
   const events: DueEvent[] = [
     ...clock.deadlines
       .filter((d) => d.handledAt === null && d.due <= world.time)
@@ -70,13 +71,30 @@ export function dueSection(
   ].join("\n");
 }
 
+const JOB_MENTION_WORDS = /委托|派单|接单|单子|活儿|中间人|干活|赚外快|尾款|定金|雇主|赏金/;
+
 /** 给叙事模型的情境节：【委托】跟在【人物】后面，【到期事件】跟在【近期后果】后面 */
 export const jobsSections: readonly SystemSection[] = [
   {
     order: 20,
     title: "委托",
-    render: ({ world, data }) => {
-      const npcs = NpcStateSchema.parse(world.slices.npc).npcs;
+    render: ({ world, data, input, npcMentionText }) => {
+      const npcs = NpcStateSchema.parse(stateOf(world, "npc")).npcs;
+      const clock = WorldClockStateSchema.parse(stateOf(world, "world"));
+      const jobs = JobsStateSchema.parse(stateOf(world, "jobs"));
+      const text = npcMentionText ?? input.text;
+      const relevantFixers = new Set<string>();
+      for (const fixer of Object.values(jobs.fixers)) {
+        const card = npcs[fixer.id];
+        if (
+          (card && (onStage(card, clock) || card.following)) ||
+          text.includes(fixer.name) ||
+          text.includes(fixer.id) ||
+          (card?.alias && text.includes(card.alias))
+        ) {
+          relevantFixers.add(fixer.id);
+        }
+      }
       const temperaments = Array.isArray(data?.fixerTemperaments)
         ? (data.fixerTemperaments as readonly {
             readonly id: string;
@@ -85,14 +103,15 @@ export const jobsSections: readonly SystemSection[] = [
           }[])
         : undefined;
       return jobsSection(
-        JobsStateSchema.parse(world.slices.jobs),
+        jobs,
         (id) => {
           const card = npcs[id];
           return card ? relationBrief(card) : "一般交道";
         },
         // 派单人所属势力的态度（用户 2026-10-31 选的「势力进机制」）：和派单时一样算
-        (id) => factionSide(npcs[id]?.faction, data ?? {}, world.slices.factions),
+        (id) => factionSide(npcs[id]?.faction, data ?? {}, stateOf(world, "factions")),
         temperaments,
+        { relevantFixers, mentionsJobs: JOB_MENTION_WORDS.test(text) },
       );
     },
   },

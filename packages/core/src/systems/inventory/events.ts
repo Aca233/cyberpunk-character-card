@@ -1,3 +1,4 @@
+import { stateOf } from "../../domains";
 import type { EventContext, SystemEvent } from "../../kernel/system";
 import { itemCatalog, withWorldObjects } from "./apply";
 import { type InventoryState, InventoryStateSchema, type ItemDef } from "./schema";
@@ -35,8 +36,8 @@ function carriedCounts(state: InventoryState): Map<string, number> {
 
 /** 背包交的系统通知：每样东西多了或少了几件；穿脱衣服、快捷栏挪动或在身上装卸配件不算得失 */
 export function inventoryEvents({ before, after }: EventContext): readonly SystemEvent[] {
-  const beforeInv = InventoryStateSchema.parse(before.world.slices.inventory);
-  const afterInv = InventoryStateSchema.parse(after.world.slices.inventory);
+  const beforeInv = InventoryStateSchema.parse(stateOf(before.world, "inventory"));
+  const afterInv = InventoryStateSchema.parse(stateOf(after.world, "inventory"));
   const was = Object.fromEntries(carriedCounts(beforeInv));
   const now = Object.fromEntries(carriedCounts(afterInv));
   const items =

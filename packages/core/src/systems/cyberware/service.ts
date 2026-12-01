@@ -1,6 +1,7 @@
 import type { Draft } from "immer";
+import { stateOf } from "../../domains";
+import { querySnapshot, type WorldReadModel } from "../../kernel/query";
 import type { ApplyOutcome, Command, SystemContext } from "../../kernel/system";
-import type { WorldState } from "../../kernel/world";
 import { checkNarratedPurchase, type NarratedPurchase, tradeEvidence } from "../commerce";
 import type { HealthState } from "../health";
 import { merchantAt, type WorldClockState } from "../world";
@@ -40,19 +41,16 @@ export function cyberwareSettlement(q: CyberwareQuote, terms: CyberwareTerms): N
 }
 
 export function serviceWorld(draft: Draft<CyberwareState>, ctx: SystemContext) {
-  return {
-    time: ctx.now,
-    slices: {
-      cyberware: draft,
-      combat: ctx.read("combat"),
-      economy: ctx.read("economy"),
-      health: ctx.read("health"),
-      world: ctx.read("world"),
-      npc: ctx.read("npc"),
-      factions: ctx.read("factions"),
-      commerce: ctx.read("commerce"),
-    },
-  };
+  return querySnapshot(ctx.now, {
+    cyberware: draft,
+    combat: ctx.read("combat"),
+    economy: ctx.read("economy"),
+    health: ctx.read("health"),
+    world: ctx.read("world"),
+    npc: ctx.read("npc"),
+    factions: ctx.read("factions"),
+    commerce: ctx.read("commerce"),
+  });
 }
 
 function bodyPart(draft: Draft<CyberwareState>, model: string, ctx: SystemContext) {
@@ -307,7 +305,7 @@ export type ServiceIntent = Pick<
 
 /** 预约与服务状态变化共用的只读授权事实；开始才扣钱，完成沿用原截止时刻。 */
 export function quoteCyberwareService(
-  world: WorldState,
+  world: WorldReadModel,
   data: Readonly<Record<string, unknown>>,
   command: ServiceIntent,
 ):
@@ -319,7 +317,7 @@ export function quoteCyberwareService(
       quote?: CyberwareQuote;
     }
   | { ok: false; reason: string } {
-  const state = CyberwareStateSchema.parse(world.slices.cyberware);
+  const state = CyberwareStateSchema.parse(stateOf(world, "cyberware"));
   const service = state.services[command.id];
   if (command.action === "book" || command.action === "start") {
     if (

@@ -1,3 +1,4 @@
+import { stateOf } from "../../domains";
 import type { SystemSection } from "../../kernel/system";
 import { NpcStateSchema, onStage } from "../npc";
 import { WorldClockStateSchema } from "../world";
@@ -10,8 +11,8 @@ export const arcsSections: readonly SystemSection[] = [
     order: 130,
     title: "心事",
     render: ({ world, data, stage }) => {
-      const clock = WorldClockStateSchema.parse(world.slices.world);
-      const npcs = NpcStateSchema.parse(world.slices.npc);
+      const clock = WorldClockStateSchema.parse(stateOf(world, "world"));
+      const npcs = NpcStateSchema.parse(stateOf(world, "npc"));
       const stageInfo = { location: clock.location, sceneStartedAt: clock.sceneStartedAt };
       const present = new Set(
         Object.values(npcs.npcs)
@@ -20,7 +21,7 @@ export const arcsSections: readonly SystemSection[] = [
       );
       return (
         arcSection(
-          ArcsStateSchema.parse(world.slices.arcs ?? {}),
+          ArcsStateSchema.parse(stateOf(world, "arcs") ?? {}),
           data ?? {},
           npcs.npcs,
           present,

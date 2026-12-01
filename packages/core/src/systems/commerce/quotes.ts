@@ -1,7 +1,8 @@
-import type { WorldState } from "../../kernel/world";
+import { stateOf } from "../../domains";
+import type { WorldReadModel } from "../../kernel/query";
 import { type AgreedQuote, CommerceStateSchema } from "./schema";
 
-export type QuoteWorld = Pick<WorldState, "time" | "slices">;
+export type QuoteWorld = WorldReadModel;
 export interface QuoteSelector {
   readonly seller: string;
   readonly kind: AgreedQuote["kind"];
@@ -103,7 +104,7 @@ export function agreedQuote(
 ):
   | { readonly ok: true; readonly quote: AgreedQuote | null }
   | { readonly ok: false; readonly reason: string } {
-  const quotes = CommerceStateSchema.parse(world.slices.commerce ?? {}).quotes;
+  const quotes = CommerceStateSchema.parse(stateOf(world, "commerce") ?? {}).quotes;
   if (selector.offer !== undefined) {
     const quote = quotes[selector.offer];
     if (!quote || !sameQuoteTerms(quote, selector))
@@ -122,7 +123,7 @@ export function agreedQuote(
 }
 
 export function registeredParty(world: QuoteWorld, id: string) {
-  return CommerceStateSchema.parse(world.slices.commerce ?? {}).parties[id];
+  return CommerceStateSchema.parse(stateOf(world, "commerce") ?? {}).parties[id];
 }
 
 export function normalizeEvidenceText(text: string): string {

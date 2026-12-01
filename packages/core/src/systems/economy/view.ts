@@ -1,4 +1,6 @@
 import { z } from "zod";
+import { stateOf } from "../../domains";
+import type { WorldReadModel } from "../../kernel/query";
 import type { ViewContext } from "../../kernel/system";
 import {
   CHROME_CARE_EXTREME_COST,
@@ -87,11 +89,11 @@ function vehiclePriceMap(data: Readonly<Record<string, unknown>>): ReadonlyMap<s
 }
 
 function computeChromeLoad(
-  world: ViewContext["world"],
+  world: WorldReadModel,
   data: Readonly<Record<string, unknown>>,
 ): { readonly loadScore: number; readonly fbc: boolean } {
-  const installed = ChromeProbeSchema.parse(world.slices.cyberware ?? {}).installed;
-  const broken = new Set(BrokenProbeSchema.parse(world.slices.health ?? {}).brokenChrome);
+  const installed = ChromeProbeSchema.parse(stateOf(world, "cyberware") ?? {}).installed;
+  const broken = new Set(BrokenProbeSchema.parse(stateOf(world, "health") ?? {}).brokenChrome);
   const catalog = new Map<
     string,
     { readonly humanityCost: number; readonly category?: string; readonly exclusiveGroup?: string }
@@ -131,12 +133,12 @@ function computeChromeLoad(
 }
 
 export function chromeCareStatus(
-  world: ViewContext["world"],
+  world: WorldReadModel,
   data: Readonly<Record<string, unknown>>,
 ): ChromeCareBillView | null {
   const { loadScore, fbc } = computeChromeLoad(world, data);
   if (!fbc && loadScore < CHROME_CARE_LOAD_MIN) return null;
-  const economy = EconomyStateSchema.parse(world.slices.economy);
+  const economy = EconomyStateSchema.parse(stateOf(world, "economy"));
   const periodMinutes = CHROME_CARE_PERIOD_DAYS * MINUTES_PER_DAY;
   const dueAt =
     typeof economy.chromeCarePaidUntil === "number"
@@ -164,12 +166,12 @@ export function computeWealthStanding(
   world: ViewContext["world"],
   data: Readonly<Record<string, unknown>>,
 ): WealthStandingView {
-  const eddies = EconomyStateSchema.parse(world.slices.economy).eddies;
-  const homes = HomesProbeSchema.parse(world.slices.safehouse ?? {}).homes;
-  const vehicles = VehiclesProbeSchema.parse(world.slices.travel ?? {}).vehicles.filter(
+  const eddies = EconomyStateSchema.parse(stateOf(world, "economy")).eddies;
+  const homes = HomesProbeSchema.parse(stateOf(world, "safehouse") ?? {}).homes;
+  const vehicles = VehiclesProbeSchema.parse(stateOf(world, "travel") ?? {}).vehicles.filter(
     (v) => !v.abandoned,
   );
-  const trauma = TraumaProbeSchema.parse(world.slices.trauma ?? {});
+  const trauma = TraumaProbeSchema.parse(stateOf(world, "trauma") ?? {});
   const traumaActive =
     trauma.tier !== "none" && (trauma.expiresAt === null || trauma.expiresAt > world.time);
 
@@ -218,7 +220,7 @@ export function computeWealthStanding(
 
 /** 玩家可见的欧元、夜之城身家阶层与重度义体神经校准账单 */
 export function moneyView({ world, data }: ViewContext) {
-  const economy = EconomyStateSchema.parse(world.slices.economy);
+  const economy = EconomyStateSchema.parse(stateOf(world, "economy"));
   return {
     eddies: economy.eddies,
     wealth: computeWealthStanding(world, data),

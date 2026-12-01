@@ -1,3 +1,4 @@
+import { stateOf } from "../../domains";
 import type { ViewContext } from "../../kernel/system";
 import { cyberwareCatalog } from "../cyberware";
 import { HealthStateSchema } from "../health";
@@ -22,7 +23,6 @@ import {
   type LootItemSpec,
   MOURNER_LABELS,
 } from "./schema";
-import { woundPhysiology } from "./wounds";
 
 const FOE_TIER_LABELS: Readonly<Record<string, string>> = {
   street: "街头杂兵",
@@ -33,13 +33,16 @@ const FOE_TIER_LABELS: Readonly<Record<string, string>> = {
 
 /** 玩家可见的战斗：谁在场、倒下的人身上有什么；案底里的死者、伤、疤、流言、录像 */
 export function combatView({ world, data }: ViewContext) {
-  const combat = CombatStateSchema.parse(world.slices.combat);
+  const combat = CombatStateSchema.parse(stateOf(world, "combat"));
   const health =
-    world.slices.health === undefined ? undefined : HealthStateSchema.parse(world.slices.health);
+    stateOf(world, "health") === undefined
+      ? undefined
+      : HealthStateSchema.parse(stateOf(world, "health"));
   const active = combat.active;
   const now = world.time;
-  const here = (world.slices.world as { location?: string | null } | undefined)?.location ?? null;
-  const npcs = (world.slices.npc as NpcState | undefined)?.npcs ?? {};
+  const here =
+    (stateOf(world, "world") as { location?: string | null } | undefined)?.location ?? null;
+  const npcs = (stateOf(world, "npc") as NpcState | undefined)?.npcs ?? {};
   const stillCarried = (npc: string | null, ids: readonly string[]) => {
     if (npc === null) return ids;
     const card = npcs[npc];
@@ -47,8 +50,8 @@ export function combatView({ world, data }: ViewContext) {
     return ids.filter((id) => card.body?.gear.includes(id));
   };
   const invParsed =
-    world.slices.inventory !== undefined
-      ? InventoryStateSchema.safeParse(world.slices.inventory)
+    stateOf(world, "inventory") !== undefined
+      ? InventoryStateSchema.safeParse(stateOf(world, "inventory"))
       : undefined;
   const objects = invParsed?.success ? invParsed.data.objects : {};
   const effectiveData =
@@ -153,20 +156,26 @@ export function combatView({ world, data }: ViewContext) {
       ...d,
       mournerLabel: MOURNER_LABELS[d.mourner],
     })),
-    wounds: combat.wounds.map((w) => {
-      const physiology = woundPhysiology(w, health);
-      return {
-        ...w,
-        ...physiology,
-        partLabel: BODY_PART_LABELS[physiology.part],
-        /** 还要几天长好，向上取整 */
-        daysLeft:
-          physiology.healsAt === null
-            ? 0
-            : Math.max(0, Math.ceil((physiology.healsAt - now) / 1440)),
-      };
-    }),
-    scars: combat.scars.map((s) => ({ ...s, partLabel: BODY_PART_LABELS[s.part] })),
+    wounds: (health?.injuries ?? []).flatMap((injury) =>
+      injury.combatSource && injury.part !== null
+        ? [
+            {
+              id: injury.id,
+              ...injury.combatSource,
+              part: injury.part,
+              tier: injury.tier,
+              at: injury.at,
+              treated: injury.treated,
+              healsAt: injury.healsAt,
+              partLabel: BODY_PART_LABELS[injury.part],
+              /** 还要几天长好，向上取整 */
+              daysLeft:
+                injury.healsAt === null ? 0 : Math.max(0, Math.ceil((injury.healsAt - now) / 1440)),
+            },
+          ]
+        : [],
+    ),
+    scars: (health?.scars ?? []).map((s) => ({ ...s, partLabel: BODY_PART_LABELS[s.part] })),
     rumors: combat.rumors.map((r) => {
       const latest = r.hops[r.hops.length - 1];
       return {

@@ -65,20 +65,20 @@ export function actualStock(
   return (clinicState(state, doc, now).stock[model] ?? 0) + loose;
 }
 
-const operationData = new WeakMap<
+const definitionData = new WeakMap<
   CyberwareState,
   WeakMap<object, Readonly<Record<string, unknown>>>
 >();
 
-/** 通用诊所服务只读经营事实；避免 inventory 与义体/伤势形成结算依赖环。 */
-export function withClinicOperations(
+/** Only saved catalog definitions extend static data. Operational facts use explicit application queries. */
+export function withClinicDefinitions(
   state: CyberwareState,
   data: Readonly<Record<string, unknown>>,
 ) {
-  let byData = operationData.get(state);
+  let byData = definitionData.get(state);
   if (!byData) {
     byData = new WeakMap();
-    operationData.set(state, byData);
+    definitionData.set(state, byData);
   }
   const cached = byData.get(data);
   if (cached) return cached;
@@ -89,7 +89,6 @@ export function withClinicOperations(
   const next = {
     ...data,
     ripperdocs: [...definitions.values()],
-    clinicOperations: { clinics: normalized.clinics, services: normalized.services },
   };
   byData.set(data, next);
   return next;

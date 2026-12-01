@@ -1,3 +1,4 @@
+import { stateOf } from "../../domains";
 import type { ViewContext } from "../../kernel/system";
 import { locationCatalog, WorldClockStateSchema } from "../world";
 import { itemCatalog, withWorldObjects } from "./apply";
@@ -129,8 +130,8 @@ export function weaponDisplayNames(
 
 /** 物品和地点的中文名；表外的物品用 id，定制武器实例用带编号的区分名；表外的地点只有本身是中文时才当名字 */
 export function namesView({ world, data }: ViewContext) {
-  const inventory = InventoryStateSchema.parse(world.slices.inventory);
-  const { location } = WorldClockStateSchema.parse(world.slices.world);
+  const inventory = InventoryStateSchema.parse(stateOf(world, "inventory"));
+  const { location } = WorldClockStateSchema.parse(stateOf(world, "world"));
   const items =
     data.items === undefined
       ? new Map<string, ItemDef>()

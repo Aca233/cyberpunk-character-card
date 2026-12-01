@@ -1,3 +1,4 @@
+import { stateOf } from "../../domains";
 import type { ViewContext } from "../../kernel/system";
 import { CyberwareStateSchema } from "../cyberware";
 import { HealthStateSchema } from "../health";
@@ -21,10 +22,10 @@ import {
 
 /** 数据库页的芯片与个人神经插槽视图 */
 export function shardsView({ world, data }: ViewContext) {
-  const state = ShardsStateSchema.parse(world.slices.shards ?? {});
-  const inventory = InventoryStateSchema.parse(world.slices.inventory ?? {});
-  const cyberware = CyberwareStateSchema.parse(world.slices.cyberware ?? {});
-  const health = HealthStateSchema.parse(world.slices.health ?? {});
+  const state = ShardsStateSchema.parse(stateOf(world, "shards") ?? {});
+  const inventory = InventoryStateSchema.parse(stateOf(world, "inventory") ?? {});
+  const cyberware = CyberwareStateSchema.parse(stateOf(world, "cyberware") ?? {});
+  const health = HealthStateSchema.parse(stateOf(world, "health") ?? {});
   const hasBehaviorChrome = Boolean(
     intactBehaviorDevice(cyberware.installed, health.brokenChrome, data),
   );

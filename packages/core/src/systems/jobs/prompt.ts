@@ -31,12 +31,7 @@ export const jobsRules: RuleModule<JobsState> = {
 - 委托里的危险与对手火力，按委托分量、雇主/目标势力与现场物理准备实际裁决。
 - 中间人只会派他眼下信得过玩家接的活（【委托】里写着各人的口风）。
 - 【待接候选与多单并存】：中间人或熟人已经提出但尚未接下的「待接」委托也是世界里的真实约定。玩家完全可以要求中间人再给一个活作比较或一并接下；给出第二单绝不会覆盖、抹掉或令中间人忘记第一单，也允许玩家在未点接单前就继续打听、挑着接或全接。`,
-  narrate: `- 委托只是人物间的一种约定，世界还有工作、生活、关系和玩家自发目标，不必把每次互动变成接单。隐藏的转折只有你知道，到合适的时候在正文里揭开，不直接说给玩家。
-- 【牢记所有待接与进行中委托】：【委托】里「待接（候选）」和「进行中」的每一单都是人物实际提过、真实存在的活。如果同一中间人先后给出了多个单子（例如玩家让对方再给一个活选），中间人必须清楚记得自己之前提过的每一单，绝不能给出第二单后就把第一单当没说过、吞掉或凭空作废；除非中间人当场明确说明“只能二选一，另一个我立刻转给别人”，否则两单都可以保留供玩家挑选或陆续接手。
-- 新单子由人物在正文里给出：中间人打电话、熟人求助、仇家找上门；还没到托付硬单的分量时，就让中间人干脆地说“这活还轮不到你扛”。
-- 中间人派的或熟人托的活都在私信或正文对话里自然提出；玩家口头或回消息答应下来才算接下，没有“委托板”这种东西。
-- 这单了结时正文写清结局和到手多少；讨价还价、被克扣、顺手多拿都要说得通。
-- 失败和坏选择要有真实的后果；被放走的人、被得罪的雇主以后可能回来。`,
+  narrate: `- 委托在对话或私信里自然谈成，不硬塞单子；隐藏转折适时揭开；中间人记住名下所有待接/进行中单子，新单不覆盖旧单。`,
   text: `- 委托只是人物间的一种约定，世界还有工作、生活、关系和玩家自发目标，不必把每次互动变成接单。【委托】里列着待接候选与进行中的单子、中间人和他们眼下对玩家角色的交情与口风；隐藏的转折只有你知道，到合适的时候在正文里揭开，不直接说给玩家。
 - 【重要 · 提议即入账，多单并存】：只要人物在正文里明确提出了一单具体委托（即便玩家本轮还没答应接、只是先听着或让对方再多给一个单子挑选），就必须立刻发 jobOffer 入账为「待接」，绝不能因为玩家还没答应就放进 dropped 不记！同一中间人允许同时挂出多单待接委托，每单必须用彼此不同的 id（不要复用旧 id）；给第二单时严禁对第一单发 jobEnd(abandoned)，除非正文里玩家或中间人确实明确取消/转包了第一单。
 - 玩家角色在正文里答应接下某单时再写 jobAccept（若正文里提议并当场答应，同一轮先写 jobOffer 再写 jobAccept）；中间人只派符合他当前信任分寸的活，分量过重的活就让他直接拒绝。
@@ -101,6 +96,13 @@ function temperamentOf(
   return list.find((t) => t.id === id || t.id === canonical);
 }
 
+export interface JobsSectionFilter {
+  /** 本轮重点关注的中间人 id（在场、被点名或有单）；未传时展示全部中间人 */
+  readonly relevantFixers?: ReadonlySet<string>;
+  /** 输入明确涉及委托/中间人时，即使没有在办单子也列出全部中间人 */
+  readonly mentionsJobs?: boolean;
+}
+
 /** 给模型看的【委托】：中间人（含真实关系与办事风格/忌讳）、挂着和接下的单子，加最近结束的几单 */
 export function jobsSection(
   state: JobsState,
@@ -109,8 +111,26 @@ export function jobsSection(
   sideOf: (id: string) => FixerCard["faction"] = () => undefined,
   /** 中间人脾气与偏好表（data.fixerTemperaments） */
   temperaments?: readonly FixerTemperamentEntry[],
+  filter?: JobsSectionFilter,
 ): string | undefined {
-  const fixers = Object.values(state.fixers);
+  const allFixers = Object.values(state.fixers);
+  if (allFixers.length === 0 && state.jobs.length === 0) return undefined;
+  const activeJobs = state.jobs.filter((j) => j.status === "active");
+  const offeredJobs = state.jobs.filter((j) => j.status === "offered");
+  const closed = state.jobs.filter((job) => !isOpen(job));
+  const outstanding = closed.filter(hasOutstandingPayment);
+  const recentClosed = closed.slice(-CLOSED_LISTED);
+  const jobFixerIds = new Set(
+    [...activeJobs, ...offeredJobs, ...outstanding]
+      .map((j) => j.fixer)
+      .filter((id): id is string => id !== null),
+  );
+  const fixers =
+    filter && !filter.mentionsJobs
+      ? allFixers.filter(
+          (f) => jobFixerIds.has(f.id) || (filter.relevantFixers?.has(f.id) ?? false),
+        )
+      : allFixers;
   if (fixers.length === 0 && state.jobs.length === 0) return undefined;
   const lines = fixers.map((f) => {
     const relation = relationOf(f.id);
@@ -129,10 +149,8 @@ export function jobsSection(
           : "";
     return `- 中间人 ${f.name}［${f.id}］：${relation}${sideNote}${tempNote}`;
   });
-  const activeJobs = state.jobs.filter((j) => j.status === "active");
-  const offeredJobs = state.jobs.filter((j) => j.status === "offered");
   if (activeJobs.length === 0 && offeredJobs.length === 0) {
-    lines.push("- 眼下没有挂着或接下的委托");
+    if (lines.length > 0 || closed.length > 0) lines.push("- 眼下没有挂着或接下的委托");
   } else {
     if (activeJobs.length > 0) {
       lines.push("【进行中的委托】");
@@ -145,9 +163,6 @@ export function jobsSection(
       lines.push(...offeredJobs.map((j) => jobLine(j, state)));
     }
   }
-  const closed = state.jobs.filter((job) => !isOpen(job));
-  const outstanding = closed.filter(hasOutstandingPayment);
-  const recentClosed = closed.slice(-CLOSED_LISTED);
   for (const j of closed.filter((job) => outstanding.includes(job) || recentClosed.includes(job))) {
     const payment =
       j.paymentTotal === null

@@ -1,3 +1,4 @@
+import { stateOf } from "../../domains";
 import type { Threat, ViewContext } from "../../kernel/system";
 import { locationCatalog, WorldClockStateSchema } from "../world";
 import { currentAttitude, factionCatalog } from "./apply";
@@ -13,8 +14,8 @@ const ATTITUDE_LEVEL: Readonly<Record<string, number>> = { kos: 3, hostile: 1 };
  * 若当前城区处于地盘火拼争夺中，另给一条火拼态势提醒。
  */
 export function factionsThreats({ world, data }: ViewContext): readonly Threat[] {
-  const { location } = WorldClockStateSchema.parse(world.slices.world);
-  const state = FactionsStateSchema.parse(world.slices.factions ?? {});
+  const { location } = WorldClockStateSchema.parse(stateOf(world, "world"));
+  const state = FactionsStateSchema.parse(stateOf(world, "factions") ?? {});
   const place = location === null ? undefined : locationCatalog(data).get(location);
   const catalog = factionCatalog(data);
   const turf = currentTurf(state, data, true);
@@ -61,13 +62,13 @@ export function turfSection({
   world,
   data,
 }: Pick<ViewContext, "world" | "data">): string | undefined {
-  const { location } = WorldClockStateSchema.parse(world.slices.world);
+  const { location } = WorldClockStateSchema.parse(stateOf(world, "world"));
   if (location === null) return undefined;
   const place = locationCatalog(data).get(location);
   if (place === undefined) return undefined;
-  const state = FactionsStateSchema.parse(world.slices.factions ?? {});
+  const state = FactionsStateSchema.parse(stateOf(world, "factions") ?? {});
   const catalog = factionCatalog(data);
-  const npcs = readNpcMap(world.slices.npc);
+  const npcs = readNpcMap(stateOf(world, "npc"));
   const turf = currentTurf(state, data, false);
   const memberOf = state.membership?.faction ?? null;
   const memberRank = state.membership?.rank ?? null;

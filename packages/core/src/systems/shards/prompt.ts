@@ -1,3 +1,4 @@
+import { stateOf } from "../../domains";
 import type { RuleModule, SectionContext } from "../../kernel/system";
 import { CyberwareStateSchema } from "../cyberware";
 import { HackingStateSchema } from "../hacking";
@@ -45,8 +46,8 @@ export const shardsRules: RuleModule<ShardsState> = {
 function recallScore(shard: Shard, context?: SectionContext): number {
   if (!context) return 0;
   const text = context.input.text;
-  const here = (context.world.slices.world as WorldClockState | undefined)?.location;
-  const npcs = (context.world.slices.npc as NpcState | undefined)?.npcs ?? {};
+  const here = (stateOf(context.world, "world") as WorldClockState | undefined)?.location;
+  const npcs = (stateOf(context.world, "npc") as NpcState | undefined)?.npcs ?? {};
   const direct = [shard.contentId, shard.title, shard.carrier, shard.from, ...shard.related]
     .filter((value): value is string => !!value && value.length > 1)
     .some((value) => text.includes(value));
@@ -119,9 +120,9 @@ function chipKeywords(title: string, name: string): string[] {
 }
 
 function hasIntactDeckInWorld(context: SectionContext): boolean {
-  const cyber = CyberwareStateSchema.safeParse(context.world.slices.cyberware ?? {});
-  const health = HealthStateSchema.safeParse(context.world.slices.health ?? {});
-  const hacking = HackingStateSchema.safeParse(context.world.slices.hacking ?? {});
+  const cyber = CyberwareStateSchema.safeParse(stateOf(context.world, "cyberware") ?? {});
+  const health = HealthStateSchema.safeParse(stateOf(context.world, "health") ?? {});
+  const hacking = HackingStateSchema.safeParse(stateOf(context.world, "hacking") ?? {});
   if (!cyber.success || !health.success || !hacking.success) return false;
   const deck = hacking.data.deck;
   return (
@@ -217,7 +218,7 @@ function carrierLines(
 /** 最近资料与本轮关联资料共同召回；旧原文完整保存在存档和阅读页。 */
 export function shardsSection(state: ShardsState, context?: SectionContext): string | undefined {
   const inventory = context
-    ? InventoryStateSchema.safeParse(context.world.slices.inventory)
+    ? InventoryStateSchema.safeParse(stateOf(context.world, "inventory"))
     : undefined;
   const lines = context && inventory?.success ? carrierLines(state, context, inventory.data) : [];
   const ranked = state.shards.map((shard, index) => ({

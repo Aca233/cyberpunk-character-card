@@ -1,3 +1,4 @@
+import { stateOf } from "./domains";
 import type { Command } from "./kernel/system";
 import type { WorldState } from "./kernel/world";
 import type { PresentedContentMedia } from "./schemas/presented-content-media";
@@ -22,12 +23,12 @@ export function collectPresentedContentMedia(
     )
   )
     return [];
-  const shards = ShardsStateSchema.parse(after.slices.shards ?? {});
-  const braindance = BraindanceStateSchema.parse(after.slices.braindance ?? {});
-  const inventory = InventoryStateSchema.parse(after.slices.inventory ?? {});
+  const shards = ShardsStateSchema.parse(stateOf(after, "shards") ?? {});
+  const braindance = BraindanceStateSchema.parse(stateOf(after, "braindance") ?? {});
+  const inventory = InventoryStateSchema.parse(stateOf(after, "inventory") ?? {});
   const catalog = itemCatalog(data);
   const result = new Map<string, PresentedContentMedia>();
-  const previous = BraindanceStateSchema.parse(before.slices.braindance ?? {});
+  const previous = BraindanceStateSchema.parse(stateOf(before, "braindance") ?? {});
   const settled = new Set(previous.settled);
   let activeWork = previous.active?.work;
   const add = (group: PresentedContentMedia) => {

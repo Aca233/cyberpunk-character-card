@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { GameTimeSchema } from "../world";
+import { GameTimeSchema } from "../world/schema";
 
 export const FixerSchema = z.object({
   id: z.string().min(1),

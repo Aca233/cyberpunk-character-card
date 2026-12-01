@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { stateOf } from "../../domains";
 import { defineAction } from "../../kernel/system";
 import { NpcStateSchema } from "../npc";
 import {
@@ -40,7 +41,7 @@ export const memoryActions = {
       const removing = action.action === "remove";
       if (action.what === "scene") {
         if (action.scene === undefined) return "没说改哪一场的摘要";
-        const scene = MemoryStateSchema.parse(world.slices.memory ?? {}).scenes.find(
+        const scene = MemoryStateSchema.parse(stateOf(world, "memory") ?? {}).scenes.find(
           (s) => s.scene === action.scene,
         );
         if (!scene) return `没有第 ${action.scene} 场的摘要`;
@@ -70,7 +71,7 @@ export const memoryActions = {
       if (action.npc === undefined || action.index === undefined) {
         return "没说改谁的哪一条共同记忆";
       }
-      const npc = NpcStateSchema.parse(world.slices.npc ?? { npcs: {} }).npcs[action.npc];
+      const npc = NpcStateSchema.parse(stateOf(world, "npc") ?? { npcs: {} }).npcs[action.npc];
       if (!npc) return `没有 id 为 ${action.npc} 的人物卡`;
       if (!removing && action.text === undefined) return "改写的内容不能为空";
       // 和 npc 的 memory 指令一样，一条共同记忆最多 120 字

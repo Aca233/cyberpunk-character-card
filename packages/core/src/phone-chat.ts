@@ -1,5 +1,6 @@
 import type { Patch } from "immer";
 import { z } from "zod";
+import { stateOf } from "./domains";
 import type {
   AbortSignalLike,
   LlmClient,
@@ -159,19 +160,19 @@ export type PhoneChatResult =
 
 /** 在调用模型前校验眼下能不能和这个联系人发直聊 */
 export function validatePhoneChatTarget(world: WorldState, contact: string): PhoneChatTargetCheck {
-  const health = HealthStateSchema.parse(world.slices.health);
+  const health = HealthStateSchema.parse(stateOf(world, "health"));
   if (health.condition === "dead") return { ok: false, reason: "已经死了，发不了消息" };
 
-  const chronicle = ChronicleStateSchema.parse(world.slices.chronicle ?? {});
+  const chronicle = ChronicleStateSchema.parse(stateOf(world, "chronicle") ?? {});
   if (chronicle.ended !== null) return { ok: false, reason: "故事已经收了尾，存档现在只读" };
 
-  const combat = CombatStateSchema.parse(world.slices.combat);
+  const combat = CombatStateSchema.parse(stateOf(world, "combat"));
   if (combat.active !== null) {
     return { ok: false, reason: "正在交火，先脱身或解决眼前这架再回消息" };
   }
 
-  const phone = PhoneStateSchema.parse(world.slices.phone ?? {});
-  const npcs = NpcStateSchema.parse(world.slices.npc);
+  const phone = PhoneStateSchema.parse(stateOf(world, "phone") ?? {});
+  const npcs = NpcStateSchema.parse(stateOf(world, "npc"));
   const npc = npcs.npcs[contact];
   if (!npc) {
     return {
@@ -258,13 +259,13 @@ export function buildPhoneChatPrompt(
   readonly activeNemesis: boolean;
   readonly scene: number;
 } {
-  const clock = WorldClockStateSchema.parse(world.slices.world);
-  const character = CharacterStateSchema.parse(world.slices.character);
-  const phoneState = PhoneStateSchema.parse(world.slices.phone ?? {});
-  const jobsState = JobsStateSchema.parse(world.slices.jobs);
-  const nemeses = NemesisStateSchema.parse(world.slices.nemesis ?? {});
-  const factions = FactionsStateSchema.parse(world.slices.factions ?? {});
-  const debts = CyberwareStateSchema.parse(world.slices.cyberware ?? {}).debts;
+  const clock = WorldClockStateSchema.parse(stateOf(world, "world"));
+  const character = CharacterStateSchema.parse(stateOf(world, "character"));
+  const phoneState = PhoneStateSchema.parse(stateOf(world, "phone") ?? {});
+  const jobsState = JobsStateSchema.parse(stateOf(world, "jobs"));
+  const nemeses = NemesisStateSchema.parse(stateOf(world, "nemesis") ?? {});
+  const factions = FactionsStateSchema.parse(stateOf(world, "factions") ?? {});
+  const debts = CyberwareStateSchema.parse(stateOf(world, "cyberware") ?? {}).debts;
   const catalog = factionCatalog(data);
   const places = locationCatalog(withSavedPlaces(data, world));
   const placeName = (id: string | null) => (id ? (places.get(id)?.name ?? id) : "未知地点");
@@ -581,8 +582,8 @@ export async function runPhoneChat(
 
   const reply = parsed.data;
   const applyCtx = { rng: deps.rng, ...(deps.data ? { data: deps.data } : {}) };
-  const jobsBefore = JobsStateSchema.parse(world.slices.jobs);
-  const phoneBefore = PhoneStateSchema.parse(world.slices.phone ?? {});
+  const jobsBefore = JobsStateSchema.parse(stateOf(world, "jobs"));
+  const phoneBefore = PhoneStateSchema.parse(stateOf(world, "phone") ?? {});
 
   let minutes = Math.max(1, Math.min(3, Math.round(reply.minutes)));
   const step1Commands: Command[] = [{ type: "phone.send", to: npc.id, text }];
@@ -646,7 +647,7 @@ ${reply.reply}`;
     const o = reply.job.offer;
     const baseId = `chat-${npc.id}-${ctx.scene}-${world.time}-${phoneBefore.nextId}`;
     const existingIds = new Set(
-      JobsStateSchema.parse(step2.world.slices.jobs).jobs.map((j) => j.id),
+      JobsStateSchema.parse(stateOf(step2.world, "jobs")).jobs.map((j) => j.id),
     );
     if (!existingIds.has(baseId)) {
       offeredJobId = baseId;

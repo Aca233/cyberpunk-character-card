@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { stateOf } from "../../domains";
 import type { FeedItem, ViewContext } from "../../kernel/system";
 import { formatGameTime } from "./apply";
 import { WorldClockStateSchema } from "./schema";
@@ -17,9 +18,9 @@ const FeedReadSchema = z.object({ feedRead: z.array(z.string()).default([]) });
  * 发送人是神经界面自己。2077 静态时间线不再直接推送给玩家新闻频道，统一交由场外演化按本局真实事实播报。
  */
 export function worldFeed({ world }: ViewContext): readonly FeedItem[] {
-  if (world.slices.world === undefined) return [];
-  const clock = WorldClockStateSchema.parse(world.slices.world);
-  const read = new Set(FeedReadSchema.parse(world.slices.phone ?? {}).feedRead);
+  if (stateOf(world, "world") === undefined) return [];
+  const clock = WorldClockStateSchema.parse(stateOf(world, "world"));
+  const read = new Set(FeedReadSchema.parse(stateOf(world, "phone") ?? {}).feedRead);
   return clock.deadlines
     .filter((d) => {
       const warnAt = d.due - DEADLINE_WARN_MINUTES;

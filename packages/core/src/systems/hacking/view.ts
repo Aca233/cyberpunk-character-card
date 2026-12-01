@@ -1,3 +1,4 @@
+import { stateOf } from "../../domains";
 import type { ViewContext } from "../../kernel/system";
 import { CyberwareStateSchema, DECK_TRAIT_LABELS } from "../cyberware";
 import { HealthStateSchema } from "../health";
@@ -28,12 +29,12 @@ import {
 
 /** 接入仓的硬件状态、已插装程序芯片、热负荷、破冰立足点、活跃破解效果、潜网连接与当前地点已攻破内网 */
 export function hackingView({ world, data }: ViewContext) {
-  const { location } = WorldClockStateSchema.parse(world.slices.world);
-  const { installed } = CyberwareStateSchema.parse(world.slices.cyberware ?? {});
-  const broken = HealthStateSchema.parse(world.slices.health).brokenChrome;
+  const { location } = WorldClockStateSchema.parse(stateOf(world, "world"));
+  const { installed } = CyberwareStateSchema.parse(stateOf(world, "cyberware") ?? {});
+  const broken = HealthStateSchema.parse(stateOf(world, "health")).brokenChrome;
   const found = deckOf(installed, data, broken);
   if (!found?.deck) return null;
-  const state = HackingStateSchema.parse(world.slices.hacking ?? {});
+  const state = HackingStateSchema.parse(stateOf(world, "hacking") ?? {});
   const catalog = quickhackCatalog(data);
   const blackwallCapable = found.traits.includes("blackwall");
   const hasRecovery = found.traits.includes("recovery");
@@ -68,8 +69,8 @@ export function hackingView({ world, data }: ViewContext) {
   };
 
   let thermalRelief = 0;
-  if (data.items !== undefined && world.slices.inventory !== undefined) {
-    const inv = InventoryStateSchema.parse(world.slices.inventory);
+  if (data.items !== undefined && stateOf(world, "inventory") !== undefined) {
+    const inv = InventoryStateSchema.parse(stateOf(world, "inventory"));
     const catalogItems = itemCatalog(withWorldObjects(data, inv.objects));
     thermalRelief = summarizeGearEffects(inv, catalogItems).netThermalRelief;
   }

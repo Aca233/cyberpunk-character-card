@@ -13,15 +13,13 @@ const PatchSchema = z.object({
   value: z.unknown().optional(),
 });
 
-export const DiceRollSchema = z.object({
-  /** 这次掷骰是为了什么，例如 check:tech */
-  purpose: z.string(),
-  sides: z.number().int().min(2),
-  /** 爆骰时每一次的结果都记下 */
-  faces: z.array(z.number().int().min(1)).min(1),
-});
-
 const seq = z.number().int().min(0);
+
+/** 只读历史审计信息，不参与状态结算、叙事上下文或玩家行动。 */
+const AuditEntrySchema = z.strictObject({
+  source: z.string().min(1),
+  payload: z.unknown(),
+});
 
 /** 已提交回合的待办；任务与正文同一条日志原子落盘，刷新后仍能恢复。 */
 export const DeferredWorldTasksSchema = z.strictObject({
@@ -40,7 +38,7 @@ export const CloseupSchema = z.object({
 });
 export type Closeup = z.infer<typeof CloseupSchema>;
 
-const TurnRecordSchema = z.object({
+const TurnRecordSchema = z.strictObject({
   kind: z.literal("turn"),
   seq,
   at: z.string(),
@@ -48,7 +46,6 @@ const TurnRecordSchema = z.object({
   /** 提交时基于的日志版本（当时的记录条数） */
   baseVersion: z.number().int().min(0),
   input: z.unknown(),
-  dice: z.array(DiceRollSchema).optional(),
   commands: z.array(z.unknown()),
   /** 没通过校验、被丢弃的指令，只供调试 */
   dropped: z.array(z.unknown()),
@@ -62,13 +59,12 @@ const TurnRecordSchema = z.object({
   /** 没有视觉资料时只按本轮正文配图，禁止借用当前世界状态。 */
   imageContext: ImageSceneContextSchema.optional(),
   patches: z.array(PatchSchema),
-  /** 以下字段在切片 4 加入，旧存档没有 */
   /** 叙事模型对玩家意图的一句理解 */
   read: z.string().optional(),
   /** 建议选项，原样存下，展示时再按 schema 读 */
   choices: z.array(z.unknown()).optional(),
-  /** @deprecated 兼容旧回合日志；运行期已移除内心声音 */
-  voices: z.array(z.unknown()).optional(),
+  /** 一次性转换保留的历史审计，不恢复已移除的玩法。 */
+  audit: z.array(AuditEntrySchema).optional(),
   /** 叙事模型标记的生死瞬间：下一轮可以开斯安威斯坦 */
   clutch: z.boolean().optional(),
   /** 这一轮发生在第几个场景；旧存档没有 */
@@ -77,10 +73,6 @@ const TurnRecordSchema = z.object({
   title: z.string().optional(),
   /** 这一轮弹出的特写卡 */
   closeup: CloseupSchema.optional(),
-  /** 叙事模型提出、等玩家确认的检定 */
-  check: z.unknown().optional(),
-  /** 这一轮写的是哪次检定的结果 */
-  resolves: z.string().optional(),
   /** 叙事模型判断这一轮是场外提问，不改状态；旧存档没有，按当时的输入方式判断 */
   ooc: z.boolean().optional(),
   /** 结算说明，例如“人性 −20 已截断为 −15” */
@@ -170,15 +162,12 @@ const TurnRecordSchema = z.object({
     .optional(),
 });
 
-/** 玩家确认检定后、调模型之前写下的掷骰；之后重试和重新生成都用这次的骰面 */
-const CheckRecordSchema = z.object({
-  kind: z.literal("check"),
+/** 保留无状态副作用的历史记录身份与撤销引用，不重新执行旧机制。 */
+const AuditRecordSchema = AuditEntrySchema.extend({
+  kind: z.literal("audit"),
   seq,
   at: z.string(),
   requestId: z.string().min(1),
-  /** 被确认的检定，例如 12（第 12 轮的 check）或 12.2（第 12 轮第 2 个选项的 check） */
-  checkId: z.string().min(1),
-  roll: DiceRollSchema,
 });
 
 const VoidRecordSchema = z.object({
@@ -221,7 +210,7 @@ const ActionRecordSchema = z.object({
 
 export const LogRecordSchema = z.discriminatedUnion("kind", [
   TurnRecordSchema,
-  CheckRecordSchema,
+  AuditRecordSchema,
   VoidRecordSchema,
   BackgroundRecordSchema,
   ActionRecordSchema,
@@ -229,11 +218,10 @@ export const LogRecordSchema = z.discriminatedUnion("kind", [
 
 export type LogRecord = z.infer<typeof LogRecordSchema>;
 export type TurnRecord = z.infer<typeof TurnRecordSchema>;
-export type CheckRecord = z.infer<typeof CheckRecordSchema>;
+export type AuditRecord = z.infer<typeof AuditRecordSchema>;
 export type VoidRecord = z.infer<typeof VoidRecordSchema>;
 export type BackgroundRecord = z.infer<typeof BackgroundRecordSchema>;
 export type ActionRecord = z.infer<typeof ActionRecordSchema>;
-export type DiceRoll = z.infer<typeof DiceRollSchema>;
 
 export class LogCorruptError extends Error {
   override name = "LogCorruptError";
@@ -474,7 +462,7 @@ export function replay(base: Snapshot, records: readonly LogRecord[]): WorldStat
   const voided = voidedSeqs(records);
   let world = base.world;
   for (const record of records.slice(base.nextSeq)) {
-    if (record.kind === "void" || record.kind === "check" || voided.has(record.seq)) continue;
+    if (record.kind === "void" || record.kind === "audit" || voided.has(record.seq)) continue;
     world = applyRecordPatches(world, record.patches);
   }
   return world;

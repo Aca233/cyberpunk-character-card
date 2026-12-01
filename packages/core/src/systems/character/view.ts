@@ -1,10 +1,11 @@
+import { stateOf } from "../../domains";
 import type { ViewContext } from "../../kernel/system";
 import { reputationOverview } from "./apply";
 import { CharacterStateSchema, DEED_REACH_LABELS } from "./schema";
 
 /** 玩家看到的角色：外界知道的事迹与风声、主板模块、习惯、过往和闪回 */
 export function characterView({ world }: ViewContext) {
-  const character = CharacterStateSchema.parse(world.slices.character);
+  const character = CharacterStateSchema.parse(stateOf(world, "character"));
   const rep = reputationOverview(character.deeds);
   return {
     name: character.name,

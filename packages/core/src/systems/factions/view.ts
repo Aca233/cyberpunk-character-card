@@ -1,3 +1,4 @@
+import { stateOf } from "../../domains";
 import type { ViewContext } from "../../kernel/system";
 import { deathKnown, NpcStateSchema } from "../npc";
 import { formatGameTime, locationCatalog, WorldClockStateSchema } from "../world";
@@ -12,11 +13,11 @@ import { currentTurf } from "./turf";
 
 /** 各势力对玩家的态度、成员归属（靠山与污点）、内部派系、地盘争夺，以及关联真人 NPC */
 export function factionsView({ world, data }: ViewContext) {
-  const { location } = WorldClockStateSchema.parse(world.slices.world);
+  const { location } = WorldClockStateSchema.parse(stateOf(world, "world"));
   const catalog = factionCatalog(data);
-  const state = FactionsStateSchema.parse(world.slices.factions ?? {});
+  const state = FactionsStateSchema.parse(stateOf(world, "factions") ?? {});
   const npcs = new Map(
-    Object.entries(NpcStateSchema.parse(world.slices.npc).npcs).map(([id, npc]) => [
+    Object.entries(NpcStateSchema.parse(stateOf(world, "npc")).npcs).map(([id, npc]) => [
       id,
       { ...npc, alive: !deathKnown(npc) },
     ]),

@@ -33,6 +33,16 @@ export interface LlmMessageImage {
 export interface LlmMessage {
   readonly role: "system" | "user" | "assistant";
   readonly content: string;
+  /**
+   * 代码生成的只读前情/近期事实，不是预设指令。原生适配器可在保持原次序与全文的前提下
+   * 将它作为对话上下文发送；未标记的 system（包括用户预设/世界书）不获得此转换权限。
+   */
+  readonly contextSource?: "builtin-recap" | "builtin-recent";
+  /**
+   * 内置格式说明的完整替代文本，仅在供应商未发送原生 JSON schema 时原位采用。
+   * 不增加消息或改变 role/顺序；用户预设与世界书条目不设置此内部字段。
+   */
+  readonly schemaFallbackContent?: string;
   /** 可选多模态图片附件（仅用于支持视觉输入的 user 消息） */
   readonly images?: readonly LlmMessageImage[];
 }
@@ -43,11 +53,16 @@ export interface LlmResponseFormat {
   readonly schema?: Record<string, unknown>;
 }
 
+/** Per-request reasoning hint for providers/models with a documented effort control. */
+export type LlmReasoningEffort = "minimal" | "low" | "medium" | "high";
+
 export interface LlmRequest {
   /** narrator 用叙事模型，aux 用辅助模型 */
   readonly purpose: "narrator" | "aux";
   readonly messages: readonly LlmMessage[];
   readonly maxOutputTokens?: number;
+  /** Optional request-level override; unsupported provider/model combinations ignore it. */
+  readonly reasoningEffort?: LlmReasoningEffort;
   readonly temperature?: number;
   /** 酒馆预设带来的采样参数（只给叙事模型）；服务商不支持的由各家适配层忽略 */
   readonly topP?: number;
@@ -61,9 +76,9 @@ export interface LlmRequest {
 export interface LlmUsage {
   readonly inputTokens: number;
   readonly outputTokens: number;
-  /** 本次请求命中提示词缓存的输入 token 数（含 Anthropic cache_read / OpenAI cached_tokens / Gemini cachedContentTokenCount） */
+  /** 已报告的缓存命中输入 token 数；0 表示明确未命中，undefined 表示未知。 */
   readonly cachedInputTokens?: number | undefined;
-  /** 本次请求写入提示词缓存的输入 token 数（Anthropic cache_creation_input_tokens） */
+  /** 已报告的缓存写入输入 token 数；0 与未报告分别保留。 */
   readonly cacheWriteTokens?: number | undefined;
 }
 

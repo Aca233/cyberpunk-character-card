@@ -1,7 +1,13 @@
 import type { Draft } from "immer";
 import type { ApplyOutcome, Command, SystemContext } from "../../kernel/system";
 import { type ArcsState, arcCatalog, arcOf, concernOf } from "../arcs";
-import type { CityStatus } from "../city";
+import {
+  type CityEvent,
+  type CityEventCommand,
+  type CityState,
+  findCityEventByKey,
+  nextCityEventKey,
+} from "../city";
 import {
   agendaCatalog,
   currentTurf,
@@ -36,6 +42,15 @@ type State = Draft<ThreadsState>;
 const DAY = 24 * 60;
 const fail = (reason: string): ApplyOutcome => ({ ok: false, reason });
 
+function allocateEventKey(draft: State, id: string, ctx: SystemContext): string {
+  return nextCityEventKey(
+    ctx.read<CityState>("city"),
+    id,
+    ctx.now,
+    [...draft.threads, ...draft.closed].map((thread) => thread.eventKey),
+  );
+}
+
 export function openThread(state: ThreadsState, id: string): Thread | undefined {
   return state.threads.find((t) => t.id === id);
 }
@@ -45,20 +60,29 @@ function pushStep(t: Draft<Thread>, step: ThreadStep): void {
   if (t.steps.length > THREAD_STEPS_KEPT) t.steps.splice(0, t.steps.length - THREAD_STEPS_KEPT);
 }
 
-/** 同步城中局势到底层 city.events，让商家、物流、NCPD 警情与剧透视图共用单一事实源。 */
-function syncCityEvent(
-  t: Pick<Thread, "id" | "title" | "district" | "weight">,
-  body: string,
-  status: CityStatus,
-): Command {
+function threadFact(t: Pick<Thread, "id" | "eventKey">, ctx: SystemContext): Readonly<CityEvent> {
+  const fact = findCityEventByKey(ctx.read<CityState>("city"), t.eventKey);
+  if (!fact || fact.id !== t.id) throw new Error(`局势 ${t.id} 缺少对应的城市事实：${t.eventKey}`);
+  return fact;
+}
+
+/** 调度只发受控事实变更，不另存可写副本。 */
+function writeThreadFact(
+  t: Pick<Thread, "id" | "eventKey">,
+  fact: Pick<CityEvent, "title" | "body" | "district" | "status" | "weight">,
+  indexed = true,
+): CityEventCommand {
   return {
     type: "city.event",
+    key: t.eventKey,
+    retain: true,
+    indexed,
     id: t.id,
-    title: t.title,
-    body: body.slice(0, 160),
-    ...(t.district ? { district: t.district } : {}),
-    status,
-    weight: t.weight,
+    title: fact.title,
+    body: fact.body.slice(0, 160),
+    ...(fact.district !== undefined ? { district: fact.district } : {}),
+    status: fact.status,
+    weight: fact.weight,
   };
 }
 
@@ -111,10 +135,8 @@ function applyOpen(draft: State, command: ThreadOpen, ctx: SystemContext): Apply
     kind: command.kind,
     owner: command.owner,
     seed: command.seed,
-    title: command.title,
-    district: command.district ?? null,
-    weight: command.weight ?? "normal",
-    status: command.status ?? "brewing",
+    causes: command.causes,
+    eventKey: allocateEventKey(draft, command.id, ctx),
     want: command.want,
     stage: command.stage,
     openedAt: ctx.now,
@@ -124,7 +146,15 @@ function applyOpen(draft: State, command: ThreadOpen, ctx: SystemContext): Apply
     steps: [],
   };
   draft.threads.push(entry);
-  const emit: Command[] = [syncCityEvent(entry, command.body ?? command.stage, entry.status)];
+  const emit: Command[] = [
+    writeThreadFact(entry, {
+      title: command.title,
+      body: command.body ?? command.stage,
+      ...(command.district ? { district: command.district } : {}),
+      status: command.status ?? "brewing",
+      weight: command.weight ?? "normal",
+    }),
+  ];
   if (command.kind === "concern" && command.owner !== null && command.seed !== null) {
     emit.push({
       type: "arc.start",
@@ -143,11 +173,12 @@ function applyOpen(draft: State, command: ThreadOpen, ctx: SystemContext): Apply
 /**
  * 场外推演写下一步：记进这件事，表按主持人给的天数重新拨。
  * 势力的地盘变化按硬账核对，不合格的只去掉地盘、这一步照记；心事的一步交给心事系统记进展；
- * 同步更新 city.events 供底层物流、商家、警情和剧透视图共享。
+ * 城市事实仅由低层 city 写入，私有记录只保留调度和消息步骤。
  */
 function applyStep(draft: State, command: ThreadStepCommand, ctx: SystemContext): ApplyOutcome {
   const t = draft.threads.find((x) => x.id === command.id);
   if (!t) return fail(`单子上没有 ${command.id} 这件事`);
+  const fact = threadFact(t, ctx);
   if ((t.kind === "nemesis" || t.kind === "concern") && t.owner !== null) {
     const card = ctx.read<NpcState>("npc").npcs[t.owner];
     if (!card?.alive) return fail(`${t.owner} 已经死了，此事不再继续推进`);
@@ -167,7 +198,7 @@ function applyStep(draft: State, command: ThreadStepCommand, ctx: SystemContext)
             ctx.data,
           );
     if (problem) {
-      notes.push(`「${t.title}」的地盘变化不算：${problem}`);
+      notes.push(`「${fact.title}」的地盘变化不算：${problem}`);
       turf = null;
     } else emit.push({ type: "faction.turf", thread: t.id, ...turf });
   }
@@ -188,14 +219,20 @@ function applyStep(draft: State, command: ThreadStepCommand, ctx: SystemContext)
     told: false,
   });
   if (command.stage) t.stage = command.stage;
-  if (command.district !== undefined) t.district = command.district;
-  if (command.weight !== undefined) t.weight = command.weight;
-  if (command.status !== undefined) t.status = command.status;
-  else if (t.status === "brewing") t.status = "heating";
+  if (command.causes !== undefined) t.causes = command.causes;
   t.updatedAt = ctx.now;
   t.dueAt = ctx.now + command.days * DAY;
   t.reminded = false;
-  emit.push(syncCityEvent(t, command.text, t.status));
+  const district = command.district === undefined ? fact.district : (command.district ?? undefined);
+  emit.push(
+    writeThreadFact(t, {
+      title: fact.title,
+      body: command.text,
+      ...(district !== undefined ? { district } : {}),
+      weight: command.weight ?? fact.weight,
+      status: command.status ?? (fact.status === "brewing" ? "heating" : fact.status),
+    }),
+  );
   return { ok: true, notes, emit };
 }
 
@@ -203,21 +240,23 @@ function applyStep(draft: State, command: ThreadStepCommand, ctx: SystemContext)
 function applyDefer(draft: State, command: ThreadDefer, ctx: SystemContext): ApplyOutcome {
   const t = draft.threads.find((x) => x.id === command.id);
   if (!t) return fail(`单子上没有 ${command.id} 这件事`);
+  const fact = threadFact(t, ctx);
   t.dueAt = ctx.now + command.days * DAY;
   t.reminded = false;
   t.updatedAt = ctx.now;
-  return { ok: true, notes: [`「${t.title}」往后推了 ${command.days} 天：${command.why}`] };
+  return { ok: true, notes: [`「${fact.title}」往后推了 ${command.days} 天：${command.why}`] };
 }
 
 /** 收场：挪进了结的单子，只留最近几件 */
-function closeThread(draft: State, index: number, end: string, now: number): Thread {
+function closeThread(draft: State, index: number, now: number, emit: Command[]): Thread {
   const t = draft.threads[index] as Draft<Thread>;
-  t.status = "over";
   t.updatedAt = now;
   draft.threads.splice(index, 1);
-  draft.closed.push({ ...(t as Thread), closedAt: now, end });
-  if (draft.closed.length > THREADS_CLOSED_KEPT)
-    draft.closed.splice(0, draft.closed.length - THREADS_CLOSED_KEPT);
+  draft.closed.push({ ...(t as Thread), closedAt: now });
+  if (draft.closed.length > THREADS_CLOSED_KEPT) {
+    const released = draft.closed.splice(0, draft.closed.length - THREADS_CLOSED_KEPT);
+    emit.push({ type: "city.event.release", keys: released.map((thread) => thread.eventKey) });
+  }
   return t as Thread;
 }
 
@@ -225,8 +264,10 @@ function closeThread(draft: State, index: number, end: string, now: number): Thr
 function applyClose(draft: State, command: ThreadClose, ctx: SystemContext): ApplyOutcome {
   const index = draft.threads.findIndex((x) => x.id === command.id);
   if (index < 0) return fail(`单子上没有 ${command.id} 这件事`);
-  const t = closeThread(draft, index, command.end, ctx.now);
-  const emit: Command[] = [syncCityEvent(t, command.end, "over")];
+  const emit: Command[] = [];
+  const t = closeThread(draft, index, ctx.now, emit);
+  const fact = threadFact(t, ctx);
+  emit.push(writeThreadFact(t, { ...fact, body: command.end, status: "over" }));
   if (t.kind === "concern" && t.owner !== null && t.seed !== null) {
     const alive = ctx.read<NpcState>("npc").npcs[t.owner]?.alive === true;
     if (alive) {
@@ -240,7 +281,7 @@ function applyClose(draft: State, command: ThreadClose, ctx: SystemContext): App
       });
     }
   }
-  return { ok: true, notes: [`「${t.title}」收场了：${command.end}`], emit };
+  return { ok: true, notes: [`「${fact.title}」收场了：${command.end}`], emit };
 }
 
 /** 玩家插手：push 马上到点，stall 表往后拨，derail 这件事收场；插手过的玩家都知道 */
@@ -248,9 +289,10 @@ function applyPlayer(draft: State, command: ThreadCommand, ctx: SystemContext): 
   const index = draft.threads.findIndex((x) => x.id === command.id);
   const t = draft.threads[index];
   if (!t) return fail(`单子上没有 ${command.id} 这件事`);
+  const fact = threadFact(t, ctx);
   const last = t.steps.at(-1);
   if (last && last.at === ctx.now && last.kind !== "move")
-    return fail(`「${t.title}」这一刻已经插过手了，一次只算一下`);
+    return fail(`「${fact.title}」这一刻已经插过手了，一次只算一下`);
   const label = THREAD_MOVE_LABELS[command.move];
   pushStep(t, {
     at: ctx.now,
@@ -261,13 +303,17 @@ function applyPlayer(draft: State, command: ThreadCommand, ctx: SystemContext): 
     told: true,
   });
   t.updatedAt = ctx.now;
-  const notes = [`${t.title}：${label}`];
+  const notes = [`${fact.title}：${label}`];
   if (command.move === "derail") {
-    const closed = closeThread(draft, index, `玩家${label}：${command.reason}`, ctx.now);
+    const emit: Command[] = [];
+    const closed = closeThread(draft, index, ctx.now, emit);
+    emit.push(
+      writeThreadFact(closed, { ...fact, body: `玩家${label}：${command.reason}`, status: "over" }),
+    );
     return {
       ok: true,
       notes,
-      emit: [syncCityEvent(closed, `玩家${label}：${command.reason}`, "over")],
+      emit,
     };
   }
   t.dueAt =
@@ -277,17 +323,17 @@ function applyPlayer(draft: State, command: ThreadCommand, ctx: SystemContext): 
 }
 
 /** 传到玩家耳朵里了：把还没听说的几步都记成听说了；尚无新 step 或已全部听说过时幂等通过，不连坐回滚同事件 */
-function applyTold(draft: State, command: ThreadTold): ApplyOutcome {
+function applyTold(draft: State, command: ThreadTold, ctx: SystemContext): ApplyOutcome {
   const t =
     draft.threads.find((x) => x.id === command.id) ?? draft.closed.find((x) => x.id === command.id);
   if (!t) return fail(`没有 ${command.id} 这件事`);
-  const fresh = t.steps.filter((s) => !s.told);
+  const fresh = t.steps.filter((s) => !s.told && s.news !== null);
   if (fresh.length === 0) return { ok: true, notes: [] };
   for (const s of fresh) s.told = true;
   // 听说势力的事时同步公开地盘账，避免正文和地图对不上
   return {
     ok: true,
-    notes: [`${t.title}：${fresh.at(-1)?.news ?? ""}`],
+    notes: [`${threadFact(t, ctx).title}：${fresh.at(-1)?.news ?? ""}`],
     emit: t.kind === "faction" ? [{ type: "faction.turfTold", thread: t.id }] : [],
   };
 }
@@ -295,7 +341,8 @@ function applyTold(draft: State, command: ThreadTold): ApplyOutcome {
 /**
  * 推演过一次以后：响了没写的记成提醒过，下次推演再提一次；提醒过还是没写的，代码不替它编，表往后拨
  */
-function applyRemind(draft: State, now: number): ApplyOutcome {
+function applyRemind(draft: State, ctx: SystemContext): ApplyOutcome {
+  const now = ctx.now;
   const notes: string[] = [];
   for (const t of draft.threads) {
     if (t.dueAt > now) continue;
@@ -303,7 +350,7 @@ function applyRemind(draft: State, now: number): ApplyOutcome {
     else {
       t.dueAt = now + THREAD_SNOOZE_DAYS * DAY;
       t.reminded = false;
-      notes.push(`「${t.title}」提醒过还没写，往后拨 ${THREAD_SNOOZE_DAYS} 天`);
+      notes.push(`「${threadFact(t, ctx).title}」提醒过还没写，往后拨 ${THREAD_SNOOZE_DAYS} 天`);
     }
   }
   return { ok: true, notes };
@@ -320,14 +367,18 @@ export function cleanupDeadThreads(draft: State, ctx: SystemContext): readonly C
       const rival = rivals.find((n) => n.npc === t.owner);
       if (!rival || (t.owner !== null && npcs[t.owner]?.alive === false)) {
         const end = rival ? "他死了" : "恩怨了结了";
-        const closed = closeThread(draft, i, end, ctx.now);
-        emit.push(syncCityEvent(closed, end, "over"));
+        const closed = closeThread(draft, i, ctx.now, emit);
+        emit.push(
+          writeThreadFact(closed, { ...threadFact(closed, ctx), body: end, status: "over" }),
+        );
       }
     } else if (t.kind === "concern") {
       if (t.owner !== null && npcs[t.owner]?.alive === false) {
         const end = "当事人在变故中身亡，此事无疾而终";
-        const closed = closeThread(draft, i, end, ctx.now);
-        emit.push(syncCityEvent(closed, end, "over"));
+        const closed = closeThread(draft, i, ctx.now, emit);
+        emit.push(
+          writeThreadFact(closed, { ...threadFact(closed, ctx), body: end, status: "over" }),
+        );
       }
     }
   }
@@ -344,12 +395,12 @@ export function tickThreads(draft: State, ctx: SystemContext): readonly Command[
   // 长期处于 cooling 且超过 CIVIC_COOLING_EXPIRE_DAYS 天未动的城中突发事自动自然平息
   for (let i = draft.threads.length - 1; i >= 0; i--) {
     const t = draft.threads[i] as Draft<Thread>;
-    if (t.kind !== "civic" || t.status !== "cooling") continue;
+    if (t.kind !== "civic" || threadFact(t, ctx).status !== "cooling") continue;
     const touched = t.updatedAt ?? t.openedAt;
     if (ctx.now - touched >= CIVIC_COOLING_EXPIRE_DAYS * DAY) {
       const end = "风波随时间自然平息";
-      const closed = closeThread(draft, i, end, ctx.now);
-      emit.push(syncCityEvent(closed, end, "over"));
+      const closed = closeThread(draft, i, ctx.now, emit);
+      emit.push(writeThreadFact(closed, { ...threadFact(closed, ctx), body: end, status: "over" }));
     }
   }
   for (const n of rivals) {
@@ -360,15 +411,14 @@ export function tickThreads(draft: State, ctx: SystemContext): readonly Command[
       draft.closed.some((t) => t.kind === "nemesis" && t.owner === n.npc && t.openedAt >= n.since)
     )
       continue;
-    draft.threads.push({
-      id: `nemesis-${n.npc}`.slice(0, 40),
+    const id = `nemesis-${n.npc}`.slice(0, 40);
+    const entry: Thread = {
+      id,
       kind: "nemesis",
       owner: n.npc,
       seed: null,
-      title: `${n.name}的报复`.slice(0, 24),
-      district: null,
-      weight: "normal",
-      status: "brewing",
+      causes: [],
+      eventKey: allocateEventKey(draft, id, ctx),
       want: `找玩家算账：${n.how}`.slice(0, 120),
       stage: "刚输给玩家，在舔伤口",
       openedAt: ctx.now,
@@ -376,7 +426,21 @@ export function tickThreads(draft: State, ctx: SystemContext): readonly Command[
       dueAt: ctx.now + THREAD_NEMESIS_DAYS * DAY,
       reminded: false,
       steps: [],
-    });
+    };
+    draft.threads.push(entry);
+    // 宿敌初生过去只在调度单里出现；保留事实供投影，但不提前进入城市动静索引。
+    emit.push(
+      writeThreadFact(
+        entry,
+        {
+          title: `${n.name}的报复`.slice(0, 24),
+          body: entry.stage,
+          weight: "normal",
+          status: "brewing",
+        },
+        false,
+      ),
+    );
   }
   return emit;
 }
@@ -397,7 +461,7 @@ export function applyThreads(
     case "thread":
       return applyPlayer(draft, command, ctx);
     case "threadTold":
-      return applyTold(draft, command);
+      return applyTold(draft, command, ctx);
     case "thread.open":
       return applyOpen(draft, command, ctx);
     case "thread.step":
@@ -407,6 +471,6 @@ export function applyThreads(
     case "thread.close":
       return applyClose(draft, command, ctx);
     case "thread.remind":
-      return applyRemind(draft, ctx.now);
+      return applyRemind(draft, ctx);
   }
 }

@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { stateOf } from "../../domains";
 import type { ViewContext } from "../../kernel/system";
 import { type CyberwareDef, CyberwareStateSchema, cyberwareCatalog } from "../cyberware";
 import { RARITY_LABELS, type Rarity } from "../economy";
@@ -64,7 +65,7 @@ function buildBraindanceChipIds(
   for (const row of ChipCategoryIndexSchema.parse(data.chipContents ?? [])) {
     if (row.category === "braindance" || row.braindance) ids.add(row.id);
   }
-  const slice = world.slices.shards as
+  const slice = stateOf(world, "shards") as
     | { contents?: Record<string, { id?: string; category?: string; braindance?: string }> }
     | undefined;
   for (const row of Object.values(slice?.contents ?? {})) {
@@ -109,15 +110,16 @@ function subLabelOf(def: ItemDef | undefined, neuralGroup: StoredNeuralGroup): s
 }
 
 function storageGroups({ world, data }: Pick<ViewContext, "world" | "data">): StorageGroup[] {
-  const inventory = InventoryStateSchema.parse(world.slices.inventory);
+  const inventory = InventoryStateSchema.parse(stateOf(world, "inventory"));
   const extended = withWorldObjects(data, inventory.objects);
   const items = Array.isArray(extended.items) ? itemCatalog(extended) : new Map<string, ItemDef>();
   const bdChipIds = buildBraindanceChipIds(world, data);
   const places = locationCatalog(data);
-  const cyber = CyberwareStateSchema.parse(world.slices.cyberware ?? {});
+  const cyber = CyberwareStateSchema.parse(stateOf(world, "cyberware") ?? {});
   const chrome =
     data.cyberware !== undefined ? cyberwareCatalog(data) : new Map<string, CyberwareDef>();
-  const npcs = (world.slices.npc as { npcs?: Record<string, { name: string }> } | undefined)?.npcs;
+  const npcs = (stateOf(world, "npc") as { npcs?: Record<string, { name: string }> } | undefined)
+    ?.npcs;
   const groups = new Map<string, StorageGroup>(
     ownStorageTargets(world, data).map((target) => [target.key, { ...target, items: [] }]),
   );
@@ -226,8 +228,8 @@ function storageGroups({ world, data }: Pick<ViewContext, "world" | "data">): St
 
 /** 供叙事状态和界面读取的住所与当前地点可买的公寓 */
 export function safehouseView({ world, data }: ViewContext) {
-  const { location } = WorldClockStateSchema.parse(world.slices.world);
-  const state = SafehouseStateSchema.parse(world.slices.safehouse ?? {});
+  const { location } = WorldClockStateSchema.parse(stateOf(world, "world"));
+  const state = SafehouseStateSchema.parse(stateOf(world, "safehouse") ?? {});
   const places = locationCatalog(data);
   return {
     /** 存放位置独立分组；远处、人物或场景交接只能查看，不提供远程存取。 */

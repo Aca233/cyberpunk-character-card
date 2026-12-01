@@ -5,19 +5,12 @@
  *
  *   pnpm --filter @cp/tools exec tsx prompt-share.ts [存档 id]
  */
-import { readdirSync, readFileSync } from "node:fs";
+import { readdirSync } from "node:fs";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { gameContent, gameData, openingPremise } from "@cp/content";
-import {
-  buildNarratorPrompt,
-  effectiveTurns,
-  newGameWorld,
-  parseLog,
-  replay,
-  SaveMetaSchema,
-  TurnInputSchema,
-} from "@cp/core";
+import { gameData, openingPremise } from "@cp/content";
+import { buildNarratorPrompt, effectiveTurns, replay, TurnInputSchema } from "@cp/core";
+import { readSaveBundle } from "./read-save";
 
 const ROOT = fileURLToPath(new URL("..", import.meta.url));
 const SAVES = join(ROOT, "data", "saves");
@@ -34,10 +27,7 @@ function tokens(text: string): number {
 }
 
 function load(id: string) {
-  const dir = join(SAVES, id);
-  const meta = SaveMetaSchema.parse(JSON.parse(readFileSync(join(dir, "meta.json"), "utf8")));
-  const { records } = parseLog(readFileSync(join(dir, "turns.jsonl"), "utf8"));
-  return { meta, records };
+  return readSaveBundle(join(SAVES, id));
 }
 
 const ids = readdirSync(SAVES, { withFileTypes: true })
@@ -62,8 +52,10 @@ if (pick === undefined) {
 }
 if (pick === undefined) throw new Error("data/saves 里没有能读的存档");
 
-const { meta, records } = load(pick);
-const world = replay({ nextSeq: 0, world: newGameWorld(meta, gameContent) }, records);
+const { meta, records, snapshots } = load(pick);
+const initial = snapshots.find((snapshot) => snapshot.nextSeq === 0);
+if (!initial) throw new Error("存档缺少初始快照");
+const world = replay(initial, records);
 const prompt = buildNarratorPrompt(
   world,
   records,

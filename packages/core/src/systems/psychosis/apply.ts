@@ -158,6 +158,7 @@ interface BlackoutBoundaryRecord {
 }
 
 type Blackout = PsychosisState["blackouts"][number];
+const BLACKOUT_PATH = ["slices", "body", "psychosis", "blackouts"] as const;
 
 function blackoutEntry(value: unknown): Blackout | null {
   if (typeof value !== "object" || value === null) return null;
@@ -167,6 +168,23 @@ function blackoutEntry(value: unknown): Blackout | null {
     (b.to === null || typeof b.to === "number")
     ? (b as Blackout)
     : null;
+}
+
+/** 领域事件也可能替换 psychosis、body 或整份世界，不能只看数组元素补丁。 */
+function blackoutReplacement(
+  path: readonly (string | number)[],
+  value: unknown,
+): readonly Blackout[] | null {
+  if (path.length > BLACKOUT_PATH.length || path.some((key, i) => key !== BLACKOUT_PATH[i]))
+    return null;
+  let entries = value;
+  for (const key of BLACKOUT_PATH.slice(path.length)) {
+    if (typeof entries !== "object" || entries === null) return null;
+    entries = (entries as Record<string, unknown>)[key];
+  }
+  if (!Array.isArray(entries)) return null;
+  const blackouts = entries.map(blackoutEntry);
+  return blackouts.every((b): b is Blackout => b !== null) ? blackouts : null;
 }
 
 /** 只折叠已结束的实际失忆区间；结束轮仍属于边界，之后同场景的正常轮次不再吞掉。 */
@@ -184,30 +202,78 @@ export function blackoutTurns(
   const retained = state.blackouts.filter((b) => b.to !== null);
   if (retained.length === 0) return out;
   const ranges: { blackout: Blackout; first: number; last: number }[] = [];
-  const active: { blackout: Blackout; first: number }[] = [];
+  let observed: ({ blackout: Blackout; first?: number } | undefined)[] = [];
   let recordedBoundaries = false;
+  const observe = (blackouts: readonly (Blackout | undefined)[], seq: number) => {
+    // 历史只追加并在满额后移除最旧项；按后缀/前缀对齐，保留同分钟同值段各自的边界。
+    let overlap = Math.min(observed.length, blackouts.length);
+    while (overlap > 0) {
+      const offset = observed.length - overlap;
+      const matches = Array.from({ length: overlap }, (_, i) => {
+        const before = observed[offset + i]?.blackout;
+        const after = blackouts[i];
+        return (
+          before === undefined ||
+          after === undefined ||
+          (before.scene === after.scene &&
+            before.from === after.from &&
+            (before.to === after.to || before.to === null))
+        );
+      });
+      if (matches.every(Boolean)) break;
+      overlap--;
+    }
+    const offset = observed.length - overlap;
+    observed = Array.from({ length: blackouts.length }, (_, i) => {
+      const before = i < overlap ? observed[offset + i] : undefined;
+      const blackout = blackouts[i] ?? before?.blackout;
+      if (!blackout) return undefined;
+      if (before?.blackout.to === null && blackout.to !== null && before.first !== undefined) {
+        ranges.push({ blackout, first: before.first, last: seq });
+      }
+      return blackout.to === null ? { blackout, first: before?.first ?? seq } : { blackout };
+    });
+  };
   for (const record of records) {
+    let pending: (Blackout | undefined)[] | undefined;
+    const flush = () => {
+      if (pending === undefined) return;
+      observe(pending, record.seq);
+      pending = undefined;
+    };
     for (const patch of record.patches ?? []) {
       const path = patch.path;
-      if (path[0] !== "slices" || path[1] !== "psychosis" || path[2] !== "blackouts") continue;
+      const replacement = blackoutReplacement(path, patch.value);
+      if (replacement !== null) {
+        recordedBoundaries = true;
+        flush();
+        observe(replacement, record.seq);
+        continue;
+      }
+      if (BLACKOUT_PATH.some((key, i) => path[i] !== key)) continue;
       recordedBoundaries = true;
-      if (path.length === 4) {
+      pending ??= Array.from(observed, (entry) => entry?.blackout);
+      const index = path[BLACKOUT_PATH.length];
+      if (path.length === 5 && typeof index === "number") {
         const b = blackoutEntry(patch.value);
-        // 未满时 push 是 add；满额后的 push + shift 仅最后一项是新段，其余 replace 是旧段搬位。
-        if (b?.to === null && (patch.op === "add" || path[3] === BLACKOUTS_KEPT - 1)) {
-          active.push({ blackout: b, first: record.seq });
-        }
-      } else if (path.length === 5 && path[4] === "to" && typeof patch.value === "number") {
-        // closeBlackouts 总是同时关闭全部未结束段；seq 能区分同一分钟内的多次开始/平复。
-        for (const range of active.splice(0)) {
-          ranges.push({
-            ...range,
-            blackout: { ...range.blackout, to: patch.value },
-            last: record.seq,
-          });
-        }
+        if (patch.op === "remove") pending.splice(index, 1);
+        else if (b) pending[index] = b;
+        // 满额后的 push + shift 会连续替换各项，搬位完成后再对齐，避免把旧段当成新段。
+        if (patch.op === "add" || index === BLACKOUTS_KEPT - 1) flush();
+      } else if (
+        path.length === 6 &&
+        typeof index === "number" &&
+        path[5] === "to" &&
+        typeof patch.value === "number"
+      ) {
+        const before = pending[index];
+        if (before) pending[index] = { ...before, to: patch.value };
+        flush();
+      } else if (path.length === 5 && index === "length" && typeof patch.value === "number") {
+        pending.length = patch.value;
       }
     }
+    flush();
   }
   if (recordedBoundaries) {
     const key = (b: Blackout) => `${b.scene}:${b.from}:${b.to}`;

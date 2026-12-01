@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { GameTimeSchema } from "../world";
+import { GameTimeSchema } from "../world/schema";
 
 /** 轻量在场服务会话：记录场所、服务者/作品与进行状态，不强制五元组报价表单。 */
 export const ServiceSessionSchema = z.object({

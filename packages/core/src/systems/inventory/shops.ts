@@ -1,3 +1,4 @@
+import { stateOf } from "../../domains";
 import type { ViewContext } from "../../kernel/system";
 import type { WorldState } from "../../kernel/world";
 import { RARITY_LABELS } from "../economy";
@@ -287,9 +288,9 @@ function projectGunsmithShop(
 
 /** 当前地点开着的商店：货架按武器类别或物品种类分组；背包里的东西标出回收价 */
 export function shopsView({ world, data }: ViewContext) {
-  const location = WorldClockStateSchema.parse(world.slices.world).location;
+  const location = WorldClockStateSchema.parse(stateOf(world, "world")).location;
   if (location === null || data.items === undefined) return [];
-  const inventory = InventoryStateSchema.parse(world.slices.inventory);
+  const inventory = InventoryStateSchema.parse(stateOf(world, "inventory"));
   data = withMerchants(data, inventory.merchants);
   const here = shopList(data).filter((s) => merchantAt(data, s.id, s.location, location));
   if (here.length === 0) return [];

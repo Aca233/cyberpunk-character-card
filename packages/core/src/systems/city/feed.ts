@@ -1,3 +1,4 @@
+import { stateOf } from "../../domains";
 import type { FeedItem, ViewContext } from "../../kernel/system";
 import { PhoneStateSchema } from "../phone";
 import { formatGameTime } from "../world";
@@ -8,8 +9,8 @@ import { BULLETIN_KIND_LABELS, CityStateSchema } from "./schema";
  * 不带场外事件、传闻和真相差多少、说的是哪条动静；已读记在消息记录里
  */
 export function cityFeed({ world }: ViewContext): readonly FeedItem[] {
-  const city = CityStateSchema.parse(world.slices.city ?? {});
-  const read = new Set(PhoneStateSchema.parse(world.slices.phone ?? {}).feedRead);
+  const city = CityStateSchema.parse(stateOf(world, "city") ?? {});
+  const read = new Set(PhoneStateSchema.parse(stateOf(world, "phone") ?? {}).feedRead);
   const news = city.bulletins.map((b) => {
     const id = `city:bulletin:${b.id}`;
     return {

@@ -1,3 +1,4 @@
+import { stateOf } from "../../domains";
 import type { SystemSection } from "../../kernel/system";
 import { locationCatalog, WorldClockStateSchema } from "../world";
 import { citySection, playerRumorLine, rumorSection } from "./prompt";
@@ -24,20 +25,22 @@ export const citySections: readonly SystemSection[] = [
     stages: ["judge", "narrate"],
     render: ({ world }) =>
       citySection(
-        CityStateSchema.parse(world.slices.city ?? {}),
-        threadIdsOf(world.slices.threads),
+        CityStateSchema.parse(stateOf(world, "city") ?? {}),
+        threadIdsOf(stateOf(world, "threads")),
       ) || undefined,
   },
   {
     order: 90,
     title: "街头传闻",
     render: ({ world, data }) => {
-      const clock = WorldClockStateSchema.parse(world.slices.world);
+      const clock = WorldClockStateSchema.parse(stateOf(world, "world"));
       const district =
         clock.location !== null && data
           ? locationCatalog(data).get(clock.location)?.district
           : undefined;
-      return rumorSection(CityStateSchema.parse(world.slices.city ?? {}), district) || undefined;
+      return (
+        rumorSection(CityStateSchema.parse(stateOf(world, "city") ?? {}), district) || undefined
+      );
     },
   },
   {
@@ -45,7 +48,7 @@ export const citySections: readonly SystemSection[] = [
     title: "传闻里的你",
     stages: ["judge", "narrate"],
     render: ({ world }) => {
-      const heard = playerRumorLine(CityStateSchema.parse(world.slices.city ?? {}));
+      const heard = playerRumorLine(CityStateSchema.parse(stateOf(world, "city") ?? {}));
       if (!heard) return undefined;
       return `${heard}\n听过这些说法的人第一反应照这个版本来，和状态里的「别人眼里的你」合起来看。`;
     },

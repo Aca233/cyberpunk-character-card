@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { stateOf } from "../../domains";
 import { type Command, defineAction } from "../../kernel/system";
 import { HealthStateSchema } from "../health";
 import { WorldClockStateSchema } from "../world";
@@ -21,11 +22,11 @@ export const combatActions = {
   lootCombatItem: defineAction({
     schema: LootCombatItemActionSchema,
     commands: (action, { world }) => {
-      const combat = CombatStateSchema.parse(world.slices.combat);
+      const combat = CombatStateSchema.parse(stateOf(world, "combat"));
       if (combat.active) return "交战中拾取战利品需要在行动里描述";
-      const health = HealthStateSchema.parse(world.slices.health);
+      const health = HealthStateSchema.parse(stateOf(world, "health"));
       if (health.condition !== "up") return "当前伤势过重，无法自行搜刮战利品";
-      const here = WorldClockStateSchema.parse(world.slices.world).location;
+      const here = WorldClockStateSchema.parse(stateOf(world, "world")).location;
       const entry = combat.groundLoot.find(
         (l) => l.from === action.from && l.location === here && l.items.includes(action.item),
       );
@@ -36,11 +37,11 @@ export const combatActions = {
   lootCombatAll: defineAction({
     schema: LootCombatAllActionSchema,
     commands: (action, { world }) => {
-      const combat = CombatStateSchema.parse(world.slices.combat);
+      const combat = CombatStateSchema.parse(stateOf(world, "combat"));
       if (combat.active) return "交战中拾取战利品需要在行动里描述";
-      const health = HealthStateSchema.parse(world.slices.health);
+      const health = HealthStateSchema.parse(stateOf(world, "health"));
       if (health.condition !== "up") return "当前伤势过重，无法自行搜刮战利品";
-      const here = WorldClockStateSchema.parse(world.slices.world).location;
+      const here = WorldClockStateSchema.parse(stateOf(world, "world")).location;
       const targets = combat.groundLoot.filter(
         (l) =>
           l.location === here &&

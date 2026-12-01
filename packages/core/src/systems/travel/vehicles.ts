@@ -163,6 +163,7 @@ export function grantVehicle(
   const def = vehicleCatalog(ctx.data).get(command.model);
   if (!def) return fail(`车型表里没有 ${command.model}`);
   const id = nextId(draft, def.id);
+  const capacity = command.capacity !== undefined ? command.capacity : def.capacity;
   draft.vehicles.push({
     id,
     model: def.id,
@@ -171,6 +172,7 @@ export function grantVehicle(
     abandoned: false,
     since: ctx.now,
     location: currentLocation(ctx),
+    ...(capacity !== undefined ? { capacity } : {}),
   });
   return { ok: true, notes: [`有了一辆${def.name}（${command.reason}）`] };
 }
@@ -236,6 +238,7 @@ export function applyVehicle(
       abandoned: false,
       since: ctx.now,
       location: currentLocation(ctx),
+      ...(def.capacity !== undefined ? { capacity: def.capacity } : {}),
     };
     if (command.action === "buy") {
       draft.vehicles.push(owned);

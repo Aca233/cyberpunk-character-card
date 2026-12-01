@@ -3,8 +3,8 @@ import { z } from "zod";
 export const FoeTierSchema = z.enum(["street", "veteran", "elite", "legend"]);
 export type FoeTier = z.infer<typeof FoeTierSchema>;
 
-import { BODY_PART_LABELS, type BodyPart, BodyPartSchema } from "../health";
-import { ItemDefSchema, WeaponInstanceStateSchema } from "../inventory";
+import { BODY_PART_LABELS, type BodyPart, BodyPartSchema } from "../health/schema";
+import { ItemDefSchema, WeaponInstanceStateSchema } from "../inventory/schema";
 
 /**
  * 战斗（用户 2026-11-03 定的"重新构建战斗体系"）：打斗过程全交给叙事，代码只记后果。
@@ -99,37 +99,6 @@ export type Dead = z.infer<typeof DeadSchema>;
 
 /** 伤在哪（沿用 health 部位定义） */
 export { BODY_PART_LABELS, type BodyPart, BodyPartSchema };
-
-/** 一处伤：谁、用什么、打在哪；治疗后仍需恢复，heavy/lethal 愈合留疤，graze 自然愈合不留疤 */
-export const WoundSchema = z.object({
-  id: z.string().min(1),
-  /** 谁打的：名字，和他属于哪伙人 */
-  by: z.string().min(1).max(30),
-  gang: z.string().min(1).max(30).nullable(),
-  /** 用什么打的："一把螳螂刀""霰弹枪" */
-  weapon: z.string().min(1).max(30),
-  part: BodyPartSchema,
-  tier: z.enum(["graze", "heavy", "lethal"]),
-  at: z.number().int(),
-  district: z.string().nullable(),
-  /** 什么时候长好；治了提前 */
-  healsAt: z.number().int().nullable(),
-  treated: z.boolean(),
-});
-export type Wound = z.infer<typeof WoundSchema>;
-
-/** 疤：heavy/lethal 创伤愈合后永久留下；保留伤口来历，认得的人会认出来 */
-export const ScarSchema = WoundSchema.pick({
-  by: true,
-  gang: true,
-  weapon: true,
-  part: true,
-  at: true,
-}).extend({
-  /** 旧存档未记录地区时保留未知 */
-  district: z.string().nullable().default(null),
-});
-export type Scar = z.infer<typeof ScarSchema>;
 
 /** 流言每传一个地区变一处：人数翻倍、动机传歪、长相传错、手段传邪乎 */
 export const DriftSchema = z.enum(["count", "motive", "face", "method"]);
@@ -229,8 +198,6 @@ export const CombatStateSchema = z.object({
   nextFoe: z.number().int().min(1).default(1),
   /** 案底：一直留着，后面的故事从这里长出来 */
   dead: z.array(DeadSchema).default([]),
-  wounds: z.array(WoundSchema).default([]),
-  scars: z.array(ScarSchema).default([]),
   rumors: z.array(RumorSchema).default([]),
   footage: z.array(FootageSchema).default([]),
   /** 案底条目的递增编号 */
@@ -310,10 +277,6 @@ export type CombatCommand = z.infer<typeof CombatCommandSchema>;
 
 const DAY = 1440;
 
-/** 战斗来源档案沿用健康系统的恢复时间。 */
-export { INJURY_HEAL_MINUTES as HEAL_MINUTES } from "../health";
-/** 这些深层创伤愈合后会留疤；普通医疗稳定伤势不等于消疤 */
-export const SCARRING_TIERS: readonly Wound["tier"][] = ["heavy", "lethal"];
 /** 人死后多久掷找不找上门 */
 export const RECKON_MINUTES = 3 * DAY;
 /** 按死者的分量，有几成机会有人找上门（百分比） */

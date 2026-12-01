@@ -1,4 +1,4 @@
-import { current, type Draft, enablePatches, isDraft, type Patch, produceWithPatches } from "immer";
+import { current, type Draft, enablePatches, isDraft, type Patch, produce } from "immer";
 import type { z } from "zod";
 import type { Rng } from "./ports";
 import type { LogRecord } from "./turnlog";
@@ -73,7 +73,7 @@ export interface RuleModule<S = unknown> {
   /** 这一段负责说明的指令类型；格式说明由这些指令的 schema 生成 */
   readonly commands?: readonly string[];
   /** 这一轮要不要带上；判断不准时宁可多带 */
-  when(state: S, input: RuleInput): boolean;
+  when(state: S, input: RuleInput, world: WorldState): boolean;
 }
 
 type CommandSchemas<C extends Command> = {
@@ -81,13 +81,13 @@ type CommandSchemas<C extends Command> = {
 };
 
 /**
- * 模型提议的格式和结算用的指令不一样时（模型选档位、代码换成数字）：
- * schema 只用来给模型写格式说明和校验，校验后输出结算用的指令；
- * legacy 把模型仍按旧格式写的数字换成档位，返回换过的对象和一句提示，不认得时返回 undefined
+ * 模型提议的 schema 同时用于格式说明和校验。
+ * normalize 仅规整当前协议允许的文本、稳定 id 与重复项；返回变更和说明，
+ * 无需规整时返回 undefined，不承担旧版本数据转换。
  */
 export interface CommandProposal<C extends Command = Command> {
   readonly schema: z.ZodType<C>;
-  legacy?(
+  normalize?(
     raw: Readonly<Record<string, unknown>>,
   ): { readonly value: Record<string, unknown>; readonly note: string } | undefined;
 }
@@ -96,12 +96,10 @@ type CommandProposals<C extends Command> = {
   readonly [K in C["type"]]?: CommandProposal<Extract<C, { type: K }>>;
 };
 
-export interface SystemDef<S, C extends Command, I extends Command = never> {
+export interface OperationModule<S, C extends Command, I extends Command = never> {
   readonly id: string;
   /** 可以读取状态、发出指令的其他系统；同时决定结算顺序 */
-  readonly dependsOn?: readonly string[];
-  readonly state: z.ZodType<S>;
-  initial(): S;
+  readonly queries?: readonly string[];
   /** 模型可以使用的指令，键必须等于指令的 type */
   readonly commands: CommandSchemas<C>;
   /** 只能由代码发出的指令：建档、回合流程，或依赖这个系统的其他系统 */
@@ -287,11 +285,11 @@ export function defineAction<A extends { readonly type: string }>(
 }
 
 // biome-ignore lint/suspicious/noExplicitAny: 注册表要存放状态和指令类型各不相同的系统
-export type AnySystem = SystemDef<any, any, any>;
+export type AnyOperation = OperationModule<any, any, any>;
 
-export function defineSystem<S, C extends Command, I extends Command = never>(
-  def: SystemDef<S, C, I>,
-): SystemDef<S, C, I> {
+export function defineOperationModule<S, C extends Command, I extends Command = never>(
+  def: OperationModule<S, C, I>,
+): OperationModule<S, C, I> {
   return def;
 }
 
@@ -323,7 +321,7 @@ export interface ApplyBatchResult extends WorldChange {
 
 export interface Registry {
   /** 按 dependsOn 拓扑排序后的系统，被依赖的在前 */
-  readonly order: readonly AnySystem[];
+  readonly order: readonly PersistentDomain[];
   initialWorld(time: number): WorldState;
   /** 模型可以使用的指令类型 */
   commandTypes(): readonly string[];
@@ -374,7 +372,7 @@ export interface Registry {
 }
 
 interface Owner {
-  readonly system: AnySystem;
+  readonly system: AnyOperation;
   readonly schema: z.ZodType<Command>;
   readonly internal: boolean;
   readonly proposal: CommandProposal | undefined;
@@ -382,8 +380,39 @@ interface Owner {
 
 const MAX_CHAIN = 8;
 
-export function createRegistry(systems: readonly AnySystem[]): Registry {
-  const order = sortByDependencies(systems);
+export interface PersistentDomain {
+  readonly id: string;
+  readonly layer: number;
+  readonly dependsOn: readonly string[];
+  readonly state: z.ZodType;
+  initial(): unknown;
+}
+
+/** The application may query declared DTOs and submit events; only domain reducers write owners. */
+export interface DomainBindings<E> {
+  read(world: WorldState, part: string): unknown;
+  events(part: string, before: unknown, after: unknown): readonly E[];
+  apply(world: WorldState, events: readonly E[]): WorldChange;
+}
+
+export function createRegistry<E>(
+  domains: readonly PersistentDomain[],
+  modules: readonly AnyOperation[],
+  binding: DomainBindings<E>,
+): Registry {
+  const domainIds = new Set(domains.map((domain) => domain.id));
+  if (domainIds.size !== domains.length) throw new RegistryError("领域所有者 id 重复");
+  for (const domain of domains) {
+    if ((domain.dependsOn?.length ?? 0) > 4)
+      throw new RegistryError(`${domain.id} 的领域依赖超过四个`);
+    for (const dependency of domain.dependsOn ?? []) {
+      const target = domains.find((candidate) => candidate.id === dependency);
+      if (!target || target.layer >= domain.layer)
+        throw new RegistryError(`${domain.id} 的领域依赖 ${dependency} 必须位于更低层`);
+    }
+  }
+  const domainOrder = [...domains].sort((a, b) => a.layer - b.layer);
+  const order = scheduleOperations(modules);
   const views = new Map<string, { readonly systemId: string; readonly view: SystemView }>();
   for (const system of order) {
     for (const view of [...(system.view ? [system.view] : []), ...(system.views ?? [])]) {
@@ -461,7 +490,7 @@ export function createRegistry(systems: readonly AnySystem[]): Registry {
     }
   }
 
-  const rules: { readonly system: AnySystem; readonly module: RuleModule }[] = [];
+  const rules: { readonly system: AnyOperation; readonly module: RuleModule }[] = [];
   for (const system of order) {
     for (const module of (system.rules ?? []) as readonly RuleModule[]) {
       if (rules.some((r) => r.module.id === module.id)) {
@@ -480,14 +509,12 @@ export function createRegistry(systems: readonly AnySystem[]): Registry {
   // 交了 data 的系统按顺序把存档自己的东西并进静态数据表（例如存档记下的地点）；结算中的草稿先取快照
   const extenders = order.filter((s) => s.data !== undefined);
   const dataFor = (
-    slices: Readonly<Record<string, unknown>>,
+    world: WorldState,
     data: Readonly<Record<string, unknown>>,
   ): Readonly<Record<string, unknown>> => {
     let out = data;
-    for (const system of extenders) {
-      const slice = slices[system.id];
-      if (slice === undefined) continue;
-      out = system.data?.(isDraft(slice) ? current(slice) : slice, out) ?? out;
+    for (const operation of extenders) {
+      out = operation.data?.(binding.read(world, operation.id), out) ?? out;
     }
     return out;
   };
@@ -496,47 +523,109 @@ export function createRegistry(systems: readonly AnySystem[]): Registry {
   >(
     ctx: T,
   ): T => {
-    const data = dataFor(ctx.world.slices, ctx.data);
+    const data = dataFor(ctx.world, ctx.data);
     return data === ctx.data ? ctx : { ...ctx, data };
   };
 
   const contextFor = (
-    system: AnySystem,
-    draft: Draft<WorldState>,
+    system: AnyOperation,
+    snapshot: WorldState,
     ctx: ApplyContext,
   ): SystemContext => ({
     rng: ctx.rng,
     facts: ctx.facts ?? {},
-    data: dataFor(draft.slices, ctx.data ?? {}),
-    now: draft.time,
+    data: dataFor(snapshot, ctx.data ?? {}),
+    now: snapshot.time,
     read<T>(id: string): T {
-      if (!(system.dependsOn ?? []).includes(id)) {
+      if (!(system.queries ?? []).includes(id)) {
         throw new RegistryError(`${system.id} 没有声明依赖 ${id}，不能读取它的状态`);
       }
-      const slice = draft.slices[id];
-      return (isDraft(slice) ? current(slice) : slice) as T;
+      return binding.read(snapshot, id) as T;
     },
   });
 
+  const detachDraft = <V>(value: V): V => {
+    if (isDraft(value)) return current(value as Draft<V>) as V;
+    if (Array.isArray(value)) {
+      let changed = false;
+      const mapped = value.map((item) => {
+        const next = detachDraft(item);
+        if (next !== item) changed = true;
+        return next;
+      });
+      return (changed ? mapped : value) as V;
+    }
+    if (typeof value === "object" && value !== null) {
+      const entries = Object.entries(value);
+      let changed = false;
+      const mapped: Record<string, unknown> = {};
+      for (const [key, item] of entries) {
+        const next = detachDraft(item);
+        if (next !== item) changed = true;
+        mapped[key] = next;
+      }
+      return (changed ? mapped : value) as V;
+    }
+    return value;
+  };
+
+  interface Transaction {
+    world: WorldState;
+    readonly patches: Patch[];
+  }
+
+  /** Each use case edits an isolated input; canonical writes go through the private domain event protocol. */
+  const stage = <T>(
+    tx: Transaction,
+    operation: AnyOperation,
+    execute: (input: unknown, snapshot: WorldState) => T,
+  ): T => {
+    const snapshot = tx.world;
+    const before = binding.read(snapshot, operation.id);
+    let result: { readonly value: T } | undefined;
+    const after = produce(before, (input) => {
+      // Detach Immer drafts before produce() finishes and revokes them (e.g. emit carrying draft slices).
+      result = { value: detachDraft(execute(input, snapshot)) };
+    });
+    if (!result) throw new RegistryError("应用操作未执行");
+    const outcome = result.value;
+    if (
+      typeof outcome === "object" &&
+      outcome !== null &&
+      "ok" in outcome &&
+      outcome.ok === false
+    ) {
+      return outcome;
+    }
+    if (after !== before) {
+      const events = binding.events(operation.id, before, after);
+      const change = binding.apply(snapshot, events);
+      tx.world = change.world;
+      tx.patches.push(...change.patches);
+    }
+    return result.value;
+  };
+
   const advance = (
-    draft: Draft<WorldState>,
+    tx: Transaction,
     to: number,
     ctx: ApplyContext,
     depth = 0,
     notes: string[] = [],
   ): string | undefined => {
     if (!Number.isInteger(to)) return `游戏时间必须是整数分钟：${to}`;
-    if (to < draft.time) return "游戏时间不能倒退";
-    if (to === draft.time) return undefined;
-    // 在恢复等 tick 删除事实前，允许依赖方保存已有来源档案所需的只读结果。
-    const beforeAdvance = broadcast(draft, "time.beforeAdvance", ctx, depth, notes);
-    if (beforeAdvance !== undefined) return beforeAdvance;
-    const span = { from: draft.time, to };
-    draft.time = to;
+    if (to < tx.world.time) return "游戏时间不能倒退";
+    if (to === tx.world.time) return undefined;
+    const span = { from: tx.world.time, to };
+    tx.world = { ...tx.world, time: to };
+    tx.patches.push({ op: "replace", path: ["time"], value: to });
     for (const system of order) {
-      const emitted = system.tick?.(draft.slices[system.id], span, contextFor(system, draft, ctx));
+      if (!system.tick) continue;
+      const emitted = stage(tx, system, (input, snapshot) =>
+        system.tick?.(input, span, contextFor(system, snapshot, ctx)),
+      );
       for (const command of emitted ?? []) {
-        const failed = run(draft, command, system, depth + 1, notes, ctx, false);
+        const failed = run(tx, command, system, depth + 1, notes, ctx, false);
         if (failed !== undefined) return failed;
       }
     }
@@ -544,19 +633,20 @@ export function createRegistry(systems: readonly AnySystem[]): Registry {
   };
 
   const broadcast = (
-    draft: Draft<WorldState>,
+    tx: Transaction,
     signal: string,
     ctx: ApplyContext,
     depth = 0,
     notes: string[] = [],
   ): string | undefined => {
     for (const system of order) {
-      const emitted = system.on?.[signal]?.(
-        draft.slices[system.id],
-        contextFor(system, draft, ctx),
+      const handler = system.on?.[signal];
+      if (!handler) continue;
+      const emitted = stage(tx, system, (input, snapshot) =>
+        handler(input, contextFor(system, snapshot, ctx)),
       );
       for (const command of emitted ?? []) {
-        const failed = run(draft, command, system, depth + 1, notes, ctx, false);
+        const failed = run(tx, command, system, depth + 1, notes, ctx, false);
         if (failed !== undefined) return failed;
       }
     }
@@ -579,9 +669,9 @@ export function createRegistry(systems: readonly AnySystem[]): Registry {
 
   /** 结算一条指令和它引起的连锁；返回失败原因，成功时返回 undefined */
   const run = (
-    draft: Draft<WorldState>,
+    tx: Transaction,
     command: Command,
-    caller: AnySystem | undefined,
+    caller: AnyOperation | undefined,
     depth: number,
     notes: string[],
     ctx: ApplyContext,
@@ -596,38 +686,36 @@ export function createRegistry(systems: readonly AnySystem[]): Registry {
       return parsed.error;
     }
     const { system } = owners.get(parsed.command.type) as Owner;
-    if (caller && !(caller.dependsOn ?? []).includes(system.id)) {
+    if (caller && !(caller.queries ?? []).includes(system.id)) {
       throw new RegistryError(
         `${caller.id} 没有声明依赖 ${system.id}，不能发出 ${parsed.command.type}`,
       );
     }
-    const outcome = system.apply(
-      draft.slices[system.id],
-      parsed.command,
-      contextFor(system, draft, ctx),
+    const outcome = stage(tx, system, (input, snapshot) =>
+      system.apply(input, parsed.command, contextFor(system, snapshot, ctx)),
     );
     if (!outcome.ok) return outcome.reason;
     if (outcome.notes) notes.push(...outcome.notes);
     for (const next of outcome.emit ?? []) {
-      const failed = run(draft, next, system, depth + 1, notes, ctx, allowTimeAdvance);
+      const failed = run(tx, next, system, depth + 1, notes, ctx, allowTimeAdvance);
       if (failed !== undefined) return failed;
     }
     if (outcome.advanceTo !== undefined) {
-      if (!allowTimeAdvance && outcome.advanceTo !== draft.time) {
+      if (!allowTimeAdvance && outcome.advanceTo !== tx.world.time) {
         return "信号或时间结算的派生指令不能再次改变游戏时间";
       }
-      const failed = advance(draft, outcome.advanceTo, ctx, depth, notes);
+      const failed = advance(tx, outcome.advanceTo, ctx, depth, notes);
       if (failed !== undefined) return failed;
     }
     for (const signal of outcome.signals ?? []) {
-      const failed = broadcast(draft, signal, ctx, depth, notes);
+      const failed = broadcast(tx, signal, ctx, depth, notes);
       if (failed !== undefined) return failed;
     }
     return undefined;
   };
 
   return {
-    order,
+    order: domainOrder,
     viewKeys: [...views.keys()],
     project(raw) {
       const ctx = viewData(raw);
@@ -655,8 +743,7 @@ export function createRegistry(systems: readonly AnySystem[]): Registry {
       return entry.def.commands(parsed.data, viewData(ctx));
     },
     sections(raw) {
-      const ctx =
-        raw.data === undefined ? raw : { ...raw, data: dataFor(raw.world.slices, raw.data) };
+      const ctx = raw.data === undefined ? raw : { ...raw, data: dataFor(raw.world, raw.data) };
       return sectionList.flatMap(({ section }) => {
         if (ctx.stage && section.stages && !section.stages.includes(ctx.stage)) return [];
         const body = section.render(ctx);
@@ -741,7 +828,7 @@ export function createRegistry(systems: readonly AnySystem[]): Registry {
     initialWorld(time) {
       if (!Number.isInteger(time)) throw new RegistryError(`游戏时间必须是整数分钟：${time}`);
       const slices: Record<string, unknown> = {};
-      for (const system of order) slices[system.id] = system.initial();
+      for (const domain of domainOrder) slices[domain.id] = domain.initial();
       return { time, slices };
     },
     commandTypes: () => [...owners].filter(([, o]) => !o.internal).map(([type]) => type),
@@ -755,12 +842,14 @@ export function createRegistry(systems: readonly AnySystem[]): Registry {
       }
       const type = (raw as { type?: unknown }).type;
       const owner = typeof type === "string" ? owners.get(type) : undefined;
-      const legacy = owner?.proposal?.legacy?.(raw as Record<string, unknown>);
-      return legacy ? legacy : { value: raw, note: undefined };
+      const normalized = owner?.proposal?.normalize?.(raw as Record<string, unknown>);
+      return normalized ?? { value: raw, note: undefined };
     },
     rules: rules.map((r) => r.module),
     activeRules: (world, input) =>
-      rules.filter((r) => r.module.when(world.slices[r.system.id], input)).map((r) => r.module),
+      rules
+        .filter((r) => r.module.when(binding.read(world, r.system.id), input, world))
+        .map((r) => r.module),
     parseCommand: (raw) => parse(raw, false),
     parseInternal: (raw) => parse(raw, true),
     applyCommands(world, commands, ctx) {
@@ -769,13 +858,11 @@ export function createRegistry(systems: readonly AnySystem[]): Registry {
       const results: AppliedCommand[] = [];
       for (const command of commands) {
         const notes: string[] = [];
-        let failed = undefined as string | undefined;
-        const [next, commandPatches] = produceWithPatches(state, (draft) => {
-          failed = run(draft, command, undefined, 0, notes, ctx);
-        });
+        const tx: Transaction = { world: state, patches: [] };
+        const failed = run(tx, command, undefined, 0, notes, ctx);
         if (failed === undefined) {
-          state = next;
-          patches.push(...commandPatches);
+          state = tx.world;
+          patches.push(...tx.patches);
           results.push({ command, result: { ok: true, notes } });
         } else {
           results.push({ command, result: { ok: false, reason: failed } });
@@ -784,20 +871,16 @@ export function createRegistry(systems: readonly AnySystem[]): Registry {
       return { world: state, patches, results };
     },
     signal(world, signal, ctx) {
-      let failed = undefined as string | undefined;
-      const [next, patches] = produceWithPatches(world, (draft) => {
-        failed = broadcast(draft, signal, ctx);
-      });
+      const tx: Transaction = { world, patches: [] };
+      const failed = broadcast(tx, signal, ctx);
       if (failed !== undefined) throw new RegistryError(failed);
-      return { world: next, patches };
+      return { world: tx.world, patches: tx.patches };
     },
     advanceTo(world, to, ctx) {
-      let failed = undefined as string | undefined;
-      const [next, patches] = produceWithPatches(world, (draft) => {
-        failed = advance(draft, to, ctx);
-      });
+      const tx: Transaction = { world, patches: [] };
+      const failed = advance(tx, to, ctx);
       if (failed !== undefined) throw new RegistryError(failed);
-      return { world: next, patches };
+      return { world: tx.world, patches: tx.patches };
     },
   };
 }
@@ -849,34 +932,14 @@ export function feedDeliveries(
   };
 }
 
-function sortByDependencies(systems: readonly AnySystem[]): AnySystem[] {
-  const byId = new Map<string, AnySystem>();
-  for (const system of systems) {
-    if (byId.has(system.id)) throw new RegistryError(`系统 id 重复：${system.id}`);
-    byId.set(system.id, system);
-  }
-  for (const system of systems) {
-    for (const dep of system.dependsOn ?? []) {
-      if (!byId.has(dep)) throw new RegistryError(`${system.id} 依赖的系统 ${dep} 没有注册`);
+function scheduleOperations(modules: readonly AnyOperation[]): AnyOperation[] {
+  const ids = new Set(modules.map((operation) => operation.id));
+  if (ids.size !== modules.length) throw new RegistryError("应用操作模块 id 重复");
+  for (const operation of modules) {
+    for (const query of operation.queries ?? []) {
+      if (!ids.has(query))
+        throw new RegistryError(`操作 ${operation.id} 声明了不存在的查询 ${query}`);
     }
   }
-
-  const sorted: AnySystem[] = [];
-  const marks = new Map<string, "visiting" | "done">();
-  const visit = (system: AnySystem, path: readonly string[]): void => {
-    const mark = marks.get(system.id);
-    if (mark === "done") return;
-    if (mark === "visiting") {
-      const cycle = [...path.slice(path.indexOf(system.id)), system.id];
-      throw new RegistryError(`系统之间有循环依赖：${cycle.join(" → ")}`);
-    }
-    marks.set(system.id, "visiting");
-    for (const dep of system.dependsOn ?? []) {
-      visit(byId.get(dep) as AnySystem, [...path, system.id]);
-    }
-    marks.set(system.id, "done");
-    sorted.push(system);
-  };
-  for (const system of systems) visit(system, []);
-  return sorted;
+  return [...modules];
 }
