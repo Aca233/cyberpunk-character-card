@@ -377,6 +377,15 @@ export type SeedTag = z.infer<typeof SeedTagSchema>;
 
 const BaseNpcSchema = NpcCardSchema.extend({
   behaviorChips: z.record(z.string(), BehaviorChipStateSchema).optional(),
+  /** 兼容 v1.2.1 既有存档中的遗留可选字段（新卡不再写入） */
+  vectors: z
+    .object({
+      trust: z.number().int(),
+      leverage: z.number().int(),
+      respect: z.number().int(),
+    })
+    .optional(),
+  goalProgress: z.number().int().min(0).max(4).optional(),
   /** 当前面临的危机（供场外脉搏推演读取） */
   crisis: z.string().min(1).nullable().optional(),
   alive: z.boolean(),

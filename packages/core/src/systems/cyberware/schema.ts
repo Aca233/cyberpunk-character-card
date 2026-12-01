@@ -1183,14 +1183,14 @@ export const CyberwareStateSchema = z.object({
     .object({
       id: z.string().min(1),
       lastAt: z.number().int(),
-      recentAt: z.array(z.number().int()).default([]),
+      recentAt: z.array(z.number().int()).optional(),
     })
     .nullable()
     .default(null),
   /** 大型义体/全身义体术后恢复截止时刻（分钟），期间剧烈动作易发排异虚弱 */
-  recoveryUntil: z.number().int().nullable().default(null),
+  recoveryUntil: z.number().int().nullable().optional(),
   /** 术后恢复期说明 */
-  recoveryNote: z.string().nullable().default(null),
+  recoveryNote: z.string().nullable().optional(),
 });
 export type CyberwareState = z.infer<typeof CyberwareStateSchema>;
 

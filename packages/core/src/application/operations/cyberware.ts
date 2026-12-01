@@ -176,7 +176,7 @@ export const cyberwareOperations = defineOperationModule<
           (s) => !["completed", "cancelled"].includes(s.status),
         );
         const lines = [
-          ...(state.recoveryUntil !== null && state.recoveryUntil > world.time && state.recoveryNote
+          ...(state.recoveryUntil != null && state.recoveryUntil > world.time && state.recoveryNote
             ? [
                 `术后适应期（剩约 ${Math.max(1, Math.ceil((state.recoveryUntil - world.time) / 60))} 小时）：${state.recoveryNote}`,
               ]
@@ -273,7 +273,7 @@ export const cyberwareOperations = defineOperationModule<
   },
   tick(draft, span, ctx) {
     tickWorkshop(draft, span.to, ctx);
-    if (draft.recoveryUntil !== null && span.to >= draft.recoveryUntil) {
+    if (draft.recoveryUntil != null && span.to >= draft.recoveryUntil) {
       draft.recoveryUntil = null;
       draft.recoveryNote = null;
     }

@@ -122,9 +122,9 @@ export const WorldClockStateSchema = z.object({
   /** 3.0 黑蕾丝药效维持截止时间（期间无视伤势减值且肉体 +2） */
   blackLaceActiveUntil: z.number().int().nullable().default(null),
   /** 最近 12 小时内饮用咖啡/含咖啡因饮料的时间点（分钟），用于提神与过量不适判定 */
-  caffeineDoses: z.array(z.number().int()).default([]),
+  caffeineDoses: z.array(z.number().int()).optional(),
   /** 咖啡因暂时压住困意的截止时刻（分钟），替代不了真正睡眠 */
-  caffeineUntil: z.number().int().nullable().default(null),
+  caffeineUntil: z.number().int().nullable().optional(),
 });
 export type WorldClockState = z.infer<typeof WorldClockStateSchema>;
 

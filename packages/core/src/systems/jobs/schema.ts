@@ -144,6 +144,8 @@ export const JobSchema = z.object({
   /** 每笔到账的幂等凭证，completion 为结单当时的到账 */
   receipts: z.array(JobReceiptSchema).default([]),
   summary: z.string().nullable(),
+  /** 兼容 v1.2.1 既有委托记录的可选字段（新委托不再写入） */
+  humanityAtAccept: z.number().int().nullable().optional(),
   /** 合伙参与这单委托的小队搭档与分成约定 */
   crew: z.array(JobCrewMemberSchema).max(6).default([]),
   settlement: JobSettlementSchema.nullable().default(null),

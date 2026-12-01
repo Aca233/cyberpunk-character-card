@@ -211,7 +211,7 @@ export function applyTrauma(
   const paid = Math.min(eddies, totalFee);
   const unpaid = totalFee - paid;
   draft.rescues += 1;
-  draft.balanceDue += unpaid;
+  draft.balanceDue = (draft.balanceDue ?? 0) + unpaid;
   draft.lastRescue = { at: ctx.now, location, tier: draft.tier };
   const billingNote =
     unpaid > 0

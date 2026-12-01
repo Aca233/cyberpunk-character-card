@@ -30,7 +30,7 @@ export const TraumaStateSchema = z.object({
   lapsedAt: z.number().int().nullable().default(null),
   rescues: z.number().int().min(0).default(0),
   /** 未结清的出勤弹药与耗材附加账单（下次续费/升级或重新开通时一并结清） */
-  balanceDue: z.number().int().min(0).default(0),
+  balanceDue: z.number().int().min(0).optional(),
   lastRescue: z
     .object({
       at: z.number().int(),

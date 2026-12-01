@@ -76,7 +76,7 @@ export function traumaView({ world, data }: ViewContext) {
         ? null
         : formatGameTime(state.lapsedAt),
     rescues: state.rescues,
-    balanceDue: state.balanceDue,
+    balanceDue: state.balanceDue ?? 0,
     lastRescue:
       state.lastRescue === null
         ? null
