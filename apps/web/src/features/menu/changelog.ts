@@ -20,9 +20,9 @@ export interface ChangelogEntry {
 
 export const CHANGELOG_ENTRIES: readonly ChangelogEntry[] = [
   {
-    version: "v1.2.5",
+    version: "v1.3",
     date: "2026-12-01",
-    title: "1.2.5 大更新：全系统现实因果闭环重塑、AI 裁判结算加固与跨系统生态联动",
+    title: "1.3 大更新：全系统现实因果闭环重塑、AI 裁判结算加固与跨系统生态联动",
     latest: true,
     items: [
       {
