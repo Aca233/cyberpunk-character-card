@@ -1,5 +1,6 @@
 import type { Draft } from "immer";
-import type { ApplyOutcome, SystemContext } from "../../kernel/system";
+import type { ApplyOutcome, SystemContext, TimeSpan } from "../../kernel/system";
+import { locationCatalog } from "../world";
 import { type FactionNpcRef, readNpcMap } from "./npcs";
 import {
   ATTITUDE_MAX_STEP,
@@ -110,7 +111,7 @@ export function onNpcDied(draft: Draft<FactionsState>, ctx: SystemContext): void
     }
   }
 
-  // 2. 大势力掌权派系的领头人死了 → 自动置为权力真空/动荡
+  // 2. 大势力掌权派系的领头人死了 → 优先按顺位递补在世副手，无人可补才进入权力真空
   const catalog = factionCatalog(ctx.data);
   for (const def of catalog.values()) {
     if (def.wings.length === 0) continue;
@@ -123,14 +124,38 @@ export function onNpcDied(draft: Draft<FactionsState>, ctx: SystemContext): void
     if (!primaryId) continue;
     const primary = npcs.get(primaryId);
     if (primary && !primary.alive && !cur?.vacant) {
-      draft.wings[def.id] = {
-        ruling: rulingId,
-        leaderNpc: primaryId,
-        vacant: true,
-        ...(cur?.playerSide ? { playerSide: cur.playerSide } : {}),
-        note: `${primary.name}身亡，${wingDef.name}群龙无首、内部动荡`,
-        at: ctx.now,
-      };
+      const successorId = wingDef.leaders.find((id) => id !== primaryId && npcs.get(id)?.alive);
+      if (successorId) {
+        const successor = npcs.get(successorId);
+        draft.wings[def.id] = {
+          ruling: rulingId,
+          leaderNpc: successorId,
+          vacant: false,
+          ...(cur?.playerSide ? { playerSide: cur.playerSide } : {}),
+          note: `${primary.name}身亡，由副手${successor?.name ?? successorId}顺位接掌${wingDef.name}`,
+          at: ctx.now,
+        };
+      } else {
+        draft.wings[def.id] = {
+          ruling: rulingId,
+          leaderNpc: primaryId,
+          vacant: true,
+          ...(cur?.playerSide ? { playerSide: cur.playerSide } : {}),
+          note: `${primary.name}身亡，${wingDef.name}高层凋零、群龙无首`,
+          at: ctx.now,
+        };
+      }
+    }
+  }
+}
+
+/** 争夺态超过 14 天未决时自然休战降温，避免城区永久锁在火拼态 */
+const CONTESTED_COOLDOWN_MINUTES = 14 * 1440;
+
+export function tickFactions(draft: Draft<FactionsState>, span: TimeSpan): void {
+  for (const [district, entry] of Object.entries(draft.contested)) {
+    if (span.to - entry.at >= CONTESTED_COOLDOWN_MINUTES) {
+      delete draft.contested[district];
     }
   }
 }
@@ -176,7 +201,12 @@ export function applyFaction(
       );
     }
     if (current === "hostile" || current === "kos") {
-      return fail(`${def.name}目前对你「${nowLabel}」，须先缓和关系到中立以上才能正式加入`);
+      return fail(`${def.name}目前对你「${nowLabel}」，须先缓和关系才能申请加入`);
+    }
+    if (current === "neutral" && command.sponsor === undefined) {
+      return fail(
+        `你与${def.name}目前仅处于中立关系，需先赢得友好信任，或由在世引荐人（sponsor）担保才能正式入伙`,
+      );
     }
     let sponsorRef: FactionNpcRef | undefined;
     if (command.sponsor !== undefined) {
@@ -197,13 +227,15 @@ export function applyFaction(
     const notes: string[] = [
       `正式加入${def.name}（${rank}${sponsorRef ? `，引荐人：${sponsorRef.name}` : ""}）：${command.reason}`,
     ];
-    if (current !== "family") {
+    // 中立经引荐入伙先升至友好（新人考察期），原已友好才升至自己人
+    const nextJoinAttitude: Attitude = current === "neutral" ? "friendly" : "family";
+    if (current !== nextJoinAttitude) {
       draft.stances[def.id] = {
-        attitude: "family",
+        attitude: nextJoinAttitude,
         reason: `正式加入：${command.reason}`,
         at: ctx.now,
       };
-      notes.push(`${def.name}：${nowLabel} → ${attitudeLabel(def.kind, "family")}`);
+      notes.push(`${def.name}：${nowLabel} → ${attitudeLabel(def.kind, nextJoinAttitude)}`);
     }
     // 入帮天然与对头结仇（拉至敌对）
     for (const enemyId of def.enemies) {
@@ -277,7 +309,7 @@ export function applyFaction(
     if (command.betrayal) {
       pushAllyChill(draft, def, catalog, ctx.now, `玩家背叛了盟友${def.name}`, notes);
     }
-    return { ok: true, notes };
+    return { ok: true, notes, ...(command.betrayal ? { signals: ["factions.changed"] } : {}) };
   }
 
   // 4. 记一笔帮规污点（满 3 笔自动除名并清理门户）
@@ -306,7 +338,7 @@ export function applyFaction(
         `${def.name}帮规污点满 ${MAX_FACTION_STRIKES} 笔${byLabel}：已除名（原${prevRank}）并下达清理门户（${attitudeLabel(def.kind, "kos")}）`,
       ];
       pushAllyChill(draft, def, catalog, ctx.now, `玩家被盟友${def.name}清理门户`, notes);
-      return { ok: true, notes };
+      return { ok: true, notes, signals: ["factions.changed"] };
     }
     return {
       ok: true,
@@ -423,6 +455,12 @@ export function applyFaction(
     if (!district || !turfChange) {
       return fail("地盘争夺须填写 district（城区名）与 turfChange（contest / gain / lose）");
     }
+    const knownDistricts = new Set(
+      [...locationCatalog(ctx.data).values()].map((loc) => loc.district),
+    );
+    if (knownDistricts.size > 0 && !knownDistricts.has(district)) {
+      return fail(`未知城区「${district}」，合法城区包括：${[...knownDistricts].join("、")}`);
+    }
     let leadRef: FactionNpcRef | undefined;
     if (command.leadNpc !== undefined) {
       leadRef = npcs.get(command.leadNpc);
@@ -466,20 +504,22 @@ export function applyFaction(
         });
         notes.push(`${def.name}拿下了${district}地盘${leadLabel}：${command.reason}`);
       }
-      if (
-        command.rival &&
-        command.rival !== def.id &&
-        (turfMap.get(command.rival) ?? []).includes(district)
-      ) {
+      const rivalsToLose = new Set<string>();
+      if (command.rival && command.rival !== def.id) rivalsToLose.add(command.rival);
+      for (const fid of draft.contested[district]?.factions ?? []) {
+        if (fid !== def.id) rivalsToLose.add(fid);
+      }
+      for (const rivalId of rivalsToLose) {
+        if (!(turfMap.get(rivalId) ?? []).includes(district)) continue;
         draft.turf.push({
           at: ctx.now,
           thread: threadTag,
-          faction: command.rival,
+          faction: rivalId,
           district,
           change: "lose",
           told: true,
         });
-        notes.push(`${catalog.get(command.rival)?.name ?? command.rival}丢了${district}地盘`);
+        notes.push(`${catalog.get(rivalId)?.name ?? rivalId}丢了${district}地盘`);
       }
       delete draft.contested[district];
       if (notes.length === 0) return fail(`${def.name}已经在${district}拥有地盘`);
@@ -544,5 +584,5 @@ export function applyFaction(
     pushAllyChill(draft, def, catalog, ctx.now, `玩家与盟友${def.name}彻底翻脸`, notes);
   }
 
-  return { ok: true, notes };
+  return { ok: true, notes, signals: ["factions.changed"] };
 }

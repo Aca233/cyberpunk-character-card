@@ -9,13 +9,23 @@ export function heatThreats({ world }: ViewContext): readonly Threat[] {
   const stars = Math.floor(state.stars);
   if (stars > 0) {
     const last = state.recent.findLast((e) => e.delta > 0);
+    const isNetwatch =
+      stars >= 3 &&
+      state.recent.some(
+        (e) =>
+          e.delta > 0 &&
+          (e.kind === "publicHack" || /网络监察|netwatch|黑墙|非法深潜/i.test(e.reason)),
+      );
+    const who = stars >= 5 ? "暴恐机动队" : isNetwatch ? "网络监察" : "NCPD";
     result.push({
       id: "heat:ncpd",
       source: "heat",
-      sourceLabel: "NCPD",
-      who: "NCPD",
+      sourceLabel: who,
+      who,
       level: stars,
-      reason: last ? `警方热度 ${stars} 星，最近一件：${last.reason}` : `警方热度 ${stars} 星`,
+      reason: last
+        ? `${who}追缉（${stars} 星），最近一件：${last.reason}`
+        : `${who}追缉（${stars} 星）`,
     });
   }
   for (const b of state.bounties) {

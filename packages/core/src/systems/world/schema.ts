@@ -121,6 +121,10 @@ export const WorldClockStateSchema = z.object({
   blackLaceDoses: z.array(z.number().int()).default([]),
   /** 3.0 黑蕾丝药效维持截止时间（期间无视伤势减值且肉体 +2） */
   blackLaceActiveUntil: z.number().int().nullable().default(null),
+  /** 最近 12 小时内饮用咖啡/含咖啡因饮料的时间点（分钟），用于提神与过量不适判定 */
+  caffeineDoses: z.array(z.number().int()).default([]),
+  /** 咖啡因暂时压住困意的截止时刻（分钟），替代不了真正睡眠 */
+  caffeineUntil: z.number().int().nullable().default(null),
 });
 export type WorldClockState = z.infer<typeof WorldClockStateSchema>;
 
@@ -229,10 +233,18 @@ export type EndScene = z.infer<typeof EndSceneSchema>;
 /** 只能由代码发出：生活服务（旅馆住宿、餐饮、咖啡提神等）结算疲劳恢复与时间推进 */
 export const WorldRestSchema = z.object({
   type: z.literal("world.rest"),
-  /** reset 清零连续未睡相位（住旅馆），relief 减缓熬夜疲劳（饮食/咖啡），none 仅记录不改疲劳 */
-  mode: z.enum(["reset", "relief", "none"]).default("relief"),
+  /** reset 真正睡眠清零熬夜疲劳；stim 咖啡因短时提神（不替睡眠）；relief/none 饮食歇脚不替代睡眠 */
+  mode: z.enum(["reset", "relief", "stim", "none"]).default("none"),
   /** 推进的分钟数（0 表示不额外推钟） */
   minutes: z.number().int().min(0).max(720).default(0),
   reason: z.string().min(1),
 });
 export type WorldRest = z.infer<typeof WorldRestSchema>;
+
+/** 只能由代码发出：街头战斗药物/兴奋剂（黑蕾丝、肾上腺素等）生效记录 */
+export const WorldDrugSchema = z.object({
+  type: z.literal("world.drug"),
+  drug: z.enum(["black-lace", "adrenaline-shot", "health-booster", "glitter"]),
+  reason: z.string().min(1),
+});
+export type WorldDrug = z.infer<typeof WorldDrugSchema>;

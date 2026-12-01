@@ -291,7 +291,14 @@ export function startCombat(
       emit.push({ type: "npcCompanion", id: foe.npc, following: false });
     }
   }
-  if (alertLevel < ALERT_MAX) {
+  const narrative = typeof ctx.facts.tradeNarrative === "string" ? ctx.facts.tradeNarrative : "";
+  const contextText = `${command.truth ?? ""} ${narrative}`;
+  const isSanctionedSpar =
+    /拳赛|拳击|擂台|切磋|比试|过招|演练/.test(contextText) && foes.every((f) => f.gang === null);
+  const isSilentAmbush =
+    /消音|暗杀|背刺|勒晕|无声|悄悄放倒/.test(contextText) &&
+    !/枪声大作|火拼|激烈交火|爆炸|拉响警报/.test(contextText);
+  if (alertLevel < ALERT_MAX && !isSanctionedSpar && !isSilentAmbush) {
     emit.push({
       type: "alert",
       delta: ALERT_MAX - alertLevel,
@@ -300,8 +307,8 @@ export function startCombat(
     });
   }
   return emit.length > 0
-    ? { ok: true, notes: [`动手了：${named.join("、")}`], emit }
-    : ok(`动手了：${named.join("、")}`);
+    ? { ok: true, notes: [`动手了：${named.join("、")}`], emit, signals: ["combat.start"] }
+    : { ok: true, notes: [`动手了：${named.join("、")}`], signals: ["combat.start"] };
 }
 
 /** 死者进案底：没名没姓的由代码起名，再定一个等他回家的人；过几天掷有没有人找上门 */
@@ -367,26 +374,43 @@ export function setFoe(draft: Combat, command: CombatCommand, ctx: SystemContext
       });
       notes.push(`杀死了本帮（${faction.name}）人员，自动记入帮规污点`);
     } else {
-      const att = currentAttitude(factions, faction);
-      const nextAtt =
-        att === "family"
-          ? "friendly"
-          : att === "friendly"
-            ? "neutral"
-            : att === "neutral"
-              ? "hostile"
-              : att === "hostile" && (foe.archetype === "boss" || foe.tier === "legend")
-                ? "kos"
-                : null;
-      if (nextAtt) {
-        emit.push({
-          type: "faction",
-          action: "stance",
-          id: faction.id,
-          attitude: nextAtt,
-          reason: `在交火中杀死了${faction.name}的${d.name}`,
-        });
-        notes.push(`${faction.name}因成员阵亡对你的态度恶化`);
+      const alertLoc = resolveAlertLocation(ctx);
+      const alertLevel = currentAlert(ctx.read<StealthState>("stealth"), alertLoc).level;
+      const recentSameGangKills = draft.dead.filter(
+        (x) => x.gang !== null && x.gang === d.gang && ctx.now - x.killedAt <= 3 * 1440,
+      ).length;
+      const highProfileTarget = foe.archetype === "boss" || foe.tier === "legend";
+      const exposedNow = highProfileTarget || alertLevel >= 3 || recentSameGangKills >= 3;
+      if (exposedNow) {
+        const att = currentAttitude(factions, faction);
+        const nextAtt =
+          att === "family"
+            ? "friendly"
+            : att === "friendly"
+              ? "neutral"
+              : att === "neutral"
+                ? "hostile"
+                : att === "hostile" && highProfileTarget
+                  ? "kos"
+                  : null;
+        if (nextAtt) {
+          emit.push({
+            type: "faction",
+            action: "stance",
+            id: faction.id,
+            attitude: nextAtt,
+            reason: highProfileTarget
+              ? `斩首击杀了${faction.name}的头目级人物${d.name}`
+              : recentSameGangKills >= 3
+                ? `接连扫场击杀多名${faction.name}成员，帮派已查到你头上`
+                : `在公开交火中击杀了${faction.name}的${d.name}`,
+          });
+          notes.push(`${faction.name}得知成员阵亡，对你的态度恶化`);
+        }
+      } else {
+        notes.push(
+          `暗处解决的${faction.name}外围人员暂未惊动全帮；若留活口、目击或监控，风声将在收场后传开`,
+        );
       }
     }
   }
@@ -470,9 +494,9 @@ function startRumor(
   return rumor;
 }
 
-const OWNERS: readonly Holder[] = ["ncpd", "dealer", "blackmailer"];
+const BYSTANDER_PASS_TO: readonly Holder[] = ["ncpd", "dealer", "blackmailer"];
 
-/** 定录像在谁手里：监控拍的直接落到某一方；路人录的先在路人手里，到期前转手 */
+/** 定录像在谁手里：监控默认流向辖区安保/NCPD（极少数流向勒索者）；路人目击不必然拥有清晰录像，有则先留路人手里等待转手 */
 function startFootage(
   draft: Combat,
   shows: string,
@@ -481,12 +505,13 @@ function startFootage(
   rumor: string,
   ctx: SystemContext,
 ) {
+  const cameraHolder: Holder = ctx.rng.roll(100) <= 80 ? "ncpd" : "blackmailer";
   const tape = {
     id: newId(draft, "f"),
     shows,
-    source: cameras ? "街角的监控" : "一个路人的义眼",
-    holder: cameras ? at(OWNERS, ctx.rng) : ("bystander" as Holder),
-    passTo: cameras ? null : at(OWNERS, ctx.rng),
+    source: cameras ? "街角安防监控" : "路人的义眼录影",
+    holder: cameras ? cameraHolder : ("bystander" as Holder),
+    passTo: cameras ? null : at(BYSTANDER_PASS_TO, ctx.rng),
     at: ctx.now,
     district,
     dueAt: ctx.now + FOOTAGE_DUE_MINUTES,
@@ -499,7 +524,7 @@ function startFootage(
   return tape;
 }
 
-/** 收场：有卡的人后来怎样记给宿敌；倒下和死了的人身上剩的留着搜；有人看见就起流言、有录像 */
+/** 收场：有卡的人后来怎样记给宿敌；倒下和死了的人身上剩的留着搜；区分为口头目击传闻与监控/义眼实锤影像，并按信息传导结算帮派追责 */
 export function endCombat(draft: Combat, command: CombatCommand, ctx: SystemContext): ApplyOutcome {
   const active = draft.active;
   if (!active) return fail("没在打");
@@ -530,18 +555,58 @@ export function endCombat(draft: Combat, command: CombatCommand, ctx: SystemCont
   draft.active = null;
   const witnesses = command.witnesses ?? 0;
   const cameras = command.cameras ?? false;
+  const fledFoes = active.foes.filter((f) => f.state === "fled");
   const notes = ["收场了"];
+  const emit: Command[] = [];
   if (witnesses > 0 || cameras) {
     const dead = active.foes.filter((f) => f.state === "dead").length;
     const truth = command.truth ?? `在${active.district ?? "街上"}和人动了手`;
     const rumor = startRumor(draft, truth, dead, active.district, ctx);
-    notes.push(`有人看见了：流言从${rumor.hops[0]?.district}传开`);
-    const tape = startFootage(draft, truth, cameras, active.district, rumor.id, ctx);
-    notes.push(`${tape.source}录下了这一架，现在在${HOLDER_LABELS[tape.holder]}手里`);
+    notes.push(`有人看见了：口头流言从${rumor.hops[0]?.district}传开`);
+    // 监控必定留下实锤影像；仅靠路人目击时，多人围观或偶发义眼录制才形成影像证据
+    const hasRecording = cameras || witnesses >= 3 || ctx.rng.roll(100) <= 35;
+    if (hasRecording) {
+      const tape = startFootage(draft, truth, cameras, active.district, rumor.id, ctx);
+      notes.push(`${tape.source}拍下了这一架，现在在${HOLDER_LABELS[tape.holder]}手里`);
+    }
+  }
+  // 帮派信息传导：若有目击、监控或活口逃脱，事后才将阵亡消息传回帮派
+  if (witnesses > 0 || cameras || fledFoes.length > 0) {
+    const factions = ctx.read<FactionsState>("factions");
+    const affectedFactions = new Set<string>();
+    for (const foe of active.foes) {
+      if (foe.state !== "dead") continue;
+      const faction = resolveFoeFaction(foe, ctx);
+      if (!faction || factions.membership?.faction === faction.id) continue;
+      if (affectedFactions.has(faction.id)) continue;
+      const att = currentAttitude(factions, faction);
+      const nextAtt =
+        att === "family"
+          ? "friendly"
+          : att === "friendly"
+            ? "neutral"
+            : att === "neutral"
+              ? "hostile"
+              : null;
+      if (nextAtt && factions.stances[faction.id]?.at !== ctx.now) {
+        affectedFactions.add(faction.id);
+        const channel =
+          fledFoes.length > 0 ? "逃脱的活口报信" : cameras ? "现场监控泄露" : "目击者风声外传";
+        emit.push({
+          type: "faction",
+          action: "stance",
+          id: faction.id,
+          attitude: nextAtt,
+          reason: `${channel}，${faction.name}追查到成员遇害与你有关`,
+        });
+        notes.push(`${channel}：${faction.name}得知成员阵亡，对你的态度恶化`);
+      }
+    }
   }
   return {
     ok: true,
     notes,
+    ...(emit.length > 0 ? { emit } : {}),
     signals: ["combat.end"],
   };
 }
@@ -564,8 +629,12 @@ export function settleRumor(draft: Combat, command: CombatCommand): ApplyOutcome
   };
 }
 
-/** 了结一段录像：追回、销毁，或者付钱给敲诈的人 */
-export function settleFootage(draft: Combat, command: CombatCommand): ApplyOutcome {
+/** 了结一段录像：追回、销毁，或者付钱给非警方的敲诈/贩卖持有者 */
+export function settleFootage(
+  draft: Combat,
+  command: CombatCommand,
+  ctx?: SystemContext,
+): ApplyOutcome {
   const f = draft.footage.find((x) => x.id === command.target);
   if (!f) return fail(`没有 ${command.target} 这段录像`);
   const how = command.how;
@@ -574,6 +643,17 @@ export function settleFootage(draft: Combat, command: CombatCommand): ApplyOutco
   }
   if (f.resolved) return ok();
   if (f.fired === "evidence" || f.fired === "sold") return fail("录像已经流出去了，追不回来");
+  if (how === "paid" && f.holder === "ncpd") {
+    return fail(
+      "录像已在 NCPD 警务系统手中，无法花小钱从证物室直接买断（需靠骇入/潜入销毁或追回物理载体）",
+    );
+  }
+  if (how === "paid" && ctx) {
+    const eddies = ctx.read<{ eddies: number }>("economy").eddies;
+    if (eddies < BLACKMAIL_EDDIES) {
+      return fail(`买断录像需要 ${BLACKMAIL_EDDIES} 欧元，身上只有 ${eddies} 欧元`);
+    }
+  }
   f.resolved = how;
   f.dueAt = null;
   if (how !== "paid") return ok(how === "recovered" ? "录像追回来了" : "录像销毁了");
@@ -668,7 +748,7 @@ export function applyCombat(
     case "rumor":
       return settleRumor(draft, command);
     case "footage":
-      return settleFootage(draft, command);
+      return settleFootage(draft, command, ctx);
     case "avenger":
       return settleAvenger(draft, command);
   }

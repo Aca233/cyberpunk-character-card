@@ -72,12 +72,39 @@ export const tensionOperations = defineOperationModule<TensionState, TensionComm
     draft.sites[key] = { ...next, active: command.active ?? next.active };
     return { ok: true };
   },
-  // 镜头切换不改变现场事实，远离玩家的现场也按游戏时间计时。
-  tick(draft, span) {
+  on: {
+    "scene.end": (draft) => {
+      for (const site of Object.values(draft.sites)) {
+        if (site.backupArrived || site.backupEtaMinutes === 0) {
+          site.backupEtaMinutes = null;
+          site.backupCause = null;
+          site.backupArrived = false;
+          site.active = false;
+        }
+      }
+    },
+  },
+  // 镜头切换不改变现场事实，远离玩家的现场也按游戏时间计时；超时已抵达且玩家长期离开的增援自动收尾，不再挂数周。
+  tick(draft, span, ctx) {
     const minutes = span.to - span.from;
-    for (const site of Object.values(draft.sites)) {
+    const here = ctx.read<WorldClockState>("world").location;
+    const hereKey = here ? siteKey(here) : null;
+    for (const [key, site] of Object.entries(draft.sites)) {
       if (site.backupEtaMinutes !== null && !site.backupArrived) {
-        site.backupEtaMinutes = Math.max(0, site.backupEtaMinutes - minutes);
+        const remaining = site.backupEtaMinutes - minutes;
+        if (remaining <= -120 || (remaining <= 0 && key !== hereKey && minutes >= 120)) {
+          site.backupEtaMinutes = null;
+          site.backupCause = null;
+          site.backupArrived = false;
+          site.active = false;
+        } else {
+          site.backupEtaMinutes = Math.max(0, remaining);
+        }
+      } else if (site.backupArrived && key !== hereKey && minutes >= 120) {
+        site.backupEtaMinutes = null;
+        site.backupCause = null;
+        site.backupArrived = false;
+        site.active = false;
       }
     }
   },

@@ -27,6 +27,14 @@ export const combatOperations = defineOperationModule<CombatState, CombatCommand
   internal: {},
   apply: (draft, command, ctx) => applyCombat(draft, command, ctx),
   tick: (draft, span, ctx) => tickCombat(draft, span, ctx),
+  on: {
+    "health.died": (draft) => {
+      draft.active = null;
+    },
+    "trauma.rescued": (draft) => {
+      draft.active = null;
+    },
+  },
   rules: [combatRules],
   actions: combatActions,
   view: { key: "combat", project: combatView },

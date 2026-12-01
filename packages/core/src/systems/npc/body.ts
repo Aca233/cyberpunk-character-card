@@ -369,13 +369,34 @@ export function applyNpcBody(
     case "npcHeal": {
       const { v } = settle(npc, data, now);
       if (v.condition === "dead") return { ok: false, reason: `${npc.name} 已经死亡` };
-      if (command.how !== "ripperdoc")
+      if (command.how === "rest") {
+        return {
+          ok: true,
+          notes: [`${npc.name} 休整中，具体创口仍需恢复`],
+        };
+      }
+      if (command.how === "maxdoc") {
+        const allowHeavy = Boolean(command.reason && /止血凝露|hemostatic/i.test(command.reason));
+        const treated = v.injuries.find(
+          (i) => !i.treated && (i.tier === "graze" || (allowHeavy && i.tier === "heavy")),
+        );
+        if (treated) {
+          treated.treated = true;
+          treated.healsAt ??= now + INJURY_HEAL_MINUTES[treated.tier];
+        }
+        const hasUntreatedLethal = v.injuries.some((i) => !i.treated && i.tier === "lethal");
+        if (v.condition === "down" && !hasUntreatedLethal) {
+          v.condition = "up";
+        }
         return {
           ok: true,
           notes: [
-            `${npc.name} ${command.how === "rest" ? "休整中" : "缓解疼痛"}，具体创口仍需恢复`,
+            treated
+              ? `${npc.name} 已现场处理伤口并缓解疼痛，仍需时间恢复`
+              : `${npc.name} 已应急用药缓解疼痛，具体创口仍需进一步处理与恢复`,
           ],
         };
+      }
       for (const injury of v.injuries) {
         injury.treated = true;
         injury.healsAt ??= now + INJURY_HEAL_MINUTES[injury.tier];
@@ -474,14 +495,26 @@ export function applyNpcBody(
       return { ok: true };
     }
     case "npcScan": {
-      const { v } = settle(npc, data, now);
+      const { body, v } = settle(npc, data, now);
       const alreadyScanned = v.scannedAt !== null;
-      v.scannedAt = now;
-      if (alreadyScanned) {
-        // 重复扫描/复扫仅静默刷新档案时间戳，不重复写入界面行动提示与下一轮正文上下文
-        return { ok: true };
-      }
       const tactical = scanTacticalProfile(npc, data, now);
+      v.scannedAt = now;
+      v.scannedSnapshot = {
+        cyberware: [...body.cyberware],
+        gear: [...body.gear],
+        humanityStage: STAGE_LABELS[neuralStage(v)],
+        threat: tactical.threat,
+        threatLabel: tactical.threatLabel,
+        netStatus: tactical.netStatus,
+        netLabel: tactical.netLabel,
+        tips: [...tactical.tips],
+      };
+      if (alreadyScanned) {
+        return {
+          ok: true,
+          notes: [`重新用义眼扫描了 ${npc.name}，已刷新其最新义体与威胁快照`],
+        };
+      }
       return {
         ok: true,
         notes: [
@@ -953,6 +986,22 @@ export function bodyView(npc: Pick<Npc, "body" | "vitals">, data: Data, now: num
     scan: null,
   };
   if (v.scannedAt === null) return view;
+  const snap = v.scannedSnapshot;
+  if (snap) {
+    return {
+      ...view,
+      scan: {
+        chrome: chromeDetails(snap.cyberware, data),
+        humanityStage: snap.humanityStage,
+        threat: snap.threat,
+        threatLabel: snap.threatLabel,
+        netStatus: snap.netStatus,
+        netLabel: snap.netLabel,
+        tips: snap.tips,
+        at: v.scannedAt,
+      },
+    };
+  }
   const tactical = scanTacticalProfile(npc, data, now);
   return {
     ...view,

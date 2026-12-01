@@ -1,5 +1,6 @@
 import type { RuleModule } from "../../kernel/system";
 import { behaviorChipLines, cyberwareCatalog } from "../cyberware";
+import { formatGameTime } from "../world";
 import { currentOutfit } from "./apply";
 import { bodyLine, scanTacticalProfile, woundNote } from "./body";
 import { isNpcOnStage } from "./presence";
@@ -266,9 +267,10 @@ function fullCard(npc: Npc, stage: Stage, npcs: NpcState["npcs"] = {}): string {
       if (isExtract) {
         lines.push("  【玩家已用义眼扫描此人】");
       } else {
-        const tactical = scanTacticalProfile(npc, stage.data, stage.now);
+        const snap = npc.vitals.scannedSnapshot;
+        const tactical = snap ?? scanTacticalProfile(npc, stage.data, stage.now);
         lines.push(
-          `  【玩家已用义眼扫描此人】玩家已掌握其植入体配置、威胁档次（${tactical.threatLabel}）与骇入条件（${tactical.netLabel}）${tactical.tips.length > 0 ? `；实战情报：${tactical.tips.join("；")}` : ""}。玩家针对这些已扫出的义体、护甲弱点、旧伤或无 ICE 缺口采取行动、骇入或交涉施压时，直接享有确切情报与先手优势。`,
+          `  【玩家义眼扫描快照（扫描于 ${formatGameTime(npc.vitals.scannedAt)}，之后未重扫不代表最新变动）】已知威胁档次（${tactical.threatLabel}）与骇入条件（${tactical.netLabel}）${tactical.tips.length > 0 ? `；实战情报：${tactical.tips.join("；")}` : ""}。玩家针对已扫出的义体、护甲弱点、旧伤或无 ICE 缺口采取行动、骇入或交涉施压时，直接享有确切情报与先手优势。`,
         );
       }
     }

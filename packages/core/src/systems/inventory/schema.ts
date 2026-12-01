@@ -1005,14 +1005,27 @@ export function weaponHands(def: ItemDef): 1 | 2 {
   return 2;
 }
 
-/** 用固定粗单位描述体积与负担；不把证件、信物和普通穿着逐件称重。 */
+const BULKY_GEAR_NAME_PATTERN =
+  /工具包|医疗箱|急救包|防弹|重甲|战术背心|战术头盔|器材箱|手提箱|炸药/;
+
+/** 用固定粗单位描述体积与负担；不把证件、信物和普通轻便衣着逐件称重，重甲/手雷/工具医疗箱计入实际携带体积。 */
 export function itemCarryUnits(def: ItemDef): number {
-  if (def.kind !== "weapon") return def.carryUnits ?? 0;
-  if (isBulkyItem(def)) return 4;
-  return (def.category === "blade" || def.category === "blunt") &&
-    weaponConcealment(def.category, def.concealment) === "pocket"
-    ? 1
-    : 2;
+  if (def.carryUnits !== undefined) return def.carryUnits;
+  if (def.kind === "weapon") {
+    if (isBulkyItem(def)) return 4;
+    return (def.category === "blade" || def.category === "blunt") &&
+      weaponConcealment(def.category, def.concealment) === "pocket"
+      ? 1
+      : 2;
+  }
+  if (def.kind === "clothing") {
+    if (def.protection?.level === "heavy") return 3;
+    if (def.protection?.level === "ballistic") return 2;
+    return 0;
+  }
+  if (def.kind === "grenade") return 1;
+  if (def.id === "med-kit" || BULKY_GEAR_NAME_PATTERN.test(def.name)) return 1;
+  return 0;
 }
 
 const CONCEALMENT_ORDER: readonly WeaponConcealment[] = ["pocket", "coat", "open", "heavy"];

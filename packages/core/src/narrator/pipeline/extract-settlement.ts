@@ -74,20 +74,55 @@ export function settleExtractedEvents(
       reason: counterHackSpec.reason,
     });
   }
-  const limbChrome = Object.fromEntries(
-    installedChrome
-      .filter((c) => c.slot === "arms" || c.slot === "legs")
-      .map((c) => [c.slot, { id: c.id, name: parts.get(c.id)?.name ?? c.id }]),
-  );
+  const limbChrome: Record<string, { readonly id: string; readonly name: string }> = {};
+  for (const c of installedChrome) {
+    const info = { id: c.id, name: parts.get(c.id)?.name ?? c.id };
+    if (c.slot === "legs") {
+      limbChrome.legs = info;
+    } else if (c.slot === "arms") {
+      const side = (c as { armSide?: "left" | "right" | "both" }).armSide;
+      if (side === "left") {
+        limbChrome.leftArm = info;
+      } else if (side === "right") {
+        limbChrome.rightArm = info;
+      } else {
+        limbChrome.leftArm = info;
+        limbChrome.rightArm = info;
+      }
+    }
+  }
   if (Object.keys(limbChrome).length > 0) facts.chrome = limbChrome;
+  const combatSlice = stateOf(world, "combat") as { active?: unknown } | undefined;
+  if (combatSlice?.active) facts.inCombat = true;
   const here = (stateOf(world, "world") as { location?: unknown } | undefined)?.location;
-  const homes = (stateOf(world, "safehouse") as { homes?: { location?: unknown }[] } | undefined)
-    ?.homes;
+  const homes = (
+    stateOf(world, "safehouse") as
+      | { homes?: { location?: unknown; locked?: unknown }[] }
+      | undefined
+  )?.homes;
   const leaves = commands.some(
     (c) => c.type === "world" && c.location !== undefined && c.location !== here,
   );
-  if (!trip && !leaves && here !== undefined && (homes ?? []).some((h) => h.location === here)) {
+  const atUnlockedHome =
+    !trip &&
+    !leaves &&
+    here !== undefined &&
+    (homes ?? []).some((h) => h.location === here && h.locked !== true);
+  if (atUnlockedHome) {
     facts.hideout = true;
+    facts.restEnvironment = "home";
+  } else if (!trip && !leaves && typeof here === "string") {
+    const vehicles = (
+      stateOf(world, "travel") as
+        | { vehicles?: { location?: unknown; abandoned?: unknown; condition?: unknown }[] }
+        | undefined
+    )?.vehicles;
+    const hasCarHere = (vehicles ?? []).some(
+      (v) => v.location === here && v.abandoned !== true && v.condition !== "wrecked",
+    );
+    if (hasCarHere) {
+      facts.restEnvironment = "vehicle";
+    }
   }
 
   const setup: SettlementEvent[] = [];

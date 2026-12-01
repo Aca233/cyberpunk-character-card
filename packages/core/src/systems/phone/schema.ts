@@ -33,8 +33,8 @@ export const MessageSchema = z.object({
 });
 export type Message = z.infer<typeof MessageSchema>;
 
-/** 全息电话响多久没接算没接（游戏分钟）；通话记录最多留几条 */
-export const CALL_RING_MINUTES = 5;
+/** 全息电话响多久没接算没接（游戏分钟）；放宽至 20 分钟避免普通一回合推进直接断线 */
+export const CALL_RING_MINUTES = 20;
 export const CALLS_KEPT = 20;
 
 export const CallStatusSchema = z.enum(["ringing", "answered", "declined", "missed"]);

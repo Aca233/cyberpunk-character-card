@@ -4,11 +4,13 @@ import { createPlace, markVisit, resolveLocation } from "./places";
 import {
   type Deadline,
   type DeadlineCommand,
+  locationCatalog,
   PHASE_LABELS,
   type PhaseClock,
   type PhaseIndex,
   type WorldClockState,
   type WorldCommand,
+  type WorldDrug,
   type WorldRest,
   type WorldSavePlace,
 } from "./schema";
@@ -18,8 +20,14 @@ const MINUTES_PER_DAY = 1440;
 export const MINUTES_PER_PHASE = 360;
 /** 连续多少个相位不睡觉时提示疲劳；不扣属性点。 */
 export const FATIGUE_PHASE_THRESHOLD = 4;
-/** 连续休息六小时算充分睡眠；短歇不消除连续熬夜记录。 */
+/** 连续休息六小时算充分睡眠；同一睡眠窗口内的短暂打断（回短信/起身看一眼）不清空此前累计睡眠。 */
 export const FULL_REST_MINUTES = MINUTES_PER_PHASE;
+/** 同一次睡眠窗口内允许的最长短暂打断间隔（90 分钟） */
+export const REST_INTERRUPTION_GRACE = 90;
+
+export type RestEnvironment = "home" | "vehicle" | "street";
+
+const SHELTER_PLACE_PATTERN = /旅馆|酒店|汽车旅馆|宾馆|房间|公寓|安全屋|拖车|宿舍|客房|病房/;
 
 export type Period = "dawn" | "day" | "dusk" | "night";
 
@@ -101,6 +109,35 @@ export function isFatigued(state: Pick<WorldClockState, "phasesAwake">): boolean
   return (state.phasesAwake ?? 0) >= FATIGUE_PHASE_THRESHOLD;
 }
 
+const CAFFEINE_WINDOW_MINUTES = 12 * 60;
+const CAFFEINE_EFFECT_MINUTES = 180;
+const CAFFEINE_OVERDOSE_DOSES = 3;
+
+/** 咖啡因是否正在暂时提神（压住部分困意，不能替代睡眠） */
+export function isCaffeineActive(
+  state: Pick<WorldClockState, "caffeineUntil">,
+  now: number,
+): boolean {
+  return typeof state.caffeineUntil === "number" && state.caffeineUntil > now;
+}
+
+/** 12 小时内摄入过多咖啡因引发心悸、胃紧等过量不适 */
+export function isCaffeineOverdose(
+  state: Pick<WorldClockState, "caffeineDoses">,
+  now: number,
+): boolean {
+  const cutoff = now - CAFFEINE_WINDOW_MINUTES;
+  return (state.caffeineDoses ?? []).filter((t) => t >= cutoff).length >= CAFFEINE_OVERDOSE_DOSES;
+}
+
+/** 黑蕾丝是否处于药效窗口内（短时亢奋与麻痹痛觉） */
+export function isBlackLaceActive(
+  state: Pick<WorldClockState, "blackLaceActiveUntil">,
+  now: number,
+): boolean {
+  return typeof state.blackLaceActiveUntil === "number" && state.blackLaceActiveUntil > now;
+}
+
 /** 是否频繁使用黑蕾丝后处于停药戒断期；供叙事描述症状，不扣属性点。 */
 export function isBlackLaceWithdrawal(
   state: Pick<WorldClockState, "blackLaceDoses" | "blackLaceActiveUntil">,
@@ -127,11 +164,39 @@ function dueNotes(draft: Draft<WorldClockState>, from: number, to: number): stri
     .map((d) => `到期：${d.label}（${formatGameTime(d.due)}）`);
 }
 
+function inferRestEnvironment(
+  locationId: string | null,
+  data: Readonly<Record<string, unknown>>,
+  facts: Readonly<Record<string, unknown>>,
+): RestEnvironment {
+  if (
+    facts.restEnvironment === "home" ||
+    facts.restEnvironment === "vehicle" ||
+    facts.restEnvironment === "street"
+  ) {
+    return facts.restEnvironment;
+  }
+  if (facts.hideout === true) return "home";
+  if (locationId !== null) {
+    const place = locationCatalog(data).get(locationId);
+    if (
+      place &&
+      (place.kind === "motel" ||
+        place.kind === "apartment" ||
+        SHELTER_PLACE_PATTERN.test(place.name))
+    ) {
+      return "home";
+    }
+  }
+  return "street";
+}
+
 export function applyWorld(
   draft: Draft<WorldClockState>,
   command: WorldCommand,
   now: number,
   data: Readonly<Record<string, unknown>> = {},
+  facts: Readonly<Record<string, unknown>> = {},
 ): ApplyOutcome {
   const beforeLocation = draft.location;
   const notes: string[] = [];
@@ -160,23 +225,66 @@ export function applyWorld(
     }
   }
 
-  // 3.0 相位与疲劳推进：按实际清醒耗时累计（每满 1 相位 = 6 小时计 1 步），避免 20:55→21:05 这类 10 分钟跨边界误加一整段熬夜疲劳
+  // 3.0 相位与疲劳推进：按实际清醒耗时累计（每满 1 相位 = 6 小时计 1 步）；睡眠支持同一窗口累计并区分休息环境质量
   const deltaMinutes = Math.max(0, target - now);
   let rested = false;
+  const sameLocation = draft.location === beforeLocation;
+  const withinRestWindow =
+    sameLocation && draft.restUntil !== null && now - draft.restUntil <= REST_INTERRUPTION_GRACE;
   if (command.activity === "rest") {
-    // 地点改变或其他入口推进过时钟（如醒着私聊），不能接上此前未完成的睡眠。
-    const previousRest =
-      draft.location === beforeLocation && draft.restUntil === now ? draft.restMinutes : 0;
-    draft.restMinutes = Math.min(FULL_REST_MINUTES, (previousRest ?? 0) + deltaMinutes);
-    draft.restUntil = target;
-    if (deltaMinutes > 0 && draft.restMinutes >= FULL_REST_MINUTES) {
-      draft.phasesAwake = 0;
-      draft.awakeMinutes = 0;
-      rested = true;
+    const previousRest = withinRestWindow ? (draft.restMinutes ?? 0) : 0;
+    const env = inferRestEnvironment(draft.location, data, facts);
+    if (deltaMinutes > 0) {
+      if (env === "home") {
+        draft.restMinutes = Math.min(FULL_REST_MINUTES, previousRest + deltaMinutes);
+        draft.restUntil = target;
+        if (draft.restMinutes >= FULL_REST_MINUTES) {
+          draft.phasesAwake = 0;
+          draft.awakeMinutes = 0;
+          draft.caffeineUntil = null;
+          rested = true;
+        }
+      } else if (env === "vehicle") {
+        const effective = Math.round(deltaMinutes * 0.5);
+        draft.restMinutes = Math.min(FULL_REST_MINUTES, previousRest + effective);
+        draft.restUntil = target;
+        if (deltaMinutes >= 60) {
+          notes.push("在车内凑合打盹：缓过一阵困劲，但蜷着身子腰酸发僵，无法像床铺那样彻底恢复");
+        }
+        if (draft.restMinutes >= 180 && (draft.phasesAwake ?? 0) > 2) {
+          draft.phasesAwake = 2;
+          draft.awakeMinutes = 0;
+        }
+      } else {
+        const effective = Math.round(deltaMinutes * 0.25);
+        draft.restMinutes = Math.min(FULL_REST_MINUTES, previousRest + effective);
+        draft.restUntil = target;
+        if (deltaMinutes >= 60) {
+          notes.push(
+            "露宿街头或门外凑合：睡得极浅且时刻提防巡警盘查与混混摸包，几乎无法消除熬夜疲惫",
+          );
+        }
+        if (draft.restMinutes >= 180 && (draft.phasesAwake ?? 0) > 3) {
+          draft.phasesAwake = 3;
+          draft.awakeMinutes = 0;
+        }
+      }
+    } else if (!withinRestWindow) {
+      draft.restMinutes = 0;
+      draft.restUntil = null;
     }
   } else if (deltaMinutes > 0) {
-    draft.restMinutes = 0;
-    draft.restUntil = null;
+    const briefInterruption =
+      sameLocation &&
+      draft.restUntil !== null &&
+      target - draft.restUntil <= REST_INTERRUPTION_GRACE &&
+      deltaMinutes <= 60 &&
+      command.activity !== "combat" &&
+      command.activity !== "travel";
+    if (!briefInterruption) {
+      draft.restMinutes = 0;
+      draft.restUntil = null;
+    }
     const beforeFatigued = isFatigued(draft);
     const totalAwake = (draft.awakeMinutes ?? 0) + deltaMinutes;
     const gained = Math.floor(totalAwake / MINUTES_PER_PHASE);
@@ -188,8 +296,16 @@ export function applyWorld(
       }
     }
   } else {
-    draft.restMinutes = 0;
-    draft.restUntil = null;
+    const keepWindow =
+      sameLocation &&
+      draft.restUntil !== null &&
+      now - draft.restUntil <= REST_INTERRUPTION_GRACE &&
+      command.activity !== "combat" &&
+      command.activity !== "travel";
+    if (!keepWindow) {
+      draft.restMinutes = 0;
+      draft.restUntil = null;
+    }
   }
 
   if (target > now) {
@@ -250,15 +366,24 @@ export function applyWorldRest(
     if (command.minutes > 0 && draft.restMinutes >= FULL_REST_MINUTES) {
       draft.phasesAwake = 0;
       draft.awakeMinutes = 0;
+      draft.caffeineUntil = null;
       notes.push(`${command.reason}：睡了一觉，熬夜疲劳散去`);
+    }
+  } else if (command.mode === "stim") {
+    const cutoff = now - CAFFEINE_WINDOW_MINUTES;
+    draft.caffeineDoses = [...(draft.caffeineDoses ?? []).filter((t) => t >= cutoff), now];
+    draft.caffeineUntil = Math.max(draft.caffeineUntil ?? now, now + CAFFEINE_EFFECT_MINUTES);
+    if (draft.caffeineDoses.length >= CAFFEINE_OVERDOSE_DOSES) {
+      notes.push(
+        `${command.reason}：短时间内咖啡因摄入过量，心跳发快、胃部发紧；硬撑替代不了真正睡眠`,
+      );
+    } else {
+      notes.push(`${command.reason}：暂时提神顶住困意（约 3 小时），但替代不了真正睡眠`);
     }
   } else if (command.mode === "relief") {
     draft.restMinutes = 0;
     draft.restUntil = null;
-    if (draft.phasesAwake > 0) {
-      draft.phasesAwake = Math.max(0, draft.phasesAwake - 1);
-      notes.push(`${command.reason}：精神与体力稍有缓和`);
-    }
+    notes.push(`${command.reason}：稍微垫了肚子歇了口气，但熬夜缺觉仍需真正睡眠补足`);
   } else {
     draft.restMinutes = 0;
     draft.restUntil = null;
@@ -272,6 +397,43 @@ export function applyWorldRest(
     return { ok: true, notes, advanceTo: target, signals };
   }
   return { ok: true, notes, signals };
+}
+
+export function applyWorldDrug(
+  draft: Draft<WorldClockState>,
+  command: WorldDrug,
+  now: number,
+): ApplyOutcome {
+  if (command.drug === "black-lace") {
+    const windowStart = now - 7 * MINUTES_PER_DAY;
+    const recent = [...(draft.blackLaceDoses ?? []).filter((t) => t >= windowStart), now];
+    draft.blackLaceDoses = recent;
+    draft.blackLaceActiveUntil = Math.max(draft.blackLaceActiveUntil ?? now, now + 180);
+    const notes = ["黑蕾丝药效直冲脑门（约 3 小时）：痛觉大幅麻痹、爆发力亢奋，情绪趋于冷硬暴躁"];
+    if (recent.length >= 3) {
+      notes.push("近一周频繁摄入黑蕾丝：药效退去后将触发剧烈停药戒断与手抖焦躁");
+    }
+    return { ok: true, notes };
+  }
+  if (command.drug === "adrenaline-shot") {
+    const cutoff = now - CAFFEINE_WINDOW_MINUTES;
+    draft.caffeineDoses = [...(draft.caffeineDoses ?? []).filter((t) => t >= cutoff), now];
+    draft.caffeineUntil = Math.max(draft.caffeineUntil ?? now, now + 120);
+    return {
+      ok: true,
+      notes: ["肾上腺素推入静脉（约 2 小时）：心跳骤升、强行顶住剧痛与困意，药效过后会加倍乏力"],
+    };
+  }
+  if (command.drug === "health-booster") {
+    return {
+      ok: true,
+      notes: ["健康增强剂起效：短时间内体能耐力与抗休克底气有所提升"],
+    };
+  }
+  return {
+    ok: true,
+    notes: ["吸食闪耀：感官色彩与听觉短暂放大，思维飘忽、警惕性下降"],
+  };
 }
 
 /** 登记已解析好的地点条目（自动出行落盘新地点/首访原作地点时使用，保持与路程核算完全一致的坐标与城区） */

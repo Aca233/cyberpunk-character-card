@@ -439,10 +439,22 @@ export function applyChip(
     }
     const hazard = activeChipHazard(draft, command.carrier, content);
     draft.slots.push({ carrier: command.carrier, contentId: content.id, at: ctx.now });
-    const hazardWarn =
-      hazard !== "none"
-        ? `；警告：该芯片仍携带未清除的${CHIP_HAZARD_LABELS[hazard]}，按本轮裁决结算反噬后果`
-        : "";
+    let hazardWarn = "";
+    if (hazard !== "none") {
+      const tier = hazard === "black-ice" ? "heavy" : "graze";
+      emit.push({
+        type: "health.hit",
+        tier,
+        part: "head",
+        source: "injury",
+        injuryId: `chipHazard:${command.carrier}:${ctx.now}`,
+        reason: `未查毒直插携带${CHIP_HAZARD_LABELS[hazard]}的芯片《${content.title}》引发神经反噬`,
+      });
+      hazardWarn =
+        hazard === "black-ice"
+          ? `；【黑冰反噬】：芯片未净化直插触发致命级神经电涌（已登记头部重创）`
+          : `；【恶意程序反噬】：芯片未净化直插引发神经过载刺痛（已登记头部轻伤）`;
+    }
     return {
       ok: true,
       notes: [
@@ -459,6 +471,11 @@ export function applyChip(
       return { ok: false, reason: "复制来源和去向必须是不同的实际载体" };
     if (content.eddies > 0)
       return { ok: false, reason: "信用芯片内的加密欧元凭证有硬件序列绑定，不能通过复制凭空印钱" };
+    if (content.category === "skill" || content.category === "behavior")
+      return {
+        ok: false,
+        reason: "技能与行为协议芯片带有硬件防拷贝加密锁，无法用便携读写器批量复制变现",
+      };
     const destination = heldDefinition(ctx, command.destination);
     if (!destination?.chipStorage)
       return { ok: false, reason: "刻录副本需要随身携带的空白存储芯片" };
@@ -510,11 +527,28 @@ export function applyChip(
   }
   const hazard = activeChipHazard(draft, command.carrier, content);
   const directSlot = !command.device;
-  const hazardNote =
-    directSlot && hazard !== "none"
-      ? `；警告：未查毒直插触发了${CHIP_HAZARD_LABELS[hazard]}风险，实际神经/身体后果依本轮裁决记录`
-      : "";
-  return { ok: true, notes: [`已读取并归档《${content.title}》${hazardNote}`] };
+  const emit: Command[] = [];
+  let hazardNote = "";
+  if (directSlot && hazard !== "none") {
+    const tier = hazard === "black-ice" ? "heavy" : "graze";
+    emit.push({
+      type: "health.hit",
+      tier,
+      part: "head",
+      source: "injury",
+      injuryId: `chipHazard:${command.carrier}:${ctx.now}`,
+      reason: `未查毒直插读取携带${CHIP_HAZARD_LABELS[hazard]}的芯片《${content.title}》`,
+    });
+    hazardNote =
+      hazard === "black-ice"
+        ? `；【黑冰反噬】：未做隔离查毒直接插脑，黑冰反冲烧灼神经接口（已登记头部重创）`
+        : `；【恶意程序反噬】：未查毒直插触发${CHIP_HAZARD_LABELS[hazard]}（已登记头部神经轻伤）`;
+  }
+  return {
+    ok: true,
+    notes: [`已读取并归档《${content.title}》${hazardNote}`],
+    ...(emit.length ? { emit } : {}),
+  };
 }
 
 /** 数据库界面打开旧资料：不推进时间，也不改变角色知识或载体归属。 */

@@ -1,6 +1,6 @@
 import type { Draft } from "immer";
 import type { ApplyOutcome } from "../../kernel/system";
-import type { CharacterState, FlashbackCommand } from "./schema";
+import { type CharacterState, type FlashbackCommand, PAST_FACTS_MAX } from "./schema";
 
 /** 角色主板上的过往名字 */
 export function pastLabels(state: Pick<CharacterState, "traits">): string[] {
@@ -36,6 +36,9 @@ function endFlashback(draft: Draft<CharacterState>, fact: string | undefined): A
   const notes = [`${active.past}的闪回结束，回到现在`];
   if (fact) {
     draft.pastFacts.push({ past: active.past, text: fact });
+    if (draft.pastFacts.length > PAST_FACTS_MAX) {
+      draft.pastFacts.splice(0, draft.pastFacts.length - PAST_FACTS_MAX);
+    }
     notes.push(`${active.past}里确认的事：${fact}`);
   }
   return { ok: true, notes };

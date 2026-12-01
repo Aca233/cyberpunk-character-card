@@ -9,7 +9,10 @@ import type { NarratorDeps } from "./types";
 export type PrepareStageResult =
   | { readonly kind: "prepared"; readonly data: PreparedCheckpointData }
   | { readonly kind: "blocked"; readonly reason: string }
-  | ({ readonly kind: "confirmSpend" } & BigSpend);
+  | ({
+      readonly kind: "confirmSpend";
+      readonly prepared?: PreparedCheckpointData;
+    } & BigSpend);
 
 export interface PrepareStageContext {
   readonly deps: NarratorDeps;

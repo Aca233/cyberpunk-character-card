@@ -276,7 +276,9 @@ export function remove(
   };
 }
 
-/** 开启可用加速义体，只记录实际启动事件，不按使用次数收取资源 */
+const BOOST_STRAIN_WINDOW = 60;
+
+/** 开启可用加速义体：记录实际启动事件，短时间内连续高频启动会触发神经炙烤反噬 */
 export function applyBoost(
   draft: Draft<CyberwareState>,
   id: string,
@@ -289,7 +291,35 @@ export function applyBoost(
   if (!draft.installed.some((c) => c.id === id))
     return { ok: false, reason: `没有装着${def.name}` };
   if (broken.includes(id)) return { ok: false, reason: `${def.name}打坏了，修好前开不了` };
-  draft.boost = { id, lastAt: now };
+  const prevRecent = (draft.boost?.recentAt ?? (draft.boost ? [draft.boost.lastAt] : [])).filter(
+    (t) => now - t < BOOST_STRAIN_WINDOW && t <= now,
+  );
+  const recentAt = [...prevRecent, now];
+  draft.boost = { id, lastAt: now, recentAt };
+  if (recentAt.length >= 3) {
+    return {
+      ok: true,
+      notes: [
+        `一小时内第 ${recentAt.length} 次强开${def.name}：神经回路剧烈发烫，鼻血、耳鸣与视野重影袭来`,
+      ],
+      emit: [
+        {
+          type: "humanity.sync",
+          id: "sandevistan-burn",
+          action: "set",
+          stage: recentAt.length >= 4 ? "edge" : "unstable",
+          symptom: "短时间内连续压榨神经加速，出现鼻血、耳鸣与感官抽帧",
+          reason: `短时间内连续开启${def.name}`,
+        },
+      ],
+    };
+  }
+  if (recentAt.length === 2) {
+    return {
+      ok: true,
+      notes: [`开启${def.name}（短时间内再次超频，太阳穴发烫、神经发紧，继续连开易诱发反噬）`],
+    };
+  }
   return { ok: true, notes: [`开启${def.name}；持续使用的实际反应按设备、身体状态与现场条件记录`] };
 }
 
@@ -329,8 +359,15 @@ export function applyCyberware(
             ]
           : []),
         { type: "economy.payChromeCare", paidUntil },
+        {
+          type: "humanity.sync",
+          id: "chrome-care-overdue",
+          action: "clear",
+          reason: `在${q.docName}完成神经校准维护`,
+        },
         ...(q.offer ? [{ type: "commerce.used" as const, id: q.offer }] : []),
       ],
+      ...(q.endsAt > ctx.now ? { advanceTo: q.endsAt } : {}),
     };
   }
   if (command.action === "repay") {

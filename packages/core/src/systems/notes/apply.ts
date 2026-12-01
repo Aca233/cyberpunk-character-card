@@ -1,6 +1,9 @@
 import type { Draft } from "immer";
 import type { ApplyOutcome } from "../../kernel/system";
+import type { JobsState } from "../jobs";
+import type { NpcState } from "../npc";
 import {
+  NOTE_TEXT_CHARS,
   NOTES_DONE_KEPT,
   NOTES_OPEN_KEPT,
   type NoteCommand,
@@ -69,4 +72,62 @@ export function applyNoteDone(
   note.how = command.how;
   trim(draft);
   return { ok: true };
+}
+
+/** 人物死亡时给引用到该人物的未了结备忘追加事实同步（保留长期线索，不误删） */
+export function syncNotesOnNpcDeath(
+  draft: Draft<NotesState>,
+  npcState: NpcState,
+  now: number,
+): void {
+  const dead = Object.values(npcState.npcs).filter((n) => !n.alive);
+  if (dead.length === 0) return;
+  for (const note of draft.notes) {
+    if (note.doneAt !== null) continue;
+    const hay = `${note.id} ${note.title} ${note.text}`;
+    for (const person of dead) {
+      const matched =
+        (person.name.length >= 2 && hay.includes(person.name)) ||
+        (person.id.length >= 3 && note.id.includes(person.id));
+      if (!matched) continue;
+      const tag = `[已身亡:${person.name}]`;
+      if (note.text.includes(tag) || note.text.includes(`${person.name}已死`)) continue;
+      note.text = `${note.text} ${tag}`.slice(0, NOTE_TEXT_CHARS);
+      note.updatedAt = now;
+    }
+  }
+}
+
+/** 委托结案/失败/放弃时自动归档对应短期备忘（plan/hook），保留长期个人主线（arc）只做注记 */
+export function syncNotesOnJobEnded(
+  draft: Draft<NotesState>,
+  jobsState: JobsState,
+  now: number,
+): void {
+  const ended = jobsState.jobs.filter((j) => j.status !== "offered" && j.status !== "active");
+  if (ended.length === 0) return;
+  let changed = false;
+  for (const note of draft.notes) {
+    if (note.doneAt !== null) continue;
+    const hay = `${note.id} ${note.title} ${note.text}`;
+    const hit = ended.find(
+      (j) =>
+        (j.id.length >= 3 && (note.id === j.id || note.id.includes(j.id))) ||
+        (j.title.length >= 3 && hay.includes(j.title)),
+    );
+    if (!hit) continue;
+    if (note.kind === "arc") {
+      const tag = `[委托已终结:${hit.title}]`;
+      if (!note.text.includes(tag)) {
+        note.text = `${note.text} ${tag}`.slice(0, NOTE_TEXT_CHARS);
+        note.updatedAt = now;
+      }
+    } else {
+      note.doneAt = now;
+      note.how = `委托「${hit.title}」已结束，自动归档`.slice(0, 60);
+      note.updatedAt = now;
+      changed = true;
+    }
+  }
+  if (changed) trim(draft);
 }

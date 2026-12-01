@@ -58,6 +58,20 @@ export const psychosisOperations = defineOperationModule<
         draft.episodeScene = null;
       }
     },
+    "scene.end": (draft, ctx) => {
+      if (draft.episodeScene !== null) {
+        closeBlackouts(draft, ctx.now);
+        draft.episodeScene = null;
+      }
+    },
+  },
+  tick(draft, span) {
+    // 严重发作/黑屏超过 4 小时未手动收尾时自动平复，避免永久锁死状态
+    const staleOpen = draft.blackouts.some((b) => b.to === null && span.to - b.from >= 240);
+    if (staleOpen) {
+      closeBlackouts(draft, span.to);
+      draft.episodeScene = null;
+    }
   },
   rules: [suppressantRules],
   actions: psychosisActions,

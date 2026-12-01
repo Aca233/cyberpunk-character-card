@@ -114,6 +114,12 @@ export const shops = inventoryRules.ShopListSchema.parse([
     blackMarket: true,
     shelf: Object.keys(jigjigXbdStock),
     initialStock: jigjigXbdStock,
+    supply: {
+      supplier: "jigjig-underground-brokers",
+      origin: "扭扭街地下掮客与暗网渠道定期倒手补货。",
+      route: ["jig-jig-street"],
+      leadMinutes: 720,
+    },
   },
   {
     id: "wilson",
@@ -236,6 +242,12 @@ export const shops = inventoryRules.ShopListSchema.parse([
       "black-lace",
       "glitter",
     ],
+    supply: {
+      supplier: "kabuki-smugglers",
+      origin: "歌舞伎市场地下走私与帮派散货渠道按批补货。",
+      route: ["kabuki-market"],
+      leadMinutes: 720,
+    },
   },
   {
     id: "japantown-arcade",
@@ -324,6 +336,15 @@ export const shops = inventoryRules.ShopListSchema.parse([
       "adrenaline-shot",
       "med-kit",
     ],
+    initialStock: {
+      "psycho-suppressant": 4,
+    },
+    supply: {
+      supplier: "watson-med-depot",
+      origin: "小中国城医用耗材与神经抑制剂合规诊所配货。",
+      route: ["kabuki-market", "vik-clinic"],
+      leadMinutes: 720,
+    },
   },
   ...poiShops,
 ]);

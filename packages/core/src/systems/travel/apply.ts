@@ -14,6 +14,12 @@ import {
   factionCatalog,
 } from "../factions";
 import { HeatStateSchema } from "../heat";
+import {
+  type LogisticsState,
+  LogisticsStateSchema,
+  routeBlocked,
+  routeLocations,
+} from "../logistics";
 import { type NcpdState, NcpdStateSchema } from "../ncpd";
 import {
   formatDuration,
@@ -26,7 +32,9 @@ import {
   type Period,
   periodOf,
   placeKey,
+  type Weather,
   WorldClockStateSchema,
+  weatherKind,
 } from "../world";
 import {
   EncounterCatalogSchema,
@@ -106,8 +114,24 @@ export interface TripWorld {
   readonly travel: TravelState;
   readonly factions?: FactionsState;
   readonly ncpd?: NcpdState;
+  readonly logistics?: LogisticsState;
   /** 含玩家本人在内的同行人数（1 + 存活的同行 NPC 数），用于比对载具座位数 */
   readonly partySize?: number;
+}
+
+/** 查询起点/终点或其经营入口是否受物流道路封锁影响 */
+export function logisticsBlockForLocations(
+  logistics: LogisticsState | undefined,
+  data: Readonly<Record<string, unknown>>,
+  locations: readonly (string | null | undefined)[],
+): { readonly location: string; readonly reason: string; readonly at: number } | undefined {
+  if (!logistics || Object.keys(logistics.routes).length === 0) return undefined;
+  const expanded = new Set<string>();
+  for (const loc of locations) {
+    if (!loc) continue;
+    for (const id of routeLocations(data, loc)) expanded.add(id);
+  }
+  return routeBlocked(logistics, [...expanded]);
 }
 
 export function tripWorldOf(world: {
@@ -154,6 +178,9 @@ export function tripWorldOf(world: {
       : {}),
     ...(stateOf(world, "ncpd") !== undefined
       ? { ncpd: NcpdStateSchema.parse(stateOf(world, "ncpd")) }
+      : {}),
+    ...(stateOf(world, "logistics") !== undefined
+      ? { logistics: LogisticsStateSchema.parse(stateOf(world, "logistics")) }
       : {}),
     partySize: 1 + companions,
   };
@@ -312,6 +339,36 @@ function crossesDogtown(here: LocationDef | undefined, there: LocationDef | unde
   return here.district === "狗镇" || there.district === "狗镇";
 }
 
+function routeWeather(
+  now: number,
+  here: LocationDef | undefined,
+  there: LocationDef | undefined,
+): Weather {
+  const a = weatherKind(now, here?.district ?? null);
+  const b = there ? weatherKind(now, there.district) : a;
+  if (a === "sandstorm" || b === "sandstorm") return "sandstorm";
+  if (a === "acidRain" || b === "acidRain") return "acidRain";
+  if (a === "rain" || b === "rain") return "rain";
+  if (a === "fog" || b === "fog") return "fog";
+  return a;
+}
+
+function weatherTravelFactor(weather: Weather, mode: TravelMode, isMoto: boolean): number {
+  if (mode === "metro") return 1;
+  if (weather === "sandstorm") {
+    if (mode === "walk") return 1.6;
+    return isMoto ? 1.5 : 1.35;
+  }
+  if (weather === "acidRain") {
+    if (mode === "walk") return 1.25;
+    return isMoto ? 1.2 : 1.1;
+  }
+  if (weather === "rain" || weather === "fog") {
+    return mode === "walk" ? 1.05 : 1.08;
+  }
+  return 1;
+}
+
 function routeHazard(
   w: TripWorld,
   data: Readonly<Record<string, unknown>>,
@@ -319,9 +376,18 @@ function routeHazard(
   period: Period,
   here: LocationDef | undefined,
   there: LocationDef | undefined,
+  weather: Weather,
+  isMoto: boolean,
 ): { readonly risk: Risk; readonly warnings: readonly string[] } {
   let risk = riskOf(mode, period, w.heat);
   const warnings: string[] = [];
+
+  if (weather === "sandstorm" && mode !== "metro") {
+    if (mode === "walk" || isMoto) risk = raiseRisk(risk, "medium");
+    warnings.push("沙尘暴能见度极低，地面通行大幅减速；露天步行或骑行易受风沙侵袭");
+  } else if (weather === "acidRain" && (mode === "walk" || isMoto)) {
+    warnings.push("酸雨腐蚀性强，露天步行/骑行需遮蔽防护且行进变慢");
+  }
 
   if (crossesDogtown(here, there)) {
     if (mode === "stolen") {
@@ -418,27 +484,48 @@ export function routeOptions(
         ? 1.15
         : 1;
     const checkpointDelay = crossesDogtown(here, there) ? DOGTOWN_CHECKPOINT_MINUTES : 0;
+    const roadBlock = logisticsBlockForLocations(w.logistics, data, [here?.id, there?.id]);
+    const walkDetourFactor = mode === "walk" && roadBlock ? 1.5 : 1;
+    const isMoto = carDef?.class === "moto";
+    const weather = routeWeather(w.now, here, there);
+    const weatherFactor = weatherTravelFactor(weather, mode, isMoto);
     const minutes =
       d === undefined
         ? 0
         : Math.max(
             1,
             Math.round(
-              speed.fixed +
-                d * speed.perUnit * factor * trafficFactor * badlandsRoad +
-                checkpointDelay,
+              (speed.fixed +
+                d * speed.perUnit * factor * trafficFactor * badlandsRoad * weatherFactor +
+                checkpointDelay) *
+                walkDetourFactor,
             ),
           );
     const cost =
       mode === "taxi" && d !== undefined ? Math.ceil((TAXI_BASE + d * TAXI_PER_UNIT) / 5) * 5 : 0;
-    const { risk, warnings: baseWarnings } = routeHazard(w, data, mode, period, here, there);
+    const { risk, warnings: baseWarnings } = routeHazard(
+      w,
+      data,
+      mode,
+      period,
+      here,
+      there,
+      weather,
+      isMoto,
+    );
     const warnings = [...baseWarnings];
-    const partySize = w.partySize ?? 1;
-    if (carDef && partySize > carDef.seats) {
-      warnings.push(
-        `座位不足：当前同行 ${partySize} 人，${carDef.name} 仅 ${carDef.seats} 座（需分车、换大车或改打车）`,
-      );
+    if (mode === "walk" && roadBlock) {
+      warnings.push(`道路封锁（${roadBlock.reason}），步行需绕行小巷并加时`);
     }
+    const partySize = w.partySize ?? 1;
+    const seatBlock =
+      carDef && partySize > carDef.seats
+        ? `座位不足：当前同行 ${partySize} 人，${carDef.name}仅 ${carDef.seats} 座（需换大车、分车或先让同伴留守）`
+        : undefined;
+    const roadBlockReason =
+      roadBlock && (mode === "car" || mode === "stolen" || mode === "taxi")
+        ? `道路封锁（${roadBlock.reason}），车辆与德拉曼无法通行，可弃车步行绕小巷或等待解封`
+        : undefined;
     const base = {
       mode,
       ...(car ? { vehicle: car.id } : {}),
@@ -451,6 +538,8 @@ export function routeOptions(
     };
     const blocked =
       blockOf(w, mode, here, there, d, cost) ??
+      roadBlockReason ??
+      seatBlock ??
       (resolved && !resolved.ok ? resolved.reason : undefined);
     return blocked ? { ...base, blocked } : base;
   };
@@ -698,6 +787,7 @@ export function applyTravel(
     travel: draft as TravelState,
     factions: FactionsStateSchema.parse(ctx.read("factions") ?? {}),
     ncpd: NcpdStateSchema.parse(ctx.read("ncpd") ?? {}),
+    logistics: LogisticsStateSchema.parse(ctx.read("logistics") ?? {}),
     partySize: 1 + companions,
   };
   const fact = TravelFactSchema.safeParse(ctx.facts.travel);

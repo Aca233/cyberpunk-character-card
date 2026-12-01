@@ -12,6 +12,7 @@ import { memoryRecords } from "../systems/memory";
 import { NpcStateSchema } from "../systems/npc";
 import { projectedThreads, ThreadCauseSchema } from "../systems/threads";
 import { locationCatalog, WorldClockStateSchema, withSavedPlaces } from "../systems/world";
+import { evidenceMatches } from "./evidence";
 
 export const OffscreenCauseSchema = ThreadCauseSchema.describe(
   "source 引用共享世界脉动中的稳定来源 id；evidence 逐字引用该来源的事实片段，不能自编前因",
@@ -349,7 +350,7 @@ export function buildOffscreenWorldPulse(
   };
 }
 
-/** 逐字核对前因；不靠标点归一化把模型臆造的近似说法当事实。 */
+/** 归一化核对前因引文（兼容标点/全半角/空格差异），不再因改一个标点静默丢弃整条世界事件。 */
 export function offscreenCauseProblem(
   raw: unknown,
   pulse: OffscreenWorldPulse,
@@ -361,19 +362,27 @@ export function offscreenCauseProblem(
   },
 ): string | undefined {
   const parsed = z.array(OffscreenCauseSchema).min(1).max(4).safeParse(raw);
-  if (!parsed.success) return "缺少 1–4 项有效 causes 来源与逐字事实引文";
+  if (!parsed.success) return "缺少 1–4 项有效 causes 来源与有效事实引文";
   if (audience?.publicBy && !pulse.livingActors.includes(audience.publicBy))
     return `披露者 ${audience.publicBy} 不是已登记在世人物`;
   for (const cause of parsed.data) {
     const fact = pulse.facts.find((fact) => fact.id === cause.source);
-    if (!fact?.text.includes(cause.evidence))
-      return `来源 ${cause.source} 不存在或 evidence 不是其逐字片段`;
+    if (!fact || !evidenceMatches(fact.text, cause.evidence))
+      return `来源 ${cause.source} 不存在或 evidence 与该事实原文不匹配`;
     if (audience?.public && fact.spreading === false)
       return `来源 ${cause.source} 仅为已到本区的旧传闻，不能据此继续扩散`;
-    if (fact.district && audience?.actor && pulse.actorDistricts[audience.actor] !== fact.district)
+    const allowCitywide =
+      fact.id.startsWith("city:") || fact.id.startsWith("bulletin:") || Boolean(audience?.publicBy);
+    if (
+      fact.district &&
+      !allowCitywide &&
+      audience?.actor &&
+      pulse.actorDistricts[audience.actor] !== fact.district
+    )
       return `${audience.actor} 不在来源 ${cause.source} 已传播到的 ${fact.district}`;
     if (
       fact.district &&
+      !allowCitywide &&
       audience?.participants &&
       !audience.participants.some((id) => pulse.actorDistricts[id] === fact.district)
     )

@@ -103,6 +103,33 @@ function end(draft: State, command: NemesisCommand, ctx: SystemContext): ApplyOu
   };
 }
 
+/** 宿敌死亡后自动退出活跃威胁表并记入已了结恩怨，防止死人永久发威胁 */
+export function reapDeadNemeses(draft: State, cards: NpcState["npcs"], now: number): void {
+  const survivors: typeof draft.nemeses = [];
+  for (const n of draft.nemeses) {
+    if (cards[n.npc]?.alive === false) {
+      draft.ended.push({
+        npc: n.npc,
+        name: n.name,
+        since: n.since,
+        how: n.how,
+        end: "killed",
+        text: `${n.name}已死亡，恩怨就此了结`,
+        at: now,
+      });
+    } else {
+      survivors.push(n);
+    }
+  }
+  if (survivors.length !== draft.nemeses.length) {
+    draft.nemeses = survivors;
+  }
+  if (draft.recent) {
+    const aliveFoes = draft.recent.foes.filter((id) => cards[id]?.alive !== false);
+    draft.recent = aliveFoes.length > 0 ? { ...draft.recent, foes: aliveFoes } : null;
+  }
+}
+
 export function applyNemesis(
   draft: State,
   command: NemesisCommand,

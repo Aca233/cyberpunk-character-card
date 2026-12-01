@@ -2,7 +2,7 @@ import { z } from "zod";
 import { stateOf } from "../../domains";
 import { type Command, defineAction } from "../../kernel/system";
 import { EconomyStateSchema } from "../economy";
-import { apartmentAt, apartmentList, apartmentLocked } from "./apply";
+import { apartmentAt, apartmentList, apartmentLocked, quoteHomeRent } from "./apply";
 import { SafehouseStateSchema } from "./schema";
 import { ownStorageTargets, type StorageTarget } from "./storage";
 
@@ -166,10 +166,10 @@ export const safehouseActions = {
       if (home.tenure !== "rented") return `${home.name}是买断自有房产，不需要交房租`;
       const combat = (stateOf(world, "combat") as { active?: unknown } | undefined)?.active;
       if (combat) return "交火中顾不上转账交房租";
-      const amount = home.rentAmount ?? 1200;
+      const quote = quoteHomeRent(home, world.time);
       const eddies = EconomyStateSchema.parse(stateOf(world, "economy")).eddies;
-      if (eddies < amount)
-        return `欧元不够：${home.name}本期房租水电要 ${amount}，身上只有 ${eddies}`;
+      if (eddies < quote.amount)
+        return `欧元不够：${home.name}${quote.periods > 1 ? `累计 ${quote.periods} 期` : "本期"}房租水电要 ${quote.amount}，身上只有 ${eddies}`;
       return [{ type: "safehouse.payRent", id: home.id }];
     },
   }),

@@ -100,11 +100,16 @@ export function braindanceSources(
   const contents = chipContentCatalog(data, state.shards);
   const result: BdSourceOption[] = [];
 
+  const localVenueDevices: Array<{
+    readonly merchant: string;
+    readonly analysis: readonly BdLayer[];
+  }> = [];
   for (const site of merchantSites(data).values()) {
     const device = site.braindanceDevice;
     if (!device?.playback) continue;
     const atHere = site.locations.some((loc) => merchantAt(data, site.merchant, loc, here));
     if (!atHere) continue;
+    localVenueDevices.push({ merchant: site.merchant, analysis: device.analysis });
     if (site.braindanceWorks.includes(work.id)) {
       result.push({
         source: { kind: "venue", venue: site.merchant },
@@ -122,6 +127,17 @@ export function braindanceSources(
       result.push({
         source: { kind: "carrier", carrier: carrier.id, device: device.id },
         analysis: device.definition?.braindanceDevice?.analysis ?? [],
+      });
+    }
+    // 丽姿酒吧/朱迪工作站等带专业调谐设备的场馆，同样可接入玩家自带的原始/黑超梦芯片进行分析或播放
+    for (const venue of localVenueDevices) {
+      result.push({
+        source: { kind: "carrier", carrier: carrier.id, device: `venue:${venue.merchant}` },
+        analysis: venue.analysis,
+      });
+      result.push({
+        source: { kind: "carrier", carrier: carrier.id, device: venue.merchant },
+        analysis: venue.analysis,
       });
     }
   }
@@ -434,7 +450,13 @@ export function applyBraindance(
       draft.active = null;
     }
     draft.settled.push(settlementKey);
-    return { ok: true, notes, ...(minutes > 0 ? { advanceTo: ctx.now + minutes } : {}) };
+    return {
+      ok: true,
+      notes,
+      ...(minutes > 0
+        ? { emit: [{ type: "world", activity: "observe", time: ctx.now + minutes }] }
+        : {}),
+    };
   }
 
   const check = sourceBlock(active, work, ctx);
@@ -459,7 +481,7 @@ export function applyBraindance(
       return {
         ok: true,
         notes: [`重播「${passage.label}」：${passage.minutes} 分钟`],
-        advanceTo: ctx.now + passage.minutes,
+        emit: [{ type: "world", activity: "observe", time: ctx.now + passage.minutes }],
       };
     }
 
@@ -480,7 +502,7 @@ export function applyBraindance(
     return {
       ok: true,
       notes: [`体验「${passage.label}」：${passage.minutes} 分钟`],
-      advanceTo: ctx.now + passage.minutes,
+      emit: [{ type: "world", activity: "observe", time: ctx.now + passage.minutes }],
     };
   }
 
@@ -525,5 +547,11 @@ export function applyBraindance(
     newlyFound.length > 0
       ? newlyFound.map((d) => `【${BD_LAYER_LABELS[d.layer]}】查出线索：${d.finding}`)
       : [`扫描${BD_LAYER_LABELS[command.layer]}（${minutes} 分钟），已看片段内未发现更多新异常`];
-  return { ok: true, notes, advanceTo: ctx.now + minutes };
+  return {
+    ok: true,
+    notes,
+    ...(minutes > 0
+      ? { emit: [{ type: "world", activity: "observe", time: ctx.now + minutes }] }
+      : {}),
+  };
 }

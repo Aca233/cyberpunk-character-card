@@ -247,6 +247,13 @@ export const FactionTurfToldSchema = z.object({
 });
 export type FactionTurfTold = z.infer<typeof FactionTurfToldSchema>;
 
+/** 只由【城里在发酵的事】发出：某城区的势力冲突局势收场时解除火拼争夺态 */
+export const FactionTurfCalmSchema = z.object({
+  type: z.literal("faction.turfCalm"),
+  district: z.string().min(1),
+});
+export type FactionTurfCalm = z.infer<typeof FactionTurfCalmSchema>;
+
 export type FactionsCommand = FactionCommand;
 /** 模型不能直接写 */
-export type FactionsInternal = FactionSeed | FactionTurf | FactionTurfTold;
+export type FactionsInternal = FactionSeed | FactionTurf | FactionTurfTold | FactionTurfCalm;

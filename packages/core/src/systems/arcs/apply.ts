@@ -55,18 +55,24 @@ export function concernOf(arc: ArcProgress, id: string): ConcernProgress {
   return arc.concerns[id] ?? EMPTY_CONCERN;
 }
 
+/** 人物是否对玩家怀有未了结的旧仇 */
+export function hasOpenGrudge(card: Npc | undefined): boolean {
+  return card?.ledger.some((e) => e.settledAt === null && e.kind === "grudge") === true;
+}
+
 /** 这一刻够不够条件：见过面、活着、无未解旧仇且共同记忆够 */
 export function arcReady(seed: ArcSeed, card: Npc | undefined): boolean {
   return (
     card?.alive === true &&
     card.met &&
-    !card.ledger.some((e) => e.settledAt === null && e.kind === "grudge") &&
+    !hasOpenGrudge(card) &&
     card.memories.length >= seed.unlock.memories
   );
 }
 
-/** 解锁过一次就一直算；还没记下时按眼下的条件算 */
+/** 解锁过一次且当前无未解旧仇才算畅通；出现死仇时冻结个人线交心 */
 export function arcUnlocked(state: ArcsState, seed: ArcSeed, card: Npc | undefined): boolean {
+  if (hasOpenGrudge(card)) return false;
   return arcOf(state, seed.npc).unlockedAt !== null || arcReady(seed, card);
 }
 
@@ -175,6 +181,10 @@ export function applyArc(draft: State, command: ArcCommand, ctx: SystemContext):
       return { ok: true, notes: [`${name}跟你说起：${title}`] };
     }
     case "join": {
+      if (!card?.alive) return fail(`${name}已经死了，无法接手这件事`);
+      if (hasOpenGrudge(card)) {
+        return fail(`${name}对玩家还记着未解的仇，不会把心事托付给你；须先了结旧仇`);
+      }
       if (current.status !== "told" && current.status !== "declined") {
         return fail(
           current.status === null
@@ -207,6 +217,11 @@ export function applyArc(draft: State, command: ArcCommand, ctx: SystemContext):
         return fail(`${name}还没跟玩家说起「${title}」；玩家看不到的结果交给场外推演`);
       }
       if (current.status === "resolved") return fail(`「${title}」已经有结果了`);
+      if (card?.alive && hasOpenGrudge(card) && command.fate !== "worse") {
+        return fail(
+          `${name}对玩家还记着未解的仇，个人心事被冻结，无法在未和解前按顺利/常规结局收场（须先了结旧仇，或按关系恶化写 worse）`,
+        );
+      }
       const arc = slot(draft, seed.npc);
       const p = concernSlot(arc, concern.id);
       const text = command.text ?? "";

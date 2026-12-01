@@ -120,8 +120,15 @@ export function initialOperationStates(): Record<OperationStateId, unknown> {
       services: {},
       supplies: {},
       boost: null,
+      recoveryUntil: null,
+      recoveryNote: null,
     }))(),
-    economy: (() => ({ eddies: 0, settled: [], chromeCarePaidUntil: null }))(),
+    economy: (() => ({
+      eddies: 0,
+      settled: [],
+      chromeCarePaidUntil: null,
+      chromeCareDueAt: null,
+    }))(),
     factions: (() => ({ stances: {}, turf: [], membership: null, wings: {}, contested: {} }))(),
     fallout: (() => ({ recent: [], owed: null }))(),
     hacking: (() => ({
@@ -230,6 +237,7 @@ export function initialOperationStates(): Record<OperationStateId, unknown> {
       paidUntil: null,
       lapsedAt: null,
       rescues: 0,
+      balanceDue: 0,
       lastRescue: null,
     }))(),
     travel: (() => ({
@@ -251,6 +259,8 @@ export function initialOperationStates(): Record<OperationStateId, unknown> {
       restUntil: null,
       blackLaceDoses: [],
       blackLaceActiveUntil: null,
+      caffeineDoses: [],
+      caffeineUntil: null,
     }))(),
   };
 }

@@ -2,12 +2,14 @@ import { z } from "zod";
 import { stateOf } from "../../domains";
 import { defineAction } from "../../kernel/system";
 import { EconomyStateSchema } from "../economy";
+import { LogisticsStateSchema } from "../logistics";
 import {
   locationForTravel,
   serviceAnchors,
   WorldClockStateSchema,
   withSavedPlaces,
 } from "../world";
+import { logisticsBlockForLocations } from "./apply";
 import { TravelStateSchema, type VehicleClass, type VehicleDef } from "./schema";
 import { vehicleCatalog } from "./vehicles";
 
@@ -127,6 +129,11 @@ export const travelActions = {
         if (barghest === "hostile" || barghest === "kos") {
           return "幽冥犬对你敌对，狗镇关口拦截了无人驶入的车辆，无法跨区呼叫";
         }
+      }
+      const logistics = LogisticsStateSchema.parse(stateOf(world, "logistics") ?? {});
+      const roadBlock = logisticsBlockForLocations(logistics, travelData, [car.location, location]);
+      if (roadBlock) {
+        return `道路封锁（${roadBlock.reason}），车辆无法无人驶过关卡，请移步至畅通路段或等待解封`;
       }
       return [{ type: "vehicle.summon", id: car.id, to: location }];
     },

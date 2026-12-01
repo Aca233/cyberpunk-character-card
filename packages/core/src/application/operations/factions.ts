@@ -1,6 +1,11 @@
 import { defineOperationModule } from "../../kernel/system";
 
-import { applyFaction, applyFactionSeed, onNpcDied } from "../../systems/factions/apply";
+import {
+  applyFaction,
+  applyFactionSeed,
+  onNpcDied,
+  tickFactions,
+} from "../../systems/factions/apply";
 
 import { factionsEvents } from "../../systems/factions/events";
 
@@ -12,6 +17,7 @@ import {
   type FactionsCommand,
   type FactionsInternal,
   type FactionsState,
+  FactionTurfCalmSchema,
   FactionTurfSchema,
   FactionTurfToldSchema,
 } from "../../systems/factions/schema";
@@ -20,7 +26,7 @@ import { factionsStatus } from "../../systems/factions/status";
 
 import { factionsThreats, turfSection } from "../../systems/factions/threats";
 
-import { applyTurf, applyTurfTold } from "../../systems/factions/turf";
+import { applyTurf, applyTurfCalm, applyTurfTold } from "../../systems/factions/turf";
 
 import { factionsView } from "../../systems/factions/view";
 
@@ -42,16 +48,19 @@ export const factionsOperations = defineOperationModule<
     "faction.seed": FactionSeedSchema,
     "faction.turf": FactionTurfSchema,
     "faction.turfTold": FactionTurfToldSchema,
+    "faction.turfCalm": FactionTurfCalmSchema,
   },
   apply(draft, command, ctx) {
     if (command.type === "faction.seed") return applyFactionSeed(draft, command, ctx);
     if (command.type === "faction.turf") return applyTurf(draft, command, ctx);
     if (command.type === "faction.turfTold") return applyTurfTold(draft, command);
+    if (command.type === "faction.turfCalm") return applyTurfCalm(draft, command);
     return applyFaction(draft, command, ctx);
   },
   on: {
     "npc.died": onNpcDied,
   },
+  tick: tickFactions,
   rules: [factionRules],
   sections: [
     // 地盘伏击（用户 2026-10-31 选的「势力进机制」）：人在谁的地盘、对方什么态度，由代码给出街上的气氛

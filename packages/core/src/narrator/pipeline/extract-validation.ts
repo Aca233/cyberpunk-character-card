@@ -86,11 +86,13 @@ const DEAD_NPC_BLOCKED_TYPES = new Set([
   "npcHack",
   "npcHumanity",
   "npcDeath",
-  "npc.move",
-  "npc.hurt",
-  "npc.heal",
-  "npc.status",
-  "npc.equip",
+  "npcHurt",
+  "npcHeal",
+  "npcGear",
+  "npcChrome",
+  "npcCompanion",
+  "npcScan",
+  "doing",
   "phoneContact",
 ]);
 

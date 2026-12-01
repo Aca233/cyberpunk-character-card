@@ -183,15 +183,15 @@ export function preflightActions(
         intent.kind === "hack" && intent.npc
           ? NpcStateSchema.parse(stateOf(preview, "npc")).npcs[intent.npc]
           : undefined;
+      const effectiveVector = intent.vector === "unknown" ? "wireless" : intent.vector;
+      const isAirGapped =
+        knownAirGap ||
+        (grounded &&
+          intent.airGapped === true &&
+          /气隙|物理离线|离线屏蔽|air.?gap/i.test(quote ?? ""));
       const topology = evaluateHackTopology({
-        vector: intent.vector === "unknown" ? "wireless" : intent.vector,
-        ...(intent.vector !== "unknown" &&
-        (knownAirGap ||
-          (grounded &&
-            intent.airGapped === true &&
-            /气隙|物理离线|离线屏蔽|air.?gap/i.test(quote ?? "")))
-          ? { targetAirGapped: true }
-          : {}),
+        vector: effectiveVector,
+        ...(isAirGapped ? { targetAirGapped: true } : {}),
         ...(grounded && intent.subnet && quote?.includes(intent.subnet)
           ? { requiredSubnet: intent.subnet }
           : {}),

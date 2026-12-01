@@ -20,7 +20,7 @@ import {
   withWorldObjects,
 } from "../inventory";
 import { formatGameTime, locationCatalog, WorldClockStateSchema } from "../world";
-import { apartmentAt, apartmentList, apartmentLocked, homeAt } from "./apply";
+import { apartmentAt, apartmentList, apartmentLocked, homeAt, quoteHomeRent } from "./apply";
 import { RENT_REMIND_BEFORE_DAYS, SafehouseStateSchema } from "./schema";
 import { ownStorageTargets, type StorageTarget } from "./storage";
 
@@ -235,6 +235,7 @@ export function safehouseView({ world, data }: ViewContext) {
     /** 存放位置独立分组；远处、人物或场景交接只能查看，不提供远程存取。 */
     storage: storageGroups({ world, data }),
     homes: state.homes.map((h) => {
+      const rentQuote = h.tenure === "rented" ? quoteHomeRent(h, world.time) : null;
       const rentDue =
         h.tenure === "rented" &&
         h.rentPaidUntil !== undefined &&
@@ -246,7 +247,8 @@ export function safehouseView({ world, data }: ViewContext) {
         locationName: places.get(h.location)?.name ?? h.location,
         here: homeAt(h, location, data),
         tenure: h.tenure,
-        rentAmount: h.tenure === "rented" ? (h.rentAmount ?? 1200) : null,
+        rentAmount: rentQuote ? rentQuote.amount : null,
+        overduePeriods: rentQuote && rentQuote.periods > 1 ? rentQuote.periods : 0,
         rentPaidUntil:
           h.tenure === "rented" && h.rentPaidUntil !== undefined
             ? formatGameTime(h.rentPaidUntil)

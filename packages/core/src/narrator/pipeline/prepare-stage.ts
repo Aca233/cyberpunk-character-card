@@ -35,7 +35,6 @@ export async function runPrepareStage(ctx: PrepareStageContext): Promise<Prepare
   const actions = await validatePreparedActions(ctx, judge, ooc);
   const memory = expandPreparationMemories(ctx, search, judge, ooc, actions.read);
   const preparedFacts = prepareTurnFacts(ctx, judge, ooc, actions);
-  if (preparedFacts.kind === "confirmSpend") return preparedFacts;
   const facts = preparedFacts.data;
   const narration = buildPreparedNarration(ctx, actions, facts, search, memory, ooc);
   const { live, read, counterHackSpec, sandevistanBoosted, actionPreflight, activeBoost } = actions;
@@ -109,6 +108,12 @@ export async function runPrepareStage(ctx: PrepareStageContext): Promise<Prepare
     dropped: [...b.dropped],
     flags: [...b.flags],
   };
+  if (facts.needsConfirmSpend && confirmation) {
+    b.finishStep(prepareStep, "complete", {
+      result: `等待确认花费：${confirmation.label}（${confirmation.price} 欧元）`,
+    });
+    return { kind: "confirmSpend", ...confirmation, prepared: data };
+  }
   b.finishStep(prepareStep, "complete", {
     result: JSON.stringify({ decided, modules: promptModules, budget: budgetTrace }, null, 2),
   });

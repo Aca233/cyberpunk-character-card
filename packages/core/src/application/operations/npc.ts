@@ -1,4 +1,5 @@
 import { defineOperationModule } from "../../kernel/system";
+import type { EconomyState } from "../../systems/economy";
 import { npcActions } from "../../systems/npc/actions";
 import {
   applyNpc,
@@ -54,7 +55,7 @@ import type { WorldClockState } from "../../systems/world";
 /** 有卡的人：名片、诉求底线秘密、关系笔记、人情和仇、共同记忆、同行状态、生死和位置、装备义体人性；路人不建卡 */
 export const npcOperations = defineOperationModule<NpcState, NpcCommand, NpcInternal>({
   id: "npc",
-  queries: ["world"],
+  queries: ["world", "economy"],
   commands: {
     npc: NewNpcSchema,
     npcUpdate: NpcUpdateSchema,
@@ -139,7 +140,8 @@ export const npcOperations = defineOperationModule<NpcState, NpcCommand, NpcInte
       return applyOffscreenDoing(draft, command, ctx.now);
     }
     const currentLocation = ctx.read<WorldClockState>("world").location ?? null;
-    return applyNpc(draft, command, ctx.now, ctx.facts, ctx.data, currentLocation);
+    const eddies = ctx.read<EconomyState>("economy").eddies;
+    return applyNpc(draft, command, ctx.now, ctx.facts, ctx.data, currentLocation, eddies);
   },
   on: {
     "world.arrived": (draft, ctx) => {
@@ -147,6 +149,12 @@ export const npcOperations = defineOperationModule<NpcState, NpcCommand, NpcInte
       const from =
         typeof ctx.facts.actionStartLocation === "string" ? ctx.facts.actionStartLocation : null;
       moveFollowingNpcs(draft, loc, ctx.now, from);
+    },
+    "trauma.rescued": (draft) => {
+      // 创伤小组浮空车只撤离保单持有人，同行同伴不会自动跟着上车瞬移
+      for (const person of Object.values(draft.npcs)) {
+        if (person.following) person.following = false;
+      }
     },
   },
   rules: [npcRules, adultServicesRules],

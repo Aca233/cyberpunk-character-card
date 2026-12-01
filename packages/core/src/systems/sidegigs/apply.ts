@@ -8,7 +8,7 @@ import {
   factionCatalog,
 } from "../factions";
 import type { TravelState } from "../travel";
-import { resolveVehicleAt } from "../travel";
+import { resolveVehicleAt, vehicleCatalog } from "../travel";
 import { formatGameTime, locationCatalog, type WorldClockState } from "../world";
 import {
   GIG_KIND_LABELS,
@@ -34,9 +34,14 @@ export function gigCatalog(data: Readonly<Record<string, unknown>>): readonly Gi
   return list;
 }
 
-function rematchAt(state: Pick<SidegigsState, "record">, gig: string): number | null {
+function rematchAt(
+  state: Pick<SidegigsState, "record">,
+  gig: string,
+  tier?: GigDef["tier"],
+): number | null {
   const r = state.record[gig];
-  if (!r || r.wins > 0 || r.lastAt === null) return null;
+  if (!r || r.lastAt === null) return null;
+  if (r.wins > 0 && tier !== "street") return null;
   return r.lastAt + REMATCH_MINUTES;
 }
 
@@ -113,10 +118,15 @@ export function applySidegig(
       const now = gigCatalog(ctx.data).find((g) => g.id === draft.active?.gig);
       return fail(`${now?.name ?? draft.active.gig}还没比完，先写 win、lose 或 quit`);
     }
-    if (record.wins > 0) return fail(`${gig.opponent}已经被你赢过，不会再跟你比`);
-    const again = rematchAt(draft, gig.id);
+    if (record.wins > 0 && gig.tier !== "street")
+      return fail(`${gig.opponent}已经被你赢过，不会再跟你比`);
+    const again = rematchAt(draft, gig.id, gig.tier);
     if (again !== null && ctx.now < again) {
-      return fail(`刚输给${gig.opponent}，${formatGameTime(again)} 以后才肯再比`);
+      return fail(
+        record.wins > 0
+          ? `刚打完${label}，${formatGameTime(again)} 以后才能再约常设挑战`
+          : `刚输给${gig.opponent}，${formatGameTime(again)} 以后才肯再比`,
+      );
     }
     if (fctx.blockedReason) return fail(fctx.blockedReason);
     if (ctx.read<WorldClockState>("world").location !== gig.location) {
@@ -127,6 +137,17 @@ export function applySidegig(
       const travel = ctx.read<TravelState>("travel");
       const car = resolveVehicleAt(travel.vehicles, gig.location, command.vehicle);
       if (!car.ok) return fail(`赛车要有车在场：${car.reason}`);
+      if (car.vehicle.condition !== "intact") {
+        return fail("参赛车辆当前受损，无法通过赛车检录，请先修好再报名");
+      }
+      const carDef = vehicleCatalog(ctx.data).get(car.vehicle.model);
+      const minSpeed =
+        gig.tier === "elite" || gig.tier === "legend" ? 3 : gig.tier === "veteran" ? 2 : 1;
+      if (carDef && carDef.speed < minSpeed) {
+        return fail(
+          `${carDef.name}动力档位过低（速度 ${carDef.speed} 档），无法报名该级别赛事（至少需要速度 ${minSpeed} 档车辆）`,
+        );
+      }
       vehicle = car.vehicle.id;
     }
     draft.active = { gig: gig.id, at: ctx.now, ...(vehicle ? { vehicle } : {}) };
@@ -152,30 +173,44 @@ export function applySidegig(
   if (draft.active?.gig !== gig.id) return fail(`现在没在比${label}；先写 enter`);
   draft.active = null;
   if (command.action === "win") {
+    const repeatWin = record.wins > 0;
     draft.record[gig.id] = { ...record, wins: record.wins + 1, lastAt: ctx.now };
     const crowd = gig.kind === "fight" ? "地下拳场圈" : "街头飙车圈";
     const reach = gig.tier === "elite" || gig.tier === "legend" ? "district" : "local";
+    const purse = repeatWin ? Math.max(100, Math.round((gig.purse * 0.4) / 50) * 50) : gig.purse;
+    const duration = gig.kind === "fight" ? 30 : 45;
     const emit: Command[] = [
       {
-        type: "money",
-        delta: gig.purse,
-        reason: `${label}的奖金`,
-        event: `gig:${gig.id}:win`,
+        type: "world",
+        activity: gig.kind === "fight" ? "combat" : "travel",
+        time: ctx.now + duration,
       },
       {
-        type: "character.deed",
-        id: `gig:${gig.id}:win`,
-        summary: `在${gig.name}击败${gig.opponent}`,
-        knownBy: [
-          crowd,
-          ...(fctx.factionName ? [fctx.factionName] : []),
-          ...(district ? [`${district}街头`] : []),
-        ],
-        reach,
-        ...(district ? { district } : {}),
+        type: "money",
+        delta: purse,
+        reason: `${label}${repeatWin ? "常设赛" : ""}的奖金`,
+        event: repeatWin ? `gig:${gig.id}:win:${ctx.now}` : `gig:${gig.id}:win`,
       },
+      ...(!repeatWin
+        ? [
+            {
+              type: "character.deed" as const,
+              id: `gig:${gig.id}:win`,
+              summary: `在${gig.name}击败${gig.opponent}`,
+              knownBy: [
+                crowd,
+                ...(fctx.factionName ? [fctx.factionName] : []),
+                ...(district ? [`${district}街头`] : []),
+              ],
+              reach,
+              ...(district ? { district } : {}),
+            },
+          ]
+        : []),
     ];
-    const notes = [`赢下${label}，打败${gig.opponent}`];
+    const notes = [
+      `赢下${label}，打败${gig.opponent}（耗时约 ${duration} 分钟${repeatWin ? `，常设赛奖金 ${purse} 欧元` : ""}）`,
+    ];
     // 赢下有看场势力的中/高阶赛事时，若对方当前中立，赢得场子上下尊重（中立 -> 友好）
     if (
       fctx.factionId &&
@@ -195,8 +230,19 @@ export function applySidegig(
     return { ok: true, notes, emit };
   }
   if (command.action === "lose") {
+    const duration = gig.kind === "fight" ? 25 : 40;
     draft.record[gig.id] = { ...record, losses: record.losses + 1, lastAt: ctx.now };
-    return { ok: true, notes: [`输掉${label}，押金没了`] };
+    return {
+      ok: true,
+      notes: [`输掉${label}，押金没了（耗时约 ${duration} 分钟）`],
+      emit: [
+        {
+          type: "world",
+          activity: gig.kind === "fight" ? "combat" : "travel",
+          time: ctx.now + duration,
+        },
+      ],
+    };
   }
   return { ok: true, notes: [`退出${label}，押金不退`] };
 }

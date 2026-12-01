@@ -128,6 +128,7 @@ export function hackingView({ world, data }: ViewContext) {
         ? {
             target: state.traceAlert.target,
             at: formatGameTime(state.traceAlert.at),
+            exposed: state.traceAlert.exposed ?? false,
           }
         : null,
     /** 正在潜网：本次目标内的接入深入档位、已确认进展与肉身看护；没在潜是 null。 */

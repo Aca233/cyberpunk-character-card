@@ -26,6 +26,15 @@ export const worldStatus: readonly SystemStatus[] = [
       const lines = [
         `时间：${v.time.text}（${v.time.phaseLabel} · ${v.time.periodLabel}）`,
         `天气：${v.weather.label}，${v.weather.note}；写进氛围，有时也是掩护或麻烦`,
+        ...(v.weather.kind === "sandstorm"
+          ? [
+              "极端天气影响（沙尘暴）：露天久留无滤尘面罩/封闭载具易呛咳并灼伤眼鼻，远程狙击与义眼远距扫描大幅受限，地面车速显著下降",
+            ]
+          : v.weather.kind === "acidRain"
+            ? [
+                "极端天气影响（酸雨）：露天久留无遮蔽/防护衣会灼伤裸露皮肤并腐蚀精密外露件，街头行人与巡逻明显减少",
+              ]
+            : []),
         `地点：${v.location ?? "尚未确定，由你在开场时安排"}${name && name !== v.location ? `（${name}）` : ""}`,
       ];
       if (v.districtLaw) {
@@ -40,7 +49,17 @@ export const worldStatus: readonly SystemStatus[] = [
         lines.push(`街景呼吸（可选环境背景音，不必强行绑定剧情）：${v.ambientSlice}`);
       }
       if (v.time.fatigued) {
-        lines.push("身体疲劳：连续多个时段未睡觉，眼皮发沉、发力与反应明显发滞");
+        lines.push(
+          v.time.caffeineActive
+            ? "身体疲劳：连续多个时段未睡觉，眼下正靠咖啡因硬撑，药效一退会更乏力，仍需真正睡眠"
+            : "身体疲劳：连续多个时段未睡觉，眼皮发沉、发力与反应明显发滞",
+        );
+      }
+      if (v.time.caffeineOverdose) {
+        lines.push("咖啡因过量：短时间内喝了太多咖啡/提神饮料，心悸、指尖发紧且肠胃不适");
+      }
+      if (v.time.blackLaceActive) {
+        lines.push("药物亢奋：黑蕾丝药效生效中，痛觉麻痹、肌肉发力与反应亢奋，情绪趋于冷硬暴躁");
       }
       if (v.time.blackLaceWithdrawal) {
         lines.push("药物戒断：黑蕾丝停药戒断发作，太阳穴抽痛、指尖细颤且情绪焦躁");

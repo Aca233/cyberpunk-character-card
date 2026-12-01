@@ -13,8 +13,9 @@ export const vehicles = travelRules.VehicleCatalogSchema.parse([
     class: "economy",
     speed: 1,
     seats: 2,
+    capacity: 6,
     price: 12_000,
-    note: "小得能停进任何缝里",
+    note: "小得能停进任何缝里，后备箱很小（容积 6 件）",
   },
   {
     id: "thorton-galena",
@@ -23,8 +24,9 @@ export const vehicles = travelRules.VehicleCatalogSchema.parse([
     class: "economy",
     speed: 2,
     seats: 4,
+    capacity: 16,
     price: 15_000,
-    note: "街上最常见的老车，修起来便宜",
+    note: "街上最常见的老车，修起来便宜，后备箱实用（容积 16 件）",
   },
   {
     id: "mahir-supron",
@@ -33,8 +35,9 @@ export const vehicles = travelRules.VehicleCatalogSchema.parse([
     class: "economy",
     speed: 2,
     seats: 6,
+    capacity: 32,
     price: 14_000,
-    note: "能拉一家子的厢式车",
+    note: "能拉一家子和整箱货的厢式车（容积 32 件）",
   },
   {
     id: "villefort-cortes",
@@ -43,6 +46,7 @@ export const vehicles = travelRules.VehicleCatalogSchema.parse([
     class: "executive",
     speed: 3,
     seats: 4,
+    capacity: 18,
     price: 38_000,
   },
   {
@@ -52,8 +56,9 @@ export const vehicles = travelRules.VehicleCatalogSchema.parse([
     class: "executive",
     speed: 2,
     seats: 6,
+    capacity: 24,
     price: 42_000,
-    note: "又大又重的老派豪车",
+    note: "又大又重的老派防弹风豪车（容积 24 件）",
   },
   {
     id: "chevalier-thrax",
@@ -62,6 +67,7 @@ export const vehicles = travelRules.VehicleCatalogSchema.parse([
     class: "executive",
     speed: 3,
     seats: 4,
+    capacity: 16,
     price: 55_000,
   },
   {
@@ -71,6 +77,7 @@ export const vehicles = travelRules.VehicleCatalogSchema.parse([
     class: "sport",
     speed: 4,
     seats: 2,
+    capacity: 10,
     price: 68_000,
   },
   {
@@ -80,6 +87,7 @@ export const vehicles = travelRules.VehicleCatalogSchema.parse([
     class: "sport",
     speed: 4,
     seats: 2,
+    capacity: 10,
     price: 75_000,
   },
   {
@@ -89,6 +97,7 @@ export const vehicles = travelRules.VehicleCatalogSchema.parse([
     class: "sport",
     speed: 4,
     seats: 2,
+    capacity: 12,
     price: 60_000,
     note: "肌肉车，吵得整条街都听见",
   },
@@ -99,6 +108,7 @@ export const vehicles = travelRules.VehicleCatalogSchema.parse([
     class: "hyper",
     speed: 5,
     seats: 2,
+    capacity: 8,
     price: 100_000,
   },
   {
@@ -108,8 +118,9 @@ export const vehicles = travelRules.VehicleCatalogSchema.parse([
     class: "offroad",
     speed: 2,
     seats: 4,
+    capacity: 30,
     price: 30_000,
-    note: "恶土上跑得动的皮卡",
+    note: "恶土上跑得动的大货厢皮卡（容积 30 件）",
   },
   {
     id: "thorton-colby-pickup",
@@ -118,8 +129,9 @@ export const vehicles = travelRules.VehicleCatalogSchema.parse([
     class: "offroad",
     speed: 2,
     seats: 2,
+    capacity: 26,
     price: 28_000,
-    note: "流浪者常开的皮卡",
+    note: "流浪者常开的皮卡（容积 26 件）",
   },
   {
     id: "yaiba-kusanagi",
@@ -128,6 +140,7 @@ export const vehicles = travelRules.VehicleCatalogSchema.parse([
     class: "moto",
     speed: 5,
     seats: 2,
+    capacity: 4,
     price: 45_000,
   },
   {
@@ -137,6 +150,7 @@ export const vehicles = travelRules.VehicleCatalogSchema.parse([
     class: "moto",
     speed: 5,
     seats: 2,
+    capacity: 4,
     price: 55_000,
   },
 ]);

@@ -100,6 +100,10 @@ export function perceivedLine(
   if (wound) bits.push(wound);
   if (looks.deeds.length === 0) {
     bits.push("外界印象：籍籍无名，街上还没传开你的事");
+  } else if (faceConcealed) {
+    bits.push(
+      "外界风声：因面部遮蔽，陌生人无法直接把你与街头名号对上号（除非自报家门或标志性装束暴露）",
+    );
   } else {
     const rep = reputationOverview(looks.deeds);
     const recent = looks.deeds
@@ -109,9 +113,17 @@ export function perceivedLine(
     bits.push(`外界风声（${rep.label}）：有人听过${recent}`);
   }
   if (looks.heatStars >= WANTED_STARS) {
-    bits.push(`NCPD 通缉中（${looks.heatStars} 星），赏金猎人和眼尖的人认得出`);
+    bits.push(
+      faceConcealed
+        ? `NCPD 通缉中（${looks.heatStars} 星），因面部有遮蔽，常规监控与普通路人无法直接人脸识别认出，但身形、标志性重装与近距核验仍会引起警觉`
+        : `NCPD 通缉中（${looks.heatStars} 星），赏金猎人和眼尖的人认得出`,
+    );
   } else if (looks.heatStars > 0) {
-    bits.push(`NCPD 在留意（${looks.heatStars} 星）`);
+    bits.push(
+      faceConcealed
+        ? `NCPD 在留意（${looks.heatStars} 星），面部遮蔽降低了被街头直接认脸的可能`
+        : `NCPD 在留意（${looks.heatStars} 星）`,
+    );
   }
   return bits.join("；");
 }

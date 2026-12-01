@@ -1,6 +1,12 @@
 import type { Draft } from "immer";
 import type { ApplyOutcome } from "../../kernel/system";
-import type { HumanityCommand, HumanityStage, HumanityState, SuppressHumanity } from "./schema";
+import type {
+  HumanityCommand,
+  HumanityStage,
+  HumanityState,
+  SuppressHumanity,
+  SyncHumanity,
+} from "./schema";
 
 export type { HumanityStage } from "./schema";
 export const STAGE_LABELS: Readonly<Record<HumanityStage, string>> = {
@@ -81,4 +87,35 @@ export function applySuppressHumanity(
 ): ApplyOutcome {
   draft.immunosuppressantUntil = now + command.durationMinutes;
   return { ok: true, notes: ["压制剂暂时缓解神经症状，诱因与实际损伤仍需处理"] };
+}
+export function applySyncHumanity(
+  draft: Draft<HumanityState>,
+  command: SyncHumanity,
+  now: number,
+): ApplyOutcome {
+  const i = draft.symptoms.findIndex((s) => s.id === command.id);
+  if (command.action === "clear") {
+    if (i < 0) return { ok: true };
+    draft.symptoms.splice(i, 1);
+    return {
+      ok: true,
+      signals: ["humanity.changed"],
+      notes: [`神经症状缓解：${command.reason}`],
+    };
+  }
+  if (!command.stage || !command.symptom) return { ok: true };
+  const symptom = {
+    id: command.id,
+    stage: command.stage,
+    description: command.symptom,
+    cause: command.reason,
+    at: now,
+  };
+  if (i < 0) draft.symptoms.push(symptom);
+  else draft.symptoms[i] = symptom;
+  return {
+    ok: true,
+    signals: ["humanity.changed"],
+    notes: [`神经负荷显现（${STAGE_LABELS[command.stage]}）：${command.symptom}`],
+  };
 }

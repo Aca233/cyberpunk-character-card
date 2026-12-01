@@ -5,6 +5,7 @@ import {
   applyDeadline,
   applySavePlace,
   applyWorld,
+  applyWorldDrug,
   applyWorldRest,
   endScene,
 } from "../../systems/world/apply";
@@ -26,6 +27,8 @@ import {
   WorldClockStateSchema,
   type WorldCommand,
   WorldCommandSchema,
+  type WorldDrug,
+  WorldDrugSchema,
   type WorldRest,
   WorldRestSchema,
   type WorldSavePlace,
@@ -39,7 +42,7 @@ import { worldView } from "../../systems/world/view";
 export const worldOperations = defineOperationModule<
   WorldClockState,
   WorldCommand | DeadlineCommand,
-  EndScene | WorldRest | WorldSavePlace
+  EndScene | WorldRest | WorldDrug | WorldSavePlace
 >({
   id: "world",
   commands: {
@@ -49,18 +52,21 @@ export const worldOperations = defineOperationModule<
   internal: {
     "world.endScene": EndSceneSchema,
     "world.rest": WorldRestSchema,
+    "world.drug": WorldDrugSchema,
     "world.savePlace": WorldSavePlaceSchema,
   },
   apply(draft, command, ctx) {
     switch (command.type) {
       case "world":
-        return applyWorld(draft, command, ctx.now, ctx.data);
+        return applyWorld(draft, command, ctx.now, ctx.data, ctx.facts);
       case "deadline":
         return applyDeadline(draft, command, ctx.now);
       case "world.endScene":
         return endScene(draft, ctx.now);
       case "world.rest":
         return applyWorldRest(draft, command, ctx.now);
+      case "world.drug":
+        return applyWorldDrug(draft, command, ctx.now);
       case "world.savePlace":
         return applySavePlace(draft, command, ctx.now);
     }

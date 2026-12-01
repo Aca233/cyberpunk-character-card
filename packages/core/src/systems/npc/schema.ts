@@ -317,6 +317,8 @@ export const LEDGER_KIND_LABELS: Readonly<Record<LedgerKind, string>> = {
 export const LedgerEntrySchema = z.object({
   kind: LedgerKindSchema,
   text: z.string().min(1).max(NPC_NOTE_CHARS),
+  /** 若涉及明确现金欠款（youOwe/owesYou），记下欧数，清账时自动原子转账 */
+  amount: z.number().int().min(1).max(300_000).optional(),
   /** 记下的游戏时间 */
   at: z.number().int(),
   /** 了结（还了、报了、放下了）的游戏时间；没了结是 null */
@@ -362,19 +364,6 @@ export const NpcTieSchema = z.object({
 });
 export type NpcTie = z.infer<typeof NpcTieSchema>;
 
-/**
- * 3.0 NPC 三维关系向量（-100 ~ +100）：
- * - trust【信任】：是否愿意把后背交给你、对你说真话
- * - leverage【把柄/依附】：正数代表你捏着他的死穴或他有求于你；负数代表你欠他命债或把柄在他手里
- * - respect【敬畏】：对你的行事手腕、凶名与实力的忌惮程度
- */
-export const NpcVectorsSchema = z.object({
-  trust: z.number().int().min(-100).max(100).default(0),
-  leverage: z.number().int().min(-100).max(100).default(0),
-  respect: z.number().int().min(-100).max(100).default(0),
-});
-export type NpcVectors = z.infer<typeof NpcVectorsSchema>;
-
 /** 路人轻量种子（SeedTag）：二次交集或主动深交时升格为正式 NPC 卡 */
 export const SeedTagSchema = z.object({
   id: z.string().min(1),
@@ -388,10 +377,7 @@ export type SeedTag = z.infer<typeof SeedTagSchema>;
 
 const BaseNpcSchema = NpcCardSchema.extend({
   behaviorChips: z.record(z.string(), BehaviorChipStateSchema).optional(),
-  /** 历史存档兼容字段 */
-  vectors: NpcVectorsSchema.optional(),
-  /** 自走人生目标进度与当前面临的危机 */
-  goalProgress: z.number().int().min(0).max(4).optional(),
+  /** 当前面临的危机（供场外脉搏推演读取） */
   crisis: z.string().min(1).nullable().optional(),
   alive: z.boolean(),
   /** 玩家角色见过没有；原作人物开局就有卡，但还没见过 */
@@ -459,6 +445,20 @@ const BaseNpcSchema = NpcCardSchema.extend({
       nextInjuryId: z.number().int().min(1).default(1),
       hurtAt: z.number().int().nullable(),
       scannedAt: z.number().int().nullable(),
+      /** 义眼扫描瞬间固化的快照；对方后续在别处换装/改造不会自动透视更新，需再次亲眼重扫 */
+      scannedSnapshot: z
+        .object({
+          cyberware: z.array(z.string()).default([]),
+          gear: z.array(z.string()).default([]),
+          humanityStage: z.string(),
+          threat: z.enum(["low", "even", "high"]),
+          threatLabel: z.string(),
+          netStatus: z.enum(["unchromed", "open", "selfIce", "netrunner"]),
+          netLabel: z.string(),
+          tips: z.array(z.string()).default([]),
+        })
+        .nullable()
+        .optional(),
       injuries: z.array(InjurySchema.omit({ source: true, combatSource: true })).default([]),
       symptoms: z.array(NeuralSymptomSchema).default([]),
     })
@@ -688,11 +688,18 @@ export const LedgerSchema = z
     type: z.literal("ledger"),
     id: ExistingNpcIdSchema,
     kind: LedgerKindSchema.describe(
-      "owesYou 对方欠玩家角色人情，youOwe 玩家角色欠对方人情，grudge 对方记玩家角色的仇",
+      "owesYou 对方欠玩家角色人情或钱，youOwe 玩家角色欠对方人情或钱，grudge 对方记玩家角色的仇",
     ),
     text: z.string().trim().min(1).max(NPC_NOTE_CHARS),
+    amount: z
+      .number()
+      .int()
+      .min(1)
+      .max(300_000)
+      .optional()
+      .describe("涉及明确欧元欠款时填精确金额；纯人情或仇怨不写"),
   })
-  .describe("记一笔人情或仇：帮了大忙、救过命、替人扛了事、结下梁子；一句话写清是什么事");
+  .describe("记一笔人情、欠款或仇：帮了大忙、欠钱、替人扛事、结下梁子；一句话写清是什么事");
 export type Ledger = z.infer<typeof LedgerSchema>;
 
 export const LedgerSettleSchema = z

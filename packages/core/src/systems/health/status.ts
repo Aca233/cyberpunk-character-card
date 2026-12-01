@@ -43,9 +43,11 @@ export const healthStatus: readonly SystemStatus[] = [
             ? "已处理，恢复中"
             : inj.tier === "graze"
               ? "浅伤恢复中"
-              : h.painSuppressed
-                ? "医疗针暂抑痛感，仍需缝合"
-                : "未清创缝合";
+              : inj.deteriorated
+                ? "未清创且已渗血恶化/感染发烧，急需诊所手术"
+                : h.painSuppressed
+                  ? "急救药剂暂抑痛感/延缓恶化，仍需缝合"
+                  : "未清创缝合";
           return `${where}${inj.tierLabel}（${inj.cause}，${care}${eta}）`;
         });
         out.push(

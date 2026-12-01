@@ -51,6 +51,15 @@ export function applyBulletin(
   if (draft.bulletins.length > BULLETINS_KEPT) {
     draft.bulletins.splice(0, draft.bulletins.length - BULLETINS_KEPT);
   }
+  // N54 快讯/电台已公开播报的内容同步标为玩家已知，避免「新闻刚播完但传闻仍显示玩家尚未听说」
+  const broadcast = `${bulletin.title} ${bulletin.text}`;
+  for (const r of draft.rumors) {
+    if (r.heard) continue;
+    const ev = r.event ? findCityEvent(draft, r.event) : undefined;
+    if (r.reach === "city" || (ev && ev.title.length >= 2 && broadcast.includes(ev.title))) {
+      r.heard = true;
+    }
+  }
   return { ok: true };
 }
 

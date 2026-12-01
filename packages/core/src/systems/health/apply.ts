@@ -1,7 +1,6 @@
 import type { Draft } from "immer";
 import type { ApplyOutcome, SystemContext, TimeSpan } from "../../kernel/system";
 import { type DamageTier, rulingFact } from "../../shared/physical";
-// biome-ignore lint/style/noRestrictedImports: inventory 入口会反向初始化 NPC 与 health；医疗补给只依赖独立 schema。
 import { availableQuickSupply, type InventoryState } from "../inventory/schema";
 import { INJURY_HEAL_MINUTES, injuryOf, injuryRecovered } from "./injuries";
 import {
@@ -144,7 +143,13 @@ export function applyDamage(
 }
 function loseLimb(draft: Health, limb: Limb, ctx: SystemContext): string {
   const chrome = ChromeLimbsFactSchema.safeParse(ctx.facts.chrome ?? {});
-  const part = chrome.success ? chrome.data[limbSlot(limb)] : undefined;
+  const part = chrome.success
+    ? limb === "left-arm"
+      ? (chrome.data.leftArm ?? chrome.data.arms)
+      : limb === "right-arm"
+        ? (chrome.data.rightArm ?? chrome.data.arms)
+        : chrome.data.legs
+    : undefined;
   if (part) {
     if (!draft.brokenChrome.includes(part.id)) draft.brokenChrome.push(part.id);
     return `${LIMB_LABELS[limb]}的${part.name}损坏，修复前失去对应能力`;
@@ -231,6 +236,8 @@ export function treatInjury(
   const injury = injuryOf(draft, id);
   if (!injury) return fail(`找不到伤处 ${id}`);
   injury.treated = true;
+  injury.deteriorated = false;
+  injury.stabilizedUntil = null;
   injury.healsAt ??= now + INJURY_HEAL_MINUTES[injury.tier];
   if (
     injury.tier === "lethal" &&
@@ -246,23 +253,144 @@ export function treatInjury(
     signals: ["health.treated"],
   };
 }
-export function applyHeal(draft: Health, command: HealCommand, ctx: SystemContext): ApplyOutcome {
+function atMedicalVenue(location: string | null, data: Readonly<Record<string, unknown>>): boolean {
+  if (!location) return false;
+  if (Array.isArray(data.ripperdocs)) {
+    for (const row of data.ripperdocs) {
+      if (typeof row === "object" && row !== null) {
+        const r = row as { id?: unknown; location?: unknown };
+        if (r.location === location || r.id === location) return true;
+      }
+    }
+  }
+  if (Array.isArray(data.locations)) {
+    for (const row of data.locations) {
+      if (typeof row === "object" && row !== null) {
+        const r = row as { id?: unknown; name?: unknown; kind?: unknown };
+        if (r.id !== location) continue;
+        const text = `${String(r.id ?? "")} ${String(r.name ?? "")} ${String(r.kind ?? "")}`;
+        if (/clinic|ripper|hospital|med|诊所|义体医生|医院|医务/i.test(text)) return true;
+      }
+    }
+  }
+  if (Array.isArray(data.merchantSites)) {
+    for (const row of data.merchantSites) {
+      if (typeof row === "object" && row !== null) {
+        const r = row as { location?: unknown; kind?: unknown; services?: unknown };
+        if (r.location !== location) continue;
+        if (r.kind === "ripperdoc" || r.kind === "clinic" || r.kind === "med") return true;
+        if (Array.isArray(r.services) && r.services.includes("medical")) return true;
+      }
+    }
+  }
+  return false;
+}
+
+function equippedHealingProfile(
+  inventory: InventoryState,
+  data: Readonly<Record<string, unknown>>,
+): { readonly name: string; readonly tier: "light" | "heavy" | "trauma" } {
+  const rawId = inventory.healing?.id;
+  if (!rawId) return { name: "医疗针", tier: "light" };
+  const objDef = inventory.objects[rawId]?.definition;
+  let healPercent: number | undefined = objDef?.healPercent;
+  let name = objDef?.name ?? rawId;
+  if (healPercent === undefined && Array.isArray(data.items)) {
+    const baseId = inventory.objects[rawId]?.baseId ?? rawId;
+    for (const row of data.items) {
+      if (typeof row === "object" && row !== null && (row as { id?: unknown }).id === baseId) {
+        const r = row as { name?: unknown; healPercent?: unknown };
+        if (typeof r.name === "string") name = r.name;
+        if (typeof r.healPercent === "number") healPercent = r.healPercent;
+        break;
+      }
+    }
+  }
+  const pct = healPercent ?? 30;
+  const tier = pct >= 70 ? "trauma" : pct >= 40 ? "heavy" : "light";
+  return { name, tier };
+}
+
+export function applyHeal(
+  draft: Health,
+  command: HealCommand,
+  ctx: SystemContext,
+  options: { readonly paidMedical?: boolean } = {},
+): ApplyOutcome {
   if (draft.condition === "dead") return fail("角色已经死亡");
   if (command.source === "maxdoc") {
-    if (draft.condition !== "up") return fail("角色无法自行用药，需要现场救援");
-    if (!draft.injuries.length || draft.painSuppressed) return fail("当前没有需要再次镇痛的伤势");
     const inventory = ctx.read<InventoryState>("inventory");
     if (!availableQuickSupply(inventory, "healing")) return fail("没有可用医疗针，需要实际补给");
+    const med = equippedHealingProfile(inventory, ctx.data);
+    if (draft.condition === "dying") {
+      return fail("已经濒死失能，无法自行注射急救针，需要他人或创伤小组抢救");
+    }
+    if (draft.condition === "down" && med.tier !== "trauma") {
+      return fail(`当前已倒下，基础药剂（${med.name}）不足以自行稳住体征，需高阶急救剂或他人救助`);
+    }
+    if (!draft.injuries.length) return fail("当前没有需要急救处理的伤势");
+    if (
+      draft.painSuppressed &&
+      !draft.injuries.some((i) => !i.treated && (i.tier === "heavy" || i.tier === "lethal"))
+    ) {
+      return fail("当前没有需要再次镇痛或应急稳伤的伤势");
+    }
+    const suppressMinutes = med.tier === "trauma" ? 240 : med.tier === "heavy" ? 180 : 120;
     draft.painSuppressed = true;
-    draft.painSuppressedUntil = ctx.now + 120;
+    draft.painSuppressedUntil = Math.max(draft.painSuppressedUntil ?? 0, ctx.now + suppressMinutes);
+    const notes: string[] = [];
+    if (med.tier === "trauma") {
+      for (const inj of draft.injuries) {
+        if (!inj.treated && (inj.tier === "heavy" || inj.tier === "lethal")) {
+          inj.deteriorated = false;
+          inj.stabilizedUntil = Math.max(inj.stabilizedUntil ?? 0, ctx.now + 8 * 60);
+        }
+      }
+      if (draft.condition === "down") {
+        draft.condition = "up";
+        draft.stabilizedBy = rulingFact(ctx.facts)?.id ?? null;
+      }
+      notes.push(
+        `注射高阶急救剂「${med.name}」：强效止痛（4 小时）并临时稳住重伤/致命出血（8 小时窗口），但深层创口仍需尽快上诊所手术`,
+      );
+    } else if (med.tier === "heavy") {
+      for (const inj of draft.injuries) {
+        if (!inj.treated && inj.tier === "heavy") {
+          inj.deteriorated = false;
+          inj.stabilizedUntil = Math.max(inj.stabilizedUntil ?? 0, ctx.now + 6 * 60);
+        }
+      }
+      notes.push(
+        `使用军用急救剂「${med.name}」：强力止痛（3 小时）并临时压住重伤渗血（6 小时内延缓恶化），仍需找医生清创缝合`,
+      );
+    } else {
+      notes.push(
+        `使用基础急救喷雾「${med.name}」：暂时镇痛稳住浅伤（2 小时），重伤与致命创口仍存在恶化风险`,
+      );
+    }
     return {
       ok: true,
-      notes: ["医疗针暂时缓解疼痛，创口和损坏仍存在"],
+      notes,
       emit: [{ type: "inventory.spend", slot: "healing" }],
     };
   }
   if (command.source === "ripperdoc") {
+    if (!options.paidMedical) {
+      if (ctx.facts.inCombat === true) {
+        return fail("交战中无法接受诊所清创救治，请先脱离战斗或呼叫救援");
+      }
+      const world = ctx.read<{ location?: string | null }>("world");
+      if (!atMedicalVenue(world?.location ?? null, ctx.data)) {
+        return fail(
+          "当前不在义体医生诊所或医疗机构，无法凭空清创救治；请前往诊所付费看伤或使用随身急救品",
+        );
+      }
+    }
+    const untreated = draft.injuries.filter((i) => !i.treated);
     const wasDisabled = draft.condition !== "up";
+    if (!wasDisabled && untreated.length === 0) {
+      return ok("目前没有需要医生清创处理的伤势");
+    }
     const rulingId = rulingFact(ctx.facts)?.id;
     for (const injury of draft.injuries) treatInjury(draft, injury.id, ctx.now, rulingId);
     if (wasDisabled) {
@@ -284,18 +412,26 @@ export function revive(draft: Health, now: number, rulingId?: string): ApplyOutc
     if (injury.tier === "lethal") treatInjury(draft, injury.id, now, rulingId);
   draft.condition = "up";
   draft.stabilizedBy = rulingId ?? null;
+  const remainingHeavy = draft.injuries.filter((i) => i.tier === "heavy" && !i.treated).length;
   return {
     ok: true,
-    notes: ["救援稳定了生命体征，具体伤势仍在恢复中"],
+    notes: [
+      remainingHeavy > 0
+        ? `救援稳定了生命体征，但尚有 ${remainingHeavy} 处重创未清创，需尽快前往诊所处理`
+        : "救援稳定了生命体征，具体伤势仍在恢复中",
+    ],
     signals: ["health.treated"],
   };
 }
 export function die(draft: Health, reason: string): ApplyOutcome {
   if (draft.condition === "dead") return fail("角色已经死亡");
   draft.condition = "dead";
-  return ok(`角色死亡：${reason}`);
+  return { ok: true, notes: [`角色死亡：${reason}`], signals: ["health.died"] };
 }
-/** 只有浅伤或已治疗且到了恢复时间的伤口会愈合；不按日扣血或切场洗伤。 */
+const HEAVY_DETERIORATE_MINUTES = 12 * 60;
+const LETHAL_BLEEDOUT_MINUTES = 30;
+
+/** 只有浅伤或已治疗且到了恢复时间的伤口会愈合；未清创的重伤/致命伤随时间会真实恶化或失血休克。 */
 export function recoverInjuries(draft: Health, span: TimeSpan): void {
   if (draft.condition === "dead") return;
   draft.injuries = draft.injuries.filter((injury) => {
@@ -305,6 +441,21 @@ export function recoverInjuries(draft: Health, span: TimeSpan): void {
     }
     return false;
   });
+  for (const injury of draft.injuries) {
+    if (injury.treated) continue;
+    const stabilized =
+      typeof injury.stabilizedUntil === "number" && span.to <= injury.stabilizedUntil;
+    if (stabilized) continue;
+    if (injury.tier === "heavy" && span.to - injury.at >= HEAVY_DETERIORATE_MINUTES) {
+      injury.deteriorated = true;
+    } else if (
+      injury.tier === "lethal" &&
+      span.to - injury.at >= LETHAL_BLEEDOUT_MINUTES &&
+      draft.condition === "up"
+    ) {
+      draft.condition = "dying";
+    }
+  }
   if (draft.painSuppressedUntil !== null && span.to >= draft.painSuppressedUntil) {
     draft.painSuppressed = false;
     draft.painSuppressedUntil = null;

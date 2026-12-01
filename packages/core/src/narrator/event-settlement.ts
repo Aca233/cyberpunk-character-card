@@ -15,6 +15,33 @@ export interface SettledEvent {
   readonly reason?: string;
 }
 
+/** 判定指令是否属于推进/收益类结果（主行动被裁定 blocked 时，默认不得绕过裁定落账） */
+function isGainOrProgressCommand(command: Command): boolean {
+  const rec = command as Readonly<Record<string, unknown>>;
+  switch (command.type) {
+    case "loot":
+    case "npcDeath":
+    case "breach":
+      return true;
+    case "money":
+      return typeof rec.delta === "number" && rec.delta > 0;
+    case "item":
+      return rec.action === "gain";
+    case "cyberware":
+      return rec.action === "install" || rec.action === "buy";
+    case "vehicle":
+      return rec.action === "buy" || rec.action === "steal";
+    case "home":
+      return rec.action === "gain";
+    case "jobEnd":
+      return rec.outcome === "clean" || rec.outcome === "messy";
+    case "faction":
+      return rec.turfChange === "gain";
+    default:
+      return false;
+  }
+}
+
 /** 因果事件依声明顺序执行一次；只有整个事件提交后才发布状态、说明和购买授权消耗。 */
 export function applyEventCommands(
   world: WorldState,
@@ -58,6 +85,16 @@ export function applyEventCommands(
           }
         }
       }
+    }
+    // 兜底防线：当 Judge 明确判定本轮主行动为 blocked 时，即使抽取漏标 dependsOnMainAction，也默认拦截收益/推进/击杀类结果
+    if (
+      reason === undefined &&
+      actionFailure !== undefined &&
+      !event.id.startsWith("$") &&
+      event.commands.some(isGainOrProgressCommand)
+    ) {
+      status = "blocked";
+      reason = `主行动已被裁定阻断（${actionFailure}），收益或击杀结果不能绕过裁定入账`;
     }
     if (reason !== undefined) {
       const rejected = reason;

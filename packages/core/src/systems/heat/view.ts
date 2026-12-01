@@ -11,9 +11,26 @@ export function heatView({ world }: ViewContext) {
   const heat =
     stateOf(world, "heat") === undefined ? null : HeatStateSchema.parse(stateOf(world, "heat"));
   const npcs = NpcStateSchema.parse(stateOf(world, "npc"));
+  const stars = shownStars(heat?.stars ?? 0);
+  const netwatchActive =
+    stars >= 3 &&
+    (heat?.recent ?? []).some(
+      (e) =>
+        e.delta > 0 &&
+        (e.kind === "publicHack" || /网络监察|netwatch|黑墙|非法深潜/i.test(e.reason)),
+    );
+  const enforcement =
+    stars >= 5
+      ? ("maxtac" as const)
+      : netwatchActive
+        ? ("netwatch" as const)
+        : stars > 0
+          ? ("ncpd" as const)
+          : null;
   return {
-    stars: shownStars(heat?.stars ?? 0),
+    stars,
     half: (heat?.stars ?? 0) % 1 !== 0,
+    enforcement,
     lastSeen: heat?.lastSeenAt == null ? null : formatGameTime(heat.lastSeenAt),
     /** 没了结的悬赏：不随时间消失 */
     bounties: (heat?.bounties ?? [])

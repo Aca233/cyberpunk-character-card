@@ -29,6 +29,8 @@ export const TraumaStateSchema = z.object({
   /** 上一期过期的时间，提醒用 */
   lapsedAt: z.number().int().nullable().default(null),
   rescues: z.number().int().min(0).default(0),
+  /** 未结清的出勤弹药与耗材附加账单（下次续费/升级或重新开通时一并结清） */
+  balanceDue: z.number().int().min(0).default(0),
   lastRescue: z
     .object({
       at: z.number().int(),
@@ -54,6 +56,6 @@ export const TraumaCommandSchema = z
     path: ["tier"],
   })
   .describe(
-    "创伤小组：join 初购（tier 写 silver 或 platinum），renew 同档续期 30 天，upgrade 银卡补差升白金并保留到期时间；金额由代码核价扣款，不另写 trade。cancel 立即退会且不退款；rescue 现场稳定倒下或濒死的有效会员，资格由代码核对，不自动转移地点、结束交火或清除伤口",
+    "创伤小组：join 初购（tier 写 silver 或 platinum），renew 同档续期 30 天，upgrade 银卡按剩余天数折算补差升白金并保留到期时间；金额由代码核价扣款，不另写 trade。cancel 立即退会且不退款；rescue 武装出勤稳定并强行脱离交火，耗时约 20 分钟并按档位/危险区记出勤耗材账单，不瞬愈伤口或复活死人",
   );
 export type TraumaCommand = z.infer<typeof TraumaCommandSchema>;

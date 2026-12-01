@@ -36,6 +36,7 @@ import {
 } from "../../systems/inventory";
 import {
   carriedWeaponIds,
+  effectiveConcealment,
   effectiveWeaponNoise,
   InventoryStateSchema,
   type ItemDef,
@@ -467,7 +468,28 @@ export function physicsSection(
   const inSafehouse =
     clock.location !== null &&
     safehouse.success &&
-    safehouse.data.homes.some((h) => h.location === clock.location);
+    safehouse.data.homes.some((h) => h.location === clock.location && !h.locked);
+  if (districtLaw?.forbidsOpenLongArms && !inSafehouse && inv.success) {
+    const hasCoatCover = Object.values(inv.data.clothing).some(
+      (cid) => cid !== undefined && items.get(cid)?.concealsCoatWeapon === true,
+    );
+    const exposedNames: string[] = [];
+    for (const [id, count] of Object.entries(inv.data.backpack)) {
+      if (count <= 0) continue;
+      const obj = inv.data.objects[id];
+      const def = obj?.definition ?? items.get(id);
+      if (def?.kind !== "weapon") continue;
+      const conc = effectiveConcealment(def, obj?.weaponState, items);
+      if (conc === "open" || conc === "heavy" || (conc === "coat" && !hasCoatCover)) {
+        exposedNames.push(def.name);
+      }
+    }
+    if (exposedNames.length > 0) {
+      weaponAdvisories.push(
+        `【高安保区显眼持械告警】本区（${districtLaw.name}）严禁明带长枪/显眼武器上街，当前随身携带无法遮掩的武器：${exposedNames.join("、")}。未经特殊通行豁免或提前存入后备箱/住处，直接靠近安检门、公司大厅或警卫线将被拦停盘查、拒绝入内甚至触发警戒。`,
+      );
+    }
+  }
 
   const deckInfo = deckOf(installed, safeData, brokenChrome);
   const hasCyberdeck = deckInfo

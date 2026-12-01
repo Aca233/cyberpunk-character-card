@@ -148,7 +148,7 @@ export function applyShopOrder(
   if (!location || !merchantAt(ctx.data, shop.id, shop.location, location))
     return { ok: false, reason: "尚未在这家店落实订货条件" };
   const world = querySnapshot(ctx.now, { npc: ctx.read("npc") });
-  const unavailable = shopUnavailable(world, shop, ctx.data);
+  const unavailable = shopUnavailable(world, shop, ctx.data, Boolean(ctx.facts.inCombat));
   if (unavailable) return { ok: false, reason: unavailable };
   const existing = draft.supplyOrders[command.id];
   if (command.action === "cancel") {
@@ -169,6 +169,21 @@ export function applyShopOrder(
   }
   if (existing) return { ok: false, reason: "订货 id 已存在，不能重复下单" };
   if (!command.item || !command.quantity) return { ok: false, reason: "订货需要明确商品与数量" };
+  if (command.quantity > 5)
+    return { ok: false, reason: "单笔常规订货最多 5 件，大宗走私批货需另谈定金与渠道" };
+  const openOrdersAtShop = Object.values(draft.supplyOrders).filter(
+    (o) =>
+      o.shop === shop.id &&
+      o.requestedBy === "player" &&
+      (o.status === "pending" ||
+        o.status === "delayed" ||
+        (o.status === "delivered" && o.uncollected > 0)),
+  ).length;
+  if (openOrdersAtShop >= 3)
+    return {
+      ok: false,
+      reason: `${shop.name}已有 ${openOrdersAtShop} 笔未结清的代订货单，请先提货结算再下新单`,
+    };
   const supply = shop.supply;
   if (!supply || !(supply.items ?? shop.shelf).includes(command.item))
     return { ok: false, reason: "这家店没有该商品的已知供货关系，不能承诺凭空到货" };

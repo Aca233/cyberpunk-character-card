@@ -183,14 +183,24 @@ export function applyNcpd(
   draft.alerts.splice(index, 1);
   draft.cleared += 1;
   const heat = ctx.read<HeatState>("heat");
+  const currentStars = Math.floor(heat?.stars ?? 0);
   const bountyFrozen = (heat?.stars ?? 0) >= NCPD_BOUNTY_BLOCK_STARS;
+  const highWanted = currentStars >= 2;
   const factionsSlice = ctx.read("factions");
   const fctx = resolveAlertFaction(alert, ctx.data, factionsSlice);
 
-  const emit: Command[] = [{ type: "heat.relief", reason: `帮 NCPD 处理了${alert.label}` }];
+  const emit: Command[] = [];
+  if (!highWanted) {
+    emit.push({ type: "heat.relief", reason: `帮 NCPD 处理了${alert.label}` });
+  }
   const notes = [`处理完警情：${alert.label}（${command.reason}）`];
   if (bountyFrozen) {
-    notes.push(`当前背负高星通缉（${heat.stars} 星），NCPD 冻结了外包赏金结算`);
+    notes.push(`当前背负高星通缉（${currentStars} 星），NCPD 冻结了外包赏金与减星结算`);
+  } else if (highWanted) {
+    notes.push(`当前正在被 NCPD 通缉（${currentStars} 星），顺手清理混混不会抵消通缉星级`);
+    if (alert.reward > 0) {
+      emit.push({ type: "money", delta: alert.reward, reason: `NCPD 赏金：${alert.label}` });
+    }
   } else if (alert.reward > 0) {
     emit.push({ type: "money", delta: alert.reward, reason: `NCPD 赏金：${alert.label}` });
   }
@@ -217,9 +227,9 @@ export function applyNcpd(
     }
   }
 
-  // 累计协助 NCPD 满 3 起且当前中立，自动赢得 NCPD 友好外包口碑
+  // 累计协助 NCPD 满 3 起且当前中立、未背负通缉，自动赢得 NCPD 友好外包口碑
   const ncpdDef = factionCatalog(ctx.data).get("ncpd");
-  if (ncpdDef && draft.cleared >= 3) {
+  if (ncpdDef && draft.cleared >= 3 && !highWanted) {
     const factions = FactionsStateSchema.parse(factionsSlice ?? {});
     if (currentAttitude(factions, ncpdDef) === "neutral") {
       emit.push({

@@ -57,6 +57,7 @@ import {
   pickStartLocation,
   projectState,
   type Rng,
+  registry,
   replay,
   rewriteNarrative,
   runNarratorTurn,
@@ -1122,8 +1123,37 @@ export class GameService {
           },
         };
       }
-      // 改写后的正文不能沿用旧正文调用的过程记录。
+      // 改写后的正文不能沿用旧正文调用的过程记录；若原 unsettled 回合缺失场景记忆提要，则以改写后正文补同步。
       const { unsettled: _unsettled, generationSteps: _generationSteps, ...kept } = last;
+      let rewritePatches = [...last.patches];
+      const touchedMemory = rewritePatches.some(
+        (p) => Array.isArray(p.path) && p.path[0] === "slices" && p.path[1] === "memory",
+      );
+      if (!touchedMemory && !last.ooc) {
+        const { world: latestWorld, meta: latestMeta } = await this.load(id);
+        const latestRuntime = this.runtime(latestMeta);
+        const clock = worldRules.WorldClockStateSchema.parse(stateOf(latestWorld, "world"));
+        const flatText = text.replace(/\s+/g, " ").trim().slice(0, 220);
+        if (flatText.length > 0) {
+          const synced = registry.applyCommands(
+            latestWorld,
+            [
+              {
+                type: "memory.working",
+                scene: clock.scene,
+                place: clock.location,
+                text: flatText,
+                anchors: [],
+                resolve: [],
+              },
+            ],
+            { rng: this.deps.rng, data: latestRuntime.data },
+          );
+          if (synced.patches.length > 0) {
+            rewritePatches = [...rewritePatches, ...synced.patches];
+          }
+        }
+      }
       const record: TurnRecord = {
         ...kept,
         seq: version,
@@ -1131,6 +1161,7 @@ export class GameService {
         requestId: `${last.requestId}.rewrite`,
         baseVersion: version,
         text,
+        patches: rewritePatches,
         replaces: last.seq,
         ...(usage ? { usage } : {}),
       };
@@ -1983,7 +2014,8 @@ export class GameService {
       }
       hub.push(run, {
         type: "done",
-        ...saved,
+        seq: saved.seq,
+        version: saved.version,
         outcome: turn.draft
           ? "draft"
           : turn.unsettled !== undefined
@@ -1994,7 +2026,7 @@ export class GameService {
         ...(usage ? { usage } : {}),
       });
       if (embedder && !turn.draft && !turn.ooc) {
-        void this.prewarmEmbeddings(run.saveId, embedder, turn.world, records);
+        void this.prewarmEmbeddings(run.saveId, embedder, turn.world, [...records, saved.record]);
       }
     } catch (error) {
       trace.finish(
@@ -2090,7 +2122,7 @@ export class GameService {
     before: WorldState,
     data: Readonly<Record<string, unknown>>,
     trace: GenerationTrace,
-  ): Promise<{ seq: number; version: number }> {
+  ): Promise<{ seq: number; version: number; record: TurnRecord }> {
     const { saves } = this.deps;
     return this.locks.run(run.saveId, async () => {
       // 写回前核对（第 4 项）：等锁期间玩家可能点了停止，或者这一轮已经结束、被新的一轮顶掉
@@ -2195,7 +2227,7 @@ export class GameService {
       await this.clearCheckpointBestEffort(run.saveId);
       const version = seq + 1;
       await this.maybeSnapshot(run.saveId, version);
-      return { seq, version };
+      return { seq, version, record };
     });
   }
 

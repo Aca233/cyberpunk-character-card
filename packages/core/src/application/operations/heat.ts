@@ -1,6 +1,7 @@
 import { defineOperationModule } from "../../kernel/system";
 
 import { type CombatState, EVIDENCE_STARS } from "../../systems/combat";
+import type { EconomyState } from "../../systems/economy";
 import {
   applyBounty,
   applyEvent,
@@ -27,6 +28,7 @@ import {
 import { heatStatus } from "../../systems/heat/status";
 import { heatThreats } from "../../systems/heat/threats";
 import { heatView } from "../../systems/heat/view";
+import type { NpcState } from "../../systems/npc";
 import { locationCatalog, type WorldClockState } from "../../systems/world";
 
 function districtOf(
@@ -44,14 +46,23 @@ export const heatOperations = defineOperationModule<
   HeatRelief
 >({
   id: "heat",
-  queries: ["world", "economy", "combat"],
+  queries: ["world", "economy", "combat", "npc", "factions"],
   commands: { event: EventCommandSchema, heat: HeatCommandSchema, bounty: BountyCommandSchema },
   internal: { "heat.relief": HeatReliefSchema },
   apply(draft, command, ctx) {
-    if (command.type === "heat") return applyHeat(draft, command, ctx.now);
-    if (command.type === "bounty") return applyBounty(draft, command, ctx.now);
-    if (command.type === "heat.relief") return applyRelief(draft, command);
     const district = districtOf(ctx.read<WorldClockState>("world").location, ctx.data);
+    if (command.type === "heat")
+      return applyHeat(draft, command, ctx.now, {
+        district,
+        data: ctx.data,
+        eddies: ctx.read<EconomyState>("economy").eddies,
+      });
+    if (command.type === "bounty")
+      return applyBounty(draft, command, ctx.now, {
+        npcs: ctx.read<NpcState>("npc").npcs,
+        eddies: ctx.read<EconomyState>("economy").eddies,
+      });
+    if (command.type === "heat.relief") return applyRelief(draft, command);
     return applyEvent(draft, command, district, ctx.now, ctx.data);
   },
   on: {
@@ -60,6 +71,14 @@ export const heatOperations = defineOperationModule<
     },
     "trade.fine": (draft) => {
       applyRelief(draft, { type: "heat.relief", reason: "缴纳罚款" });
+    },
+    "npc.died": (draft, ctx) => {
+      const npcs = ctx.read<NpcState>("npc").npcs;
+      for (const b of draft.bounties ?? []) {
+        if (b.resolvedAt === null && b.hunter !== null && npcs[b.hunter]?.alive === false) {
+          b.hunter = null;
+        }
+      }
     },
   },
   tick(draft, span, ctx) {

@@ -115,6 +115,8 @@ export function quoteCyberware(
   const location = WorldClockStateSchema.parse(stateOf(world, "world")).location;
   if (!merchantAt(data, doc.id, doc.location, location))
     return { ok: false, reason: `不在${doc.name}的诊所，先去那里` };
+  if ((stateOf(world, "combat") as { active?: unknown } | undefined)?.active)
+    return { ok: false, reason: `${doc.name}诊所附近正在交火，医生已锁门避险，请先脱离战斗` };
   const clinic = clinicState(state, doc, world.time);
   if (!clinic.open) return { ok: false, reason: `诊所暂停服务：${clinic.reason}` };
   const provider = clinicProvider(
@@ -125,10 +127,25 @@ export function quoteCyberware(
   );
   if (!provider.ok) return provider;
   const startsAt = request.startAt ?? world.time;
+  const targetModel =
+    request.part && state.parts[request.part] ? state.parts[request.part]?.model : request.id;
+  const targetDef = targetModel ? cyberwareCatalog(data).get(targetModel) : undefined;
+  const targetGroup = targetDef ? cyberwareExclusiveGroup(targetDef) : null;
   const duration =
-    request.action === "buy" || request.action === "repay" || request.action === "calibrate"
+    request.action === "buy" || request.action === "repay"
       ? 0
-      : doc.serviceMinutes[request.action];
+      : request.action === "calibrate"
+        ? 30
+        : request.action === "install"
+          ? targetGroup === "fullBorg"
+            ? 480
+            : targetGroup === "spineDrive" ||
+                targetGroup === "armMount" ||
+                targetGroup === "capacityCore" ||
+                targetDef?.slot === "legs"
+              ? 180
+              : doc.serviceMinutes.install
+          : doc.serviceMinutes[request.action];
   const endsAt = startsAt + duration;
   const needsChair = duration > 0 || request.action === "calibrate";
   if (needsChair && !clinic.equipment.includes("surgery"))

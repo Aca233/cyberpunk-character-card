@@ -1,7 +1,7 @@
 import type { RuleModule } from "../../kernel/system";
 import type { Npc } from "../npc";
 import { formatGameTime } from "../world";
-import { arcCatalog, arcOf, arcUnlocked, concernOf, openConcerns } from "./apply";
+import { arcCatalog, arcOf, arcUnlocked, concernOf, hasOpenGrudge, openConcerns } from "./apply";
 import {
   ARC_BOND_MAX,
   ARC_OPEN_MAX,
@@ -64,8 +64,9 @@ export function arcSection(
     const touched = seed.concerns.some((c) => concernOf(arc, c.id).onset !== null);
     if (!unlocked && !touched && !here) continue;
     const open = openConcerns(seed, arc).length;
+    const grudgeFrozen = card.alive && hasOpenGrudge(card);
     lines.push(
-      `- ${card.name}（${seed.npc}）${!card.alive ? "，已死" : unlocked ? "" : "，还没熟到说心事"}${here ? "，在场" : ""}`,
+      `- ${card.name}（${seed.npc}）${!card.alive ? "，已死" : grudgeFrozen ? "，有未解旧仇（个人线冻结）" : unlocked ? "" : "，还没熟到说心事"}${here ? "，在场" : ""}`,
     );
     for (const c of seed.concerns) {
       const p = concernOf(arc, c.id);

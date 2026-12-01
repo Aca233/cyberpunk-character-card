@@ -1,16 +1,20 @@
 import type { Draft } from "immer";
-import type { ApplyOutcome, SystemContext } from "../../kernel/system";
+import type { ApplyOutcome, Command, SystemContext } from "../../kernel/system";
 import { rulingFact } from "../../shared/physical";
+import { CombatStateSchema } from "../combat";
 import { CyberwareStateSchema, cyberwareCatalog } from "../cyberware";
+import { EconomyStateSchema } from "../economy";
 import { InventoryStateSchema, itemCatalog } from "../inventory";
+import { LogisticsStateSchema } from "../logistics";
 import {
   formatDuration,
   locationCatalog,
   locationForTravel,
   placeKey,
+  serviceAnchors,
   WorldClockStateSchema,
 } from "../world";
-import { TRAVEL_SPEEDS, tripDistance } from "./apply";
+import { logisticsBlockForLocations, TRAVEL_SPEEDS, tripDistance } from "./apply";
 import {
   type OwnedVehicle,
   REPAIR_SHARE,
@@ -190,6 +194,11 @@ export function summonVehicle(
   if (car.location === null) {
     return fail("这辆车当前失去定位信号，无法远程呼叫");
   }
+  const logistics = LogisticsStateSchema.parse(ctx.read("logistics") ?? {});
+  const roadBlock = logisticsBlockForLocations(logistics, ctx.data, [car.location, command.to]);
+  if (roadBlock) {
+    return fail(`道路封锁（${roadBlock.reason}），车辆无法无人驶过关卡`);
+  }
   const fromPlace = locationForTravel(ctx.data, car.location);
   const toPlace = locationForTravel(ctx.data, command.to);
   const def = vehicleCatalog(ctx.data).get(car.model);
@@ -241,6 +250,24 @@ export function applyVehicle(
       ...(def.capacity !== undefined ? { capacity: def.capacity } : {}),
     };
     if (command.action === "buy") {
+      const here = currentLocation(ctx);
+      const atAutofixer =
+        here !== null &&
+        serviceAnchors(ctx.data).some((a) => a.id === here && a.kind === "autofixer");
+      const narrative =
+        typeof ctx.facts.tradeNarrative === "string" ? ctx.facts.tradeNarrative : "";
+      const hasDealChannel =
+        atAutofixer ||
+        /终端|好车中间人|车行|中间人|过户|交车|买下|成交|二手车/.test(
+          `${command.reason} ${narrative}`,
+        );
+      if (!hasDealChannel) {
+        return fail("买车需要前往好车中间人终端，或经由车行/中间人正式成交，不能凭空下单");
+      }
+      const eddies = EconomyStateSchema.parse(ctx.read("economy")).eddies;
+      if (eddies < def.price) {
+        return fail(`买下${def.name}需要 ${def.price} 欧元，身上只有 ${eddies} 欧元`);
+      }
       draft.vehicles.push(owned);
       return {
         ok: true,
@@ -273,11 +300,12 @@ export function applyVehicle(
   const relevantLocation =
     command.action === "damage" || command.action === "wreck" ? (command.location ?? here) : here;
   const candidates =
-    command.action === "abandon"
+    command.action === "abandon" || command.action === "sell"
       ? (() => {
+          const pool = command.action === "sell" ? active.filter((v) => !v.stolen) : active;
           const local =
-            relevantLocation === null ? [] : active.filter((v) => v.location === relevantLocation);
-          return local.length > 0 ? local : active;
+            relevantLocation === null ? [] : pool.filter((v) => v.location === relevantLocation);
+          return local.length > 0 ? local : pool;
         })()
       : command.action === "drive"
         ? (() => {
@@ -320,10 +348,71 @@ export function applyVehicle(
           notes: [`${name(target)}已停在${locationName(ctx, destination)}`],
         };
       }
+      const def = catalog.get(target.model);
+      const npcSlice = ctx.read<{
+        readonly npcs?: Readonly<
+          Record<string, { readonly alive?: boolean; readonly following?: boolean }>
+        >;
+      }>("npc");
+      const partySize =
+        1 +
+        Object.values(npcSlice?.npcs ?? {}).filter(
+          (card) => card.alive !== false && card.following === true,
+        ).length;
+      if (def && partySize > def.seats) {
+        return fail(
+          `座位不足：当前同行 ${partySize} 人，${def.name}仅 ${def.seats} 座（需换大车、分车或先让同伴留守）`,
+        );
+      }
+      const logistics = LogisticsStateSchema.parse(ctx.read("logistics") ?? {});
+      const roadBlock = logisticsBlockForLocations(logistics, ctx.data, [
+        target.location,
+        destination,
+      ]);
+      if (roadBlock) {
+        return fail(`道路封锁（${roadBlock.reason}），无法直接开车通行`);
+      }
+      const fromPlace =
+        target.location === null ? undefined : locationForTravel(ctx.data, target.location);
+      const toPlace = locationForTravel(ctx.data, destination);
+      const crossesDogtown =
+        (fromPlace?.district === "狗镇" || target.location === "dogtown") !==
+        (toPlace?.district === "狗镇" || destination === "dogtown");
+      if (crossesDogtown) {
+        const factions = ctx.read<{
+          readonly stances?: Readonly<Record<string, { readonly attitude?: string }>>;
+        }>("factions");
+        const barghest = factions?.stances?.barghest?.attitude;
+        if (barghest === "hostile" || barghest === "kos") {
+          return fail("幽冥犬对你敌对，狗镇关口封锁了车辆通行，无法直接驱车进出");
+        }
+      }
+      const dist = tripDistance(ctx.data, fromPlace, toPlace);
+      const driveMinutes =
+        dist !== undefined
+          ? Math.max(
+              2,
+              Math.min(
+                90,
+                Math.round(
+                  TRAVEL_SPEEDS.car.fixed +
+                    dist.d * TRAVEL_SPEEDS.car.perUnit * vehicleFactor(target, def),
+                ),
+              ),
+            )
+          : 10;
+      const startLoc =
+        typeof ctx.facts.actionStartLocation === "string" ? ctx.facts.actionStartLocation : null;
+      const worldAlreadyMoved =
+        Boolean(ctx.facts.travel) ||
+        (startLoc !== null && here !== null && startLoc !== here && destination === here);
       target.location = destination;
       return {
         ok: true,
-        notes: [`将${name(target)}开至${locationName(ctx, destination)}：${command.reason}`],
+        notes: [
+          `将${name(target)}开至${locationName(ctx, destination)}${worldAlreadyMoved ? "" : `（耗去 ${formatDuration(driveMinutes)}）`}：${command.reason}`,
+        ],
+        ...(!worldAlreadyMoved ? { advanceTo: ctx.now + driveMinutes } : {}),
         emit: [
           { type: "inventory.relocateVehicle", vehicle: target.id, location: destination },
           { type: "cyberware.relocateVehicle", vehicle: target.id, location: destination },
@@ -347,17 +436,53 @@ export function applyVehicle(
     }
     case "repair": {
       if (target.abandoned) return fail(`${name(target)}已经弃置了`);
+      if (CombatStateSchema.parse(ctx.read("combat")).active !== null)
+        return fail("交火中无法修车，请先脱离战斗");
       if (here === null || target.location !== here)
         return fail(`${name(target)}停在${locationName(ctx, target.location)}，要修车得先到车旁`);
-      if (target.condition === "wrecked") return fail(`${name(target)}报废了，修不了`);
+      if (target.condition === "wrecked")
+        return fail(`${name(target)}报废了，修不了（可选择报废变卖）`);
       if (target.condition === "intact") return fail(`${name(target)}没坏`);
       const price = catalog.get(target.model)?.price ?? 10_000;
       const cost = Math.max(100, Math.round((price * REPAIR_SHARE) / 10) * 10);
+      const eddies = EconomyStateSchema.parse(ctx.read("economy")).eddies;
+      if (eddies < cost) {
+        return fail(`修好${name(target)}需要 ${cost} 欧元，身上只有 ${eddies} 欧元`);
+      }
+      const repairMinutes = 45;
       target.condition = "intact";
       return {
         ok: true,
-        notes: [`修好${name(target)}（${cost} 欧元）`],
+        notes: [`送修并修好${name(target)}（${cost} 欧元，耗时约 ${repairMinutes} 分钟）`],
+        advanceTo: ctx.now + repairMinutes,
         emit: [{ type: "money", delta: -cost, reason: `修车：${name(target)}` }],
+      };
+    }
+    case "sell": {
+      if (target.abandoned) return fail(`${name(target)}已经弃置了`);
+      if (target.stolen) return fail(`${name(target)}是偷来的黑车，正规车行不收`);
+      if (target.condition !== "wrecked" && (here === null || target.location !== here)) {
+        return fail(
+          `${name(target)}停在${locationName(ctx, target.location)}，需把车开到身边才能过户出售`,
+        );
+      }
+      const leftovers = vehicleLeftovers(target.id, ctx);
+      if (leftovers.length > 0) {
+        return fail(
+          `${name(target)}车内还有留置物品（${leftovers.join("、")}），请先清空再出售或报废`,
+        );
+      }
+      const basePrice = catalog.get(target.model)?.price ?? 10_000;
+      const rate =
+        target.condition === "intact" ? 0.45 : target.condition === "damaged" ? 0.25 : 0.08;
+      const payout = Math.max(300, Math.round((basePrice * rate) / 50) * 50);
+      const label = name(target);
+      const verb = target.condition === "wrecked" ? "报废拆解" : "折价出售";
+      draft.vehicles = draft.vehicles.filter((v) => v.id !== target.id);
+      return {
+        ok: true,
+        notes: [`${verb}${label}，收回 ${payout} 欧元（${command.reason}）`],
+        emit: [{ type: "money", delta: payout, reason: `${verb}：${label}` }],
       };
     }
     case "abandon": {
@@ -379,7 +504,34 @@ export function applyVehicle(
       if (ruling?.kind === "blocked") {
         return fail(ruling.reason ?? "地形或对手堵死了路线，没能甩开");
       }
-      return { ok: true, notes: [`开着${name(target)}甩开了：${command.reason}`] };
+      const emit: Command[] = [];
+      const notes: string[] = [`开着${name(target)}甩开了：${command.reason}`];
+      if (ruling?.kind === "costly") {
+        if (command.stake === "damage") {
+          target.condition = target.condition === "damaged" ? "wrecked" : "damaged";
+          notes.push(
+            `激烈追逐付出代价：${name(target)}${VEHICLE_CONDITION_LABELS[target.condition]}`,
+          );
+        } else if (command.stake === "heat") {
+          emit.push({
+            type: "event",
+            kind: "reckless",
+            witnesses: 3,
+            public: true,
+            reason: `街头狂飙追车引发围观与报警：${command.reason}`,
+          });
+          notes.push("激烈追逐惊动沿途路人与 NCPD，引发通缉热度上升");
+        } else if (command.stake === "stopped") {
+          if (target.condition === "intact") target.condition = "damaged";
+          notes.push(`险些被逼停并剐蹭底盘：${name(target)}进入受损状态`);
+        }
+      }
+      return {
+        ok: true,
+        notes,
+        advanceTo: ctx.now + 10,
+        ...(emit.length > 0 ? { emit } : {}),
+      };
     }
   }
   return fail(`不认得的载具动作 ${command.action}`);

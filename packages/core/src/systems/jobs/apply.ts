@@ -63,10 +63,35 @@ export function seedFixer(draft: Draft<JobsState>, command: SeedFixer): ApplyOut
 export interface FixerCard {
   readonly name: string;
   readonly alive: boolean;
-  /** 派单人所属势力对玩家的态度；不属于势力表里的势力时没有 */
+  /** 派单人所属势力的 id 与态度；不属于势力表里的势力时没有 */
   readonly faction?:
-    | { readonly name: string; readonly attitude: string; readonly member?: boolean }
+    | {
+        readonly id?: string;
+        readonly name: string;
+        readonly attitude: string;
+        readonly member?: boolean;
+      }
     | undefined;
+}
+
+/** 中间人信用与黑名单校验：背叛过该中间人或连续搞砸多单则拒绝继续派新单 */
+export function fixerReputationBlock(
+  jobs: readonly Job[],
+  fixerId: string,
+  fixerName: string,
+): string | undefined {
+  const history = jobs.filter((j) => j.fixer === fixerId);
+  if (history.some((j) => j.status === "betrayed")) {
+    return `${fixerName}记得你曾临阵背叛雇主、坏了夜之城中间人的规矩，已把你拉入黑名单，拒绝再派新单`;
+  }
+  const closed = history
+    .filter((j) => j.status === "clean" || j.status === "flawed" || j.status === "failed")
+    .sort((a, b) => (b.closedAt ?? 0) - (a.closedAt ?? 0));
+  const recentFailed = closed.slice(0, 2);
+  if (recentFailed.length >= 2 && recentFailed.every((j) => j.status === "failed")) {
+    return `${fixerName}见你接连搞砸委托彻底失去信任，暂时不再给你派单`;
+  }
+  return undefined;
 }
 
 /**
@@ -105,6 +130,8 @@ export function offerJob(
     if (side !== undefined && fixerBlocked(side.attitude)) {
       return fail(`${fixer.name}是${side.name}的人，${side.name}现在和玩家结了仇，不会给玩家派单`);
     }
+    const repBlock = fixerReputationBlock(draft.jobs as readonly Job[], fixer.id, fixer.name);
+    if (repBlock) return fail(repBlock);
   }
   draft.jobs.push({
     id: command.id,
@@ -132,7 +159,6 @@ export function offerJob(
     paymentHeld: 0,
     receipts: [],
     summary: null,
-    humanityAtAccept: null,
     crew: [],
     settlement: null,
   });
@@ -154,7 +180,6 @@ export function acceptJob(draft: Draft<JobsState>, command: JobAccept, now: numb
   }
   job.status = "active";
   job.acceptedAt = now;
-  job.humanityAtAccept = null;
   return { ok: true, notes: [`接下委托：${job.title}`] };
 }
 
@@ -319,6 +344,7 @@ function recordPayment(
           type: "ledger",
           id: member.npc,
           kind: "youOwe",
+          amount: owe,
           text: `委托「${job.title}」第 ${job.receipts.length + 1} 笔到账应分 ${expected} 欧元，实付 ${actual} 欧元（尚欠 ${owe} 欧元）`.slice(
             0,
             120,
@@ -370,13 +396,30 @@ function recordPayment(
   return { ok: true, notes, emit };
 }
 
-/** 结果只关闭一次，收款与分账独立记账；尚未到账不代表搭档已经结清。 */
-export function endJob(draft: Draft<JobsState>, command: JobEnd, now: number): ApplyOutcome {
+/** 结果只关闭一次，收款与分账独立记账；背叛雇主自动记仇与恶化势力态度，高危干净收尾沉淀外界声名。 */
+export function endJob(
+  draft: Draft<JobsState>,
+  command: JobEnd,
+  now: number,
+  cardOf?: (id: string) => FixerCard | undefined,
+): ApplyOutcome {
   const job = find(draft, command.id);
   if (!job) return fail(`没有委托 ${command.id}`);
   if (!isOpen(job))
     return fail(`委托 ${job.title} 已经结束，后续到账请写 jobPayment，不能重复结单`);
+  const ownerId = job.fixer ?? job.asker;
+  const ownerCard = ownerId && cardOf ? cardOf(ownerId) : undefined;
   const paid = command.paid ?? 0;
+  if (
+    ownerCard &&
+    !ownerCard.alive &&
+    paid > 0 &&
+    !/新雇主|代付|预付|现场|接手/.test(command.summary)
+  ) {
+    return fail(
+      `派单人${ownerCard.name}已经身亡，尾款去向未明，不能凭空由原派单人自动打款结单（若确由新雇主或现场拿到报酬请在 summary 说明）`,
+    );
+  }
   const paymentTotal =
     command.paymentTotal ??
     (command.outcome === "clean" || command.outcome === "flawed"
@@ -399,9 +442,65 @@ export function endJob(draft: Draft<JobsState>, command: JobEnd, now: number): A
   job.status = command.outcome;
   job.closedAt = now;
   job.summary = command.summary;
+
+  const extraEmit: Command[] = [];
+  const extraNotes: string[] = [];
+  if (command.outcome === "betrayed" && ownerId && ownerCard) {
+    extraEmit.push(
+      {
+        type: "ledger",
+        id: ownerId,
+        kind: "grudge",
+        text: `在委托「${job.title}」中背叛雇主：${command.summary}`.slice(0, 120),
+      },
+      {
+        type: "memory",
+        id: ownerId,
+        text: `接下「${job.title}」后临阵背叛雇主，彻底坏了信誉`.slice(0, 120),
+      },
+    );
+    extraNotes.push(`${ownerCard.name}已记下你的背叛并拉黑，不再派单`);
+    const side = ownerCard.faction;
+    if (side?.id) {
+      const nextAtt =
+        side.attitude === "family"
+          ? "friendly"
+          : side.attitude === "friendly"
+            ? "neutral"
+            : side.attitude === "neutral"
+              ? "hostile"
+              : side.attitude === "hostile"
+                ? "kos"
+                : null;
+      if (nextAtt) {
+        extraEmit.push({
+          type: "faction",
+          action: "stance",
+          id: side.id,
+          attitude: nextAtt,
+          reason: `在委托「${job.title}」中背叛了${ownerCard.name}`,
+        });
+      }
+    }
+  } else if (command.outcome === "clean" && job.risk >= 3) {
+    extraEmit.push({
+      type: "character.deed",
+      id: `job:${job.id}:clean`,
+      summary: `干脆利落办妥高危委托「${job.title}」`,
+      knownBy: ["中间人圈", "佣兵圈", ...(ownerCard ? [ownerCard.name] : [])],
+      reach: job.risk >= 4 ? "district" : "local",
+    });
+  }
+
   return {
-    ...result,
-    notes: [`委托${JOB_OUTCOME_LABELS[command.outcome]}：${job.title}`, ...(result.notes ?? [])],
+    ok: true,
+    notes: [
+      `委托${JOB_OUTCOME_LABELS[command.outcome]}：${job.title}`,
+      ...(result.notes ?? []),
+      ...extraNotes,
+    ],
+    emit: [...(result.emit ?? []), ...extraEmit],
+    signals: ["job.ended"],
   };
 }
 

@@ -52,20 +52,75 @@ export interface ShopMood {
   readonly factor: number | null;
   /** 玩家是否是该势力的正式成员（享内部价） */
   readonly member?: boolean;
+  /** 玩家是否靠遮面或势力伪装蒙混过关（避开敌对势力当场翻脸） */
+  readonly disguised?: boolean;
   /** 所在城区是否处于火拼争夺中 */
   readonly contested?: boolean;
 }
 
 /** 只读人物卡上的所属势力，不引用 npc 的入口（npc 引用了 inventory） */
-function keeperFaction(world: WorldReadModel, id: string | undefined): string | undefined {
-  if (id === undefined) return undefined;
+function keeperInfo(
+  world: WorldReadModel,
+  id: string | undefined,
+): { readonly faction?: string; readonly met: boolean } {
+  if (id === undefined) return { met: false };
   const npcs = (
-    stateOf(world, "npc") as { npcs?: Record<string, { faction?: unknown }> } | undefined
+    ("kind" in world ? world.inputs.npc : stateOf(world, "npc")) as
+      | { npcs?: Record<string, { faction?: unknown; met?: unknown }> }
+      | undefined
   )?.npcs;
-  const faction = npcs?.[id]?.faction;
-  return typeof faction === "string" && faction.length > 0 && faction !== "none"
-    ? faction
-    : undefined;
+  const card = npcs?.[id];
+  const faction = card?.faction;
+  return {
+    ...(typeof faction === "string" && faction.length > 0 && faction !== "none" ? { faction } : {}),
+    met: card?.met === true,
+  };
+}
+
+/** 从玩家当前穿戴的衣物检查是否遮蔽面部及带有势力伪装（不引 ./apply 避免循环依赖） */
+function playerDisguise(
+  world: WorldReadModel,
+  data: Readonly<Record<string, unknown>>,
+): { readonly faceConcealed: boolean; readonly disguises: readonly string[] } {
+  const inv = ("kind" in world ? world.inputs.inventory : stateOf(world, "inventory")) as
+    | { readonly worn?: Readonly<Record<string, string | null>> }
+    | undefined;
+  if (!inv?.worn || !Array.isArray(data.items)) return { faceConcealed: false, disguises: [] };
+  const wornIds = new Set(
+    Object.values(inv.worn).filter((id): id is string => typeof id === "string"),
+  );
+  if (wornIds.size === 0) return { faceConcealed: false, disguises: [] };
+  let faceConcealed = false;
+  const disguises: string[] = [];
+  for (const raw of data.items) {
+    if (typeof raw !== "object" || raw === null) continue;
+    const item = raw as {
+      readonly id?: unknown;
+      readonly stealthTags?: unknown;
+      readonly factionDisguise?: unknown;
+    };
+    if (typeof item.id !== "string" || !wornIds.has(item.id)) continue;
+    if (Array.isArray(item.stealthTags) && item.stealthTags.includes("face-conceal")) {
+      faceConcealed = true;
+    }
+    if (typeof item.factionDisguise === "string" && item.factionDisguise.length > 0) {
+      disguises.push(item.factionDisguise);
+    }
+  }
+  return { faceConcealed, disguises };
+}
+
+function matchesFactionDisguise(
+  disguises: readonly string[],
+  faction: { readonly id: string; readonly name: string },
+): boolean {
+  const fId = faction.id.toLowerCase();
+  const fName = faction.name.trim();
+  return disguises.some((raw) => {
+    const d = raw.trim();
+    if (!d) return false;
+    return d.toLowerCase() === fId || fName.includes(d) || d.includes(fName);
+  });
 }
 
 /**
@@ -86,10 +141,10 @@ export function shopMood(
   const contested = district !== undefined && state.contested[district] !== undefined;
 
   const rows = FactionRowsSchema.parse(data.factions);
+  const keeper = keeperInfo(world, shop.keeperNpc);
   const ownId =
     rows.length > 0
-      ? (keeperFaction(world, shop.keeperNpc) ??
-        (shop.faction && shop.faction !== "none" ? shop.faction : undefined))
+      ? (keeper.faction ?? (shop.faction && shop.faction !== "none" ? shop.faction : undefined))
       : undefined;
   const def = ownId === undefined ? undefined : rows.find((f) => f.id === ownId);
 
@@ -100,6 +155,17 @@ export function shopMood(
       state.membership?.faction === def.id && attitude !== "kos" && attitude !== "hostile";
     if (member) {
       base = { faction: def.id, name: def.name, factor: MEMBER_PRICE_FACTOR, member: true };
+    } else if (attitude === "kos" || attitude === "hostile") {
+      const { faceConcealed, disguises } = playerDisguise(world, data);
+      const wearsUniform = matchesFactionDisguise(disguises, def);
+      // 蒙面+对应势力制服可混进敌对势力外围门店；未照面店主见不到脸或只见同派制服也不会当场按死敌驱逐
+      const disguised =
+        (faceConcealed && wearsUniform) ||
+        (faceConcealed && !keeper.met && attitude === "kos") ||
+        (wearsUniform && !keeper.met && attitude === "hostile");
+      base = disguised
+        ? { faction: def.id, name: def.name, factor: 1, disguised: true }
+        : { faction: def.id, name: def.name, factor: ATTITUDE_PRICE[attitude] };
     } else if (attitude !== "neutral") {
       base = { faction: def.id, name: def.name, factor: ATTITUDE_PRICE[attitude] };
     }

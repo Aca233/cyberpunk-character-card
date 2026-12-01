@@ -6,9 +6,9 @@ import { EconomyStateSchema } from "../economy";
 import { shopMood } from "../inventory";
 import { merchantAt, WorldClockStateSchema } from "../world";
 import { cyberwareCatalog, ripperdocList, ripperdocShelf } from "./apply";
-import { clinicMoodLock, quoteCyberware } from "./quote";
+import { clinicMoodLock, clinicProvider, DoctorRosterSchema, quoteCyberware } from "./quote";
 import { ArmSideSchema, type CyberwareCommand, CyberwareStateSchema } from "./schema";
-import { clinicState } from "./stock";
+import { actualStock, clinicState } from "./stock";
 
 /** 在义体医生那里买一件装上；物理互斥时替换指定或冲突旧件；credit 是钱不够时赊账；传 forNpc 时直接给同行同伴安装 */
 export const BuyCyberwareActionSchema = z.strictObject({
@@ -103,6 +103,16 @@ function ripperdocCommands(
       if (location === null || !merchantAt(data, doc.id, doc.location, location)) {
         return `当前不在${doc.name}，无法为同伴安装义体`;
       }
+      const clinic = clinicState(state, doc, world.time);
+      if (!clinic.open) return `诊所暂停服务：${clinic.reason}`;
+      if (!clinic.equipment.includes("surgery")) return `${doc.name}当前缺少可用手术设备`;
+      const provider = clinicProvider(
+        doc,
+        DoctorRosterSchema.parse(stateOf(world, "npc") ?? {}).npcs,
+        clinic.staff,
+        data,
+      );
+      if (!provider.ok) return provider.reason;
       const mood = shopMood(world, data, doc);
       const lock = clinicMoodLock(mood);
       if (lock) return lock;
@@ -113,6 +123,9 @@ function ripperdocCommands(
       if (chrome.includes(action.id)) return `${npc.name}已经装了这件义体`;
       if (chrome.length >= 12) return `${npc.name}的义体槽已达上限（最多 12 件）`;
       if (!shelf.includes(action.id)) return `${doc.name}的货架上没有这件义体`;
+      if (actualStock(state, doc, action.id, world.time) < 1) {
+        return `${doc.name}的这件义体现货售罄，无法为同伴安装`;
+      }
       const def = cyberwareCatalog(data).get(action.id);
       if (!def) return `义体表里没有 ${action.id}`;
       const price = Math.round((def.price * doc.priceFactor * (mood?.factor ?? 1)) / 100) * 100;
@@ -129,6 +142,12 @@ function ripperdocCommands(
         });
       }
       out.push({ type: "npcChrome", id: npc.id, action: "install", cyberware: action.id });
+      out.push({
+        type: "world.rest",
+        mode: "none",
+        minutes: doc.serviceMinutes.install,
+        reason: `在${doc.name}陪同${npc.name}完成${def.name}安装手术`,
+      });
       return out;
     }
     const item = ripperdocShelf({ ...doc, shelf }, cyberwareCatalog(data), installed).find(

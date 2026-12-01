@@ -1,6 +1,8 @@
 import type { Draft } from "immer";
 import { districtLawFor, normalizeDistrictId } from "../../district-laws";
-import type { ApplyOutcome, TimeSpan } from "../../kernel/system";
+import type { ApplyOutcome, Command, TimeSpan } from "../../kernel/system";
+import { factionCatalog } from "../factions";
+import type { NpcState } from "../npc";
 import {
   BOUNTY_MIN_STARS,
   BOUNTY_PER_STAR,
@@ -407,28 +409,39 @@ export function applyEvent(
   noticeRise(draft, before, after, now);
   const label = EVENT_LABELS[event.kind];
   const bounty = VIOLENT.has(event.kind) && delta > 0 ? postBounty(draft, event.reason, now) : null;
+  const emit: Command[] = [];
+  if (
+    computed.resolvedVictim === "ncpd" &&
+    VIOLENT.has(event.kind) &&
+    delta > 0 &&
+    data &&
+    factionCatalog(data).has("ncpd")
+  ) {
+    emit.push({
+      type: "faction",
+      action: "stance",
+      id: "ncpd",
+      attitude: event.kind === "kill" ? "kos" : "hostile",
+      reason: `暴力袭击执法人员：${event.reason}`,
+    });
+  }
+  const withEmit = (notes: string[]): ApplyOutcome =>
+    emit.length > 0 ? { ok: true, notes, emit } : { ok: true, notes };
   if (bounty) {
     const base =
       delta === 0 || before === after ? `警方热度 ${after} 星` : `警方热度 ${before} → ${after} 星`;
-    return { ok: true, notes: [`${label}（${event.reason}）：${base}；${bounty}`] };
+    return withEmit([`${label}（${event.reason}）：${base}；${bounty}`]);
   }
-  if (delta === 0)
-    return { ok: true, notes: [`${label}（${event.reason}）：警方热度不变，${why}`] };
+  if (delta === 0) return withEmit([`${label}（${event.reason}）：警方热度不变，${why}`]);
   if (before === after)
-    return {
-      ok: true,
-      notes: [
-        draft.stars >= HEAT_MAX
-          ? `${label}（${event.reason}）：警方热度已经是 ${after} 星，到顶了，重新计时`
-          : `${label}（${event.reason}）：警方热度仍为 ${after} 星${why ? `（${why}）` : ""}`,
-      ],
-    };
-  return {
-    ok: true,
-    notes: [
-      `${label}（${event.reason}）：警方热度 ${before} → ${after} 星${why ? `（${why}）` : ""}`,
-    ],
-  };
+    return withEmit([
+      draft.stars >= HEAT_MAX
+        ? `${label}（${event.reason}）：警方热度已经是 ${after} 星，到顶了，重新计时`
+        : `${label}（${event.reason}）：警方热度仍为 ${after} 星${why ? `（${why}）` : ""}`,
+    ]);
+  return withEmit([
+    `${label}（${event.reason}）：警方热度 ${before} → ${after} 星${why ? `（${why}）` : ""}`,
+  ]);
 }
 
 /** 4 星以上的暴力大案：没有悬赏时挂一份，已有没了结的就加一份钱；返回提示，没挂时为 null */
@@ -456,11 +469,15 @@ function postBounty(draft: Draft<HeatState>, reason: string, now: number): strin
   return `大案留下了悬赏：${reward.toLocaleString("en-US")} 欧元，不会随时间消失，会有赏金猎人找上门`;
 }
 
-/** 赏金猎人登场或靠剧情了结悬赏 */
+/** 赏金猎人登场或靠剧情了结悬赏（校验猎人真实存活；摆平须付真实中间人渠道费用） */
 export function applyBounty(
   draft: Draft<HeatState>,
   command: BountyCommand,
   now: number,
+  options?: {
+    readonly npcs?: NpcState["npcs"];
+    readonly eddies?: number;
+  },
 ): ApplyOutcome {
   const open = (draft.bounties ?? []).filter((b) => b.resolvedAt === null);
   if (open.length === 0) return { ok: false, reason: "现在没有悬赏" };
@@ -476,10 +493,41 @@ export function applyBounty(
       reason: `要写悬赏 id；没了结的有：${open.map((b) => b.id).join("、")}`,
     };
   if (command.action === "hunter") {
-    target.hunter = command.npc ?? null;
-    return { ok: true, notes: [`赏金猎人 ${command.npc} 盯上了你（${command.reason}）`] };
+    const npcId = command.npc;
+    if (!npcId) return { ok: false, reason: "hunter 要写赏金猎人的人物 id" };
+    if (options?.npcs) {
+      const card = options.npcs[npcId];
+      if (!card) return { ok: false, reason: `没有已建卡的赏金猎人 ${npcId}，请先写 npc 建卡` };
+      if (!card.alive) return { ok: false, reason: `${card.name} 已经死亡，不能担任赏金猎人` };
+    }
+    target.hunter = npcId;
+    return { ok: true, notes: [`赏金猎人 ${npcId} 盯上了你（${command.reason}）`] };
   }
   const how = command.how ?? "settled";
+  if (how === "settled") {
+    const settleCost = Math.max(2_000, Math.round((target.reward * 0.5) / 100) * 100);
+    if (options?.eddies !== undefined && options.eddies < settleCost) {
+      return {
+        ok: false,
+        reason: `摆平这份 ${target.reward} 欧元的悬赏至少需要打点 ${settleCost} 欧元，身上只有 ${options.eddies} 欧元`,
+      };
+    }
+    target.resolvedAt = now;
+    target.resolution = how;
+    return {
+      ok: true,
+      notes: [
+        `悬赏了结：${BOUNTY_RESOLUTION_LABELS[how]}，支付渠道打点费 ${settleCost} 欧元（${command.reason}）`,
+      ],
+      emit: [
+        {
+          type: "money",
+          delta: -settleCost,
+          reason: `打点摆平悬赏 ${target.id}：${command.reason}`,
+        },
+      ],
+    };
+  }
   target.resolvedAt = now;
   target.resolution = how;
   return {
@@ -499,15 +547,21 @@ export function applyRelief(draft: Draft<HeatState>, command: HeatRelief): Apply
   };
 }
 
-/** 贿赂降一星的价钱 */
-export function bribeCost(stars: number): number {
-  return BRIBE_PER_STAR * Math.max(1, Math.ceil(stars));
+/** 贿赂降一星的价钱（高安保城区如公司广场巡警胃口翻倍） */
+export function bribeCost(stars: number, securityTier = 2): number {
+  const base = BRIBE_PER_STAR * Math.max(1, Math.ceil(stars));
+  return securityTier >= 3 ? base * 2 : base;
 }
 
 export function applyHeat(
   draft: Draft<HeatState>,
   command: HeatCommand,
   now: number,
+  options?: {
+    readonly district?: string | null;
+    readonly data?: Readonly<Record<string, unknown>>;
+    readonly eddies?: number;
+  },
 ): ApplyOutcome {
   if (command.action === "seen") {
     if (draft.stars === 0) return { ok: true, notes: ["没有警方热度，被看见也不要紧"] };
@@ -515,13 +569,42 @@ export function applyHeat(
     return { ok: true, notes: [`被看见了（${command.reason}）：警方热度重新计时`] };
   }
   if (draft.stars === 0) return { ok: false, reason: "没有警方热度，不用贿赂" };
-  if (draft.stars >= HEAT_MAX) return { ok: false, reason: "5 星时贿赂不了，只能躲或者离开城区" };
-  const cost = bribeCost(draft.stars);
+  if (shownStars(draft.stars) >= 4) {
+    return {
+      ok: false,
+      reason: "4~5 星重罪/暴恐通缉无法现场贿赂打发，必须躲进有效安全屋避风头或通过大渠道洗记录",
+    };
+  }
+  const seriousCutoff = now - 3 * HEAT_DECAY_MINUTES;
+  const hasCapitalOffense = draft.recent.some(
+    (e) =>
+      e.at >= seriousCutoff &&
+      e.delta > 0 &&
+      e.kind === "kill" &&
+      (NCPD_PATTERN.test(e.reason) || CORP_PATTERN.test(e.reason)),
+  );
+  if (hasCapitalOffense) {
+    return {
+      ok: false,
+      reason: "近期背负杀警或公司高危重案，现场巡警不敢私下收钱放人，无法直接贿赂消星",
+    };
+  }
+  const districtId = normalizeDistrictId(options?.district ?? draft.district);
+  const securityTier = districtLawFor(options?.data, districtId)?.securityTier ?? 2;
+  const cost = bribeCost(draft.stars, securityTier);
+  if (options?.eddies !== undefined && options.eddies < cost) {
+    return {
+      ok: false,
+      reason: `现场打点需要 ${cost} 欧元，身上只有 ${options.eddies} 欧元`,
+    };
+  }
   const before = shownStars(draft.stars);
   draft.stars = Math.max(0, draft.stars - 1);
   return {
     ok: true,
-    notes: [`贿赂（${command.reason}）：警方热度 ${before} → ${shownStars(draft.stars)} 星`],
+    notes: [
+      `贿赂（${command.reason}，支付 ${cost} 欧元）：警方热度 ${before} → ${shownStars(draft.stars)} 星`,
+    ],
     emit: [{ type: "money", delta: -cost, reason: `贿赂警察：${command.reason}` }],
   };
 }
@@ -531,7 +614,8 @@ export const HIDEOUT_MINUTES = 6 * 60;
 
 /**
  * 时间推进：从最后一次被看见算起每满一个游戏日降一星（所以 3 星以上睡一觉也清不掉）；
- * 换了城区当天多降一星，每个游戏日最多一次；在自己的安全屋里躲满 6 小时也多降一星，每个游戏日最多一次
+ * 在有效未上锁的安全屋里连续躲满 6 小时多降一星，每个游戏日最多一次且每次结算后重新计时，
+ * 不再靠跨城区踩线白嫖消星。
  */
 export function tickHeat(
   draft: Draft<HeatState>,
@@ -557,16 +641,12 @@ export function tickHeat(
     const next = Math.min(naturalAt, hideoutAt);
     if (next > span.to) break;
     draft.stars = Math.max(0, draft.stars - 1);
-    if (naturalAt <= hideoutAt) draft.decayedAt = naturalAt;
-    else draft.hideoutDay = Math.floor(hideoutAt / HEAT_DECAY_MINUTES);
-  }
-  if (district === null) return;
-  if (draft.district !== null && district !== draft.district && draft.stars > 0) {
-    const day = Math.floor(span.to / HEAT_DECAY_MINUTES);
-    if (draft.districtDay !== day) {
-      draft.stars = Math.max(0, draft.stars - 1);
-      draft.districtDay = day;
+    if (naturalAt <= hideoutAt) {
+      draft.decayedAt = naturalAt;
+    } else {
+      draft.hideoutDay = Math.floor(hideoutAt / HEAT_DECAY_MINUTES);
+      draft.hideoutSince = hideoutAt;
     }
   }
-  draft.district = district;
+  if (district !== null) draft.district = district;
 }

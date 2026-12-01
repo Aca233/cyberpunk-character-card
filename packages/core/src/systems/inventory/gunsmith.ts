@@ -137,6 +137,7 @@ function resolveGunsmithShop(
   world: WorldReadModel,
   rawData: Readonly<Record<string, unknown>>,
   shopId: string,
+  inCombat = false,
 ):
   | {
       readonly ok: true;
@@ -161,7 +162,7 @@ function resolveGunsmithShop(
   const merchant = merchantState(inventory, shop, catalog, world.time);
   if (!merchant.open)
     return { ok: false, reason: merchant.closureReason ?? `${shop.name}目前暂停营业` };
-  const unavailable = shopUnavailable(world, shop, data);
+  const unavailable = shopUnavailable(world, shop, data, inCombat);
   if (unavailable) return { ok: false, reason: unavailable };
   const mood = shopMood(world, data, shop);
   const locked = moodLock(mood);
@@ -184,9 +185,9 @@ export function quoteGunsmith(
   world: WorldReadModel,
   rawData: Readonly<Record<string, unknown>>,
   request: GunsmithQuoteRequest,
-  options: { readonly checkFunds?: boolean } = {},
+  options: { readonly checkFunds?: boolean; readonly inCombat?: boolean } = {},
 ): GunsmithQuoteResult {
-  const resolved = resolveGunsmithShop(world, rawData, request.shop);
+  const resolved = resolveGunsmithShop(world, rawData, request.shop, options.inCombat === true);
   if (!resolved.ok) return resolved;
   const { shop, inventory, catalog, mood } = resolved;
 
@@ -454,7 +455,7 @@ export function applyGunsmith(
   rawData: Readonly<Record<string, unknown>>,
   facts: Readonly<Record<string, unknown>> = {},
 ): ApplyOutcome {
-  const quoted = quoteGunsmith(world, rawData, command);
+  const quoted = quoteGunsmith(world, rawData, command, { inCombat: Boolean(facts.inCombat) });
   if (!quoted.ok) return quoted;
   const q = quoted.quote;
   if (q.blocked) return { ok: false, reason: q.blocked };
@@ -564,9 +565,21 @@ export function applyGunsmith(
   }
   if (q.offer) emit.push({ type: "commerce.used", id: q.offer });
 
+  const workMinutes =
+    q.action === "convert"
+      ? q.conversion === "smart-link"
+        ? 60
+        : 40
+      : q.action === "detach"
+        ? 30
+        : q.lock || q.serviceFee > 0
+          ? 30
+          : 15;
+
   return {
     ok: true,
-    notes: [`${q.shopName}：${q.label}，${q.total} 欧元`],
+    notes: [`${q.shopName}：${q.label}，${q.total} 欧元（工时约 ${workMinutes} 分钟）`],
+    advanceTo: world.time + workMinutes,
     emit,
   };
 }

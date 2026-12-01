@@ -26,6 +26,7 @@ import {
 } from "../../systems/inventory/gunsmith";
 import {
   applyShopBusiness,
+  closeShopsOnNpcDeath,
   visitMerchants,
   withMerchants,
 } from "../../systems/inventory/merchants";
@@ -78,6 +79,7 @@ export const inventoryOperations = defineOperationModule<
     "logistics",
     "hacking",
     "cyberware",
+    "character",
   ],
   commands: {
     item: ItemCommandSchema,
@@ -135,9 +137,10 @@ export const inventoryOperations = defineOperationModule<
             logistics: ctx.read("logistics"),
             hacking: ctx.read("hacking"),
             cyberware: ctx.read("cyberware"),
+            character: ctx.read("character"),
           });
           if (command.type === "inventory.offerItem")
-            return registerOfferedItem(draft, command, world, ctx.data);
+            return registerOfferedItem(draft, command, world, ctx.data, ctx.facts);
           return applyTrade(
             draft,
             command.type === "trade"
@@ -210,6 +213,7 @@ export const inventoryOperations = defineOperationModule<
   data: (state, data) => withWorldObjects(withMerchants(data, state.merchants), state.objects),
   on: {
     "world.arrived": visitMerchants,
+    "npc.died": closeShopsOnNpcDeath,
     "logistics.changed": (draft, ctx) =>
       progressSupplies(draft, ctx.now, ctx.read<LogisticsState>("logistics")),
   },

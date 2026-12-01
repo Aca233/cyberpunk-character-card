@@ -34,7 +34,7 @@ export function characterView({ world }: ViewContext) {
     /** 角色的过往，闪回用过没有 */
     pasts: character.traits
       .filter((t) => t.slot === "past")
-      .map((t) => ({ label: t.label, used: false })),
+      .map((t) => ({ label: t.label, used: character.flashbackUsed.includes(t.label) })),
     /** 正在进行的闪回：第几轮（从 1 起），共几轮 */
     flashback: character.flashback && {
       past: character.flashback.past,

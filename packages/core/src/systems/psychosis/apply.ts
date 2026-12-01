@@ -12,6 +12,7 @@ import {
   BLACKOUTS_KEPT,
   DEPENDENCE_DOSES,
   DEPENDENCE_WINDOW,
+  DETOX_COMPLETE_AFTER,
   type EpisodeCommand,
   EpisodeCommandSchema,
   type LostControlCommand,
@@ -43,16 +44,19 @@ export function suppressantStatus(doses: readonly number[], now: number): Suppre
   const fortnight = past.filter((t) => now - t < DEPENDENCE_WINDOW).length;
   const tolerant = week >= TOLERANCE_DOSES;
   const length = tolerant ? SUPPRESSANT_MINUTES / 2 : SUPPRESSANT_MINUTES;
-  const dependent = fortnight >= DEPENDENCE_DOSES;
+  // 停药熬过 96 小时（24h 发作前 + 72h 戒断难受期）即完成生理脱瘾，不再被硬锁 13 天
+  const detoxed = last !== null && now - last >= DETOX_COMPLETE_AFTER;
+  const dependent = !detoxed && fortnight >= DEPENDENCE_DOSES;
+  const withdrawal = dependent && last !== null && now - last >= WITHDRAWAL_AFTER;
   return {
     until: last !== null && now - last < length ? last + length : null,
     tolerant,
     dependent,
-    withdrawal: dependent && last !== null && now - last >= WITHDRAWAL_AFTER,
+    withdrawal,
   };
 }
 
-/** 吞下一片/注射一剂压制剂：背包扣一件，记下时间并同步压制 humanity 失真；14 天前的记录丢掉 */
+/** 吞下一片/注射一剂压制剂：背包扣一件，记下时间并同步压制 humanity 失真；药效仍在时禁止重复硬吞 */
 export function takeSuppressant(
   draft: Draft<PsychosisState>,
   command: SuppressantCommand,
@@ -67,6 +71,9 @@ export function takeSuppressant(
   if (!suppressantId) return fail("背包里没有压制剂");
   draft.doses = draft.doses.filter((t) => ctx.now - t < DEPENDENCE_WINDOW);
   const before = suppressantStatus(draft.doses, ctx.now);
+  if (before.until !== null) {
+    return fail(`压制剂药效仍在持续（至 ${formatGameTime(before.until)}），不必重复用药`);
+  }
   draft.doses.push(ctx.now);
   const after = suppressantStatus(draft.doses, ctx.now);
   const until = after.until ?? ctx.now;

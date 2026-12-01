@@ -264,9 +264,8 @@ export class BackgroundWorldWorker {
           }
           this.cancellations.delete(id);
         }
-        // 拒答和失败不会被轮询、刷新或其他待办隐式重试。
-        if (pending.some((item) => item.status !== "pending")) return;
-        const next = pending[0];
+        // 单条拒答或失败的任务保留原状态供玩家手动重试，但不队头阻塞后续新增的 pending 后台任务。
+        const next = pending.find((item) => item.status === "pending");
         if (!next) return;
         const turns = effectiveTurns(loaded.records);
         const last = turns.at(-1);
@@ -401,8 +400,42 @@ export class BackgroundWorldWorker {
         if (checkpointError || checkpoint?.baseVersion === version) return false;
         if (signal.aborted || this.deps.hub.running(id) || this.pauses.has(id)) return false;
         const stale = version !== job.version;
-        // 跨标签的新进度使世界补丁过期；失败仍保留分类，成功结果只恢复待办重算。
-        const savedPayload = stale
+        let mergePatches = patches;
+        let incompatible = false;
+        if (stale) {
+          // 按变更域兼容合并：检查前台自 job.version 以来实际改动的 slice；
+          // 若本次后台补丁只改动前台完全未碰过的 slice，则安全直接合入，避免流畅游玩时后台反复白算饿死。
+          const foregroundSlices = new Set<string>();
+          for (const rec of records.slice(job.version)) {
+            const recPatches = "patches" in rec && Array.isArray(rec.patches) ? rec.patches : [];
+            for (const p of recPatches) {
+              if (
+                Array.isArray(p.path) &&
+                p.path[0] === "slices" &&
+                typeof p.path[1] === "string"
+              ) {
+                foregroundSlices.add(p.path[1]);
+              } else {
+                foregroundSlices.add("*");
+              }
+            }
+          }
+          if (foregroundSlices.has("*")) {
+            incompatible = true;
+            mergePatches = [];
+          } else {
+            const compatible = patches.filter(
+              (p) =>
+                Array.isArray(p.path) &&
+                p.path[0] === "slices" &&
+                typeof p.path[1] === "string" &&
+                !foregroundSlices.has(p.path[1]),
+            );
+            incompatible = compatible.length !== patches.length;
+            mergePatches = incompatible ? [] : compatible;
+          }
+        }
+        const savedPayload = incompatible
           ? {
               ...payload,
               status:
@@ -412,10 +445,18 @@ export class BackgroundWorldWorker {
               remaining: job.next.tasks,
               notes: [
                 ...payload.notes,
-                "后台期间存档已更新，旧世界补丁整组弃用，待办与失败分类保留",
+                "后台期间前台改动了同一状态域，旧补丁已放弃并保留待办按最新状态重算",
               ],
             }
-          : payload;
+          : stale && mergePatches.length > 0
+            ? {
+                ...payload,
+                notes: [
+                  ...payload.notes,
+                  "前台推进期间改动了互不冲突的状态域，本次后台演进已安全合入",
+                ],
+              }
+            : payload;
         const record: BackgroundRecord = {
           kind: "background",
           seq: version,
@@ -424,7 +465,7 @@ export class BackgroundWorldWorker {
           sceneId: String(job.next.source.scene ?? 0),
           task: WORLD_FOLLOWUP_TASK,
           payload: savedPayload,
-          patches: stale ? [] : patches,
+          patches: incompatible ? [] : mergePatches,
         };
         const line = serializeRecord(record);
         try {

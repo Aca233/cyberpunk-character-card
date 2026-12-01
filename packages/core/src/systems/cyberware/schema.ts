@@ -1178,11 +1178,19 @@ export const CyberwareStateSchema = z.object({
   parts: z.record(z.string(), CyberwarePartSchema).default({}),
   services: z.record(z.string(), CyberwareServiceSchema).default({}),
   supplies: z.record(z.string(), CyberwareSupplySchema).default({}),
-  /** 最近一次开加速义体：设备 id 与启动时间 */
+  /** 最近一次开加速义体：设备 id、启动时间与近一小时启动记录（用于连开过载判定） */
   boost: z
-    .object({ id: z.string().min(1), lastAt: z.number().int() })
+    .object({
+      id: z.string().min(1),
+      lastAt: z.number().int(),
+      recentAt: z.array(z.number().int()).default([]),
+    })
     .nullable()
     .default(null),
+  /** 大型义体/全身义体术后恢复截止时刻（分钟），期间剧烈动作易发排异虚弱 */
+  recoveryUntil: z.number().int().nullable().default(null),
+  /** 术后恢复期说明 */
+  recoveryNote: z.string().nullable().default(null),
 });
 export type CyberwareState = z.infer<typeof CyberwareStateSchema>;
 

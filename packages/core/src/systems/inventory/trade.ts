@@ -2,9 +2,11 @@ import type { Draft } from "immer";
 import { stateOf } from "../../domains";
 import type { WorldReadModel } from "../../kernel/query";
 import type { ApplyOutcome, Command } from "../../kernel/system";
+import type { CharacterState } from "../character/schema";
 import {
   agreedQuote,
   type CommerceState,
+  CommerceStateSchema,
   checkNarratedPurchase,
   invalidQuote,
   type QuoteFailure,
@@ -21,7 +23,7 @@ import { type EconomyState, MONEY_CAP, type Rarity, SERVICES } from "../economy"
 import { LogisticsStateSchema } from "../logistics";
 // NPC 入口经 perceived 反向初始化 inventory，读取独立 schema 避免循环。
 import { NPC_GEAR_MAX, NPC_NOTE_CHARS, type NpcState } from "../npc/schema";
-import { merchantAt, merchantServices, type WorldClockState } from "../world";
+import { merchantAt, merchantServices, merchantSites, type WorldClockState } from "../world";
 import {
   applyItem,
   defaultInstanceStateFromDef,
@@ -108,6 +110,98 @@ export type TradeQuote =
     }
   | (QuoteFailure & { price?: number });
 
+type BuybackKind =
+  | "gun"
+  | "melee"
+  | "clothes"
+  | "meds"
+  | "food"
+  | "bar"
+  | "junk"
+  | "ripperdoc"
+  | "netrunner"
+  | "mixed";
+
+function inferShopBuybackKind(
+  shop: Shop,
+  catalog: ReadonlyMap<string, ItemDef>,
+  data: Readonly<Record<string, unknown>>,
+): BuybackKind {
+  const siteKind = merchantSites(data).get(shop.id)?.kind;
+  if (siteKind) return siteKind;
+  if (shop.blackMarket) return "mixed";
+  if (shop.gunsmith) return "gun";
+  const kinds = new Set<ItemDef["kind"]>();
+  for (const id of shop.shelf) {
+    const def = catalog.get(id);
+    if (def) kinds.add(def.kind);
+  }
+  if (kinds.size === 0) return "mixed";
+  if (kinds.has("weapon") || kinds.has("mod") || kinds.has("grenade")) return "gun";
+  if (kinds.size === 1 && kinds.has("clothing")) return "clothes";
+  if (kinds.has("healing") && !kinds.has("clothing")) return "meds";
+  if (kinds.size === 1 && kinds.has("consumable")) return "food";
+  return "mixed";
+}
+
+function shopBuybackBlockReason(
+  shop: Shop,
+  item: ItemDef,
+  price: number,
+  catalog: ReadonlyMap<string, ItemDef>,
+  data: Readonly<Record<string, unknown>>,
+): string | null {
+  if (shop.blackMarket) {
+    if (price > 40_000) {
+      return `${shop.name}手头现金有限（单笔收货上限 40,000 欧元），吃不下这件天价货，请另寻大买家`;
+    }
+    return null;
+  }
+  const kind = inferShopBuybackKind(shop, catalog, data);
+  const accepts =
+    kind === "mixed" || kind === "junk"
+      ? true
+      : kind === "food" || kind === "bar"
+        ? item.kind === "consumable"
+        : kind === "clothes"
+          ? item.kind === "clothing" || item.kind === "misc"
+          : kind === "meds" || kind === "ripperdoc"
+            ? item.kind === "healing" || item.kind === "consumable" || item.kind === "misc"
+            : kind === "netrunner"
+              ? item.kind === "misc" || item.kind === "mod" || item.kind === "consumable"
+              : /* gun / melee */
+                item.kind === "weapon" ||
+                item.kind === "mod" ||
+                item.kind === "grenade" ||
+                item.kind === "clothing" ||
+                item.kind === "misc";
+  if (!accepts) {
+    const hint =
+      kind === "food" || kind === "bar"
+        ? "只做餐饮酒水生意，不收武器或装备；请去武器店、当铺或黑市出手"
+        : kind === "clothes"
+          ? "只收服饰与配饰，不收武器或军用耗材"
+          : kind === "meds" || kind === "ripperdoc"
+            ? "只收医疗补给与相关器械，不收枪械或服饰"
+            : kind === "netrunner"
+              ? "只收芯片、网络模组与电子件，不收枪械或服饰"
+              : "不收这类不相干的货品";
+    return `${shop.name}${hint}`;
+  }
+  const maxCash =
+    kind === "food" || kind === "bar"
+      ? 500
+      : kind === "clothes" || kind === "meds"
+        ? 5_000
+        : kind === "junk" || kind === "netrunner" || kind === "mixed"
+          ? 15_000
+          : 40_000;
+  if (price > maxCash) {
+    return `${shop.name}手头现金有限（单笔收货上限 ${maxCash.toLocaleString("en-US")} 欧元），吃不下这件高价货；请找黑市、大军火商或另谈买家`;
+  }
+  return null;
+}
+
 /** 稳定 ID 优先；名字只接受唯一匹配，绝不从玩家所在店铺猜交易对象。 */
 function shopForKeeper(
   shops: readonly Shop[],
@@ -190,6 +284,7 @@ export function registerOfferedItem(
   command: Extract<InventoryInternal, { type: "inventory.offerItem" }>,
   world: WorldReadModel,
   data: Readonly<Record<string, unknown>>,
+  facts: Readonly<Record<string, unknown>> = {},
 ): ApplyOutcome {
   const offer = (stateOf(world, "commerce") as CommerceState).quotes[command.offer];
   const def = command.definition;
@@ -203,6 +298,16 @@ export function registerOfferedItem(
   data = withMerchants(data, draft.merchants);
   const catalog = itemCatalog(withWorldObjects(data, draft.objects));
   if (catalog.has(def.id)) return invalidQuote("已有物件不可重新定义，报价直接引用原 id");
+  if (
+    def.rarity === "legendary" ||
+    def.iconic === true ||
+    def.grantsSmartLink === true ||
+    (def.price ?? 0) > 25_000
+  ) {
+    return invalidQuote(
+      "目录外自定义待售实物不能凭空设为传说、不朽、自带智能联锁或超过 25,000 欧元的高阶装备；名贵装备请使用目录内已有物件",
+    );
+  }
   const party = counterparty(world, data, offer.seller, false);
   if (typeof party === "string") return invalidQuote(party);
   const location = (stateOf(world, "world") as WorldClockState).location;
@@ -220,7 +325,7 @@ export function registerOfferedItem(
     if (issue) return invalidQuote(issue);
   }
   if (party.shop) {
-    const unavailable = shopUnavailable(world, party.shop, data);
+    const unavailable = shopUnavailable(world, party.shop, data, Boolean(facts.inCombat));
     if (unavailable) return { ok: false, reason: unavailable };
     const merchant = ensureMerchant(draft, party.shop, catalog, world.time);
     if (!merchant.open) return { ok: false, reason: merchant.closureReason ?? "商店当前停业" };
@@ -270,7 +375,7 @@ export function quoteTrade(
   world: WorldReadModel,
   data: Readonly<Record<string, unknown>>,
   request: TradeRequest,
-  options: { checkFunds?: boolean } = {},
+  options: { checkFunds?: boolean; inCombat?: boolean } = {},
 ): TradeQuote {
   if (
     request.action === "service"
@@ -299,12 +404,31 @@ export function quoteTrade(
       ? undefined
       : catalog.get(request.item);
   const service = request.service === undefined ? undefined : SERVICES[request.service];
-  if (request.action === "service" ? !service : !item)
+  if (request.action === "service" ? !service : !item) {
+    if (request.action === "service") return invalidQuote("服务不存在");
+    const quotes = CommerceStateSchema.parse(stateOf(world, "commerce") ?? {}).quotes;
+    const sellerAliases = new Set([
+      party.id,
+      ...(party.shop?.keeperNpc ? [party.shop.keeperNpc] : []),
+      ...(party.shop?.serviceNpcs ?? []),
+    ]);
+    const danglingOffer =
+      request.action === "buy" && request.item !== undefined
+        ? Object.values(quotes).find(
+            (q) =>
+              q.status === "offered" &&
+              (q.expiresAt === null || q.expiresAt > world.time) &&
+              q.kind === "item" &&
+              q.action === "buy" &&
+              q.target === request.item &&
+              (request.offer === undefined || q.id === request.offer) &&
+              sellerAliases.has(q.seller),
+          )
+        : undefined;
     return invalidQuote(
-      request.action === "service"
-        ? "服务不存在"
-        : `未登记物件 ${request.item ?? ""}${request.action === "buy" ? "：若已有报价，请先让卖方在现场重新展示并确认原报价，补全待售实物记录后再付款" : ""}`,
+      `未登记物件 ${request.item ?? ""}${danglingOffer ? `：已有报价 ${danglingOffer.id} 但缺待售实物记录，请先让卖方在现场重新展示并确认原报价，补全待售实物记录后再付款` : ""}`,
     );
+  }
   const location = (stateOf(world, "world") as WorldClockState).location;
   if (
     location === null ||
@@ -422,7 +546,7 @@ export function quoteTrade(
   if (shop) {
     const merchant = merchantState(inventory, shop, catalog, world.time);
     if (!merchant.open) return fail(merchant.closureReason ?? `${shop.name}目前暂停营业`);
-    const unavailable = shopUnavailable(world, shop, data);
+    const unavailable = shopUnavailable(world, shop, data, options.inCombat === true);
     if (unavailable) return fail(unavailable);
     const locked = moodLock(mood);
     if (locked) return fail(`${shop.name}拒绝交易：${locked}`);
@@ -433,6 +557,21 @@ export function quoteTrade(
     if (request.action === "buy") {
       if (item.quickhackId && quickhackAlreadyOwned(world, inventory, item.quickhackId)) {
         return fail(`随身芯片盒里已经有「${item.name}」，不用重复购买`);
+      }
+      if (shop?.blackMarket && (item.rarity === "legendary" || item.iconic)) {
+        const character = (
+          "kind" in world ? world.inputs.character : stateOf(world, "character")
+        ) as CharacterState | undefined;
+        const deeds = character?.deeds ?? [];
+        const hasStreetName = deeds.length >= 2 || deeds.some((d) => d.reach === "city");
+        const trustedByShop =
+          mood?.member === true ||
+          (mood?.factor !== null && mood?.factor !== undefined && mood.factor < 1);
+        if (!hasStreetName && !trustedByShop && !matchedQuote) {
+          return fail(
+            `${shop.name}的尖货「${item.name}」只出给圈内熟客或街上叫得响名字的雇佣兵（需先与该势力混熟，或在街上闯出名号/由熟人报价引荐）`,
+          );
+        }
       }
       const shopHolderTag = shop ? `shop:${shop.id}` : undefined;
       const heldByShop = Boolean(
@@ -468,9 +607,16 @@ export function quoteTrade(
         left = 1;
       } else if (!object) return invalid(`${party.name}没有这件实物的持有记录，不能凭目录出货`);
     } else if (request.action === "sell") {
+      if (item.untradable === true) {
+        return fail(`${item.name}属于非流通物件，不能直接出售`);
+      }
       const carried = carriedItemCounts(inventory).get(item.id) ?? 0;
       if (carried < 1 || (object && object.holder !== "player"))
         return fail(`背包里没有${item.name}；穿着的衣服或快捷栏里的药/雷先脱下`);
+      if (shop && !matchedQuote) {
+        const buybackBlock = shopBuybackBlockReason(shop, item, price, catalog, data);
+        if (buybackBlock) return fail(buybackBlock);
+      }
       if (party.npc?.body?.gear.includes(item.id))
         return invalid(`${party.name}已有同款装备，目前无法将另一件合并到其持有记录`);
       if (party.npc && (party.npc.body?.gear.length ?? 0) >= NPC_GEAR_MAX)
@@ -504,7 +650,7 @@ export function applyTrade(
   facts: Readonly<Record<string, unknown>> = {},
   options: { readonly recipient?: string } = {},
 ): ApplyOutcome {
-  const quoted = quoteTrade(world, data, command);
+  const quoted = quoteTrade(world, data, command, { inCombat: Boolean(facts.inCombat) });
   if (!quoted.ok) return quoted;
   const recipient = options.recipient
     ? (stateOf(world, "npc") as NpcState).npcs[options.recipient]

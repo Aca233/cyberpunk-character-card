@@ -163,6 +163,16 @@ async function runNarratorSteps(
       legacyOoc,
       b,
     });
+    if (prep.kind === "confirmSpend") {
+      if (prep.prepared) await saveCheckpoint("prepared", prep.prepared);
+      return {
+        kind: "confirmSpend",
+        label: prep.label,
+        price: prep.price,
+        eddies: prep.eddies,
+        quoteKey: prep.quoteKey,
+      };
+    }
     if (prep.kind !== "prepared") return prep;
     preparedData = prep.data;
     await saveCheckpoint("prepared", preparedData);

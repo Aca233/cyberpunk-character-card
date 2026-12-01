@@ -270,17 +270,12 @@ export function prepareTurnFacts(
     throw error;
   }
   const confirmation = prepared.confirmation;
-  if (
+  const needsConfirmSpend = Boolean(
     confirmation &&
-    ((deps.approvedSpend !== undefined && deps.approvedSpend !== confirmation.quoteKey) ||
-      (prepared.spend &&
-        !(plan.input.spendOk === true && deps.approvedSpend === confirmation.quoteKey)))
-  ) {
-    b.finishStep(prepareStep, "complete", {
-      result: `等待确认花费：${confirmation.label}（${confirmation.price} 欧元）`,
-    });
-    return { kind: "confirmSpend" as const, ...confirmation };
-  }
+      ((deps.approvedSpend !== undefined && deps.approvedSpend !== confirmation.quoteKey) ||
+        (prepared.spend &&
+          !(plan.input.spendOk === true && deps.approvedSpend === confirmation.quoteKey))),
+  );
   for (const { proposal, quote, journey } of prepared.purchases) {
     if (journey) decided.push(`【成交前出行】${journey}`);
     decided.push(
@@ -342,6 +337,7 @@ export function prepareTurnFacts(
       newNpcLikely,
       prepared,
       confirmation,
+      needsConfirmSpend,
       prepareStep,
     },
   };

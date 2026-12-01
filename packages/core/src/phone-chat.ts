@@ -197,6 +197,25 @@ export function validatePhoneChatTarget(world: WorldState, contact: string): Pho
         : "信号响了几声直接断线了，对面完全没有回音",
     };
   }
+  if (npc.vitals && (npc.vitals.condition === "down" || npc.vitals.condition === "dying")) {
+    return {
+      ok: false,
+      reason: `${npc.name} 眼下重伤昏迷或濒死，无法查看和回复全息消息`,
+    };
+  }
+  if (Object.values(npc.behaviorChips ?? {}).some((chip) => chip.mode === "doll")) {
+    return {
+      ok: false,
+      reason: `${npc.name} 当前处于性偶协议托管/黑屏值班态，私人全息频道暂时无法接通`,
+    };
+  }
+  const clock = WorldClockStateSchema.parse(stateOf(world, "world"));
+  if (onStage(npc, { location: clock.location, sceneStartedAt: clock.sceneStartedAt })) {
+    return {
+      ok: false,
+      reason: `${npc.name} 就在你眼前，直接当面开口说就行，不必发全息短信`,
+    };
+  }
   return { ok: true, npc, name: npc.name };
 }
 
@@ -620,6 +639,24 @@ ${reply.reply}`;
     reply.job.offer.title !== "" &&
     reply.job.offer.conflict !== "";
   if (willOffer) minutes = Math.max(minutes, 2);
+  // 深夜深睡（01:00–06:00）或信号盲区（狗镇/恶土）自然表现为延迟回复，不再强行 1 分钟秒回
+  const clockNow = WorldClockStateSchema.parse(stateOf(world, "world"));
+  const hourNow = Math.floor((((world.time % 1440) + 1440) % 1440) / 60);
+  const hereDistrict = clockNow.location
+    ? (locationCatalog(withSavedPlaces(deps.data ?? {}, world)).get(clockNow.location)?.district ??
+      null)
+    : null;
+  const npcDistrict = npc.location
+    ? (locationCatalog(withSavedPlaces(deps.data ?? {}, world)).get(npc.location)?.district ?? null)
+    : null;
+  const weakSignal =
+    hereDistrict === "狗镇" ||
+    hereDistrict === "恶土" ||
+    npcDistrict === "狗镇" ||
+    npcDistrict === "恶土";
+  const lateNight = hourNow >= 1 && hourNow < 6;
+  if (lateNight) minutes += 10;
+  if (weakSignal) minutes += 6;
 
   // 第 1 步：记下玩家发送的私信及（若成立）即时响应现有委托状态变化
   const step1 = registry.applyCommands(world, step1Commands, applyCtx);

@@ -175,7 +175,17 @@ export const REPAIR_SHARE = 0.1;
 export const VehicleCommandSchema = z
   .object({
     type: z.literal("vehicle"),
-    action: z.enum(["buy", "steal", "drive", "damage", "repair", "wreck", "abandon", "chase"]),
+    action: z.enum([
+      "buy",
+      "steal",
+      "drive",
+      "damage",
+      "repair",
+      "wreck",
+      "abandon",
+      "chase",
+      "sell",
+    ]),
     /** buy、steal 写车型 id */
     model: z.string().min(1).optional(),
     /** 对哪辆车；相关现场只有一辆候选车时可以省略，多辆须明确。 */
@@ -199,7 +209,7 @@ export const VehicleCommandSchema = z
       ctx.addIssue({ code: "custom", path: ["stake"], message: "chase 要写 stake（失败的代价）" });
   })
   .describe(
-    "载具：buy 买车；steal 偷车；drive 记录正文里实际取回/驾驶/呼叫名下车辆并停到当前位置或指定 location（同步车内物品位置）；damage/wreck 记录车辆实际受损，远处发生时标明地点；repair、chase 只能操作身边车辆；abandon 可随时丢下车辆（车内留有物品或证据时连车带物留下并继续承受后果）；多辆候选车须明确 vehicle",
+    "载具：buy 买车（须在好车中间人终端或明确经车行/中间人成交）；steal 偷车；drive 记录正文里实际驾驶名下车辆并停到当前位置或指定 location（校核座位数、封锁与耗时并同步车内物品位置）；damage/wreck 记录车辆实际受损，远处发生时标明地点；repair 须在非交火环境下耗时修车并扣费；sell 出售或拖走报废名下非赃车折价回款；chase 只能在身边车辆执行并按 stake 结算代价；abandon 可丢下车辆（车内留物一并留下）；多辆候选车须明确 vehicle",
   );
 export type VehicleCommand = z.infer<typeof VehicleCommandSchema>;
 

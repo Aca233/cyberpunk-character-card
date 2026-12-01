@@ -32,8 +32,9 @@ export interface MemoryEntry extends Memory {
   readonly activity?: string | undefined;
 }
 
-/** 给判断看的候选最多这么多条；每条正文最多几个字 */
+/** 给判断看的候选最多这么多条；长局检索池上限 240 轮，避免 40 轮外记忆断崖遗忘 */
 export const MAX_CANDIDATES = 40;
+export const MAX_TURN_POOL = 240;
 const MEMORY_CHARS = 400;
 
 function oneLine(text: string, max: number): string {
@@ -61,13 +62,30 @@ export function hotScenes(records: readonly LogRecord[], hot: number): Set<numbe
   );
 }
 
-function activityOf(commands: readonly unknown[]): string | undefined {
+function worldMetaOf(commands: readonly unknown[]): {
+  readonly activity?: string | undefined;
+  readonly place: string | null;
+  readonly at: number | null;
+} {
+  let activity: string | undefined;
+  let place: string | null = null;
+  let at: number | null = null;
   for (const c of commands) {
     if (typeof c !== "object" || c === null) continue;
-    const { type, activity } = c as { type?: unknown; activity?: unknown };
-    if (type === "world" && typeof activity === "string") return activity;
+    const rec = c as { type?: unknown; activity?: unknown; location?: unknown; time?: unknown };
+    if (rec.type !== "world") continue;
+    if (typeof rec.activity === "string") activity = rec.activity;
+    if (typeof rec.location === "string") place = rec.location;
+    else if (
+      typeof rec.location === "object" &&
+      rec.location !== null &&
+      typeof (rec.location as { name?: unknown }).name === "string"
+    ) {
+      place = (rec.location as { name: string }).name;
+    }
+    if (typeof rec.time === "number" && Number.isFinite(rec.time)) at = rec.time;
   }
-  return undefined;
+  return { activity, place, at };
 }
 
 const CITY_IMPORTANCE = { minor: "minor", normal: "normal", major: "key" } as const;
@@ -94,18 +112,19 @@ export function memoryPool(
     const input = TurnInputSchema.safeParse(t.input);
     return !(input.success && input.data.mode === "ooc");
   });
-  for (const t of turns.slice(-MAX_CANDIDATES)) {
+  for (const t of turns.slice(-MAX_TURN_POOL)) {
+    const meta = worldMetaOf(t.commands);
     out.push({
       id: `turn:${t.seq}`,
       kind: "turn",
       title: `第 ${t.seq} 轮${t.title ? ` ${t.title}` : ""}：${oneLine(t.read ?? t.text, 24)}`,
       text: oneLine(t.text, MEMORY_CHARS),
       people: mentioned(t.text, npcs),
-      place: null,
-      at: null,
+      place: meta.place,
+      at: meta.at,
       importance: "normal",
       keywords: [],
-      activity: activityOf(t.commands),
+      activity: meta.activity,
     });
   }
 
@@ -258,7 +277,7 @@ const COMMON = new Set([
   ..."的了是在你我他她它们这那一不有和就也都着把被给说到上下来去个么什没吗呢吧啊又还很要想",
 ]);
 
-/** 汉字两字组，两个字都是虚词的不算 */
+/** 汉字两字组 + 英文/数字专有名词（如 Arasaka / NCPD / MaxTac / ICE / BD） */
 function grams(text: string): Set<string> {
   const chars = [...text];
   const out = new Set<string>();
@@ -268,13 +287,17 @@ function grams(text: string): Set<string> {
     if (!HAN.test(a) || !HAN.test(b) || (COMMON.has(a) && COMMON.has(b))) continue;
     out.add(a + b);
   }
+  for (const match of text.matchAll(/[a-z0-9][a-z0-9_-]{1,}/gi)) {
+    out.add(match[0].toLowerCase());
+  }
   return out;
 }
 
 function overlap(query: ReadonlySet<string>, text: string): number {
   if (query.size === 0) return 0;
+  const lower = text.toLowerCase();
   let hits = 0;
-  for (const g of query) if (text.includes(g)) hits += 1;
+  for (const g of query) if (lower.includes(g)) hits += 1;
   return hits / query.size;
 }
 

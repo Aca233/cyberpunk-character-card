@@ -9,6 +9,7 @@ import {
   applyDebt,
   cyberwareCatalog,
   install,
+  ripperdocList,
 } from "../../systems/cyberware/apply";
 import {
   applyBehaviorChip,
@@ -34,7 +35,7 @@ import {
   RipperdocDebtCommandSchema,
 } from "../../systems/cyberware/schema";
 import { cyberwareStatus } from "../../systems/cyberware/status";
-import { visitClinics, withClinicDefinitions } from "../../systems/cyberware/stock";
+import { ensureClinic, visitClinics, withClinicDefinitions } from "../../systems/cyberware/stock";
 import { cyberwarePartsView, cyberwareView } from "../../systems/cyberware/view";
 import { advanceSupplies, applyWorkshop, tickWorkshop } from "../../systems/cyberware/workshop";
 import {
@@ -50,6 +51,7 @@ import {
 } from "../../systems/cyberware/workshop-schema";
 import type { HealthState } from "../../systems/health";
 import type { InventoryState } from "../../systems/inventory";
+import type { NpcState } from "../../systems/npc";
 
 /** 义体：共同交易入口核对诊所和授权，原子更新义体、款项与债务。 */
 export const cyberwareOperations = defineOperationModule<
@@ -174,6 +176,11 @@ export const cyberwareOperations = defineOperationModule<
           (s) => !["completed", "cancelled"].includes(s.status),
         );
         const lines = [
+          ...(state.recoveryUntil !== null && state.recoveryUntil > world.time && state.recoveryNote
+            ? [
+                `术后适应期（剩约 ${Math.max(1, Math.ceil((state.recoveryUntil - world.time) / 60))} 小时）：${state.recoveryNote}`,
+              ]
+            : []),
           ...behaviorChipLines(
             state.installed.map((entry) => entry.id),
             state.behaviorChips,
@@ -196,6 +203,42 @@ export const cyberwareOperations = defineOperationModule<
   events: cyberwareEvents,
   on: {
     "world.arrived": visitClinics,
+    "npc.died": (draft, ctx) => {
+      const people = ctx.read<NpcState>("npc").npcs;
+      for (const doc of ripperdocList(ctx.data, draft)) {
+        const clinic = draft.clinics[doc.id];
+        const staffIds = [
+          ...(doc.keeperNpc ? [doc.keeperNpc] : []),
+          ...doc.serviceNpcs,
+          ...(clinic?.staff ?? []),
+        ];
+        if (staffIds.length === 0) continue;
+        const anyRecorded = staffIds.some((id) => people[id] !== undefined);
+        const anyAlive = staffIds.some((id) => people[id]?.alive !== false);
+        if (anyRecorded && !anyAlive) {
+          const entry = ensureClinic(draft, doc, ctx.now);
+          if (entry.open) {
+            entry.open = false;
+            entry.reason = "坐诊义体医生已身亡，诊所暂停营业";
+          }
+          for (const service of Object.values(draft.services)) {
+            if (
+              service.terms.doc === doc.id &&
+              (service.status === "booked" || service.status === "active")
+            ) {
+              service.status = "cancelled";
+              const tag = `service:${service.id}`;
+              for (const part of Object.values(draft.parts)) {
+                if (part.holder === tag) {
+                  part.holder = "player";
+                  part.location = null;
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "logistics.changed": (draft, ctx) => advanceSupplies(draft, ctx.now, ctx),
     "inventory.changed": (draft, ctx) => {
       const chips = draft.behaviorChips;
@@ -230,5 +273,9 @@ export const cyberwareOperations = defineOperationModule<
   },
   tick(draft, span, ctx) {
     tickWorkshop(draft, span.to, ctx);
+    if (draft.recoveryUntil !== null && span.to >= draft.recoveryUntil) {
+      draft.recoveryUntil = null;
+      draft.recoveryNote = null;
+    }
   },
 });

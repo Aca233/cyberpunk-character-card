@@ -495,6 +495,16 @@ export function applyItem(
     const parsed = ItemDefSchema.safeParse(command.definition);
     if (!parsed.success) return fail("新物件定义不完整");
     def = parsed.data;
+    if (
+      def.iconic ||
+      def.rarity === "legendary" ||
+      def.grantsSmartLink === true ||
+      (def.price ?? 0) > 25_000
+    ) {
+      return fail(
+        "目录外自定义物件不能凭空设为不朽/传说级、自带智能联锁或高价神装（价格须 ≤ 25,000 欧元）；原著传说/不朽装备须使用已有物品表 id",
+      );
+    }
     const initialWs = command.weaponState ?? defaultInstanceStateFromDef(def);
     if (initialWs) {
       const wsError = validateWeaponState(def, initialWs, catalog);
@@ -919,11 +929,26 @@ function use(
       return spend(draft, "grenade", catalog, def.id, now);
     case "consumable": {
       if (!take(draft, def.id)) return fail(`背包里没有 ${def.name}`);
-      if (def.id === "nicola" || def.id === "hawtdawg" || def.id === "coffee") {
+      if (def.id === "nicola" || def.id === "coffee") {
         return {
           ok: true,
           notes: [`用掉 ${def.name}`],
-          emit: [{ type: "world.rest", mode: "relief", minutes: 0, reason: `享用${def.name}` }],
+          emit: [{ type: "world.rest", mode: "stim", minutes: 0, reason: `饮用${def.name}` }],
+        };
+      }
+      if (def.id === "hawtdawg") {
+        return ok(`吃掉 ${def.name}，垫了垫肚子`);
+      }
+      if (
+        def.id === "black-lace" ||
+        def.id === "adrenaline-shot" ||
+        def.id === "health-booster" ||
+        def.id === "glitter"
+      ) {
+        return {
+          ok: true,
+          notes: [`用掉 ${def.name}`],
+          emit: [{ type: "world.drug", drug: def.id, reason: `使用${def.name}` }],
         };
       }
       return ok(`用掉 ${def.name}`);

@@ -158,6 +158,8 @@ export const HackingStateSchema = z.object({
       at: z.number().int(),
       location: z.string().nullable(),
       target: z.string().min(1),
+      /** 反追踪已完成定位并暴露位置 */
+      exposed: z.boolean().default(false),
     })
     .nullable()
     .default(null),

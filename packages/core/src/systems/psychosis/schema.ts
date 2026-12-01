@@ -13,8 +13,9 @@ export const TOLERANCE_WINDOW = 7 * DAY;
 /** 14 天里吃到这么多次就依赖了 */
 export const DEPENDENCE_DOSES = 5;
 export const DEPENDENCE_WINDOW = 14 * DAY;
-/** 依赖以后停药多久开始戒断 */
+/** 依赖以后停药多久开始戒断（24 小时），持续 72 小时后自然熬过脱瘾（共 96 小时） */
 export const WITHDRAWAL_AFTER = DAY;
+export const DETOX_COMPLETE_AFTER = 4 * DAY;
 
 /** 旧存档里的 anchors、lost、crisis、crises 字段载入时直接丢掉（z.object 默认不保留未知键） */
 export const PsychosisStateSchema = z.object({

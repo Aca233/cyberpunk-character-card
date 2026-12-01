@@ -13,11 +13,14 @@ export function normalizeEvidenceText(text: string): string {
 export function evidenceMatches(source: string, quote: string): boolean {
   const trimmed = quote.trim();
   if (trimmed === "") return false;
-  if (source.includes(trimmed)) return true;
 
   const normalizedSource = normalizeEvidenceText(source);
   const normalizedQuote = normalizeEvidenceText(trimmed);
-  if (normalizedQuote.length >= 2 && normalizedSource.includes(normalizedQuote)) {
+  if (normalizedSource.length === 0) return false;
+  const minLen = Math.min(2, normalizedSource.length);
+  if (normalizedQuote.length < minLen) return false;
+  if (source.includes(trimmed)) return true;
+  if (normalizedSource.includes(normalizedQuote)) {
     return true;
   }
 

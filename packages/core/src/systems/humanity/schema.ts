@@ -42,3 +42,14 @@ export const SuppressHumanitySchema = z.object({
   durationMinutes: z.number().int().min(30).default(720),
 });
 export type SuppressHumanity = z.infer<typeof SuppressHumanitySchema>;
+
+/** 仅代码发出：由义体过载、加速义体连续炙烤或药物戒断自动同步神经症状，幂等不报错 */
+export const SyncHumanitySchema = z.object({
+  type: z.literal("humanity.sync"),
+  id: z.string().min(1),
+  action: z.enum(["set", "clear"]),
+  stage: z.enum(["detached", "unstable", "edge", "crisis"]).optional(),
+  symptom: z.string().min(1).optional(),
+  reason: z.string().min(1),
+});
+export type SyncHumanity = z.infer<typeof SyncHumanitySchema>;

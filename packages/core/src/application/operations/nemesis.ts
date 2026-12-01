@@ -2,7 +2,7 @@ import { stateOf } from "../../domains";
 import { defineOperationModule } from "../../kernel/system";
 
 import type { CombatState } from "../../systems/combat";
-import { applyNemesis } from "../../systems/nemesis/apply";
+import { applyNemesis, reapDeadNemeses } from "../../systems/nemesis/apply";
 import { nemesisEvents } from "../../systems/nemesis/events";
 import { nemesisRules, nemesisSection } from "../../systems/nemesis/prompt";
 import {
@@ -27,8 +27,13 @@ export const nemesisOperations = defineOperationModule<NemesisState, NemesisComm
     "combat.end": (draft, ctx) => {
       const last = ctx.read<CombatState>("combat").last;
       const cards = ctx.read<NpcState>("npc").npcs;
+      reapDeadNemeses(draft, cards, ctx.now);
       const foes = (last?.foes ?? []).filter((f) => cards[f.npc]?.alive).map((f) => f.npc);
       draft.recent = foes.length > 0 ? { foes, until: ctx.now + NEMESIS_RISE_HOURS * 60 } : null;
+    },
+    /** 宿敌死亡（含非战斗死亡或后台死亡）：自动从宿敌威胁表收口 */
+    "npc.died": (draft, ctx) => {
+      reapDeadNemeses(draft, ctx.read<NpcState>("npc").npcs, ctx.now);
     },
   },
   tick(draft, span) {

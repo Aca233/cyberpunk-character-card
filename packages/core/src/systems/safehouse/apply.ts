@@ -11,7 +11,14 @@ import {
 import { rulingFact } from "../../shared/physical";
 import { type CyberwareState, cyberwareCatalog } from "../cyberware";
 import type { EconomyState } from "../economy";
-import { type InventoryState, itemCatalog, type PlacedKind, placedHolderTag } from "../inventory";
+import {
+  type InventoryState,
+  itemCarryUnits,
+  itemCatalog,
+  loadoutSummary,
+  type PlacedKind,
+  placedHolderTag,
+} from "../inventory";
 import type { NpcState } from "../npc";
 import { type TravelState, vehicleCatalog } from "../travel";
 import { locationCatalog, type WorldClockState } from "../world";
@@ -316,6 +323,21 @@ export function applyItemPlace(
 
   const count = command.count ?? 1;
   const object = inv.objects[command.item];
+  if (command.action === "take") {
+    const def = object?.definition ?? itemCatalog(ctx.data).get(command.item);
+    const incomingUnits = def ? itemCarryUnits(def) * count : 0;
+    if (incomingUnits > 0) {
+      const loadout = loadoutSummary(inv, itemCatalog(ctx.data), {
+        installed: cyber.installed,
+        catalog: cyberwareCatalog(ctx.data),
+      });
+      if (loadout.carryUnits + incomingUnits > loadout.carryMax + 8) {
+        return fail(
+          `随身携带已严重超载（当前 ${loadout.carryUnits}/${loadout.carryMax} 携带单位），实在拿不下更多大件（${itemName}${count > 1 ? `×${count}` : ""}），请先放回部分装备`,
+        );
+      }
+    }
+  }
   const issue = capacityIssue(
     object ? (object.holder === placedHolderTag(resolved.kind, resolved.target) ? 0 : 1) : count,
   );
@@ -406,7 +428,46 @@ export function seedHome(
   return { ok: true, notes: [`住处：${command.name}`] };
 }
 
-/** 缴纳租住公寓一期水电房租：扣款并延展截止期，若已锁门同步解除锁门 */
+/** 欠租按月累计报价（最高按 6 期违约结算+续约，杜绝欠半年只交 1 个月白嫖） */
+export function quoteHomeRent(
+  home: Pick<Home, "rentAmount" | "rentPeriodDays" | "rentPaidUntil">,
+  now: number,
+): {
+  readonly periods: number;
+  readonly amount: number;
+  readonly nextPaidUntil: number;
+  readonly reSign: boolean;
+} {
+  const unit = home.rentAmount ?? 1200;
+  const periodDays = home.rentPeriodDays ?? RENT_DEFAULT_PERIOD_DAYS;
+  const periodMinutes = periodDays * MINUTES_PER_DAY;
+  if (home.rentPaidUntil !== undefined && now > home.rentPaidUntil) {
+    const rawPeriods = Math.max(1, Math.ceil((now - home.rentPaidUntil) / periodMinutes));
+    if (rawPeriods > 6) {
+      return {
+        periods: 6,
+        amount: unit * 6,
+        nextPaidUntil: now + periodMinutes,
+        reSign: true,
+      };
+    }
+    return {
+      periods: rawPeriods,
+      amount: unit * rawPeriods,
+      nextPaidUntil: home.rentPaidUntil + rawPeriods * periodMinutes,
+      reSign: false,
+    };
+  }
+  const base = home.rentPaidUntil ?? now;
+  return {
+    periods: 1,
+    amount: unit,
+    nextPaidUntil: base + periodMinutes,
+    reSign: false,
+  };
+}
+
+/** 缴纳租住公寓水电房租：结清累积欠期并延展截止期，若已锁门同步解除锁门 */
 export function payHomeRent(
   draft: Draft<SafehouseState>,
   command: Extract<SafehouseInternal, { type: "safehouse.payRent" }>,
@@ -415,18 +476,20 @@ export function payHomeRent(
   const home = draft.homes.find((h) => h.id === command.id);
   if (!home) return fail(`没有叫 ${command.id} 的住所`);
   if (home.tenure !== "rented") return fail(`${home.name}是买断自有房产，不需要交房租`);
-  const amount = home.rentAmount ?? 1200;
-  const periodDays = home.rentPeriodDays ?? RENT_DEFAULT_PERIOD_DAYS;
+  const quote = quoteHomeRent(home, ctx.now);
   const eddies = ctx.read<EconomyState>("economy").eddies;
-  const settled = settleHousingRentBill(home.name, amount, eddies);
+  const settled = settleHousingRentBill(home.name, quote.amount, eddies);
   if (!settled.paid) return fail(settled.summary);
-  const base = Math.max(ctx.now, home.rentPaidUntil ?? ctx.now);
-  home.rentPaidUntil = base + periodDays * MINUTES_PER_DAY;
+  home.rentPaidUntil = quote.nextPaidUntil;
   home.locked = false;
+  const detail =
+    quote.periods > 1
+      ? `（含累计欠缴与续期共 ${quote.periods} 期${quote.reSign ? "，按重签上限结清" : ""}）`
+      : "";
   return {
     ok: true,
-    notes: [settled.summary],
-    emit: [{ type: "money", delta: -amount, reason: `缴纳${home.name}房租水电` }],
+    notes: [`${settled.summary}${detail}`],
+    emit: [{ type: "money", delta: -quote.amount, reason: `缴纳${home.name}房租水电${detail}` }],
   };
 }
 

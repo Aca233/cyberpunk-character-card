@@ -52,10 +52,11 @@ export const npcActions = {
     commands: (action, { world, data }) => {
       const npc = NpcStateSchema.parse(stateOf(world, "npc")).npcs[action.id];
       if (!npc) return "没有这个人";
-      if (deathKnown(npc) || !npc.alive) return `${npc.name} 已经死了`;
+      if (deathKnown(npc)) return `${npc.name} 已经死了`;
       const clock = WorldClockStateSchema.parse(stateOf(world, "world"));
       const stage = { location: clock.location, sceneStartedAt: clock.sceneStartedAt };
       if (!onStage(npc, stage)) return `${npc.name} 不在这里，扫描不到`;
+      if (!npc.alive) return `${npc.name} 已经死了`;
       // 眼部装着义眼才扫得了；打坏的义眼不算（旧存档没有义体或伤势时按没装算）
       const installed = CyberwareStateSchema.parse(stateOf(world, "cyberware") ?? {}).installed;
       const broken = HealthStateSchema.parse(stateOf(world, "health") ?? {}).brokenChrome;
@@ -73,11 +74,12 @@ export const npcActions = {
       if (combat) return "打斗中顾不上调整同行，先解决眼前局面";
       const npc = NpcStateSchema.parse(stateOf(world, "npc")).npcs[action.id];
       if (!npc?.met) return "没有这个已结识的人物";
-      if (deathKnown(npc) || !npc.alive) return `${npc.name} 已经死了`;
+      if (deathKnown(npc)) return `${npc.name} 已经死了`;
       if (action.following) {
         const clock = WorldClockStateSchema.parse(stateOf(world, "world"));
         const stage = { location: clock.location, sceneStartedAt: clock.sceneStartedAt };
         if (!onStage(npc, stage)) return `${npc.name} 不在现场，先碰面再结伴同行`;
+        if (!npc.alive) return `${npc.name} 已经死了`;
         if (npc.ledger.some((e) => e.settledAt === null && e.kind === "grudge")) {
           return `${npc.name} 对你还记着未解的仇，不会直接随行`;
         }
@@ -97,11 +99,12 @@ export const npcActions = {
       if (health.condition !== "up") return "当前无法自行交接装备";
       const npc = NpcStateSchema.parse(stateOf(world, "npc")).npcs[action.id];
       if (!npc?.met) return "没有这个已结识的人物";
-      if (deathKnown(npc) || !npc.alive) return `${npc.name} 已经死了`;
+      if (deathKnown(npc)) return `${npc.name} 已经死了`;
       if (!npc.following) return `${npc.name} 当前没有与你同行，先结伴同行再分配装备`;
       const clock = WorldClockStateSchema.parse(stateOf(world, "world"));
       const stage = { location: clock.location, sceneStartedAt: clock.sceneStartedAt };
       if (!onStage(npc, stage)) return `${npc.name} 不在现场，无法当面交接装备`;
+      if (!npc.alive) return `${npc.name} 已经死了`;
 
       const gear = npc.body?.gear ?? [];
       const inventory = InventoryStateSchema.parse(stateOf(world, "inventory"));
@@ -164,6 +167,15 @@ export const npcActions = {
       const npc = NpcStateSchema.parse(stateOf(world, "npc")).npcs[action.id];
       if (!npc) return "没有这个人";
       if (!npc.met) return `还没正式结识 ${npc.name}，暂不能设定关系`;
+      if (deathKnown(npc)) return `${npc.name} 已经死了，不能改写已故人物的关系`;
+      if (!npc.alive) return `目前联系不上 ${npc.name}，暂无法修改这段关系`;
+      const hasOpenGrudge = npc.ledger.some((e) => e.kind === "grudge" && e.settledAt === null);
+      if (
+        hasOpenGrudge &&
+        /爱|恋|挚友|死党|铁哥们|信任|亲密|原谅|和好|自己人|生死之交/.test(action.text)
+      ) {
+        return `${npc.name} 与你尚有未了结的仇怨账，不能在面板直接改写为亲密或信任关系，请在剧情里实际化解`;
+      }
       return [{ type: "relation", id: npc.id, text: action.text }];
     },
   }),

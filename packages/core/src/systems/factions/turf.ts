@@ -6,6 +6,7 @@ import {
   type AgendaSeed,
   type FactionsState,
   type FactionTurf,
+  type FactionTurfCalm,
   type FactionTurfTold,
   type TurfChange,
 } from "./schema";
@@ -93,11 +94,18 @@ export function applyTurf(
     change: command.change,
     told: false,
   });
+  delete draft.contested[command.district];
   return { ok: true };
 }
 
 /** 那件事传到玩家耳朵里了：它带来的地盘变化也算听说了 */
 export function applyTurfTold(draft: Draft<FactionsState>, command: FactionTurfTold): ApplyOutcome {
   for (const r of draft.turf) if (r.thread === command.thread) r.told = true;
+  return { ok: true };
+}
+
+/** 势力冲突局势收场时解除该城区的火拼争夺标记 */
+export function applyTurfCalm(draft: Draft<FactionsState>, command: FactionTurfCalm): ApplyOutcome {
+  delete draft.contested[command.district];
   return { ok: true };
 }

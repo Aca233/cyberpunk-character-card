@@ -9,6 +9,7 @@ import {
   type QuoteFailure,
   tradeEvidence,
 } from "../commerce";
+import { CHROME_CARE_LOAD_MIN, CHROME_CARE_PERIOD_DAYS, type EconomyState } from "../economy";
 import type { HealthState } from "../health";
 import { merchantAt, type WorldClockState } from "../world";
 import { applyDebt, cyberwareCatalog, install, remove, ripperdocList } from "./apply";
@@ -22,6 +23,7 @@ import {
   CyberwareTermsSchema,
   checkCyberwareInstall,
   cyberwareExclusiveGroup,
+  cyberwareLoadProfile,
 } from "./schema";
 import { clinicState, ensureClinic, partId } from "./stock";
 import type { ServiceCommand } from "./workshop-schema";
@@ -157,6 +159,26 @@ export function beginService(
     old.location = doc.location;
     if (q.disposition === "scrap") old.condition = "scrapped";
     if (q.disposition === "sell") clinic.revision += 1;
+    if (command.action === "remove") {
+      const catalog = cyberwareCatalog(ctx.data);
+      const remainingDefs = draft.installed.flatMap((c) => {
+        const d = catalog.get(c.id);
+        return d ? [c.armSide ? { ...d, armSide: c.armSide } : d] : [];
+      });
+      const remainingLoad = cyberwareLoadProfile(remainingDefs);
+      if (
+        remainingLoad.fullBorg === null &&
+        !remainingLoad.overloaded &&
+        remainingLoad.tier !== "extreme"
+      ) {
+        emit.push({
+          type: "humanity.sync",
+          id: "chrome-overload",
+          action: "clear",
+          reason: "卸下高压义体后，神经承载回落到安全范围",
+        });
+      }
+    }
   }
   if (physical && command.action !== "buy") {
     const object = draft.parts[physical];
@@ -322,6 +344,50 @@ export function finishService(
     if (!result.ok) return result;
     emit.push(...(result.emit ?? []));
     finishNotes.push(...(result.notes ?? []));
+    const catalog = cyberwareCatalog(ctx.data);
+    const activeDefs = draft.installed.flatMap((c) => {
+      const d = catalog.get(c.id);
+      return d ? [c.armSide ? { ...d, armSide: c.armSide } : d] : [];
+    });
+    const loadProfile = cyberwareLoadProfile(activeDefs);
+    const installedDef = catalog.get(physical.model);
+    const installedGroup = installedDef ? cyberwareExclusiveGroup(installedDef) : null;
+    if (installedGroup === "fullBorg") {
+      draft.recoveryUntil = Math.max(draft.recoveryUntil ?? 0, service.endsAt + 3 * 1440);
+      draft.recoveryNote = `刚完成全身义体（${installedDef?.name ?? physical.model}）换壳手术，72 小时内处于神经排异适应期，剧烈对抗易发失调与幻视`;
+      finishNotes.push(draft.recoveryNote);
+    } else if (
+      installedGroup === "spineDrive" ||
+      installedGroup === "armMount" ||
+      installedGroup === "capacityCore" ||
+      installedDef?.slot === "legs"
+    ) {
+      draft.recoveryUntil = Math.max(draft.recoveryUntil ?? 0, service.endsAt + 12 * 60);
+      draft.recoveryNote = `刚完成${installedDef?.name ?? physical.model}侵入式安装，12 小时内手术切口与神经接口仍在适应期`;
+      finishNotes.push(draft.recoveryNote);
+    }
+    if (loadProfile.tier === "extreme" || loadProfile.overloaded || loadProfile.fullBorg !== null) {
+      emit.push({
+        type: "humanity.sync",
+        id: "chrome-overload",
+        action: "set",
+        stage: loadProfile.tier === "extreme" ? "edge" : "unstable",
+        symptom:
+          loadProfile.fullBorg !== null
+            ? `全身义体（${loadProfile.fullBorg}）带来持续肢体异化与神经高压，需定期校准与压制`
+            : `神经承载超线（${loadProfile.activeLoadScore}/${loadProfile.safeCap}），出现耳鸣、情绪抽离与偶尔感官失真`,
+        reason: `安装${installedDef?.name ?? physical.model}后神经负荷进入${loadProfile.label}`,
+      });
+    }
+    if (loadProfile.fullBorg !== null || loadProfile.activeLoadScore >= CHROME_CARE_LOAD_MIN) {
+      const econ = ctx.read<EconomyState>("economy");
+      if (econ.chromeCarePaidUntil == null && econ.chromeCareDueAt == null) {
+        emit.push({
+          type: "economy.setChromeCareDue",
+          dueAt: service.endsAt + CHROME_CARE_PERIOD_DAYS * 1440,
+        });
+      }
+    }
   } else if (service.terms.action === "repair") {
     if (service.part) {
       const physical = draft.parts[service.part];

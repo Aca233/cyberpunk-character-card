@@ -3,6 +3,8 @@ import { stateOf } from "../../domains";
 import { type Command, defineAction } from "../../kernel/system";
 import type { WorldState } from "../../kernel/world";
 import { HealthStateSchema } from "../health";
+import { deathKnown, NpcStateSchema, onStage } from "../npc";
+import { WorldClockStateSchema } from "../world";
 import { itemCatalog } from "./apply";
 import { GunsmithActionSchema, type GunsmithCommand, quoteGunsmith } from "./gunsmith";
 import { availableQuickSupply, InventoryStateSchema } from "./schema";
@@ -42,10 +44,11 @@ export const OutfitPresetActionSchema = z.strictObject({
   name: z.string().min(1).max(20).optional(),
 });
 
-/** 非战斗使用急救绷带包（处理浅伤）或战地止血凝露（处理浅/轻伤） */
+/** 非战斗使用急救绷带包（处理浅伤）或战地止血凝露（处理浅/轻伤），可选 targetNpc 为在场受伤同伴处理 */
 export const UseFieldAidActionSchema = z.strictObject({
   type: z.literal("useFieldAid"),
   id: z.enum(["med-kit", "hemostatic-gel"]),
+  targetNpc: z.string().min(1).max(64).optional(),
 });
 
 /** 在商店买一件，放进背包；传 forNpc 时直接为身边同行搭档购入配装 */
@@ -197,6 +200,39 @@ export const inventoryActions = {
         return action.id === "med-kit" ? "背包里没有急救绷带包" : "背包里没有战地止血凝露";
       }
       const allowedTiers = action.id === "hemostatic-gel" ? ["graze", "heavy"] : ["graze"];
+      if (action.targetNpc) {
+        const npcState = NpcStateSchema.parse(stateOf(world, "npc"));
+        const npc = npcState.npcs[action.targetNpc];
+        if (!npc) return "对方不在现场，无法当场包扎";
+        if (deathKnown(npc)) return `${npc.name}已经死亡，无法包扎`;
+        const clock = WorldClockStateSchema.parse(stateOf(world, "world"));
+        if (!onStage(npc, { location: clock.location, sceneStartedAt: clock.sceneStartedAt })) {
+          return `${npc.name}不在现场，无法当场包扎`;
+        }
+        if (!npc.alive) return `${npc.name}已经死亡，无法包扎`;
+        const injuries = npc.vitals?.injuries ?? [];
+        const target = injuries.find((i) => !i.treated && allowedTiers.includes(i.tier));
+        if (!target) {
+          return action.id === "med-kit"
+            ? `${npc.name}当前没有未处理的表皮擦伤（重创需用止血凝露应急或送医清创）`
+            : `${npc.name}当前没有可用止血凝露处理的擦伤或重创（致命伤仍需送医）`;
+        }
+        const label = action.id === "med-kit" ? "急救绷带包" : "战地止血凝露";
+        return [
+          {
+            type: "item",
+            action: "use",
+            id: action.id,
+            reason: `用${label}替${npc.name}处理伤口`,
+          },
+          {
+            type: "npcHeal",
+            id: npc.id,
+            how: "maxdoc",
+            reason: `使用${label}现场处理伤口`,
+          },
+        ];
+      }
       const target = health.injuries.find((i) => !i.treated && allowedTiers.includes(i.tier));
       if (!target) {
         return action.id === "med-kit"

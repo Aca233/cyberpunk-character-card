@@ -70,7 +70,9 @@ export const hackingStatus: readonly SystemStatus[] = [
       }
       if (h.traceAlert) {
         lines.push(
-          `网络反追踪警觉：${h.traceAlert.target} 方向检测到反向追踪信号（${h.traceAlert.at}），继续高调攻击可能暴露坐标或招致敌方黑客反制`,
+          h.traceAlert.exposed
+            ? `【反追踪暴露】：${h.traceAlert.target} 已完成定位并锁定你的物理位置（${h.traceAlert.at}），安保与敌方黑客正在合围！`
+            : `网络反追踪警觉：${h.traceAlert.target} 方向检测到反向追踪信号（${h.traceAlert.at}），约 10 分钟内不撤离、断连或使用记忆擦除将暴露位置`,
         );
       }
       if (h.dive) {

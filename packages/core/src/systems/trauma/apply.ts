@@ -76,15 +76,17 @@ export type TraumaQuote =
     }
   | { readonly ok: false; readonly reason: string };
 
-/** 面板、叙事授权和实际扣费共用的纯报价；升级按剩余的每一期补差，余期不丢失。 */
+/** 面板、叙事授权和实际扣费共用的纯报价；升级按剩余天数折算补差（百元取整、最低 1000 欧元），若有未结清出勤账单则一并计入。 */
 export function quoteTraumaMembership(
-  state: Pick<TraumaState, "tier" | "paidUntil">,
+  state: Pick<TraumaState, "tier" | "paidUntil" | "balanceDue">,
   action: TraumaPurchase,
   requestedTier: MembershipTier | undefined,
   now: number,
 ): TraumaQuote {
   const active = isActive(state, now);
   const tier = requestedTier ?? (state.tier === "none" ? undefined : state.tier);
+  const arrears = state.balanceDue ?? 0;
+  const arrearsSuffix = arrears > 0 ? `（含未结出勤账单 ${arrears} 欧元）` : "";
   if (!Number.isSafeInteger(now)) return { ok: false, reason: "当前游戏时间无效" };
   if (action === "join") {
     if (active)
@@ -100,8 +102,8 @@ export function quoteTraumaMembership(
     if (!Number.isSafeInteger(paidUntil)) return { ok: false, reason: "会籍到期时间超出范围" };
     return {
       ok: true,
-      price: TRAUMA_PRICES[tier],
-      label: `开通${TRAUMA_TIER_LABELS[tier]} 30 天`,
+      price: TRAUMA_PRICES[tier] + arrears,
+      label: `开通${TRAUMA_TIER_LABELS[tier]} 30 天${arrearsSuffix}`,
       tier,
       paidUntil,
     };
@@ -115,21 +117,26 @@ export function quoteTraumaMembership(
       return { ok: false, reason: "最多预付十二期，请在保障余期减少后续费" };
     return {
       ok: true,
-      price: TRAUMA_PRICES[state.tier],
-      label: `${TRAUMA_TIER_LABELS[state.tier]}续费 30 天`,
+      price: TRAUMA_PRICES[state.tier] + arrears,
+      label: `${TRAUMA_TIER_LABELS[state.tier]}续费 30 天${arrearsSuffix}`,
       tier: state.tier,
       paidUntil,
     };
   }
   if (state.tier !== "silver" || (requestedTier !== undefined && requestedTier !== "platinum"))
     return { ok: false, reason: "只有有效银卡可以升级为白金卡" };
-  const periods = Math.ceil((state.paidUntil - now) / TRAUMA_PERIOD);
-  if (!Number.isSafeInteger(periods) || periods < 1 || periods > 12)
+  const remaining = state.paidUntil - now;
+  if (!Number.isSafeInteger(remaining) || remaining <= 0 || remaining > TRAUMA_MAX_PREPAID)
     return { ok: false, reason: "会籍余期超出可升级范围" };
+  const rawDiff =
+    Math.round(
+      ((TRAUMA_PRICES.platinum - TRAUMA_PRICES.silver) * (remaining / TRAUMA_PERIOD)) / 100,
+    ) * 100;
+  const upgradeBase = Math.max(1_000, rawDiff);
   return {
     ok: true,
-    price: (TRAUMA_PRICES.platinum - TRAUMA_PRICES.silver) * periods,
-    label: "银卡升级白金卡",
+    price: upgradeBase + arrears,
+    label: `银卡升级白金卡（按剩余约 ${Math.max(1, Math.ceil(remaining / 1440))} 天折算）${arrearsSuffix}`,
     tier: "platinum",
     paidUntil: state.paidUntil,
   };
@@ -163,6 +170,7 @@ export function applyTrauma(
     draft.tier = quote.tier;
     draft.paidUntil = quote.paidUntil;
     draft.lapsedAt = null;
+    draft.balanceDue = 0;
     return {
       ok: true,
       notes: [`${quote.label}，支付 ${quote.price} 欧元（${command.reason}）`],
@@ -196,14 +204,32 @@ export function applyTrauma(
   });
   if (!check.ok) return fail(`创伤小组不会来：${check.why}`);
   if (draft.tier === "none") return fail("没有有效的会籍");
+  const baseFee = draft.tier === "platinum" ? (inCombat ? 1_500 : 500) : 1_000;
+  const hazardFee = law?.traumaCoverage === "platinumOnly" ? 2_000 : 0;
+  const totalFee = baseFee + hazardFee;
+  const eddies = ctx.read<EconomyState>("economy").eddies;
+  const paid = Math.min(eddies, totalFee);
+  const unpaid = totalFee - paid;
   draft.rescues += 1;
+  draft.balanceDue += unpaid;
   draft.lastRescue = { at: ctx.now, location, tier: draft.tier };
+  const billingNote =
+    unpaid > 0
+      ? `本次出勤弹药/耗材费 ${totalFee} 欧元（实扣 ${paid} 欧元，余欠 ${unpaid} 欧元已记入创伤小组账单，续费或升级时一并结清）`
+      : `本次出勤弹药/耗材费 ${totalFee} 欧元已从账户扣除`;
   return {
     ok: true,
     notes: [
-      `创伤小组赶到并稳定了你的生命体征（${command.reason}）；伤口仍需恢复，现场位置与交战状态未改变`,
+      `创伤小组武装浮空车约 20 分钟内完成火力掩护、现场急救并强行带你脱离交火（${command.reason}）；${billingNote}；具体创口仍需后续外科清创与休养`,
     ],
-    emit: [{ type: "health.revive" }],
+    advanceTo: ctx.now + 20,
+    emit: [
+      { type: "health.revive" },
+      ...(paid > 0
+        ? [{ type: "money" as const, delta: -paid, reason: "创伤小组出勤耗材与弹药账单" }]
+        : []),
+    ],
+    signals: ["trauma.rescued"],
   };
 }
 

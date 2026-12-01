@@ -77,6 +77,10 @@ export const InjurySchema = z.object({
   at: z.number().int(),
   healsAt: z.number().int().nullable().default(null),
   treated: z.boolean().default(false),
+  /** 重创长时间未清创止血时触发渗血/感染恶化标记 */
+  deteriorated: z.boolean().optional(),
+  /** 急救药剂临时稳住伤口、延缓恶化/失血的截止时刻（分钟） */
+  stabilizedUntil: z.number().int().nullable().optional(),
   source: z.enum(["injury", "combat"]).default("injury"),
   /** 裁决、事件、部位与致伤来源组成的稳定身份；同一伤不能随指令顺序重复登记 */
   origin: z.string().min(1).nullable().optional(),
@@ -106,8 +110,10 @@ export function limbSlot(limb: Limb): "arms" | "legs" {
   return limb.endsWith("arm") ? "arms" : "legs";
 }
 
-/** turn 放进事实的手臂、腿部义体（health 不能直接读义体，会成环） */
+/** turn 放进事实的左右臂、腿部义体（health 不能直接读义体，会成环） */
 export const ChromeLimbsFactSchema = z.object({
+  leftArm: z.object({ id: z.string(), name: z.string() }).optional(),
+  rightArm: z.object({ id: z.string(), name: z.string() }).optional(),
   arms: z.object({ id: z.string(), name: z.string() }).optional(),
   legs: z.object({ id: z.string(), name: z.string() }).optional(),
 });

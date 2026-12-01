@@ -66,7 +66,7 @@ export function quickhackCatalog(
   return catalog;
 }
 
-/** 接入仓的硬件摘要：哪一款、程序槽数、定位、特化方向和完好自我 ICE */
+/** 接入仓的硬件摘要：哪一款、程序槽数、定位、特化方向、硬件散热档位和完好自我 ICE */
 export interface DeckInfo {
   readonly deck: string | null;
   readonly deckName: string | null;
@@ -74,6 +74,8 @@ export interface DeckInfo {
   readonly slots: number;
   readonly traits: readonly DeckTrait[];
   readonly selfIce: boolean;
+  /** 高阶接入仓硬件散热优势（普通 0，精良/史诗 1，传说 2） */
+  readonly hardwareTier: number;
 }
 
 const NO_DECK: DeckInfo = {
@@ -83,6 +85,7 @@ const NO_DECK: DeckInfo = {
   slots: 0,
   traits: [],
   selfIce: false,
+  hardwareTier: 0,
 };
 
 /** 新装接入仓出厂预装的基础街头程序（避免有仓却完全放不了基础破解；高阶与终极程序仍需另行获取芯片） */
@@ -112,6 +115,8 @@ function deckFrom(defs: readonly CyberwareDef[]): DeckInfo {
     (d) => d.slot === "os" && (d.deckTraits !== undefined || d.deckProfile !== undefined),
   );
   if (!deck) return { ...NO_DECK, selfIce };
+  const hardwareTier =
+    deck.rarity === "legendary" ? 2 : deck.rarity === "epic" || deck.rarity === "rare" ? 1 : 0;
   return {
     deck: deck.id,
     deckName: deck.name,
@@ -119,6 +124,7 @@ function deckFrom(defs: readonly CyberwareDef[]): DeckInfo {
     slots: slotsForDeck(deck),
     traits: [...new Set(defs.flatMap((d) => d.deckTraits ?? []))],
     selfIce,
+    hardwareTier,
   };
 }
 
@@ -251,14 +257,44 @@ export function coolThermalOverTime(draft: Hacking, span: TimeSpan, ctx: SystemC
     ctx.read<HealthState>("health").brokenChrome,
   );
   const nextHeat = effectiveHeatAt(draft.thermal, span.to, {
-    hasRecovery: found?.traits.includes("recovery") ?? false,
+    hasRecovery: (found?.traits.includes("recovery") ?? false) || (found?.hardwareTier ?? 0) >= 1,
     inDiveChair: draft.dive !== null,
-    thermalRelief: wornThermalRelief(ctx),
+    thermalRelief: wornThermalRelief(ctx) + ((found?.hardwareTier ?? 0) >= 2 ? 1 : 0),
   });
   if (nextHeat !== draft.thermal.heat) {
     draft.thermal.heat = nextHeat;
     draft.thermal.updatedAt = span.to;
   }
+}
+
+/** 反追踪定位时间窗（分钟）：10 分钟内未撤离、未擦除日志或未解决追踪者，将完成定位并拉高现场警戒 */
+export const TRACE_EXPOSURE_MINUTES = 10;
+
+export function progressTraceAlert(
+  draft: Hacking,
+  span: TimeSpan,
+  ctx: SystemContext,
+): readonly Command[] | undefined {
+  const trace = draft.traceAlert;
+  if (!trace || trace.exposed) return undefined;
+  const here = ctx.read<WorldClockState>("world").location ?? null;
+  if (trace.location !== null && here !== trace.location) {
+    draft.traceAlert = null;
+    return undefined;
+  }
+  if (span.to - trace.at < TRACE_EXPOSURE_MINUTES) return undefined;
+  trace.exposed = true;
+  const alertLoc = trace.location ?? here;
+  const level = currentAlert(ctx.read<StealthState>("stealth"), alertLoc).level;
+  if (level >= ALERT_MAX) return undefined;
+  return [
+    {
+      type: "alert",
+      delta: 1,
+      ...(alertLoc ? { location: alertLoc } : {}),
+      reason: `敌方反追踪（${trace.target}）完成定位，已暴露你的藏身位置`,
+    },
+  ];
 }
 
 function findProgram(
@@ -489,22 +525,21 @@ export function applyHack(draft: Hacking, command: HackCommand, ctx: SystemConte
     );
   }
 
-  // 破冰前置校验：终极神经接管类必须先捅穿目标个人黑冰建立立足点
+  // 破冰前置校验：终极神经接管类必须先捅穿目标个人黑冰建立立足点，绝不允许在终极指令本身用 iceBreached 跳过
   if (def?.requiresFoothold) {
-    const hasFoothold =
-      command.iceBreached === true ||
-      hasTargetFoothold(draft, command.target, command.npc, location);
+    const hasFoothold = hasTargetFoothold(draft, command.target, command.npc, location);
     if (!hasFoothold) {
       return fail(
-        `「${def.name}」需要强行接管对方中枢神经，必须先捅穿「${command.target}」的个人黑冰建立入侵立足点，不能起手瞬发`,
+        `「${def.name}」需要强行接管对方中枢神经，必须先通过破壁或实战破解捅穿「${command.target}」的个人黑冰建立入侵立足点，不能起手瞬发`,
       );
     }
   }
 
-  // 先结算截至当前时间的自然散热，再累加本次程序的算力热负荷
-  const hasRecovery = found?.traits.includes("recovery") ?? false;
+  // 先结算截至当前时间的自然散热，再累加本次程序的算力热负荷（高阶接入仓自带硬件散热优势）
+  const deckTier = found?.hardwareTier ?? 0;
+  const hasRecovery = (found?.traits.includes("recovery") ?? false) || deckTier >= 1;
   const inDiveChair = draft.dive !== null;
-  const thermalRelief = wornThermalRelief(ctx);
+  const thermalRelief = wornThermalRelief(ctx) + (deckTier >= 2 ? 1 : 0);
   const heatBefore = effectiveHeatAt(draft.thermal, ctx.now, {
     hasRecovery,
     inDiveChair,
@@ -524,7 +559,11 @@ export function applyHack(draft: Hacking, command: HackCommand, ctx: SystemConte
     levelBefore === "critical" || (levelBefore === "hot" && load === "extreme");
   const emit: Command[] = [];
 
-  if (command.iceBreached || (def && !def.requiresFoothold)) {
+  // 纯侦察/隐蔽类程序（如定位 ping、音波震冲等）只做探测或干扰，不构成击穿个人黑冰的终极入侵立足点
+  const establishesFoothold =
+    (command.iceBreached === true && def?.id !== "ping" && !def?.requiresFoothold) ||
+    (def !== undefined && !def.requiresFoothold && def.category !== "covert");
+  if (establishesFoothold) {
     recordBreachedTarget(
       draft,
       command.target,
@@ -586,10 +625,30 @@ export function applyHack(draft: Hacking, command: HackCommand, ctx: SystemConte
     notes.push("警告：接入仓与脑神经已达过载临界！继续强发破解会直接烧伤大脑，需立即停手散热");
   }
 
-  // 攻击型/终极型破解对未静音目标易引发对方黑客/安保反追踪警觉
+  // 攻击型/终极型破解对未静音目标易引发对方黑客/安保反追踪警觉；已在反追踪下继续硬轰将直接暴露坐标
   if (def && (def.category === "damage" || def.category === "ultimate")) {
-    draft.traceAlert = { at: ctx.now, location, target: command.target };
-    notes.push(`对方链路出现反向追踪信号（${command.target}）`);
+    const alreadyTracing =
+      draft.traceAlert !== null &&
+      (draft.traceAlert.location === null || draft.traceAlert.location === location);
+    if (alreadyTracing && !draft.traceAlert?.exposed) {
+      draft.traceAlert = { at: ctx.now, location, target: command.target, exposed: true };
+      const alertLoc = resolveAlertLocation(ctx);
+      const alertLevel = currentAlert(ctx.read<StealthState>("stealth"), alertLoc).level;
+      if (alertLevel < ALERT_MAX) {
+        emit.push({
+          type: "alert",
+          delta: 1,
+          ...(alertLoc ? { location: alertLoc } : {}),
+          reason: `反追踪进行中继续强发「${def.name}」，物理坐标已暴露`,
+        });
+      }
+      notes.push(`反追踪已锁定你的物理坐标（${command.target}）！现场安保与黑客正朝你的方向合围`);
+    } else if (!alreadyTracing) {
+      draft.traceAlert = { at: ctx.now, location, target: command.target, exposed: false };
+      notes.push(
+        `对方链路出现反向追踪信号（${command.target}）：约 ${TRACE_EXPOSURE_MINUTES} 分钟内不撤离、不断连或不用记忆擦除将暴露位置`,
+      );
+    }
   } else if (def?.id === "memory-wipe") {
     if (draft.traceAlert) {
       draft.traceAlert = null;
@@ -613,7 +672,7 @@ export function applyHack(draft: Hacking, command: HackCommand, ctx: SystemConte
   return emit.length > 0 ? { ok: true, notes, emit } : { ok: true, notes };
 }
 
-/** 场景结束或离开现场时，清理已失效的临时快速破解状态、现场破冰立足点与本地反追踪警示 */
+/** 场景结束或离开现场时，清理已失效的临时快速破解状态、现场破冰立足点、本地反追踪与离场断连深潜 */
 export function clearLocalHackEffects(draft: Hacking, location: string | null): void {
   draft.activeEffects = draft.activeEffects.filter(
     (e) => location !== null && e.location === location,
@@ -623,6 +682,9 @@ export function clearLocalHackEffects(draft: Hacking, location: string | null): 
   );
   if (draft.traceAlert && draft.traceAlert.location !== location) {
     draft.traceAlert = null;
+  }
+  if (draft.dive !== null) {
+    draft.dive = null;
   }
 }
 
@@ -709,20 +771,28 @@ export function applyDive(draft: Hacking, command: DiveCommand, ctx: SystemConte
     if (!draft.deck) return fail("没装网络接入仓，潜不了网");
     if (draft.dive) return fail(`已经在潜网（第 ${draft.dive.layer} 层）`);
     if (ctx.read<CombatState>("combat").active) return fail("战斗中不能潜网：肉身顾不上");
+    const chair = command.chair?.trim() ?? "";
+    const guard = command.guard?.trim() ?? "";
+    if (!chair) return fail("深潜必须明确现场可用的潜网椅或冰浴冷却设施（chair）");
+    if (!guard) return fail("深潜时肉身毫无防备，必须明确谁在守着肉身或自保条件（guard）");
+    const npcs = ctx.read<NpcState>("npc").npcs;
+    const guardNpc =
+      npcs[guard] ??
+      Object.values(npcs).find((n) => n.name === guard || (n.alias && n.alias === guard));
+    if (guardNpc && !guardNpc.alive) {
+      return fail(`${guardNpc.name} 已经死亡，不能在现场替你守着肉身`);
+    }
     draft.dive = {
       layer: 1,
       startedAt: ctx.now,
-      chair: command.chair ?? "",
-      guard: command.guard ?? "",
+      chair,
+      guard,
       notes: command.reason ? [`L1：${command.reason}`] : [],
     };
-    // 躺上冷却潜网椅/冰浴缸可迅速拉低既有积热
-    draft.thermal.heat = Math.max(0, draft.thermal.heat - 2);
-    draft.thermal.updatedAt = ctx.now;
     return {
       ok: true,
       notes: [
-        `躺上${command.chair}接进网络，${command.guard}守着肉身：第 1 层（${DIVE_LAYERS[0]}）`,
+        `躺上${chair}接进网络，${guard}守着肉身：第 1 层（${DIVE_LAYERS[0]}）；冷却潜网椅将随时间加速散热`,
       ],
     };
   }

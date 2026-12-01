@@ -1,12 +1,19 @@
 import { defineOperationModule } from "../../kernel/system";
 
-import { applyChromeCare, applyLoot, applyMoney } from "../../systems/economy/apply";
+import {
+  applyChromeCare,
+  applyChromeCareDue,
+  applyLoot,
+  applyMoney,
+} from "../../systems/economy/apply";
 
 import { economyRules } from "../../systems/economy/prompt";
 
 import {
   type ChromeCareCommand,
   ChromeCareCommandSchema,
+  type ChromeCareDueCommand,
+  ChromeCareDueCommandSchema,
   type EconomyState,
   type LootCommand,
   LootCommandSchema,
@@ -22,17 +29,23 @@ import { moneyView } from "../../systems/economy/view";
 export const economyOperations = defineOperationModule<
   EconomyState,
   LootCommand,
-  MoneyCommand | ChromeCareCommand
+  MoneyCommand | ChromeCareCommand | ChromeCareDueCommand
 >({
   id: "economy",
   commands: { loot: LootCommandSchema },
-  internal: { money: MoneyCommandSchema, "economy.payChromeCare": ChromeCareCommandSchema },
-  apply: (draft, command) =>
+  internal: {
+    money: MoneyCommandSchema,
+    "economy.payChromeCare": ChromeCareCommandSchema,
+    "economy.setChromeCareDue": ChromeCareDueCommandSchema,
+  },
+  apply: (draft, command, ctx) =>
     command.type === "money"
       ? applyMoney(draft, command)
       : command.type === "economy.payChromeCare"
         ? applyChromeCare(draft, command)
-        : applyLoot(draft, command),
+        : command.type === "economy.setChromeCareDue"
+          ? applyChromeCareDue(draft, command)
+          : applyLoot(draft, command, ctx.facts),
   rules: [economyRules],
   view: { key: "money", project: moneyView },
   status: economyStatus,

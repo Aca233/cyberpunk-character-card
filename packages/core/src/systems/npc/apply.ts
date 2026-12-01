@@ -1,5 +1,5 @@
 import type { Draft } from "immer";
-import type { ApplyOutcome } from "../../kernel/system";
+import type { ApplyOutcome, Command } from "../../kernel/system";
 import { memberDeathBlocked } from "../../shared/physical";
 import { applyBehaviorChip, cyberwareCatalog, isActiveBehaviorMode } from "../cyberware";
 import { locationCatalog } from "../world";
@@ -155,7 +155,6 @@ export function seedNpc(
   if (wrongFaction) return { ok: false, reason: `${card.name} 的所属势力：${wrongFaction}` };
   draft.npcs[card.id] = {
     ...card,
-    goalProgress: 0,
     crisis: null,
     alive: true,
     met,
@@ -337,6 +336,7 @@ export function applyNpc(
   facts: Readonly<Record<string, unknown>> = {},
   data: Readonly<Record<string, unknown>> = {},
   currentLocation: string | null = null,
+  eddies?: number,
 ): ApplyOutcome {
   if (command.type === "npc") {
     const { type: _type, location, home, body, faction, ...card } = command;
@@ -397,7 +397,6 @@ export function applyNpc(
       ...(resolvedHome === undefined ? {} : { home: resolvedHome }),
       body: resolvedBody,
       canon: false,
-      goalProgress: 0,
       crisis: null,
       alive: true,
       met: true,
@@ -651,16 +650,23 @@ export function applyNpc(
         (e) => e.settledAt === null && e.kind === command.kind && e.text === command.text,
       );
       if (same) return { ok: true };
-      npc.ledger.push({ kind: command.kind, text: command.text, at: now, settledAt: null });
+      npc.ledger.push({
+        kind: command.kind,
+        text: command.text,
+        ...(command.amount !== undefined ? { amount: command.amount } : {}),
+        at: now,
+        settledAt: null,
+      });
       while (npc.ledger.length > LEDGER_KEPT) {
         const settled = npc.ledger.findIndex((e) => e.settledAt !== null);
         npc.ledger.splice(settled === -1 ? 0 : settled, 1);
       }
+      const amt = command.amount ? `（${command.amount} 欧元）` : "";
       const line =
         command.kind === "owesYou"
-          ? `${npc.name}欠你一个人情`
+          ? `${npc.name}欠你一笔账${amt}`
           : command.kind === "youOwe"
-            ? `你欠${npc.name}一个人情`
+            ? `你欠${npc.name}一笔账${amt}`
             : `${npc.name}记下了你的仇`;
       return { ok: true, notes: [`${line}：${command.text}`] };
     }
@@ -670,15 +676,50 @@ export function applyNpc(
       if (entry.settledAt !== null) {
         return { ok: false, reason: `${npc.name}的第 ${command.entry} 条已经了结了` };
       }
+      const amt = entry.amount;
+      const emit: Command[] = [];
+      if (amt !== undefined && amt > 0) {
+        if (entry.kind === "youOwe") {
+          if (eddies !== undefined && eddies < amt) {
+            return {
+              ok: false,
+              reason: `结清欠${npc.name}的 ${amt} 欧元欠款余额不足（身上只有 ${eddies} 欧元）`,
+            };
+          }
+          emit.push({
+            type: "money",
+            delta: -amt,
+            reason: `还清欠${npc.name}的款项：${command.how}`,
+          });
+        } else if (entry.kind === "owesYou") {
+          emit.push({
+            type: "money",
+            delta: amt,
+            reason: `收回${npc.name}归还的款项：${command.how}`,
+          });
+        }
+      }
       entry.settledAt = now;
       entry.how = command.how;
       return {
         ok: true,
-        notes: [`了结了和${npc.name}的一笔账（${LEDGER_KIND_LABELS[entry.kind]}）：${command.how}`],
+        notes: [
+          `了结了和${npc.name}的一笔账（${LEDGER_KIND_LABELS[entry.kind]}${amt ? ` ${amt} 欧元` : ""}）：${command.how}`,
+        ],
+        ...(emit.length > 0 ? { emit } : {}),
       };
     }
     case "npcCompanion": {
       if (!npc.met) return { ok: false, reason: `还没见过 ${npc.name}，先用 meet 让这个人出场` };
+      if (
+        command.following &&
+        (npc.vitals?.condition === "down" || npc.vitals?.condition === "dying")
+      ) {
+        return {
+          ok: false,
+          reason: `${npc.name}目前处于${npc.vitals.condition === "dying" ? "濒死" : "昏迷失能"}状态，无法自行随行；需先急救稳定伤势`,
+        };
+      }
       if (npc.following === command.following) return { ok: true };
       npc.following = command.following;
       if (currentLocation !== null) {
@@ -697,7 +738,9 @@ export function applyNpc(
       };
     }
     case "npcDeath": {
-      if (npc.following) {
+      const isKeyCharacter =
+        npc.following || npc.canon || /中间人|领袖|老大|头目|掌权|义体医生|店主/.test(npc.role);
+      if (isKeyCharacter && Object.keys(facts).length > 0 && "ruling" in facts) {
         const names = [npc.name, ...(npc.alias === undefined ? [] : [npc.alias])];
         const blocked = memberDeathBlocked(facts, [npc.id], names);
         if (blocked) return { ok: false, reason: blocked };
@@ -724,6 +767,12 @@ export function moveFollowingNpcs(
   for (const person of Object.values(draft.npcs)) {
     if (!person.alive) continue;
     if (person.following) {
+      if (person.vitals?.condition === "down" || person.vitals?.condition === "dying") {
+        // 昏迷或濒死的同伴不能自行瞬移随行，自动留在原地等待救治
+        person.following = false;
+        if (departedFrom !== null && person.location === null) person.location = departedFrom;
+        continue;
+      }
       person.location = location;
       person.lastKnownLocation = location;
       person.lastSeenAt = now;

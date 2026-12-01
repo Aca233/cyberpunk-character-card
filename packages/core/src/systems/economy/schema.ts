@@ -27,7 +27,7 @@ export function keeperOf(
   return card?.met && card.alive ? { name: card.name } : undefined;
 }
 
-export const MONEY_CAP = 100_000;
+export const MONEY_CAP = 300_000;
 
 /** 重度义体神经校准周期（14 个游戏日）与触发门槛 */
 export const CHROME_CARE_PERIOD_DAYS = 14;
@@ -70,17 +70,25 @@ export const EconomyStateSchema = z.object({
   eddies: z.number().int().min(0),
   /** 已经结算过的事件 id；同一事件只结算一次 */
   settled: z.array(z.string()),
-  /** 重度义体神经校准维护已缴清至该游戏时刻（分钟）；null 表示按日历周期首期计 */
+  /** 重度义体神经校准维护已缴清至该游戏时刻（分钟） */
   chromeCarePaidUntil: z.number().int().nullable().optional(),
+  /** 首次跨入重度义体/FBC 门槛后的首期校准截止时刻（分钟），防止未付过时永远滚动顺延 */
+  chromeCareDueAt: z.number().int().nullable().optional(),
 });
 export type EconomyState = z.infer<typeof EconomyStateSchema>;
 
-/** 仅代码发出：记录重度义体神经维护已续期到的时刻 */
+/** 仅代码发出：记录重度义体神经维护已续期到的时刻或首期到期时刻 */
 export const ChromeCareCommandSchema = z.object({
   type: z.literal("economy.payChromeCare"),
   paidUntil: z.number().int(),
 });
 export type ChromeCareCommand = z.infer<typeof ChromeCareCommandSchema>;
+
+export const ChromeCareDueCommandSchema = z.object({
+  type: z.literal("economy.setChromeCareDue"),
+  dueAt: z.number().int(),
+});
+export type ChromeCareDueCommand = z.infer<typeof ChromeCareDueCommandSchema>;
 
 /** 模型使用：{"type": "money", "delta": -40, "reason": "..."} */
 export const MoneyCommandSchema = z
@@ -98,15 +106,6 @@ export const MoneyCommandSchema = z
   })
   .describe("欧元进出（只能由代码发出）：收钱为正，花钱为负；余额不够时整条不生效");
 export type MoneyCommand = z.infer<typeof MoneyCommandSchema>;
-
-/** 讲价的折扣档；换算表只在这里写一份（暂定，试玩时调） */
-export const DiscountSchema = z.enum(["none", "small", "large"]);
-export type Discount = z.infer<typeof DiscountSchema>;
-export const DISCOUNT_FACTORS: Readonly<Record<Discount, number>> = {
-  none: 1,
-  small: 0.8,
-  large: 0.5,
-};
 
 /** 服务价目表：不进物品栏的花销；叙事模型只写 id，价钱由代码查（暂定，试玩时调） */
 export const ServiceSchema = z.enum([
@@ -144,10 +143,6 @@ export const BIG_SPEND_MIN = 1_000;
 /** 钱不够的不算：结算会拒绝，用不着确认 */
 export function isBigSpend(price: number, eddies: number): boolean {
   return price > BIG_SPEND_MIN && price * 2 > eddies && price <= eddies;
-}
-
-export function discounted(base: number, discount: Discount): number {
-  return Math.max(10, Math.round((base * DISCOUNT_FACTORS[discount]) / 10) * 10);
 }
 
 /** 掉落表：零钱按对方档位和多少档查（暂定，试玩时调） */

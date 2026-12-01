@@ -8,6 +8,7 @@ import {
   applyNpcHack,
   clearLocalHackEffects,
   coolThermalOverTime,
+  progressTraceAlert,
   syncClaimedQuickhacks,
   syncDeck,
 } from "../../systems/hacking/apply";
@@ -67,6 +68,13 @@ export const hackingOperations = defineOperationModule<
       draft.thermal.heat = Math.max(0, draft.thermal.heat - 2);
       draft.thermal.overloadCount = 0;
     },
+    "combat.end": (draft) => {
+      draft.activeEffects = [];
+      draft.breachedTargets = [];
+      draft.traceAlert = null;
+      draft.thermal.heat = Math.max(0, draft.thermal.heat - 1);
+      draft.thermal.overloadCount = 0;
+    },
     "world.arrived": (draft, ctx) => {
       const loc = ctx.read<WorldClockState>("world").location ?? null;
       clearLocalHackEffects(draft, loc);
@@ -74,6 +82,7 @@ export const hackingOperations = defineOperationModule<
   },
   tick(draft, span, ctx) {
     coolThermalOverTime(draft, span, ctx);
+    return progressTraceAlert(draft, span, ctx);
   },
   rules: [hackingRules],
   actions: hackingActions,

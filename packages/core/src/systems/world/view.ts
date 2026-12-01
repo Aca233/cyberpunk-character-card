@@ -3,7 +3,10 @@ import { stateOf } from "../../domains";
 import type { ViewContext } from "../../kernel/system";
 import {
   formatGameTime,
+  isBlackLaceActive,
   isBlackLaceWithdrawal,
+  isCaffeineActive,
+  isCaffeineOverdose,
   isFatigued,
   PERIOD_LABELS,
   type Period,
@@ -60,6 +63,9 @@ export function worldView({ world, data }: ViewContext) {
       phaseLabel: phaseClock.label,
       phasesAwake: clock.phasesAwake ?? 0,
       fatigued: isFatigued(clock),
+      caffeineActive: isCaffeineActive(clock, world.time),
+      caffeineOverdose: isCaffeineOverdose(clock, world.time),
+      blackLaceActive: isBlackLaceActive(clock, world.time),
       blackLaceWithdrawal: isBlackLaceWithdrawal(clock, world.time),
     },
     weather: weatherAt(world.time, district),

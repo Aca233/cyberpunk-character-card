@@ -7,6 +7,8 @@ export const AlertSiteSchema = z.object({
   level: z.number().int().min(0).max(ALERT_MAX).default(0),
   /** 该地点曾确认的最高警戒，仅供事实回顾，不自动生成警方通报。 */
   peak: z.number().int().min(0).max(ALERT_MAX).default(0),
+  /** 最近一次警戒变化或交火结束时刻（分钟），用于无后续惊动时的自然平息 */
+  updatedAt: z.number().int().optional(),
 });
 export type AlertSite = z.infer<typeof AlertSiteSchema>;
 export const StealthStateSchema = z.object({

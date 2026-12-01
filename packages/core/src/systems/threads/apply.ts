@@ -17,6 +17,7 @@ import {
 } from "../factions";
 import type { NemesisState } from "../nemesis";
 import type { NpcState } from "../npc";
+import { locationCatalog } from "../world";
 import {
   CIVIC_COOLING_EXPIRE_DAYS,
   THREAD_MOVE_LABELS,
@@ -224,13 +225,40 @@ function applyStep(draft: State, command: ThreadStepCommand, ctx: SystemContext)
   t.dueAt = ctx.now + command.days * DAY;
   t.reminded = false;
   const district = command.district === undefined ? fact.district : (command.district ?? undefined);
+  const nextStatus = command.status ?? (fact.status === "brewing" ? "heating" : fact.status);
+  // 势力局势升温且落在合法城区、尚未完成易主时，联动拉起该城区的地盘火拼争夺态（带动当地店价与街面气氛）
+  if (
+    t.kind === "faction" &&
+    t.owner !== null &&
+    turf === null &&
+    nextStatus === "heating" &&
+    district
+  ) {
+    const knownDistricts = new Set(
+      [...locationCatalog(ctx.data).values()].map((loc) => loc.district),
+    );
+    const factionsState = ctx.read<FactionsState>("factions");
+    if (
+      (knownDistricts.size === 0 || knownDistricts.has(district)) &&
+      factionsState.contested[district] === undefined
+    ) {
+      emit.push({
+        type: "faction",
+        action: "turf",
+        id: t.owner,
+        district,
+        turfChange: "contest",
+        reason: command.text.slice(0, 80),
+      });
+    }
+  }
   emit.push(
     writeThreadFact(t, {
       title: fact.title,
       body: command.text,
       ...(district !== undefined ? { district } : {}),
       weight: command.weight ?? fact.weight,
-      status: command.status ?? (fact.status === "brewing" ? "heating" : fact.status),
+      status: nextStatus,
     }),
   );
   return { ok: true, notes, emit };
@@ -268,6 +296,13 @@ function applyClose(draft: State, command: ThreadClose, ctx: SystemContext): App
   const t = closeThread(draft, index, ctx.now, emit);
   const fact = threadFact(t, ctx);
   emit.push(writeThreadFact(t, { ...fact, body: command.end, status: "over" }));
+  if (
+    t.kind === "faction" &&
+    fact.district &&
+    ctx.read<FactionsState>("factions").contested[fact.district] !== undefined
+  ) {
+    emit.push({ type: "faction.turfCalm", district: fact.district });
+  }
   if (t.kind === "concern" && t.owner !== null && t.seed !== null) {
     const alive = ctx.read<NpcState>("npc").npcs[t.owner]?.alive === true;
     if (alive) {
@@ -310,6 +345,13 @@ function applyPlayer(draft: State, command: ThreadCommand, ctx: SystemContext): 
     emit.push(
       writeThreadFact(closed, { ...fact, body: `玩家${label}：${command.reason}`, status: "over" }),
     );
+    if (
+      closed.kind === "faction" &&
+      fact.district &&
+      ctx.read<FactionsState>("factions").contested[fact.district] !== undefined
+    ) {
+      emit.push({ type: "faction.turfCalm", district: fact.district });
+    }
     return {
       ok: true,
       notes,

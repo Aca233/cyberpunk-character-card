@@ -5,7 +5,7 @@ import type { ApplyOutcome, SystemContext } from "../../kernel/system";
 import { findCityEvent } from "../city";
 import { merchantOperationEvidence, merchantProvider } from "../commerce";
 import type { NpcState } from "../npc";
-import { merchantAt, type WorldClockState } from "../world";
+import { merchantAt, merchantSites, type WorldClockState } from "../world";
 import { itemCatalog, shopList, stockOf } from "./apply";
 import type { InventoryState, ItemDef, MerchantState, Shop, ShopBusinessCommand } from "./schema";
 
@@ -119,12 +119,67 @@ export function applyShopBusiness(
   return { ok: true, notes: [`${shop.name}：${command.reason}`] };
 }
 
-/** 只有明确登记的店主或代班店员能接待；尚未记录位置不等于离场。 */
+const ALWAYS_OPEN_SHOP_PATTERN =
+  /24|通宵|全天|夜店|酒吧|来生|丽姿|云顶|扭扭街|汽车旅馆|旅馆|酒店|黑市|药|摊|便利|自动售货/;
+const ALWAYS_OPEN_SITE_KINDS = new Set(["food", "bar", "meds"]);
+
+function combatActiveIn(world: WorldReadModel): boolean {
+  if ("kind" in world) {
+    const combat = world.inputs.combat as { active?: unknown } | undefined;
+    return Boolean(combat?.active);
+  }
+  return Boolean((stateOf(world, "combat") as { active?: unknown } | undefined)?.active);
+}
+
+/** 常规商铺营业时段：夜店/酒吧/食摊/药房/黑市通宵营业，常规日间商铺凌晨 01:00–07:00 打烊。 */
+export function shopClosedByHours(
+  shop: Shop,
+  now: number,
+  data: Readonly<Record<string, unknown>>,
+): string | undefined {
+  if (shop.blackMarket) return undefined;
+  const siteKind = merchantSites(data).get(shop.id)?.kind;
+  if (siteKind && ALWAYS_OPEN_SITE_KINDS.has(siteKind)) return undefined;
+  if (ALWAYS_OPEN_SHOP_PATTERN.test(`${shop.name} ${shop.note ?? ""}`)) return undefined;
+  const hour = Math.floor((((now % 1440) + 1440) % 1440) / 60);
+  if (hour >= 1 && hour < 7) {
+    return `${shop.name}已过夜间营业时间（01:00–07:00 打烊），请天亮后再来或转去通宵摊位/黑市`;
+  }
+  return undefined;
+}
+
+/** 店主/全部已登记店员死亡时，自动将对应门店置为暂停营业。 */
+export function closeShopsOnNpcDeath(draft: Draft<InventoryState>, ctx: SystemContext): void {
+  if (ctx.data.items === undefined) return;
+  const people = ctx.read<NpcState>("npc").npcs;
+  const catalog = itemCatalog(ctx.data);
+  for (const shop of shopList(ctx.data)) {
+    const ids = [...(shop.keeperNpc ? [shop.keeperNpc] : []), ...shop.serviceNpcs];
+    if (ids.length === 0) continue;
+    const anyRecorded = ids.some((id) => people[id] !== undefined);
+    const anyAlive = ids.some((id) => people[id]?.alive !== false);
+    if (anyRecorded && !anyAlive) {
+      const merchant = ensureMerchant(draft, shop, catalog, ctx.now);
+      if (merchant.open) {
+        merchant.open = false;
+        merchant.closureReason = "店主及店员已身亡，门店暂时停业";
+      }
+    }
+  }
+}
+
+/** 检查商铺当前是否可接待：交火避险、营业时段与在场已登记店主/代班店员。 */
 export function shopUnavailable(
   world: WorldReadModel,
   shop: Shop,
   data: Readonly<Record<string, unknown>>,
+  inCombat = false,
 ): string | undefined {
+  if (inCombat || combatActiveIn(world)) {
+    return `${shop.name}附近正在交火，店主已拉下卷帘门躲避，战火平息前暂停交易`;
+  }
+  const closedHours = shopClosedByHours(shop, world.time, data);
+  if (closedHours) return closedHours;
   const ids = [...(shop.keeperNpc ? [shop.keeperNpc] : []), ...shop.serviceNpcs];
   if (ids.length === 0) return undefined;
   const people = (stateOf(world, "npc") as NpcState).npcs;
