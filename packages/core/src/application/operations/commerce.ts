@@ -52,8 +52,35 @@ export const commerceOperations = defineOperationModule<
       return { ok: false, reason: "报价缺少本轮正文中的对方承诺证据" };
     if (!priceMentioned(command.evidence, command.price))
       return { ok: false, reason: "报价金额与引用正文不符，不能凭空改价" };
-    if (draft.quotes[command.id])
-      return { ok: false, reason: "报价 id 已存在，不能覆盖已确认条件" };
+    const existing = draft.quotes[command.id];
+    if (existing) {
+      const inventory = ctx.read<InventoryState>("inventory");
+      // 在场重新展示只能补全未成交报价的缺失实物，不能改价、续期或重建已有物件。
+      if (
+        existing.status !== "offered" ||
+        (existing.expiresAt !== null && existing.expiresAt <= ctx.now) ||
+        !sameQuoteTerms(existing, command) ||
+        existing.price !== command.price ||
+        (command.expiresAt !== undefined && command.expiresAt !== existing.expiresAt) ||
+        command.party !== undefined ||
+        command.definition === undefined ||
+        command.origin === undefined ||
+        itemCatalog(withWorldObjects(ctx.data, inventory.objects)).has(command.target)
+      )
+        return { ok: false, reason: "报价 id 已存在，只能按原条件补全未成交报价的缺失实物" };
+      return {
+        ok: true,
+        notes: ["已按原报价补全待售实物；尚未付款或交付"],
+        emit: [
+          {
+            type: "inventory.offerItem",
+            offer: command.id,
+            definition: command.definition,
+            origin: command.origin,
+          },
+        ],
+      };
+    }
     if (command.expiresAt !== undefined && command.expiresAt <= ctx.now)
       return { ok: false, reason: "新报价已经到期" };
     if (command.kind === "item" && command.definition === undefined) {

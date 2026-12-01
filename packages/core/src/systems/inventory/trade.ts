@@ -301,7 +301,9 @@ export function quoteTrade(
   const service = request.service === undefined ? undefined : SERVICES[request.service];
   if (request.action === "service" ? !service : !item)
     return invalidQuote(
-      request.action === "service" ? "服务不存在" : `未登记物件 ${request.item ?? ""}`,
+      request.action === "service"
+        ? "服务不存在"
+        : `未登记物件 ${request.item ?? ""}${request.action === "buy" ? "：若已有报价，请先让卖方在现场重新展示并确认原报价，补全待售实物记录后再付款" : ""}`,
     );
   const location = (stateOf(world, "world") as WorldClockState).location;
   if (

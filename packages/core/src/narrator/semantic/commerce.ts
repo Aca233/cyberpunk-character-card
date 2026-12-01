@@ -35,7 +35,13 @@ export const CommerceSemantics = {
         .boolean()
         .describe("是否已明确约定出售旧义体；仅报价不等于玩家已授权拆卸")
         .optional(),
-      id: z.string().min(1).max(80).describe("新报价的稳定 id，不能复用已用过或撤回的报价 id"),
+      id: z
+        .string()
+        .min(1)
+        .max(80)
+        .describe(
+          "新报价的稳定 id；仅未成交报价缺失实物时，可在现场重新展示后沿用原 id、原价和原条件，附 definition 与 origin 补全；不能复用已用过或撤回的 id",
+        ),
       price: z
         .number()
         .int()
