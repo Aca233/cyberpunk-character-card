@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { stateOf } from "../domains";
 import type { LlmMessage } from "../kernel/ports";
 import type { Command } from "../kernel/system";
 import type { LogRecord } from "../kernel/turnlog";
@@ -23,6 +24,7 @@ import { InventoryStateSchema, itemCatalog } from "../systems/inventory";
 import { JobsStateSchema } from "../systems/jobs";
 import { NpcStateSchema } from "../systems/npc";
 import {
+  projectedThreads,
   THREAD_DAYS_MAX,
   THREAD_DAYS_MIN,
   THREAD_KIND_LABELS,
@@ -33,7 +35,6 @@ import {
   THREAD_WANT_MAX,
   THREADS_MAX,
   ThreadKindSchema,
-  ThreadsStateSchema,
 } from "../systems/threads";
 import { TravelStateSchema, vehicleCatalog } from "../systems/travel";
 import {
@@ -52,6 +53,13 @@ import {
   readOffscreenMerchantChanges,
 } from "./offscreen-merchants";
 import {
+  buildOffscreenWorldPulse,
+  OFFSCREEN_CAUSAL_RULES,
+  OffscreenCauseSchema,
+  type OffscreenWorldPulse,
+  offscreenCauseProblem,
+} from "./offscreen-pulse";
+import {
   fitOffscreenBatch,
   type OffscreenBatch,
   type OffscreenCapacity,
@@ -66,6 +74,8 @@ const soft = (n: number) => n * SOFT_CAP;
 
 /** 原生 JSON Schema 约束：扁平清晰，适配各主流模型供应商 */
 const MacroRumorSchema = z.object({
+  causes: z.array(OffscreenCauseSchema).min(1).max(4),
+  publicBy: z.string().min(1).optional(),
   text: z.string().trim().min(1).max(80),
   truth: RumorTruthSchema,
   reach: RumorReachSchema,
@@ -74,6 +84,9 @@ const MacroRumorSchema = z.object({
 });
 
 const MacroSituationSchema = z.object({
+  causes: z.array(OffscreenCauseSchema).min(1).max(4),
+  publicCauses: z.array(OffscreenCauseSchema).min(1).max(4).optional(),
+  publicBy: z.string().min(1).optional(),
   op: z.enum(["open", "step", "defer", "close"]),
   id: z
     .string()
@@ -106,6 +119,8 @@ const MacroSituationSchema = z.object({
 });
 
 const MacroBulletinSchema = z.object({
+  causes: z.array(OffscreenCauseSchema).min(1).max(4),
+  publicBy: z.string().min(1).optional(),
   kind: BulletinKindSchema,
   title: z.string().trim().min(1).max(24),
   text: z.string().trim().min(1).max(BULLETIN_MAX),
@@ -155,6 +170,7 @@ const MACRO_STAGE = `【这一步：宏观世界局势推演】
 
 const MACRO_OUTPUT = `【输出格式】
 只输出一个 JSON 对象，不要代码块。situations 必须是数组（无变化写 []）：
+- situations、每条 rumor 与 bulletin 均须带 causes:[{source,evidence}]；situations 的 causes 核对幕后前因，公开说法可另用 publicCauses。公开传播引用未公开来源时还须 publicBy（该来源已登记在世知情人的 id，表示他确实主动披露），不能只因模型知道就公开。没有传播路径时省略 publicText，只推进幕后事实。
 - open：{"op":"open","id":"小写英文连字符","kind":"civic|faction|nemesis|concern","owner":"势力或人物id，civic写null","seed":"种子id或null","title":"24字以内","district":"城区或null","weight":"minor|normal|major","status":"brewing|heating|cooling","want":"120字以内目标/核心矛盾","stage":"80字以内当前阶段","truth":"可选：160字以内已发生事实摘要","days":3,"playerDeed":"可省：{summary,knownBy,reach} 玩家当事且已传开时记外界说法","rumors":[...]}
 - step：{"op":"step","id":"已有局势id","truth":"160字以内实际发生了什么（幕后真相）","publicText":"80字以内传开后的公开说法","stage":"可选：更新当前阶段","district":"可选","weight":"可选","status":"可选：brewing|heating|cooling","turf":null,"days":3,"playerDeed":"可省：{summary,knownBy,reach}","rumors":[...]}
 - defer：{"op":"defer","id":"已有局势id","days":3,"why":"80字以内延期理由"}
@@ -164,6 +180,7 @@ const MACRO_OUTPUT = `【输出格式】
 
 export const MACRO_OFFSCREEN_SYSTEM = [
   BOOKKEEPING_BASE,
+  OFFSCREEN_CAUSAL_RULES,
   MACRO_STAGE,
   OFFSCREEN_MERCHANT_RULE,
   MACRO_OUTPUT,
@@ -177,15 +194,16 @@ export function buildMacroOffscreenPrompt(
   narrative: string,
   scope?: OffscreenPromptScope,
 ): LlmMessage[] {
-  const city = CityStateSchema.parse(world.slices.city ?? {});
+  const city = CityStateSchema.parse(stateOf(world, "city") ?? {});
   const cursor = city.macro;
-  const clock = WorldClockStateSchema.parse(world.slices.world);
-  const roster = NpcStateSchema.parse(world.slices.npc).npcs;
-  const threads = ThreadsStateSchema.parse(world.slices.threads ?? {});
+  const clock = WorldClockStateSchema.parse(stateOf(world, "world"));
+  const roster = NpcStateSchema.parse(stateOf(world, "npc")).npcs;
+  const threads = projectedThreads(world);
+  const pulse = buildOffscreenWorldPulse(world, records, extras.data ?? {}, scope?.through);
   const pending = pendingTurns(world, records, cursor.processedThrough).filter(
     (record) => scope === undefined || record.seq <= scope.through,
   );
-  const jobs = JobsStateSchema.parse(world.slices.jobs).jobs.filter(
+  const jobs = JobsStateSchema.parse(stateOf(world, "jobs")).jobs.filter(
     (j) =>
       ["active", "offered", "expired"].includes(j.status) ||
       (j.closedAt !== null && (cursor.lastAt === null || j.closedAt >= cursor.lastAt)),
@@ -206,7 +224,7 @@ export function buildMacroOffscreenPrompt(
     if (mentionedIds.has(n.id) || changes.includes(n.name)) relevantNpcIds.add(n.id);
   }
   const concerns = arcOffscreenSection(
-    ArcsStateSchema.parse(world.slices.arcs ?? {}),
+    ArcsStateSchema.parse(stateOf(world, "arcs") ?? {}),
     extras.data ?? {},
     new Set([...relevantNpcIds].filter((id) => roster[id]?.alive)),
   );
@@ -250,7 +268,7 @@ export function buildMacroOffscreenPrompt(
                 .slice(-2)
                 .map(
                   (s) =>
-                    `${formatGameTime(s.at)} ${s.kind === "move" ? "" : "玩家插手："}${s.text}；公开说法：${s.news}（${s.told ? "玩家已听说" : "玩家尚未听说"}）`,
+                    `${formatGameTime(s.at)} ${s.kind === "move" ? "" : "玩家插手："}${s.text}；公开说法：${s.news ?? "尚未传播"}（${s.told ? "玩家已听说" : "玩家尚未听说"}）`,
                 )
                 .join("；")}`
             : ""
@@ -260,8 +278,8 @@ export function buildMacroOffscreenPrompt(
   ].join("\n");
 
   const footprintLines: string[] = [];
-  const travel = TravelStateSchema.parse(world.slices.travel);
-  const inv = InventoryStateSchema.parse(world.slices.inventory);
+  const travel = TravelStateSchema.parse(stateOf(world, "travel"));
+  const inv = InventoryStateSchema.parse(stateOf(world, "inventory"));
   const cars = vehicleCatalog(extras.data ?? {});
   const items = extras.data?.items !== undefined ? itemCatalog(extras.data) : new Map();
   for (const v of travel.vehicles) {
@@ -301,6 +319,7 @@ export function buildMacroOffscreenPrompt(
   const content = userMessage({
     scene: [
       `【当前状态】\n${stateSummary(world, records, extras.data)}`,
+      pulse.text,
       ...(spanHint ? [spanHint] : []),
       ...(footprintLines.length > 0
         ? [
@@ -390,7 +409,10 @@ export interface OffscreenParseResult {
 export function readMacroOffscreen(
   text: string,
   world: WorldState,
-  opts: { readonly data?: Readonly<Record<string, unknown>> } = {},
+  opts: {
+    readonly data?: Readonly<Record<string, unknown>>;
+    readonly pulse?: OffscreenWorldPulse;
+  } = {},
 ): OffscreenParseResult {
   const commands: Command[] = [];
   const notes: string[] = [];
@@ -410,8 +432,9 @@ export function readMacroOffscreen(
     return { ok: false, commands, notes: [fatal], fatal };
   }
 
-  const threadsState = ThreadsStateSchema.parse(world.slices.threads ?? {});
-  const npcs = NpcStateSchema.parse(world.slices.npc).npcs;
+  const threadsState = projectedThreads(world);
+  const pulse = opts.pulse ?? buildOffscreenWorldPulse(world, [], opts.data ?? {});
+  const npcs = NpcStateSchema.parse(stateOf(world, "npc")).npcs;
   const activeMap = new Map(threadsState.threads.map((t) => [t.id, t] as const));
   const closedMap = new Map(threadsState.closed.map((t) => [t.id, t] as const));
   const touched = new Set<string>();
@@ -442,6 +465,36 @@ export function readMacroOffscreen(
   let keptRumors = 0;
 
   const pushRumor = (rawRumor: z.infer<typeof MacroRumorSchema>, eventId?: string): void => {
+    const sourceProblem = offscreenCauseProblem(rawRumor.causes, pulse, {
+      public: true,
+      ...(rawRumor.publicBy ? { publicBy: rawRumor.publicBy } : {}),
+    });
+    if (sourceProblem) {
+      notes.push(`宏观推演：传闻没有可核对的传播依据，已跳过（${sourceProblem}）`);
+      return;
+    }
+    const sourceDistricts = new Set(
+      rawRumor.causes.flatMap((cause) => {
+        const source = pulse.facts.find((fact) => fact.id === cause.source);
+        return source?.district ? [source.district] : [];
+      }),
+    );
+    if (sourceDistricts.size > 0) {
+      const sourceDistrict =
+        sourceDistricts.size === 1 ? sourceDistricts.values().next().value : undefined;
+      const scopeProblem =
+        rawRumor.reach === "city"
+          ? "城区来源不能直接升级为全城传闻"
+          : sourceDistrict === undefined
+            ? "多个城区来源不能合并为单一区域传闻"
+            : rawRumor.district !== sourceDistrict
+              ? `城区来源只支持在 ${sourceDistrict} 传播`
+              : undefined;
+      if (scopeProblem) {
+        notes.push(`宏观推演：传闻超出来源传播范围，已跳过（${scopeProblem}）`);
+        return;
+      }
+    }
     if (keptRumors >= soft(OFFSCREEN_RUMORS)) {
       notes.push(`宏观推演：传闻超过 ${soft(OFFSCREEN_RUMORS)} 条，多余已截断`);
       return;
@@ -467,6 +520,11 @@ export function readMacroOffscreen(
       continue;
     }
     const s = parsed.data;
+    const sourceProblem = offscreenCauseProblem(s.causes, pulse);
+    if (sourceProblem) {
+      notes.push(`宏观推演：局势 ${s.id} 前因不成立，已跳过（${sourceProblem}）`);
+      continue;
+    }
     if (touched.has(s.id)) {
       notes.push(`宏观推演：局势 ${s.id} 本批重复出现，跳过后续条目`);
       continue;
@@ -522,6 +580,7 @@ export function readMacroOffscreen(
         stage,
         body,
         days,
+        causes: s.causes,
       });
       eventSummaries.push({ id: s.id, title, body, status });
       touched.add(s.id);
@@ -529,7 +588,13 @@ export function readMacroOffscreen(
       keptSituations += 1;
       for (const r of s.rumors ?? []) pushRumor(r, s.id);
       if (s.playerDeed) {
-        pushPlayerDeed(s.id, s.playerDeed, weight, s.district);
+        const publicProblem = offscreenCauseProblem(s.publicCauses ?? s.causes, pulse, {
+          public: true,
+          ...(s.publicBy ? { publicBy: s.publicBy } : {}),
+        });
+        if (!publicProblem) pushPlayerDeed(s.id, s.playerDeed, weight, s.district);
+        else
+          notes.push(`宏观推演：局势 ${s.id} 的玩家事迹缺少传播依据，已跳过（${publicProblem}）`);
       }
       continue;
     }
@@ -598,7 +663,16 @@ export function readMacroOffscreen(
         : existing.status === "brewing"
           ? "heating"
           : existing.status;
-    const news = s.publicText ?? truth.slice(0, THREAD_NEWS_MAX);
+    const publicProblem = offscreenCauseProblem(s.publicCauses ?? s.causes, pulse, {
+      public: true,
+      ...(s.publicBy ? { publicBy: s.publicBy } : {}),
+    });
+    if (s.publicText && publicProblem) {
+      notes.push(
+        `宏观推演：局势 ${s.id} 的公开说法缺少传播依据，仅保留幕后推进（${publicProblem}）`,
+      );
+    }
+    const news = s.publicText && !publicProblem ? s.publicText : null;
     commands.push({
       type: "thread.step",
       id: s.id,
@@ -610,6 +684,7 @@ export function readMacroOffscreen(
       status: status === "over" ? "cooling" : status,
       turf: s.turf ?? null,
       days: s.days ?? 3,
+      causes: s.causes,
     });
     eventSummaries.push({
       id: s.id,
@@ -618,10 +693,10 @@ export function readMacroOffscreen(
       status: status === "over" ? "cooling" : status,
     });
     touched.add(s.id);
-    steppedIds.add(s.id);
+    if (news !== null) steppedIds.add(s.id);
     keptSituations += 1;
     for (const r of s.rumors ?? []) pushRumor(r, s.id);
-    if (s.playerDeed) {
+    if (s.playerDeed && !publicProblem) {
       pushPlayerDeed(s.id, s.playerDeed, weight, s.district ?? existing.district);
     }
   }
@@ -657,16 +732,26 @@ export function readMacroOffscreen(
         `宏观推演：bulletin 格式不对已跳过（${parsed.error.issues[0]?.message ?? "校验失败"}）`,
       );
     } else {
-      const { situationIds, ...bulletin } = parsed.data;
-      commands.push({ type: "city.bulletin", ...bulletin });
-      for (const id of new Set(situationIds ?? [])) {
-        const existing = activeMap.get(id) ?? closedMap.get(id);
-        const hasUntold = steppedIds.has(id) || (existing?.steps.some((st) => !st.told) ?? false);
-        if (!hasUntold) {
-          notes.push(`宏观推演：快讯关联的 ${id} 没有新的公开进展，已剥离关联`);
-          continue;
+      const { situationIds, causes, publicBy, ...bulletin } = parsed.data;
+      const publicProblem = offscreenCauseProblem(causes, pulse, {
+        public: true,
+        ...(publicBy ? { publicBy } : {}),
+      });
+      if (publicProblem) {
+        notes.push(`宏观推演：快讯没有可核对的传播依据，已跳过（${publicProblem}）`);
+      } else {
+        commands.push({ type: "city.bulletin", ...bulletin });
+        for (const id of new Set(situationIds ?? [])) {
+          const existing = activeMap.get(id) ?? closedMap.get(id);
+          const hasUntold =
+            steppedIds.has(id) ||
+            (existing?.steps.some((st) => st.news !== null && !st.told) ?? false);
+          if (!hasUntold) {
+            notes.push(`宏观推演：快讯关联的 ${id} 没有新的公开进展，已剥离关联`);
+            continue;
+          }
+          commands.push({ type: "threadTold", id });
         }
-        commands.push({ type: "threadTold", id });
       }
     }
   } else if (majors > 0) {

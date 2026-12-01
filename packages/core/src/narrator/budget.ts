@@ -74,10 +74,21 @@ export const DEFAULT_WINDOW = SMALL_WINDOW;
 /** 文本请求的保守估算，包括消息外壳和原生 JSON schema；不把图片 base64 当文本估算。 */
 export function requestInputTokens(request: LlmRequest): number {
   const schema = request.responseFormat?.schema;
+  const nativeMessages = request.messages.reduce(
+    (sum, message) => sum + estimateTokens(message.content) + 8,
+    0,
+  );
+  const fallbackMessages = request.messages.reduce(
+    (sum, message) => sum + estimateTokens(message.schemaFallbackContent ?? message.content) + 8,
+    0,
+  );
+  // 原生模式与无 schema 的完整文字兜底取较大值；供应商降级不能绕过窗口检查。
   return (
     256 +
-    request.messages.reduce((sum, message) => sum + estimateTokens(message.content) + 8, 0) +
-    (schema ? estimateTokens(JSON.stringify(schema)) : 0)
+    Math.max(
+      nativeMessages + (schema ? estimateTokens(JSON.stringify(schema)) : 0),
+      fallbackMessages,
+    )
   );
 }
 

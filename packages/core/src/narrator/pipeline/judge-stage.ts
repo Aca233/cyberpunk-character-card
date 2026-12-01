@@ -1,6 +1,8 @@
+import type { LlmRequest } from "../../kernel/ports";
 import type { LogRecord } from "../../kernel/turnlog";
 import type { WorldState } from "../../kernel/world";
 import { parseModelJson } from "../block";
+import { requestInputTokens } from "../budget";
 import { NarratorStageError } from "../checkpoint";
 import { responseJsonSchema } from "../doc";
 import type { NarratorPlan, PromptExtras } from "../prompts/context";
@@ -10,14 +12,18 @@ import type { TurnBuilder } from "./builder";
 import { canUseFastJudge } from "./router";
 import { addUsage, type NarratorDeps, NarratorEmptyReplyError } from "./types";
 
-interface JudgeStageContext {
-  readonly deps: NarratorDeps;
+interface FastJudgeRequestContext {
+  readonly deps: Pick<NarratorDeps, "data" | "saveId" | "contextWindow" | "auxContextWindow">;
   readonly world: WorldState;
   readonly records: readonly LogRecord[];
   readonly plan: NarratorPlan;
   readonly extras: PromptExtras;
   readonly memories: readonly Memory[];
   readonly allowFast: boolean;
+}
+
+interface JudgeStageContext extends FastJudgeRequestContext {
+  readonly deps: NarratorDeps;
   readonly b: TurnBuilder;
 }
 
@@ -25,27 +31,45 @@ type JudgeStageResult =
   | { readonly kind: "judged"; readonly judge: JudgeShape }
   | { readonly kind: "blocked"; readonly reason: string };
 
+const FAST_JUDGE_INPUT_TOKENS = 3_500;
+const FAST_JUDGE_LARGE_WINDOW_TOKENS = 5_500;
+// 为供应商的 JSON 提示与 schema 约束说明预留余量，不截断事实来满足快路径预算。
+const FAST_JUDGE_ADAPTER_RESERVE = 128;
+
+function fastJudgeLimit(deps: Pick<NarratorDeps, "contextWindow" | "auxContextWindow">): number {
+  const win = deps.auxContextWindow ?? deps.contextWindow ?? 32_000;
+  return win >= 128_000 ? FAST_JUDGE_LARGE_WINDOW_TOKENS : FAST_JUDGE_INPUT_TOKENS;
+}
+
+/** 风险初筛后核算实际完整请求；原生 schema 与完整文字兜底都须适合轻量判断。 */
+export function buildFastJudgeRequest(ctx: FastJudgeRequestContext): LlmRequest | undefined {
+  const { deps, world, records, plan, extras, memories } = ctx;
+  if (!ctx.allowFast || !canUseFastJudge(world, plan.input, deps.data)) return undefined;
+  const prompt = buildFastJudgePrompt(world, records, plan, extras, memories);
+  const request: LlmRequest = {
+    purpose: "aux",
+    temperature: JUDGE_TEMPERATURE,
+    // The system prompt already renders the semantic field descriptions.
+    responseFormat: responseJsonSchema("judge", FastJudgeDocSchema, { descriptions: false }),
+    messages: prompt.messages,
+    ...(deps.saveId ? { cacheKey: `cp:${deps.saveId}:judge:fast` } : {}),
+  };
+  return requestInputTokens(request) + FAST_JUDGE_ADAPTER_RESERVE <= fastJudgeLimit(deps)
+    ? request
+    : undefined;
+}
+
 /** 轻量判断只做日常交流；发现裁决需求或不可靠结构时最多升级一次完整判断。 */
 export async function runJudgeStage(ctx: JudgeStageContext): Promise<JudgeStageResult> {
   const { deps, world, records, plan, extras, memories, b } = ctx;
-  const fast = ctx.allowFast && canUseFastJudge(world, plan.input, deps.data);
-  if (fast) {
+  const fastRequest = buildFastJudgeRequest(ctx);
+  if (fastRequest) {
     deps.onStage?.({
       stage: "judge",
       label: "① 日常交流与记忆调度",
       detail: "核对意图、人物关系与连续性",
     });
-    const prompt = buildFastJudgePrompt(world, records, plan, extras, memories);
-    const reply = await b.call(
-      {
-        purpose: "aux",
-        temperature: JUDGE_TEMPERATURE,
-        responseFormat: responseJsonSchema("judge", FastJudgeDocSchema),
-        messages: prompt.messages,
-        ...(deps.saveId ? { cacheKey: `cp:${deps.saveId}:judge:fast` } : {}),
-      },
-      { stage: "judge", label: "① 日常交流与记忆调度" },
-    );
+    const reply = await b.call(fastRequest, { stage: "judge", label: "① 日常交流与记忆调度" });
     if ("blocked" in reply) return { kind: "blocked", reason: reply.blocked };
     b.auxUsage = addUsage(b.auxUsage, reply.usage);
     if (reply.text.trim() === "") {
@@ -63,7 +87,6 @@ export async function runJudgeStage(ctx: JudgeStageContext): Promise<JudgeStageR
         ruling: null,
         counterHack: null,
         buy: null,
-        sandevistan: false,
       };
       b.stepResult(reply.generationStepId, JSON.stringify(judge, null, 2));
       return { kind: "judged", judge };
@@ -87,7 +110,8 @@ export async function runJudgeStage(ctx: JudgeStageContext): Promise<JudgeStageR
   const reply = await b.call({
     purpose: "aux",
     temperature: JUDGE_TEMPERATURE,
-    responseFormat: responseJsonSchema("judge", JudgeDocSchema),
+    // Keep the native schema structural; field guidance already appears in schemaDoc.
+    responseFormat: responseJsonSchema("judge", JudgeDocSchema, { descriptions: false }),
     messages: prompt.messages,
     ...(deps.saveId ? { cacheKey: `cp:${deps.saveId}:judge` } : {}),
   });

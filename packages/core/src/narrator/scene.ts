@@ -1,3 +1,4 @@
+import { stateOf } from "../domains";
 import type { Command } from "../kernel/system";
 import type { Closeup, LogRecord } from "../kernel/turnlog";
 import type { WorldState } from "../kernel/world";
@@ -18,7 +19,7 @@ export function sceneTitle(
   world: WorldState,
   data: Readonly<Record<string, unknown>>,
 ): string | undefined {
-  const clock = WorldClockStateSchema.parse(world.slices.world);
+  const clock = WorldClockStateSchema.parse(stateOf(world, "world"));
   if (clock.location === null) return undefined;
   // 存档记下的地点并进地点表：place:、poi:、ft: 的标题卡也显示城区和名字
   const def = locationCatalog(withSavedPlaces(data, world)).get(clock.location);

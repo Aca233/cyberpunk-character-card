@@ -1,6 +1,7 @@
+import { stateOf } from "../domains";
 import type { Command } from "../kernel/system";
 import type { WorldState } from "../kernel/world";
-import { CityEventFieldsSchema, CityStateSchema } from "../systems/city";
+import { CityEventFieldsSchema, CityStateSchema, listCityEvents } from "../systems/city";
 import { normalizeEvidenceText } from "../systems/commerce";
 import { CyberwareStateSchema, ripperdocList } from "../systems/cyberware";
 import { InventoryStateSchema } from "../systems/inventory";
@@ -41,9 +42,9 @@ export const OFFSCREEN_MERCHANT_OUTPUT = `merchantChanges：可省略或 []；�
 
 /** 只送出已进入存档的经营状态和未完事项，不把全城货架送给场外模型。 */
 export function offscreenMerchantContext(world: WorldState, data: Data): string[] {
-  const inventory = InventoryStateSchema.parse(world.slices.inventory);
-  const cyberware = CyberwareStateSchema.parse(world.slices.cyberware);
-  const logistics = LogisticsStateSchema.parse(world.slices.logistics);
+  const inventory = InventoryStateSchema.parse(stateOf(world, "inventory"));
+  const cyberware = CyberwareStateSchema.parse(stateOf(world, "cyberware"));
+  const logistics = LogisticsStateSchema.parse(stateOf(world, "logistics"));
   const docs = new Map(ripperdocList(data, cyberware).map((doc) => [doc.id, doc]));
   const lines: string[] = [];
   const routes = new Set<string>();
@@ -128,7 +129,7 @@ export function readOffscreenMerchantChanges(
   const commands: Command[] = [];
   const notes: string[] = [];
   const cityEvents = new Map(
-    CityStateSchema.parse(world.slices.city ?? {}).events.map((event) => [
+    listCityEvents(CityStateSchema.parse(stateOf(world, "city") ?? {})).map((event) => [
       event.id,
       { title: event.title, body: event.body, status: event.status },
     ]),
@@ -141,8 +142,8 @@ export function readOffscreenMerchantChanges(
   for (const event of extraEvents) {
     cityEvents.set(event.id, { title: event.title, body: event.body, status: event.status });
   }
-  const inventory = InventoryStateSchema.parse(world.slices.inventory);
-  const cyberware = CyberwareStateSchema.parse(world.slices.cyberware);
+  const inventory = InventoryStateSchema.parse(stateOf(world, "inventory"));
+  const cyberware = CyberwareStateSchema.parse(stateOf(world, "cyberware"));
   const knownRoutes = new Set([
     ...Object.values(inventory.merchants).flatMap(
       (merchant) => merchant.definition.supply?.route ?? [],

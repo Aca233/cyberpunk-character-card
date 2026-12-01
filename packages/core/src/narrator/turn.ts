@@ -1,10 +1,11 @@
+import { stateOf } from "../domains";
 import type { LogRecord } from "../kernel/turnlog";
 import type { WorldState } from "../kernel/world";
 import { CharacterStateSchema } from "../systems/character";
 import { withWorldObjects } from "../systems/inventory/apply";
 import { InventoryStateSchema } from "../systems/inventory/schema";
 import { WorldClockStateSchema } from "../systems/world";
-import { cashSettlementIssue } from "./cash-settlement";
+import { cashSettlementIssue, withCashSettlementIssue } from "./cash-settlement";
 import {
   type ExtractedCheckpointData,
   type NarratedCheckpointData,
@@ -47,6 +48,11 @@ export {
   unsettledReason,
 };
 
+function withoutExtractProgress(narrated: NarratedCheckpointData): NarratedCheckpointData {
+  const { extractProgress, ...saved } = narrated;
+  return extractProgress === undefined ? narrated : saved;
+}
+
 /**
  * 回合总编排器：
  * ① 判断与上下文拼装（prepare-stage）→ ③ 正文流式演出（narrate-stage）
@@ -63,7 +69,7 @@ export async function runNarratorTurn(
     ...deps,
     data: withWorldObjects(
       deps.data ?? {},
-      InventoryStateSchema.parse(world.slices.inventory).objects,
+      InventoryStateSchema.parse(stateOf(world, "inventory")).objects,
     ),
   };
   const b = new TurnBuilder(deps);
@@ -88,7 +94,7 @@ async function runNarratorSteps(
     opening: deps.opening,
     startTime: deps.startTime,
   };
-  const inFlashback = CharacterStateSchema.parse(world.slices.character).flashback !== null;
+  const inFlashback = CharacterStateSchema.parse(stateOf(world, "character")).flashback !== null;
   const legacyOoc = plan.kind === "action" && plan.input.mode === "ooc";
 
   const saveCheckpoint = async (
@@ -100,7 +106,10 @@ async function runNarratorSteps(
     b.checkAborted();
     if (!deps.onCheckpoint || deps.saveId === undefined || deps.baseVersion === undefined) return;
     if (plan.kind !== "action") return;
+    const checkpointNarrated =
+      stage === "extracted" && narrated ? withoutExtractProgress(narrated) : narrated;
     await deps.onCheckpoint({
+      schemaVersion: 3,
       saveId: deps.saveId,
       baseVersion: deps.baseVersion,
       input: plan.input,
@@ -109,7 +118,7 @@ async function runNarratorSteps(
       updatedAt: new Date().toISOString(),
       generationSteps: b.generationSteps.map((step) => ({ ...step })),
       prepared,
-      ...(narrated ? { narrated } : {}),
+      ...(checkpointNarrated ? { narrated: checkpointNarrated } : {}),
       ...(extracted ? { extracted } : {}),
     });
     b.checkAborted();
@@ -238,7 +247,7 @@ async function runNarratorSteps(
           modules: promptModules,
           pin: false,
           clutch: false,
-          scene: WorldClockStateSchema.parse(world.slices.world).scene,
+          scene: WorldClockStateSchema.parse(stateOf(world, "world")).scene,
           title: sceneTitle(world, deps.data ?? {}),
           closeup: undefined,
           ooc,
@@ -270,14 +279,19 @@ async function runNarratorSteps(
     const enteredFlashback = extractedData.accepted.some(
       (command) => command.type === "flashback" && command.action === "start",
     );
-    if (settle && !inFlashback && !enteredFlashback && extractedData.unsettled === undefined) {
+    if (settle && !inFlashback && !enteredFlashback) {
       const cashIssue = cashSettlementIssue(
         extractedData.shape.cashSettlement,
         world,
         extractedData.settledWorld,
         narrative,
       );
-      if (cashIssue) {
+      if (cashIssue && extractedData.unsettled !== undefined) {
+        extractedData = {
+          ...extractedData,
+          unsettled: withCashSettlementIssue(extractedData.unsettled, cashIssue),
+        };
+      } else if (cashIssue) {
         await saveCheckpoint("narrated", preparedData, narratedData);
         throw new NarratorStageError(
           "extract",
@@ -308,6 +322,15 @@ async function runNarratorSteps(
       narrative,
       inFlashback,
       b,
+      onExtractProgress: async (extractProgress) => {
+        narratedData = {
+          ...narratedData,
+          extractProgress,
+          notes: [...b.notes],
+          dropped: [...b.dropped],
+        };
+        await saveCheckpoint("narrated", preparedData, narratedData);
+      },
     });
     await saveCheckpoint("extracted", preparedData, narratedData, extractedData);
   }
@@ -326,7 +349,7 @@ async function runNarratorSteps(
     b,
   });
 
-  const before = WorldClockStateSchema.parse(world.slices.world);
+  const before = WorldClockStateSchema.parse(stateOf(world, "world"));
   const { shape, choices, accepted, settledPatches, title, unsettled } = extractedData;
 
   return {

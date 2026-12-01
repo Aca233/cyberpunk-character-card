@@ -138,7 +138,8 @@ export async function interpretModule(
     {
       purpose: "aux",
       messages: buildModulePrompt(request),
-      maxOutputTokens: 800,
+      // 输出额度继承连接配置（含模型思考），不能按短 JSON 的正文长度写死上限。
+      reasoningEffort: "minimal",
       temperature: 0.4,
       responseFormat: responseJsonSchema("module", ModuleReplySchema),
     },

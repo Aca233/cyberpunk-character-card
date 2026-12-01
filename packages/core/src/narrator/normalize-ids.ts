@@ -1,3 +1,4 @@
+import { stateOf } from "../domains";
 import type { Command } from "../kernel/system";
 import type { WorldState } from "../kernel/world";
 import { CommerceStateSchema } from "../systems/commerce";
@@ -84,7 +85,7 @@ export function buildIdLookup(
   data: Readonly<Record<string, unknown>> = {},
   plannedChanges: readonly unknown[] = [],
 ): IdLookup {
-  const knownNpcs = Object.values(NpcStateSchema.parse(world.slices.npc).npcs).map((npc) => ({
+  const knownNpcs = Object.values(NpcStateSchema.parse(stateOf(world, "npc")).npcs).map((npc) => ({
     id: npc.id,
     name: npc.name,
     alias: npc.alias,
@@ -170,8 +171,8 @@ export function buildIdLookup(
     { id: NO_FACTION, aliases: ["无", "无势力"] },
   ];
 
-  const inventory = InventoryStateSchema.parse(world.slices.inventory);
-  const cyber = CyberwareStateSchema.parse(world.slices.cyberware);
+  const inventory = InventoryStateSchema.parse(stateOf(world, "inventory"));
+  const cyber = CyberwareStateSchema.parse(stateOf(world, "cyberware"));
   const items = itemCatalog(withWorldObjects(data, inventory.objects));
   const itemEntries = [
     ...[...items.values()].map((it) => ({ id: it.id, aliases: catalogNameAliases(it.name) })),
@@ -199,7 +200,7 @@ export function buildIdLookup(
     id: shop.id,
     aliases: [shop.name],
   }));
-  const parties = CommerceStateSchema.parse(world.slices.commerce).parties;
+  const parties = CommerceStateSchema.parse(stateOf(world, "commerce")).parties;
 
   return {
     npcs: buildNameIndex(npcEntries),
@@ -566,9 +567,9 @@ export function findIdRuleIssues(
 
   const sections: string[] = [];
   if (needKinds.has("npc")) {
-    const clock = WorldClockStateSchema.parse(world.slices.world);
+    const clock = WorldClockStateSchema.parse(stateOf(world, "world"));
     const stage = { location: clock.location, sceneStartedAt: clock.sceneStartedAt };
-    const npcs = Object.values(NpcStateSchema.parse(world.slices.npc).npcs).sort(
+    const npcs = Object.values(NpcStateSchema.parse(stateOf(world, "npc")).npcs).sort(
       (a, b) =>
         Number(onStage(b, stage)) - Number(onStage(a, stage)) ||
         Number(b.met) - Number(a.met) ||

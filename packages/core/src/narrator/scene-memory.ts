@@ -1,3 +1,4 @@
+import { stateOf } from "../domains";
 import type { WorldState } from "../kernel/world";
 import type { TurnInput } from "../schemas/turn";
 import { CyberwareStateSchema } from "../systems/cyberware/schema";
@@ -17,6 +18,7 @@ import { NpcStateSchema } from "../systems/npc/schema";
 import { formatGameTime } from "../systems/world/apply";
 import { WorldClockStateSchema } from "../systems/world/schema";
 import { issueText } from "./block";
+import { evidenceMatches } from "./evidence";
 
 const ANCHORS_SHOWN = 8;
 const SECTION_CHARS = 2_000;
@@ -49,8 +51,8 @@ export function memoryAnchorText(anchor: MemoryAnchor): string {
 
 /** 主线和抽取共用同一小块记忆；未展示的锚点仍留在持久库与检索候选池里。 */
 export function sceneMemorySection(world: WorldState, input = ""): string | undefined {
-  const memory = MemoryStateSchema.parse(world.slices.memory ?? {});
-  const scene = WorldClockStateSchema.parse(world.slices.world).scene;
+  const memory = MemoryStateSchema.parse(stateOf(world, "memory") ?? {});
+  const scene = WorldClockStateSchema.parse(stateOf(world, "world")).scene;
   const active = memory.active?.scene === scene ? memory.active : null;
   const pending = [
     ...Object.values(memory.pending),
@@ -66,7 +68,7 @@ export function sceneMemorySection(world: WorldState, input = ""): string | unde
           (memory.corrections[String(a.scene)]?.at ?? 0),
     )
     .slice(0, 2);
-  const roster = NpcStateSchema.parse(world.slices.npc).npcs;
+  const roster = NpcStateSchema.parse(stateOf(world, "npc")).npcs;
   const score = (anchor: MemoryAnchor) => {
     const terms = [
       anchor.id,
@@ -121,8 +123,8 @@ export interface SceneSummarySource {
 }
 
 function itemCount(world: WorldState, id: string): number {
-  const state = InventoryStateSchema.parse(world.slices.inventory);
-  const part = CyberwareStateSchema.parse(world.slices.cyberware).parts[id];
+  const state = InventoryStateSchema.parse(stateOf(world, "inventory"));
+  const part = CyberwareStateSchema.parse(stateOf(world, "cyberware")).parts[id];
   let customizedCount = 0;
   let supplyCount = 0;
   let attachedModCount = 0;
@@ -152,29 +154,6 @@ function itemCount(world: WorldState, id: string): number {
   );
 }
 
-/** 对证据比对做无损标点与空白归一化：不放宽事实本身，只避免中英文引号、破折号或多余空白误杀合法引用。 */
-function normalizeEvidenceText(text: string): string {
-  return text
-    .replace(/[「」『』“”‘’"]/g, '"')
-    .replace(/[——–―—]+/g, "-")
-    .replace(/……|…/g, "...")
-    .replace(/：/g, ":")
-    .replace(/，/g, ",")
-    .replace(/。/g, ".")
-    .replace(/！/g, "!")
-    .replace(/？/g, "?")
-    .replace(/（/g, "(")
-    .replace(/）/g, ")")
-    .replace(/\s+/g, "");
-}
-
-function evidenceMatches(source: string, quote: string): boolean {
-  if (source.includes(quote)) return true;
-  const normalizedQuote = normalizeEvidenceText(quote);
-  if (normalizedQuote.length < 2) return false;
-  return normalizeEvidenceText(source).includes(normalizedQuote);
-}
-
 /** 仅接受本轮确有原文证据的增量；单条锚点或勾销不合格时只跳过该条并记录说明，保留合法提要与其余锚点。 */
 export function readSceneMemory(
   raw: unknown,
@@ -197,9 +176,9 @@ export function readSceneMemory(
     notes.push(`场景记忆提要超过 ${SCENE_MEMORY_CHARS} 字，已保留前 ${SCENE_MEMORY_CHARS} 字`);
   }
 
-  const memory = MemoryStateSchema.parse(before.slices.memory ?? {});
-  const roster = NpcStateSchema.parse(after.slices.npc).npcs;
-  const clock = WorldClockStateSchema.parse(before.slices.world);
+  const memory = MemoryStateSchema.parse(stateOf(before, "memory") ?? {});
+  const roster = NpcStateSchema.parse(stateOf(after, "npc")).npcs;
+  const clock = WorldClockStateSchema.parse(stateOf(before, "world"));
 
   const checkSettlement = (
     id: string,
@@ -211,8 +190,8 @@ export function readSceneMemory(
     for (const claim of settlement) {
       const actual =
         claim.type === "money"
-          ? EconomyStateSchema.parse(after.slices.economy).eddies -
-            EconomyStateSchema.parse(before.slices.economy).eddies
+          ? EconomyStateSchema.parse(stateOf(after, "economy")).eddies -
+            EconomyStateSchema.parse(stateOf(before, "economy")).eddies
           : itemCount(after, claim.id) - itemCount(before, claim.id);
       if (actual !== claim.delta) {
         return `锚点 ${id} 声称的${claim.type === "money" ? "欧元" : claim.id}净变化 ${claim.delta} 与本轮实际结算 ${actual} 不符`;
@@ -340,10 +319,10 @@ export function summaryFromExtract(
 ): { readonly command?: MemorySceneCommand; readonly notes: readonly string[] } {
   const parsed = SceneSummaryProposalSchema.safeParse(raw);
   if (!parsed.success) return { notes: [`合并摘要需要重新整理：${issueText(parsed.error)}`] };
-  const roster = NpcStateSchema.parse(world.slices.npc).npcs;
+  const roster = NpcStateSchema.parse(stateOf(world, "npc")).npcs;
   const missing = parsed.data.people.filter((id) => !roster[id]);
   if (missing.length > 0) return { notes: [`合并摘要引用了未知人物：${missing.join("、")}`] };
-  const memory = MemoryStateSchema.parse(world.slices.memory ?? {});
+  const memory = MemoryStateSchema.parse(stateOf(world, "memory") ?? {});
   const overview = memory.active?.scene === scene ? memory.active : memory.pending[String(scene)];
   const corpus = [
     overview?.text ?? "",

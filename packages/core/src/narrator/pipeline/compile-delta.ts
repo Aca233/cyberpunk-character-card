@@ -1,6 +1,7 @@
 import type { Command } from "../../kernel/system";
 import type { ExtractShape } from "../block";
 import { issueText } from "../block";
+import { normalizeEvidenceText } from "../evidence";
 import type { DeltaField, TurnDeltaContract } from "../turn-delta";
 
 interface CompiledEvent {
@@ -54,7 +55,14 @@ function changesOf(
         field.type === "tie" ? "ties" : field.field
       ];
       for (const entry of valuesOf(field, value)) {
-        grouped.push({ ...(field.decode(entry) as Record<string, unknown>), type: field.type });
+        const payload = field.decode(entry) as Record<string, unknown>;
+        grouped.push({
+          ...payload,
+          type: field.type,
+          ...(field.type === "tie" && (payload.aPlayerKnown || payload.bPlayerKnown)
+            ? { evidence: fact.evidence }
+            : {}),
+        });
       }
     }
   }
@@ -66,7 +74,7 @@ function changesOf(
  * 主行动依赖与前序事实依赖必须明确申报，绝不因为某条是收入/受伤就猜其因果。
  */
 export function compileTurnDelta(value: unknown, contract: TurnDeltaContract): CompileDeltaResult {
-  const parsed = contract.schema.safeParse(value);
+  const parsed = contract.schema.safeParse(contract.normalizeInput(value));
   if (!parsed.success)
     return { ok: false, error: `TurnDelta 格式不正确：${issueText(parsed.error)}` };
   try {
@@ -84,8 +92,13 @@ export function compileTurnDelta(value: unknown, contract: TurnDeltaContract): C
     const events: CompiledEvent[] = [];
     let previous: CompiledEvent[] = [];
     const npcCreated = new Map<string, string>();
+    const offerCreated = new Map<string, string>();
+    let arrivalEventId: string | undefined;
+    let itemGainedEventId: string | undefined;
     const evidenceEvents = new Map<string, Set<string>>();
     const evidenceOwners = new Map<string, Set<number>>();
+    const normalizedEvidenceEvents = new Map<string, Set<string>>();
+    const normalizedEvidenceOwners = new Map<string, Set<number>>();
     const npcTypes = new Set(
       contract.fields.filter((field) => field.npc).map((field) => field.type),
     );
@@ -103,8 +116,16 @@ export function compileTurnDelta(value: unknown, contract: TurnDeltaContract): C
       const requires = new Set<string>(fact.dependsOnMainAction ? ["$action"] : []);
       if (fact.afterPrevious) for (const event of previous) requires.add(event.id);
       for (const evidence of fact.causedBy) {
-        const causes = evidenceEvents.get(evidence);
-        if (!causes || ((evidenceOwners.get(evidence)?.size ?? 0) > 1 && causes.size > 1)) {
+        let causes = evidenceEvents.get(evidence);
+        let ownerCount = evidenceOwners.get(evidence)?.size ?? 0;
+        if (!causes) {
+          const norm = normalizeEvidenceText(evidence);
+          if (norm.length >= 2) {
+            causes = normalizedEvidenceEvents.get(norm);
+            ownerCount = normalizedEvidenceOwners.get(norm)?.size ?? 0;
+          }
+        }
+        if (!causes || (ownerCount > 1 && causes.size > 1)) {
           return {
             ok: false,
             error: `facts[${index}].causedBy 的引文${causes ? "对应多个独立事实，有歧义" : "不是前序事实的 evidence"}：${evidence}`,
@@ -127,6 +148,22 @@ export function compileTurnDelta(value: unknown, contract: TurnDeltaContract): C
             const creator = typeof reference === "string" ? npcCreated.get(reference) : undefined;
             if (creator) dependencies.add(creator);
           }
+          // 确定性隐式因果推导：弱模型漏写 afterPrevious 时，按显式领域先后自动补全依赖
+          if (
+            command.type === "trade" ||
+            command.type === "cyberware" ||
+            command.type === "cyberware.service" ||
+            command.type === "gunsmith"
+          ) {
+            if (arrivalEventId) dependencies.add(arrivalEventId);
+            for (const key of [command.offer, command.with, command.doc]) {
+              const offerEvt = typeof key === "string" ? offerCreated.get(key) : undefined;
+              if (offerEvt) dependencies.add(offerEvt);
+            }
+          }
+          if (command.type === "weaponHold" && itemGainedEventId) {
+            dependencies.add(itemGainedEventId);
+          }
         }
         const event: CompiledEvent = {
           id: `delta-${index + 1}-${suffix}`,
@@ -139,6 +176,16 @@ export function compileTurnDelta(value: unknown, contract: TurnDeltaContract): C
           if (command.type === "npc" && typeof command.id === "string") {
             npcCreated.set(command.id, event.id);
             if (typeof command.name === "string") npcCreated.set(command.name, event.id);
+          } else if (command.type === "commerce.offer") {
+            if (typeof command.id === "string") offerCreated.set(command.id, event.id);
+            if (typeof command.seller === "string") offerCreated.set(command.seller, event.id);
+          } else if (command.type === "world" && command.location !== undefined) {
+            arrivalEventId = event.id;
+          } else if (
+            (command.type === "item" && command.action === "gain") ||
+            (command.type === "trade" && command.action === "buy")
+          ) {
+            itemGainedEventId = event.id;
           }
         }
       };
@@ -183,7 +230,13 @@ export function compileTurnDelta(value: unknown, contract: TurnDeltaContract): C
         for (const [id, eventId] of npcCreated) {
           if (mergedIds.has(eventId)) npcCreated.set(id, replacement.id);
         }
-        for (const ids of evidenceEvents.values()) {
+        for (const [id, eventId] of offerCreated) {
+          if (mergedIds.has(eventId)) offerCreated.set(id, replacement.id);
+        }
+        if (arrivalEventId && mergedIds.has(arrivalEventId)) arrivalEventId = replacement.id;
+        if (itemGainedEventId && mergedIds.has(itemGainedEventId))
+          itemGainedEventId = replacement.id;
+        for (const ids of [...evidenceEvents.values(), ...normalizedEvidenceEvents.values()]) {
           if ([...ids].some((id) => mergedIds.has(id))) {
             for (const id of mergedIds) ids.delete(id);
             ids.add(replacement.id);
@@ -200,6 +253,15 @@ export function compileTurnDelta(value: unknown, contract: TurnDeltaContract): C
       const owners = evidenceOwners.get(fact.evidence) ?? new Set<number>();
       owners.add(index);
       evidenceOwners.set(fact.evidence, owners);
+      const normEvidence = normalizeEvidenceText(fact.evidence);
+      if (normEvidence.length >= 2) {
+        const knownNorm = normalizedEvidenceEvents.get(normEvidence) ?? new Set<string>();
+        for (const event of previous) knownNorm.add(event.id);
+        normalizedEvidenceEvents.set(normEvidence, knownNorm);
+        const normOwners = normalizedEvidenceOwners.get(normEvidence) ?? new Set<number>();
+        normOwners.add(index);
+        normalizedEvidenceOwners.set(normEvidence, normOwners);
+      }
     }
     return { ok: true, extract: { ...metadata, events } };
   } catch (error) {

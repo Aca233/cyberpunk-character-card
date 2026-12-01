@@ -4,6 +4,7 @@ export * from "./budget";
 export * from "./checkpoint";
 export * from "./checkpoint-schema";
 export * from "./doc";
+export * from "./evidence";
 export * from "./examples";
 export * from "./imagePrompt";
 export * from "./interpretNpc";

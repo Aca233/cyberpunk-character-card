@@ -1,3 +1,4 @@
+import { stateOf } from "../domains";
 import type { ApplyBatchResult, ApplyContext, Command } from "../kernel/system";
 import type { WorldState } from "../kernel/world";
 import { EconomyStateSchema, isBigSpend } from "../systems/economy/schema";
@@ -119,9 +120,9 @@ function applyMovement(world: WorldState, command: Command, ctx: ApplyContext): 
   const located = registry.applyCommands(world, [{ ...command, time: world.time }], ctx);
   if (!located.results[0]?.result.ok) return located;
   const beforePlaces = new Set(
-    WorldClockStateSchema.parse(world.slices.world).places.map((p) => p.id),
+    WorldClockStateSchema.parse(stateOf(world, "world")).places.map((p) => p.id),
   );
-  const locatedClock = WorldClockStateSchema.parse(located.world.slices.world);
+  const locatedClock = WorldClockStateSchema.parse(stateOf(located.world, "world"));
   const target = locatedClock.location;
   if (!target) return registry.applyCommands(world, [command], ctx);
   const newlySaved = locatedClock.places.find((p) => p.id === target && !beforePlaces.has(p.id));
@@ -207,7 +208,7 @@ export function preparePurchases(
 } {
   let preview = world;
   const purchases: PreparedPurchase[] = [];
-  let eddies = EconomyStateSchema.parse(world.slices.economy).eddies;
+  let eddies = EconomyStateSchema.parse(stateOf(world, "economy")).eddies;
   for (const proposal of intent === undefined ? [] : Array.isArray(intent) ? intent : [intent]) {
     let journey: string | undefined;
     if (proposal.destination) {
@@ -223,8 +224,8 @@ export function preparePurchases(
       }
       if (
         options.blockedJourney &&
-        WorldClockStateSchema.parse(before.slices.world).location !==
-          WorldClockStateSchema.parse(arrival.world.slices.world).location
+        WorldClockStateSchema.parse(stateOf(before, "world")).location !==
+          WorldClockStateSchema.parse(stateOf(arrival.world, "world")).location
       ) {
         purchases.push({
           proposal,
@@ -234,16 +235,17 @@ export function preparePurchases(
       }
       preview = arrival.world;
       if (
-        WorldClockStateSchema.parse(before.slices.world).location !==
-        WorldClockStateSchema.parse(preview.slices.world).location
+        WorldClockStateSchema.parse(stateOf(before, "world")).location !==
+        WorldClockStateSchema.parse(stateOf(preview, "world")).location
       ) {
         const cost =
-          EconomyStateSchema.parse(before.slices.economy).eddies -
-          EconomyStateSchema.parse(preview.slices.economy).eddies;
+          EconomyStateSchema.parse(stateOf(before, "economy")).eddies -
+          EconomyStateSchema.parse(stateOf(preview, "economy")).eddies;
         journey = `先前往 ${proposal.destination}，出行耗时 ${formatDuration(preview.time - before.time)}，路费 ${cost} 欧元，抵达 ${formatGameTime(preview.time)}。下列交易已按抵达后的余额核对；到达与路费由出行统一结算，不再另列扣款。`;
       }
     }
-    if (purchases.length === 0) eddies = EconomyStateSchema.parse(preview.slices.economy).eddies;
+    if (purchases.length === 0)
+      eddies = EconomyStateSchema.parse(stateOf(preview, "economy")).eddies;
     let quote: PurchaseQuote =
       proposal.startAt !== undefined &&
       proposal.startAt < preview.time &&

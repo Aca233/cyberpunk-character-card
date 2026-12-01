@@ -1,3 +1,4 @@
+import { stateOf } from "../domains";
 import { effectiveTurns, type LogRecord } from "../kernel/turnlog";
 import type { WorldState } from "../kernel/world";
 import { type Npc, NpcStateSchema } from "../systems/npc";
@@ -90,7 +91,7 @@ export function loreQuery(
     if (chars(t) < 2 || terms.some((x) => x.term === t)) return;
     terms.push(group === undefined ? { term: t, why } : { term: t, why, group });
   };
-  const npcs = Object.values(NpcStateSchema.parse(world.slices.npc).npcs);
+  const npcs = Object.values(NpcStateSchema.parse(stateOf(world, "npc")).npcs);
   // 只用全名、名字和外号：单独一个姓（琼斯、阿尔瓦雷兹）在原作里常是别人
   const lookupNames = (n: Npc) => {
     const parts = n.name.split(/[·・\s]/);
@@ -105,7 +106,7 @@ export function loreQuery(
     if (!present.has(n.id)) continue;
     for (const name of lookupNames(n)) add(name, "person", `npc:${n.id}`);
   }
-  const clock = WorldClockStateSchema.parse(world.slices.world);
+  const clock = WorldClockStateSchema.parse(stateOf(world, "world"));
   const here = clock.location;
   if (here !== null) {
     // 存档记下的地点并进地点表：place:、poi:、ft: 也按名字和城区检索

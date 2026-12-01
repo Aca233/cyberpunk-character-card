@@ -1,7 +1,8 @@
+import { stateOf } from "../domains";
 import { effectiveTurns, type LogRecord } from "../kernel/turnlog";
 import type { WorldState } from "../kernel/world";
 import { TurnInputSchema } from "../schemas/turn";
-import { CityStateSchema } from "../systems/city";
+import { CityStateSchema, listCityEvents } from "../systems/city";
 import { type Importance, MemoryStateSchema, memoryRecords, recapScenes } from "../systems/memory";
 import { type Npc, NpcStateSchema, npcNamesOf, onStage } from "../systems/npc";
 import { withSavedPlaces } from "../systems/world/places";
@@ -79,7 +80,7 @@ export function memoryPool(
   recapTokens?: number,
 ): MemoryEntry[] {
   records = memoryRecords(world, records);
-  const npcs = Object.values(NpcStateSchema.parse(world.slices.npc).npcs);
+  const npcs = Object.values(NpcStateSchema.parse(stateOf(world, "npc")).npcs);
   const shown = hotScenes(records, hot);
   const out: MemoryEntry[] = [];
 
@@ -109,8 +110,8 @@ export function memoryPool(
   }
 
   // 【前情】没带的场景摘要
-  const memory = MemoryStateSchema.parse(world.slices.memory ?? {});
-  const clock = WorldClockStateSchema.parse(world.slices.world);
+  const memory = MemoryStateSchema.parse(stateOf(world, "memory") ?? {});
+  const clock = WorldClockStateSchema.parse(stateOf(world, "world"));
   const pending = new Map(Object.values(memory.pending).map((entry) => [entry.scene, entry]));
   if (memory.active && memory.active.scene !== clock.scene)
     pending.set(memory.active.scene, memory.active);
@@ -177,7 +178,7 @@ export function memoryPool(
   }
 
   // 已经结束的城里的动静；进行中的在热层
-  for (const e of CityStateSchema.parse(world.slices.city ?? {}).events) {
+  for (const e of listCityEvents(CityStateSchema.parse(stateOf(world, "city") ?? {}))) {
     if (e.status !== "over") continue;
     out.push({
       id: `city:${e.id}`,
@@ -298,7 +299,7 @@ export function scoreMemories(
   world: WorldState,
   query: MemoryQuery,
 ): ScoredMemory[] {
-  const npcs = Object.values(NpcStateSchema.parse(world.slices.npc).npcs);
+  const npcs = Object.values(NpcStateSchema.parse(stateOf(world, "npc")).npcs);
   const named = new Set([
     ...mentioned(query.input, npcs),
     ...npcs.filter((n) => query.input.includes(n.id)).map((n) => n.id),
@@ -384,9 +385,9 @@ export function expandMemories(
   recalled: readonly Memory[],
   data: Readonly<Record<string, unknown>>,
 ): Expansion {
-  const npcs = Object.values(NpcStateSchema.parse(world.slices.npc).npcs);
+  const npcs = Object.values(NpcStateSchema.parse(stateOf(world, "npc")).npcs);
   const present = presentNpcs(world, world);
-  const clock = WorldClockStateSchema.parse(world.slices.world);
+  const clock = WorldClockStateSchema.parse(stateOf(world, "world"));
   // 存档记下的地点并进地点表，输入提到这些地方也算"别的地点"
   const places = locationCatalog(withSavedPlaces(data, world));
   const triggers: string[] = [];

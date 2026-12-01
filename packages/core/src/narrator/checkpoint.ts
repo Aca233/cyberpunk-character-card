@@ -5,7 +5,8 @@ import type { WorldState } from "../kernel/world";
 import type { GenerationStep } from "../schemas/generation";
 import type { TurnInput, TurnStage } from "../schemas/turn";
 import type { PlannedTrip } from "../systems/travel";
-import type { Choice, ExtractShape } from "./block";
+import type { ActionPreflight } from "./action-preflight";
+import type { Choice, ExtractMetadataBatch, ExtractShape } from "./block";
 import type { BudgetTrace } from "./budget";
 import type { LoreTrace } from "./lore";
 import type { PreparedPurchase } from "./merchant-settlement";
@@ -32,6 +33,7 @@ export interface PreparedCheckpointData {
   readonly counterHackSpec: CounterHackRuling | undefined;
   readonly ruling: string | undefined;
   readonly sandevistanBoosted: boolean;
+  readonly actionPreflight?: readonly ActionPreflight[] | undefined;
   readonly activeBoost: { readonly id: string; readonly name: string } | undefined;
   readonly recalled: readonly Memory[];
   readonly expanded: readonly Memory[];
@@ -74,6 +76,36 @@ export interface NarratedCheckpointData {
   readonly usage: LlmUsage | undefined;
   readonly notes: readonly string[];
   readonly dropped: readonly TurnDroppedEntry[];
+  readonly extractProgress?: ExtractProgressCheckpoint | undefined;
+}
+
+/** 抽取断点只保存校验过的语义结果，不保存部分世界快照或补丁。 */
+export interface ExtractProgressCheckpoint {
+  readonly protocolVersion: 2;
+  readonly baseVersion: number;
+  readonly inputKey: string;
+  readonly narrativeFingerprint: string;
+  readonly contractKey: string;
+  readonly requestedDomains: readonly string[];
+  readonly settlement: {
+    readonly facts: unknown[];
+    readonly cashSettlement: unknown;
+    readonly actionOutcomes: unknown[];
+    readonly domainRequests: unknown[];
+    readonly dropped: string[];
+    readonly sceneEnd: boolean;
+    readonly pin: boolean;
+    readonly clutch: boolean;
+    readonly sceneMemory: unknown;
+  };
+  /** 规则结算已明确拒绝这份账目；保留原始片段供下次手动重试校对，不再直接恢复执行。 */
+  readonly settlementFailure?: string | undefined;
+  readonly metadata?: ExtractMetadataBatch | undefined;
+  /** 兼容旧断点字段；完整抽取统一在同一响应内产生元数据。 */
+  readonly metadataAttempted: boolean;
+  readonly usage: LlmUsage;
+  readonly repairs: number;
+  readonly repairUsage: LlmUsage;
 }
 
 export interface ExtractedCheckpointData {
@@ -95,6 +127,7 @@ export interface ExtractedCheckpointData {
 
 /** 回合阶段断点：每走完一次关键大模型调用即落盘，后续报错时从断点继续而不必重头再跑 */
 export interface TurnCheckpoint {
+  readonly schemaVersion: 3;
   readonly saveId: string;
   readonly baseVersion: number;
   readonly input: TurnInput;
@@ -144,6 +177,18 @@ export function checkpointSummaryOf(cp: TurnCheckpoint): TurnCheckpointSummary {
 export function turnInputKey(input: TurnInput): string {
   const { spendOk: _spendOk, ...rest } = input;
   return JSON.stringify(rest);
+}
+
+/** Stable non-cryptographic fingerprint that binds extraction progress to its saved narrative. */
+export function turnNarrativeFingerprint(narrative: string): string {
+  let first = 2_166_136_261;
+  let second = 2_654_435_761;
+  for (let index = 0; index < narrative.length; index += 1) {
+    const code = narrative.charCodeAt(index);
+    first = Math.imul(first ^ code, 16_777_619);
+    second = Math.imul(second ^ code, 2_246_822_519);
+  }
+  return `${narrative.length}:${(first >>> 0).toString(16)}:${(second >>> 0).toString(16)}`;
 }
 
 /** 结构化阶段失败；尚未生成断点时不填 savedStage，不能将格式错误误报为安全拦截。 */

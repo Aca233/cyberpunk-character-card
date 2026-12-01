@@ -264,8 +264,12 @@ export const addUsage = (a: LlmUsage, b: LlmUsage | undefined): LlmUsage => {
   return {
     inputTokens: a.inputTokens + b.inputTokens,
     outputTokens: a.outputTokens + b.outputTokens,
-    ...(cached > 0 ? { cachedInputTokens: cached } : {}),
-    ...(write > 0 ? { cacheWriteTokens: write } : {}),
+    ...(a.cachedInputTokens !== undefined || b.cachedInputTokens !== undefined
+      ? { cachedInputTokens: cached }
+      : {}),
+    ...(a.cacheWriteTokens !== undefined || b.cacheWriteTokens !== undefined
+      ? { cacheWriteTokens: write }
+      : {}),
   };
 };
 

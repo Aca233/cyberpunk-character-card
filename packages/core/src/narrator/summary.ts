@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { stateOf } from "../domains";
 import type { LlmMessage } from "../kernel/ports";
 import { effectiveTurns, type LogRecord } from "../kernel/turnlog";
 import type { WorldState } from "../kernel/world";
@@ -75,8 +76,8 @@ export function buildSummaryPrompt(
   narrative: string,
   extras: PromptExtras,
 ): LlmMessage[] {
-  const clock = WorldClockStateSchema.parse(before.slices.world);
-  const memory = MemoryStateSchema.parse(after.slices.memory ?? {});
+  const clock = WorldClockStateSchema.parse(stateOf(before, "world"));
+  const memory = MemoryStateSchema.parse(stateOf(after, "memory") ?? {});
   const overview =
     memory.active?.scene === clock.scene ? memory.active : memory.pending[String(clock.scene)];
   const sceneAnchors = Object.values(memory.anchors)
@@ -97,7 +98,7 @@ export function buildSummaryPrompt(
     })
     .slice(-SCENE_TURNS);
   const present = presentNpcs(before, after);
-  const cards = Object.values(NpcStateSchema.parse(after.slices.npc).npcs)
+  const cards = Object.values(NpcStateSchema.parse(stateOf(after, "npc")).npcs)
     .filter((n) => n.lastSeenAt !== null || remembered.has(n.id))
     .sort(
       (a, b) =>

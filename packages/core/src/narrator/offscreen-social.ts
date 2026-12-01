@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { stateOf } from "../domains";
 import type { LlmMessage } from "../kernel/ports";
 import type { Command } from "../kernel/system";
 import type { LogRecord } from "../kernel/turnlog";
@@ -23,7 +24,7 @@ import {
   MESSAGES_PER_TURN,
   PhoneStateSchema,
 } from "../systems/phone";
-import { ThreadsStateSchema } from "../systems/threads";
+import { projectedThreads } from "../systems/threads";
 import {
   formatGameTime,
   locationCatalog,
@@ -32,6 +33,13 @@ import {
 } from "../systems/world";
 import { parseModelJson } from "./block";
 import type { OffscreenParseResult } from "./offscreen-macro";
+import {
+  buildOffscreenWorldPulse,
+  OFFSCREEN_CAUSAL_RULES,
+  OffscreenCauseSchema,
+  type OffscreenWorldPulse,
+  offscreenCauseProblem,
+} from "./offscreen-pulse";
 import {
   fitOffscreenBatch,
   type OffscreenBatch,
@@ -63,8 +71,8 @@ export interface OffscreenFixer {
 
 /** 熟人联系范围：见过、活着、已互留联系方式、不在场也不正与玩家同行 */
 export function contactable(world: WorldState, present: ReadonlySet<string> = new Set()): Npc[] {
-  const npcs = NpcStateSchema.parse(world.slices.npc).npcs;
-  const phone = PhoneStateSchema.parse(world.slices.phone ?? {});
+  const npcs = NpcStateSchema.parse(stateOf(world, "npc")).npcs;
+  const phone = PhoneStateSchema.parse(stateOf(world, "phone") ?? {});
   return Object.values(npcs).filter(
     (n) => n.alive && n.met && hasContactChannel(phone, n.id) && !present.has(n.id) && !n.following,
   );
@@ -72,7 +80,7 @@ export function contactable(world: WorldState, present: ReadonlySet<string> = ne
 
 /** 该过自己日子的人：活着、不在场、非同行；见过的优先，最久没更新近况的优先 */
 export function lifePicks(world: WorldState, present: ReadonlySet<string> = new Set()): Npc[] {
-  return Object.values(NpcStateSchema.parse(world.slices.npc).npcs)
+  return Object.values(NpcStateSchema.parse(stateOf(world, "npc")).npcs)
     .filter((n) => n.alive && !present.has(n.id) && !n.following)
     .sort(
       (a, b) =>
@@ -85,7 +93,7 @@ export function lifePicks(world: WorldState, present: ReadonlySet<string> = new 
 
 /** 挂着没接且未过期的委托不到 OFFERED_CAP 单时才允许派新单 */
 export function offscreenJobsOpen(world: WorldState): boolean {
-  const offered = JobsStateSchema.parse(world.slices.jobs).jobs.filter(
+  const offered = JobsStateSchema.parse(stateOf(world, "jobs")).jobs.filter(
     (j) => j.status === "offered" && (j.due === null || j.due > world.time),
   ).length;
   return offered < OFFERED_CAP;
@@ -96,9 +104,9 @@ export function offscreenFixers(
   present: ReadonlySet<string> = new Set(),
 ): OffscreenFixer[] {
   if (!offscreenJobsOpen(world)) return [];
-  const jobs = JobsStateSchema.parse(world.slices.jobs);
-  const npcs = NpcStateSchema.parse(world.slices.npc).npcs;
-  const phone = PhoneStateSchema.parse(world.slices.phone ?? {});
+  const jobs = JobsStateSchema.parse(stateOf(world, "jobs"));
+  const npcs = NpcStateSchema.parse(stateOf(world, "npc")).npcs;
+  const phone = PhoneStateSchema.parse(stateOf(world, "phone") ?? {});
   return Object.values(jobs.fixers)
     .filter(
       (f) =>
@@ -111,6 +119,7 @@ export function offscreenFixers(
 }
 
 const SocialNpcSchema = z.object({
+  causes: z.array(OffscreenCauseSchema).min(1).max(4),
   id: z.string().trim().min(1),
   doing: z.string().trim().min(1).max(120),
   location: z.string().trim().min(1).nullable().optional(),
@@ -121,23 +130,37 @@ const SocialPastSchema = z.object({
   text: z.string().trim().min(1).max(PAST_MAX),
 });
 
-const SocialTieSchema = TieSchema.omit({ type: true });
+const SocialTieSchema = TieSchema.pick({
+  a: true,
+  b: true,
+  aToB: true,
+  bToA: true,
+  open: true,
+}).extend({
+  causes: z.array(OffscreenCauseSchema).min(1).max(4),
+});
 
 const SocialDeathSchema = z.object({
+  causes: z.array(OffscreenCauseSchema).min(1).max(4),
+  publicBy: z.string().min(1).optional(),
   id: z.string().trim().min(1),
   cause: z.string().trim().min(1).max(120),
   rumor: z.string().trim().min(1).max(120).nullable().optional(),
 });
 
 const SocialMessageSchema = z.object({
+  causes: z.array(OffscreenCauseSchema).min(1).max(4),
   from: z.string().trim().min(1),
   text: z.string().trim().min(1).max(300),
   job: z.string().trim().min(1).nullable().optional(),
 });
 
-const SocialCallSchema = CallCommandSchema.omit({ type: true });
+const SocialCallSchema = CallCommandSchema.omit({ type: true }).extend({
+  causes: z.array(OffscreenCauseSchema).min(1).max(4),
+});
 
 const SocialJobSchema = z.object({
+  causes: z.array(OffscreenCauseSchema).min(1).max(4),
   id: z.string().trim().min(1),
   title: z.string().trim().min(1).max(24),
   kind: z
@@ -186,9 +209,15 @@ const SOCIAL_STAGE = `【这一步：人物生活与社交推演】
 
 const SOCIAL_OUTPUT = `【输出格式】
 只输出一个 JSON 对象，不要代码块。npcs 与 messages 必须给出数组（无变化写 []）：
+除 pasts 压缩已有经历外，每一项均须加 causes:[{source,evidence}]；短信/来电/托事的来源须公开或发信者明确知情。日常闲聊也可引用该人物自身已登记的诉求、近况或关系，不编新的共同经历。
 {"npcs":[{"id":"人物id","doing":"一句话近况（80字以内）","location":"可选已有地点id或null"}],"pasts":[{"id":"人物id","text":"${PAST_MAX}字以内经历摘要"}],"ties":[{"a":"人物id","b":"人物id","aToB":"一句话","bToA":"一句话","open":true}],"deaths":[{"id":"原作人物id","cause":"80字以内死因","rumor":"可选：80字以内外界传闻"}],"jobs":[{"id":"小写英文连字符","title":"24字以内","kind":"escort|assassinate|abduct|steal|sabotage|investigate|negotiate|deliver或null","fixer":"中间人id或null","client":"雇主","location":"地点id或中文地名或null","risk":1,"reward":1500,"due":"YYYY-MM-DD HH:mm或null","conflict":"核心冲突","twist":"可选幕后真相或null"}],"messages":[{"from":"人物或中间人id","text":"口语短信原文","job":"派单/托事写委托id，闲聊写null"}],"calls":[{"from":"人物或中间人id","about":"200字以内来意，只给叙事模型"}]}`;
 
-export const SOCIAL_OFFSCREEN_SYSTEM = [BOOKKEEPING_BASE, SOCIAL_STAGE, SOCIAL_OUTPUT].join("\n\n");
+export const SOCIAL_OFFSCREEN_SYSTEM = [
+  BOOKKEEPING_BASE,
+  OFFSCREEN_CAUSAL_RULES,
+  SOCIAL_STAGE,
+  SOCIAL_OUTPUT,
+].join("\n\n");
 
 function tiesPart(n: Npc, all: Readonly<Record<string, Npc>>): string | undefined {
   const known = n.ties
@@ -236,16 +265,17 @@ export function buildSocialOffscreenPrompt(
   present: ReadonlySet<string> = new Set(),
   scope?: OffscreenPromptScope,
 ): LlmMessage[] {
-  const city = CityStateSchema.parse(world.slices.city ?? {});
+  const city = CityStateSchema.parse(stateOf(world, "city") ?? {});
   const cursor = city.social;
-  const clock = WorldClockStateSchema.parse(world.slices.world);
+  const clock = WorldClockStateSchema.parse(stateOf(world, "world"));
   const lives = scope?.backlog ? [] : lifePicks(world, present);
-  const roster = NpcStateSchema.parse(world.slices.npc).npcs;
-  const threads = ThreadsStateSchema.parse(world.slices.threads ?? {});
+  const roster = NpcStateSchema.parse(stateOf(world, "npc")).npcs;
+  const threads = projectedThreads(world);
+  const pulse = buildOffscreenWorldPulse(world, records, extras.data ?? {}, scope?.through);
   const pending = pendingTurns(world, records, cursor.processedThrough).filter(
     (record) => scope === undefined || record.seq <= scope.through,
   );
-  const jobs = JobsStateSchema.parse(world.slices.jobs).jobs.filter(
+  const jobs = JobsStateSchema.parse(stateOf(world, "jobs")).jobs.filter(
     (j) =>
       ["active", "offered", "expired"].includes(j.status) ||
       (j.closedAt !== null && (cursor.lastAt === null || j.closedAt >= cursor.lastAt)),
@@ -280,9 +310,10 @@ export function buildSocialOffscreenPrompt(
     .slice(0, 3);
 
   const cityHeadlines = threads.threads
+    .filter((t) => t.steps.some((step) => step.kind === "move" && step.news !== null))
     .map(
       (t) =>
-        `- ${t.title}（${t.district ?? "全城"}，${t.status}）：${t.steps.at(-1)?.news ?? t.stage}`,
+        `- ${t.title}（${t.district ?? "全城"}，${t.status}）：${t.steps.filter((step) => step.kind === "move" && step.news !== null).at(-1)?.news}`,
     )
     .slice(0, 6);
 
@@ -296,6 +327,7 @@ export function buildSocialOffscreenPrompt(
   const content = userMessage({
     scene: [
       `【当前状态】\n${stateSummary(world, records, extras.data)}`,
+      pulse.text,
       ...(spanHint ? [spanHint] : []),
       `【本批范围】\n上次人物推演：${cursor.lastAt === null ? "尚未推演" : formatGameTime(cursor.lastAt)}；已处理到回合 ${cursor.processedThrough}；当前 ${formatGameTime(world.time)}。`,
       ...(scope?.backlog
@@ -383,6 +415,7 @@ export function readSocialOffscreen(
     readonly present?: ReadonlySet<string>;
     readonly messages?: number;
     readonly data?: Readonly<Record<string, unknown>>;
+    readonly pulse?: OffscreenWorldPulse;
   } = {},
 ): OffscreenParseResult {
   const commands: Command[] = [];
@@ -404,8 +437,9 @@ export function readSocialOffscreen(
   }
 
   const list = (key: string): unknown[] => (Array.isArray(raw[key]) ? (raw[key] as unknown[]) : []);
-  const npcs = NpcStateSchema.parse(world.slices.npc).npcs;
-  const fixers = JobsStateSchema.parse(world.slices.jobs).fixers;
+  const npcs = NpcStateSchema.parse(stateOf(world, "npc")).npcs;
+  const pulse = opts.pulse ?? buildOffscreenWorldPulse(world, [], opts.data ?? {});
+  const fixers = JobsStateSchema.parse(stateOf(world, "jobs")).fixers;
   const places = locationCatalog(withSavedPlaces(opts.data ?? {}, world));
   const lives = new Map(lifePicks(world, opts.present).map((n) => [n.id, n]));
   const lived = new Set<string>();
@@ -419,6 +453,13 @@ export function readSocialOffscreen(
       continue;
     }
     const npc = npcs[parsed.data.id];
+    const sourceProblem = offscreenCauseProblem(parsed.data.causes, pulse, {
+      actor: parsed.data.id,
+    });
+    if (sourceProblem) {
+      notes.push(`人物推演：npcs[${i}] 前因不成立，已跳过（${sourceProblem}）`);
+      continue;
+    }
     if (!npc?.alive) {
       notes.push(`人物推演：npcs[${i}] ${parsed.data.id} ${npc ? "已死" : "无人物卡"}，已跳过`);
       continue;
@@ -471,7 +512,7 @@ export function readSocialOffscreen(
   }
 
   const died = new Set<string>();
-  const deathRumors: Command[] = [];
+  const deathRumors: { command: Command; by: string | undefined }[] = [];
   for (const [i, item] of list("deaths").entries()) {
     const parsed = SocialDeathSchema.safeParse(item);
     if (!parsed.success) {
@@ -479,6 +520,11 @@ export function readSocialOffscreen(
       continue;
     }
     const npc = npcs[parsed.data.id];
+    const sourceProblem = offscreenCauseProblem(parsed.data.causes, pulse);
+    if (sourceProblem) {
+      notes.push(`人物推演：deaths[${i}] 前因不成立，已跳过（${sourceProblem}）`);
+      continue;
+    }
     const problem = !npc
       ? "无人物卡"
       : !npc.canon
@@ -502,17 +548,30 @@ export function readSocialOffscreen(
     }
     died.add(npc.id);
     commands.push({ type: "npc.offscreenDeath", id: npc.id, cause: parsed.data.cause });
-    if (parsed.data.rumor) {
+    const publicProblem = offscreenCauseProblem(parsed.data.causes, pulse, {
+      public: true,
+      ...(parsed.data.publicBy ? { publicBy: parsed.data.publicBy } : {}),
+    });
+    if (parsed.data.rumor && !publicProblem) {
       deathRumors.push({
-        type: "city.rumor",
-        text: parsed.data.rumor,
-        truth: "true",
-        reach: "district",
-        player: false,
+        by: parsed.data.publicBy,
+        command: {
+          type: "city.rumor",
+          text: parsed.data.rumor,
+          truth: "true",
+          reach: "district",
+          player: false,
+        },
       });
+    } else if (parsed.data.rumor) {
+      notes.push(`人物推演：${npc.name}的场外死亡保留为幕后事实，传闻没有可核对的传播依据`);
     }
   }
-  commands.push(...deathRumors);
+  for (const rumor of deathRumors) {
+    if (rumor.by && died.has(rumor.by)) {
+      notes.push(`人物推演：披露者 ${rumor.by} 本批已身亡，未采纳其主动传播`);
+    } else commands.push(rumor.command);
+  }
 
   const gone = (n: Npc) => !n.alive || died.has(n.id);
   const pairs = new Set<string>();
@@ -522,7 +581,12 @@ export function readSocialOffscreen(
       notes.push(`人物推演：ties[${i}] 格式不对已跳过`);
       continue;
     }
-    const { a, b } = parsed.data;
+    const { a, b, causes, ...tie } = parsed.data;
+    const sourceProblem = offscreenCauseProblem(causes, pulse, { participants: [a, b] });
+    if (sourceProblem) {
+      notes.push(`人物推演：ties[${i}] 前因不成立，已跳过（${sourceProblem}）`);
+      continue;
+    }
     const left = npcs[a];
     const right = npcs[b];
     const pair = a < b ? `${a}|${b}` : `${b}|${a}`;
@@ -535,14 +599,17 @@ export function readSocialOffscreen(
       break;
     }
     pairs.add(pair);
-    commands.push({ type: "tie", ...parsed.data });
+    commands.push({ type: "tie", a, b, ...tie, aPlayerKnown: false, bPlayerKnown: false });
   }
 
   // 委托派单与熟人托事
   const jobsOpen = offscreenJobsOpen(world);
   const dispatch = new Map(offscreenFixers(world, opts.present).map((f) => [f.id, f]));
-  const existing = new Set(JobsStateSchema.parse(world.slices.jobs).jobs.map((j) => j.id));
-  const offers = new Map<string, { fixer: string | null; title: string; command: Command }>();
+  const existing = new Set(JobsStateSchema.parse(stateOf(world, "jobs")).jobs.map((j) => j.id));
+  const offers = new Map<
+    string,
+    { fixer: string | null; title: string; command: Command; causes: unknown }
+  >();
   for (const [i, item] of list("jobs").entries()) {
     if (typeof item !== "object" || item === null) {
       notes.push(`人物推演：jobs[${i}] 格式不对已跳过`);
@@ -560,6 +627,16 @@ export function readSocialOffscreen(
       continue;
     }
     const { asker: _asker, ...job } = parsed.data;
+    const causes = (item as Record<string, unknown>).causes;
+    const sourceProblem = offscreenCauseProblem(
+      causes,
+      pulse,
+      job.fixer ? { actor: job.fixer } : undefined,
+    );
+    if (sourceProblem) {
+      notes.push(`人物推演：jobs[${i}] 前因不成立，已跳过（${sourceProblem}）`);
+      continue;
+    }
     const fixer = job.fixer === undefined ? undefined : dispatch.get(job.fixer);
     const problem = !jobsOpen
       ? "挂着没接的委托已达上限"
@@ -584,6 +661,7 @@ export function readSocialOffscreen(
       fixer: fixer?.id ?? null,
       title: job.title,
       command: { type: "jobOffer", ...job },
+      causes,
     });
   }
 
@@ -607,6 +685,13 @@ export function readSocialOffscreen(
       continue;
     }
     const from = parsed.data.from;
+    const sourceProblem = offscreenCauseProblem((item as Record<string, unknown>).causes, pulse, {
+      actor: from,
+    });
+    if (sourceProblem) {
+      notes.push(`人物推演：messages[${i}] 前因或知情不成立，已跳过（${sourceProblem}）`);
+      continue;
+    }
     const npc = npcs[from];
     const fixer = fixers[from] !== undefined;
     if (
@@ -630,6 +715,9 @@ export function readSocialOffscreen(
       job = undefined;
     } else if (offer && offer.fixer === null && fixer && !picked.has(from)) {
       notes.push(`人物推演：求助「${offer.title}」应由本人发，消息去掉委托关联`);
+      job = undefined;
+    } else if (offer && offscreenCauseProblem(offer.causes, pulse, { actor: from })) {
+      notes.push(`人物推演：${from} 没有新委托「${offer.title}」的知情依据，消息去掉委托关联`);
       job = undefined;
     } else if (offer && job !== undefined) {
       delivered.add(job);
@@ -672,7 +760,7 @@ export function readSocialOffscreen(
   }
   commands.splice(offerAt, 0, ...sending);
 
-  const phone = PhoneStateSchema.parse(world.slices.phone ?? {});
+  const phone = PhoneStateSchema.parse(stateOf(world, "phone") ?? {});
   let called = false;
   for (const [i, item] of list("calls").entries()) {
     if (sent >= budget || called || phone.calls.some((c) => c.status === "ringing")) {
@@ -684,7 +772,12 @@ export function readSocialOffscreen(
       notes.push(`人物推演：calls[${i}] 格式不对已跳过`);
       continue;
     }
-    const { from } = parsed.data;
+    const { from, causes, ...call } = parsed.data;
+    const sourceProblem = offscreenCauseProblem(causes, pulse, { actor: from });
+    if (sourceProblem) {
+      notes.push(`人物推演：calls[${i}] 前因或知情不成立，已跳过（${sourceProblem}）`);
+      continue;
+    }
     const npc = npcs[from];
     const fixer = fixers[from] !== undefined;
     if (
@@ -697,7 +790,7 @@ export function readSocialOffscreen(
       notes.push(`人物推演：calls[${i}] 来电者 ${from} 不符合条件，已跳过`);
       continue;
     }
-    commands.push({ type: "phone.call", ...parsed.data });
+    commands.push({ type: "phone.call", from, ...call });
     sent += 1;
     called = true;
   }

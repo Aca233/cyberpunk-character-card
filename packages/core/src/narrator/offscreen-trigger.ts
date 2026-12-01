@@ -1,3 +1,4 @@
+import { stateOf } from "../domains";
 import type { LlmMessage } from "../kernel/ports";
 import type { Command } from "../kernel/system";
 import { effectiveTurns, type LogRecord } from "../kernel/turnlog";
@@ -13,10 +14,11 @@ import {
   type OffscreenCursor,
   type OffscreenTrack,
 } from "../systems/city";
+import { CyberwareStateSchema } from "../systems/cyberware";
 import { JobsStateSchema } from "../systems/jobs";
 import { memoryRecords } from "../systems/memory";
 import { NpcStateSchema } from "../systems/npc";
-import { ThreadsStateSchema } from "../systems/threads";
+import { projectedThreads } from "../systems/threads";
 import { WorldClockStateSchema } from "../systems/world";
 import { estimateTokens } from "./prompts/layers";
 
@@ -52,8 +54,8 @@ export type OffscreenBatch =
 
 /** 刚收的这一场里出场过、还在原地的人：他就在玩家眼前，近况由正文写 */
 export function presentNpcs(before: WorldState, after: WorldState): Set<string> {
-  const clock = WorldClockStateSchema.parse(after.slices.world);
-  const npcs = NpcStateSchema.parse(after.slices.npc).npcs;
+  const clock = WorldClockStateSchema.parse(stateOf(after, "world"));
+  const npcs = NpcStateSchema.parse(stateOf(after, "npc")).npcs;
   return new Set(
     Object.values(npcs)
       .filter(
@@ -91,14 +93,19 @@ export function hasMajorFallout(accepted: readonly Command[]): boolean {
   return accepted.some(
     (c) =>
       c.type === "jobEnd" ||
+      c.type === "jobPayment" ||
       c.type === "npcDeath" ||
+      c.type === "hack" ||
+      c.type === "breach" ||
+      c.type === "faction" ||
+      c.type === "shopBusiness" ||
       (c.type === "nemesis" && c.action === "rise") ||
       (c.type === "combat" && c.action === "end"),
   );
 }
 
 function cursorOf(world: WorldState, track: OffscreenTrack): OffscreenCursor {
-  const city = CityStateSchema.parse(world.slices.city ?? {});
+  const city = CityStateSchema.parse(stateOf(world, "city") ?? {});
   return city[track];
 }
 
@@ -122,8 +129,8 @@ export function trackOffscreenDue(
   opts: TrackDueOptions,
 ): boolean {
   const every = opts.every ?? OFFSCREEN_SCENES;
-  const was = WorldClockStateSchema.parse(before.slices.world);
-  const now = WorldClockStateSchema.parse(after.slices.world);
+  const was = WorldClockStateSchema.parse(stateOf(before, "world"));
+  const now = WorldClockStateSchema.parse(stateOf(after, "world"));
   const cursor = cursorOf(after, opts.track);
   const seq = opts.records ? currentTurnSeq(opts.records) : null;
 
@@ -137,10 +144,8 @@ export function trackOffscreenDue(
 
   // 宏观通道检查统一局势到期与玩家插手
   if (opts.track === "macro") {
-    const threads = ThreadsStateSchema.parse(after.slices.threads ?? {}).threads;
-    const priorThreads = new Map(
-      ThreadsStateSchema.parse(before.slices.threads ?? {}).threads.map((t) => [t.id, t]),
-    );
+    const threads = projectedThreads(after).threads;
+    const priorThreads = new Map(projectedThreads(before).threads.map((t) => [t.id, t]));
     if (
       threads.some((t) => {
         if (t.dueAt > after.time) return false;
@@ -159,7 +164,7 @@ export function trackOffscreenDue(
   }
 
   // 委托到期与期限到期触发两个通道感知余波
-  const jobs = JobsStateSchema.parse(after.slices.jobs).jobs;
+  const jobs = JobsStateSchema.parse(stateOf(after, "jobs")).jobs;
   if (
     jobs.some(
       (job) =>
@@ -167,6 +172,17 @@ export function trackOffscreenDue(
         job.due <= after.time &&
         (job.status === "active" || job.status === "expired") &&
         (cursor.lastAt === null || job.due > cursor.lastAt),
+    )
+  )
+    return true;
+
+  // 债务本身是账目真相；不依赖可选的 deadline 镜像才感知已约定的还款日。
+  if (
+    CyberwareStateSchema.parse(stateOf(after, "cyberware")).debts.some(
+      (debt) =>
+        debt.due !== null &&
+        debt.due <= after.time &&
+        (cursor.lastAt === null || debt.due > cursor.lastAt),
     )
   )
     return true;
@@ -181,7 +197,7 @@ export function trackOffscreenDue(
   )
     return true;
 
-  // 高烈度余波：本轮结算了委托收场、战斗结束、人物死亡或新宿敌，且收场或时间推进 >= 30 分钟
+  // 重大结算、入侵、势力与经营变动，且收场或时间推进 >= 30 分钟
   if (
     opts.accepted &&
     hasMajorFallout(opts.accepted) &&

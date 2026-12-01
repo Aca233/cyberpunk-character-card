@@ -1,6 +1,6 @@
 import type { LlmRequest, LlmUsage } from "../../kernel/ports";
 import { StateSplitter } from "../block";
-import { assertRequestBudget, DEFAULT_WINDOW } from "../budget";
+import { assertRequestBudget, DEFAULT_WINDOW, requestInputTokens } from "../budget";
 import type { NarratedCheckpointData, PreparedCheckpointData } from "../checkpoint";
 import { completeFinish, isLengthFinish } from "../completion";
 import { applyPresetRegex, sanitizePresetNarrative } from "../preset";
@@ -60,7 +60,9 @@ export async function runNarrateStage(
     maxOutputTokens,
     ...(deps.saveId ? { cacheKey: `cp:${deps.saveId}:narrate` } : {}),
   };
-  const narrativeStep = b.beginStep("narrate", "③ 正文生成", generationInput(narrativeRequest));
+  const narrativeStep = b.beginStep("narrate", "③ 正文生成", generationInput(narrativeRequest), {
+    estimatedInputTokens: requestInputTokens(narrativeRequest),
+  });
   const emitBodyChunk = (chunk: string) => {
     if (chunk === "") return;
     const piece = thoughtSplitter.push(chunk);
@@ -88,6 +90,7 @@ export async function runNarrateStage(
     );
     for await (const event of deps.llm.stream(narrativeRequest, deps.signal)) {
       b.checkAborted();
+      b.observeModelEvent(narrativeStep, event);
       if (event.type === "thought") {
         if (event.text !== "") {
           nativeThought += event.text;
@@ -163,7 +166,11 @@ export async function runNarrateStage(
 
   if (!narrativeComplete || narrativeIssue) {
     const reason = narrativeIssue ?? "正文没有正常结束，已保存草稿；本轮未推进世界，请重新生成。";
-    b.finishStep(narrativeStep, "error", { error: reason, finishReason: narrativeFinishReason });
+    b.finishStep(narrativeStep, "error", {
+      error: reason,
+      finishReason: narrativeFinishReason,
+      ...(usage ? { usage } : {}),
+    });
     b.drop("正文", null, reason, "format");
     return { kind: "draft", text: narrative, thought, usage, reason };
   }
@@ -171,6 +178,7 @@ export async function runNarrateStage(
   b.finishStep(narrativeStep, "complete", {
     result: "正文已定稿",
     finishReason: narrativeFinishReason,
+    ...(usage ? { usage } : {}),
   });
 
   return {

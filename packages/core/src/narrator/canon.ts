@@ -17,32 +17,40 @@ export function activeCanon<T extends Pick<CanonNode, "fromDay" | "toDay">>(
   return nodes.filter((n) => n.fromDay <= day + 1 && n.toDay >= day - CANON_PAST_DAYS);
 }
 
-const RULES = `这是 2077 年夜之城在背景中同时发酵的大事件脉络。无论玩家扮演原创角色还是原作角色 V，开局均处于自由沙盘窗口，不强塞主线任务或芯片死线；玩家没插手时城里的风声可顺势演进，一旦玩家插手或本局已有冲突事实（例如关键人物已死、地点或阵营已变），一律以本局事实为准彻底改写，绝不硬拉回原作。
-- 「公开」是街上能听到的，可以借 N54 新闻、电台、传言或闲谈透出来；和【城里的动静】合起来一轮最多透一件，不必每轮都提。
-- 「幕后」只有你知道；玩家角色没亲眼看到、没人告诉之前不算知道。
-- 「交集」是玩家在合适地点和时间可能撞上的机会，自然出现即可，不要硬拉玩家去，不要在选项里点明。
-- 还没到的节点不提前剧透，未确立的原作死亡/悲剧结局不预设为必然；战斗和闪回里不提。`;
+const RULES = `背景大事件参考（自由沙盘不强塞主线；与本局冲突以本局为准；「公开」可借新闻/闲谈偶透，与城中动静合计每轮最多一件；「幕后」严守隔离，战斗/闪回不提）。`;
 
-/** 给模型看的【2077 世界时间线】；有时间线和开场时间时按开场后天数生效 */
+/** 给模型看的【2077 世界时间线】；只注入与当前城区/输入相关或当日核心节点（最多 2 条），避免每轮动态 user 膨胀 */
 export function canonSection(
   data: Readonly<Record<string, unknown>> | undefined,
   start: number | undefined,
   now: number,
+  contextHint?: string,
 ): string | undefined {
   if (data?.canon === undefined || start === undefined) return undefined;
   const day = canonDay(start, now);
   if (day < 0) return undefined;
   const live = activeCanon(CanonTimelineSchema.parse(data.canon), day);
   if (live.length === 0) return undefined;
+  const hint = contextHint?.trim() ?? "";
+  const ranked = [...live]
+    .map((node) => {
+      const hit =
+        hint !== "" &&
+        (hint.includes(node.where) ||
+          hint.includes(node.title) ||
+          node.hooks.some((h) => h.length >= 4 && hint.includes(h.slice(0, 4))));
+      const ongoing = day >= node.fromDay && day <= node.toDay;
+      return { node, hit, score: (hit ? 4 : 0) + (ongoing ? 2 : 0) };
+    })
+    .sort((a, b) => b.score - a.score);
+  const limit = ranked.some((entry) => entry.hit) ? 2 : 1;
+  const scored = ranked.slice(0, limit).map((entry) => entry.node);
   const when = (n: { fromDay: number; toDay: number }) =>
     day < n.fromDay ? "明天起酝酿" : day > n.toDay ? `过去了 ${day - n.toDay} 天` : "正在发酵";
-  const lines = live.map((n) =>
-    [
-      `- ［${n.phase} · ${n.title}］（${n.id}，${when(n)}，${n.where}）`,
-      `  公开：${n.public}`,
-      `  幕后：${n.hidden}`,
-      `  交集：${n.hooks.join("；")}`,
-    ].join("\n"),
+  const lines = scored.map((n) =>
+    [`- ［${n.title}］（${when(n)}，${n.where}）公开：${n.public}`, `  幕后：${n.hidden}`].join(
+      "\n",
+    ),
   );
-  return `${RULES}\n今天是开场第 ${day + 1} 天（已过 ${day} 天）。\n${lines.join("\n")}`;
+  return `${RULES}\n第 ${day + 1} 天：\n${lines.join("\n")}`;
 }

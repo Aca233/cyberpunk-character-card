@@ -1,3 +1,4 @@
+import { stateOf } from "../../domains";
 import type { PlayerView } from "../../game";
 import type { WorldState } from "../../kernel/world";
 import { CombatStateSchema } from "../../systems/combat";
@@ -26,7 +27,7 @@ import { catalogNameAliases, foldEntityAlias } from "../entity-aliases";
  * 已登记到世界的独立物件/自定义改装物件简要索引（放在用户消息侧，避免污染系统层的静态物品基表缓存）。
  */
 export function worldObjectsIndexSection(world: WorldState): string | undefined {
-  const objects = InventoryStateSchema.parse(world.slices.inventory).objects;
+  const objects = InventoryStateSchema.parse(stateOf(world, "inventory")).objects;
   const entries = Object.entries(objects).filter(([id]) => !id.startsWith("wpn:"));
   if (entries.length === 0) return undefined;
   const lines = entries
@@ -51,7 +52,7 @@ export function extractCatalogData(
   world: WorldState,
   data: Readonly<Record<string, unknown>>,
 ): Readonly<Record<string, unknown>> {
-  return withWorldObjects(data, InventoryStateSchema.parse(world.slices.inventory).objects);
+  return withWorldObjects(data, InventoryStateSchema.parse(stateOf(world, "inventory")).objects);
 }
 
 /** 匹配只负责展开长说明；同时支持按全名或末段常用短名（如「莱克星顿」「螳螂刀」）命中目录项。 */
@@ -74,7 +75,7 @@ function relevantCatalog(
   text: string,
 ) {
   const query = foldEntityAlias(text);
-  const inventory = InventoryStateSchema.parse(world.slices.inventory);
+  const inventory = InventoryStateSchema.parse(stateOf(world, "inventory"));
   const itemIds = new Set(Object.keys(view.inventory.details));
   for (const detail of Object.values(view.inventory.details)) {
     if (detail.baseId) itemIds.add(detail.baseId);
@@ -83,15 +84,15 @@ function relevantCatalog(
     for (const mod of mods) itemIds.add(mod.id);
   }
   const chromeIds = new Set(view.cyberware.map((c) => c.id));
-  const clock = WorldClockStateSchema.parse(world.slices.world);
+  const clock = WorldClockStateSchema.parse(stateOf(world, "world"));
   const stage = { location: clock.location, sceneStartedAt: clock.sceneStartedAt };
-  for (const npc of Object.values(NpcStateSchema.parse(world.slices.npc).npcs)) {
+  for (const npc of Object.values(NpcStateSchema.parse(stateOf(world, "npc")).npcs)) {
     if (!onStage(npc, stage) && !mentioned(query, npc.id, npc.name, npc.alias)) continue;
     for (const id of npc.body?.gear ?? []) itemIds.add(id);
     for (const id of npc.body?.cyberware ?? []) chromeIds.add(id);
   }
 
-  const combat = CombatStateSchema.safeParse(world.slices.combat);
+  const combat = CombatStateSchema.safeParse(stateOf(world, "combat"));
   if (combat.success) {
     const collectLoot = (
       ids: readonly string[],
@@ -171,7 +172,7 @@ export function extractCatalogLookup(
     data,
     text,
   );
-  const cyber = CyberwareStateSchema.parse(world.slices.cyberware);
+  const cyber = CyberwareStateSchema.parse(stateOf(world, "cyberware"));
   for (const shop of shopList(withMerchants(data, inventory.merchants))) {
     if (shop.location !== clock.location && !mentioned(query, shop.id, shop.name, shop.keeper))
       continue;
@@ -220,7 +221,7 @@ export function extractCatalogLookup(
         .join("\n")}`,
     );
   }
-  const hacking = HackingStateSchema.safeParse(world.slices.hacking ?? {});
+  const hacking = HackingStateSchema.safeParse(stateOf(world, "hacking") ?? {});
   if (
     hackingActive ||
     (hacking.success && (hacking.data.dive !== null || hacking.data.thermal.heat > 0)) ||
@@ -276,7 +277,7 @@ export function extractCatalogDetails(
   }
   const sections: string[] = [];
   if (details.length > 0) sections.push(`【本轮相关物件能力】\n${details.join("\n")}`);
-  const hacking = HackingStateSchema.safeParse(world.slices.hacking ?? {});
+  const hacking = HackingStateSchema.safeParse(stateOf(world, "hacking") ?? {});
   const hackRelevant =
     hackingActive ||
     (hacking.success && (hacking.data.dive !== null || hacking.data.thermal.heat > 0)) ||

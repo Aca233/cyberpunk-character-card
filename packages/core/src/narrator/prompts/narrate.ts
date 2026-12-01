@@ -1,3 +1,4 @@
+import { stateOf } from "../../domains";
 import { projectState } from "../../game";
 import type { LlmMessage } from "../../kernel/ports";
 import type { LogRecord } from "../../kernel/turnlog";
@@ -8,15 +9,14 @@ import { InventoryStateSchema } from "../../systems/inventory/schema";
 import { memoryRecords } from "../../systems/memory";
 import { NpcStateSchema } from "../../systems/npc/schema";
 import { registry } from "../../systems/registry";
-import { staticPlacesSection } from "../../systems/world";
 import { examplesSection } from "../examples";
 import type { Memory } from "../stages";
 import {
-  ALWAYS_ON_MODULE_IDS,
   activeOpening,
   boostNote,
   formatInput,
   HISTORY_TURNS,
+  NARRATE_ALWAYS_ON_MODULE_IDS,
   type NarratorPlan,
   type NarratorPrompt,
   narrateTablesOf,
@@ -24,7 +24,6 @@ import {
   recapFor,
   situation,
   stageModules,
-  staticBaseData,
 } from "./context";
 import {
   BASE_CONSTRAINTS,
@@ -44,19 +43,7 @@ import { npcEquipmentReference } from "./npc-equipment";
 
 /** L1：正文阶段的事实、权限与协议要求，和文风预设职责分开；只陈述一次核心边界，不叠加冲突禁令。 */
 export const NARRATE_STAGE = `【这一步：写正文】
-定性物理裁决、安防约束、出行耗时和到达由代码与判断步先行锚定，状态记账在正文之后独立完成。【本轮已定的事】与【物理与安防现状】里的硬约束（余额不足、城区门禁、气隙隔离、伤势局限、物理阻断）必须严格落地；对手打算、人物潜台词与路上见闻等素材按局面自然揉进叙事。
-
-【人物与事实】
-- 人物卡的说话方式、台词样本、经历、关系、诉求和底线属于这个人的身份与处境，不能因文风偏好同质化。
-- 只写实际发生的物理与状态后果；交易经【本次交易报价】核验通过且玩家明确付款时，当轮干脆收款并推进后续，不为拖延编造支付渠道故障。
-- 若存在【上一轮之后玩家刚刚在界面完成的操作】，须把刚发生的实际举动自然写进开头或过渡，衔接本轮输入，不使用出戏的系统词。
-
-【输出边界】
-- 正文不列编号选项，也不向玩家发出系统式行动询问。
-- 【本轮已定的事】标明“场外提问”时，客观回答问题，不推进剧情、不写游戏数值。
-
-【时间流逝】
-- 经过的时间与实际行动一致，尊重玩家的等待、睡眠和长途移动。约定、委托可在其间自然逾期；只有有前因且角色实际感知、确会中断行动的事件才打断。`;
+硬约束（【本轮已定的事】与【物理与安防现状】）必须落地，交易核验通过且玩家付款时当轮干脆成交；人物口吻、台词样本、诉求与底线保持鲜明，不因文风趋同；【上一轮之后玩家刚刚在界面完成的操作】自然衔接入正文，不用系统词；尊重等待/睡眠/长途移动的时间流逝；场外提问客观短答不推剧情。`;
 
 /** 未启用写作预设时才添加；不把本作默认文风叠到用户预设上。 */
 export const DEFAULT_NARRATE_STYLE = `【默认正文表达】
@@ -72,7 +59,7 @@ let narrateStaticModulesText: string | undefined;
 
 function staticNarrateModules(): string | undefined {
   if (narrateStaticModulesText === undefined) {
-    const fixed = registry.rules.filter((m) => ALWAYS_ON_MODULE_IDS.has(m.id));
+    const fixed = registry.rules.filter((m) => NARRATE_ALWAYS_ON_MODULE_IDS.has(m.id));
     narrateStaticModulesText = modulesBlock("narrate", fixed) ?? "";
   }
   return narrateStaticModulesText === "" ? undefined : narrateStaticModulesText;
@@ -214,18 +201,19 @@ export function buildNarratorPrompt(
   records = memoryRecords(world, records);
   const view = projectState(world, records, extras.data);
   const modules = stageModules(world, plan.input, extras);
-  // 系统层放跨回合不变的静态核心规则 + 常驻规则模块（非 OOC）+ 静态剧情素材表，
-  // 动态激活的场景模块（战斗、潜网、超梦、精神病等）放进本轮用户消息，最大化前缀缓存命中率。
+  // 系统层放跨回合不变的静态核心规则 + 常驻规则模块（非 OOC）；正文无需全城英文地点 ID 表，
+  // 动态激活的场景模块放进本轮用户消息，最大化前缀缓存命中率并减少机制噪声对正文文风的干扰。
   const isOoc = plan.input.mode === "ooc";
   const staticModules = isOoc ? undefined : staticNarrateModules();
-  const staticPlaces = isOoc ? undefined : staticPlacesSection(staticBaseData(extras.data));
-  const dynamicModules = isOoc ? modules : modules.filter((m) => !ALWAYS_ON_MODULE_IDS.has(m.id));
+  const dynamicModules = isOoc
+    ? modules
+    : modules.filter((m) => !NARRATE_ALWAYS_ON_MODULE_IDS.has(m.id));
   const staticRules = systemMessage("narrate", [
     coreRules(extras.hasPreset),
     ...(staticModules ? [staticModules] : []),
   ]);
   const activeModulesText = modulesBlock("narrate", dynamicModules);
-  const baseSystem = staticPlaces ? `${staticRules}\n\n${staticPlaces}` : staticRules;
+  const baseSystem = staticRules;
   const system = isOoc
     ? baseSystem
     : [extras.worldbookStaticBefore, baseSystem, extras.worldbookStaticAfter]
@@ -246,7 +234,7 @@ export function buildNarratorPrompt(
   // 【前情】仅在收场或滑窗跨场时变动，独立置为第二条 system 消息放在对话历史之前，
   // 使其随历史前缀一起命中各家 KV 缓存（不再埋在每轮变化的最后一条 user 消息中）。
   const messages: LlmMessage[] = [{ role: "system", content: system }];
-  if (recap) messages.push({ role: "system", content: recap });
+  if (recap) messages.push({ role: "system", content: recap, contextSource: "builtin-recap" });
   let history = 0;
   for (const turn of hot > 0 ? view.turns.slice(-hot) : []) {
     const input = formatInput(turn.input);
@@ -254,8 +242,8 @@ export function buildNarratorPrompt(
     messages.push({ role: "assistant", content: turn.text });
     history += estimateTokens(input) + estimateTokens(turn.text);
   }
-  const npcs = NpcStateSchema.parse(world.slices.npc);
-  const inventory = InventoryStateSchema.parse(world.slices.inventory);
+  const npcs = NpcStateSchema.parse(stateOf(world, "npc"));
+  const inventory = InventoryStateSchema.parse(stateOf(world, "inventory"));
   const names = [
     view.character.name ?? "",
     ...Object.values(npcs.npcs).flatMap((n) => [n.name, n.alias ?? ""]),

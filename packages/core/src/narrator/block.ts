@@ -1,5 +1,6 @@
 import { z } from "zod";
 import { SceneMemoryUpdateSchema, SceneSummaryProposalSchema } from "../systems/memory/schema";
+import { ActionOutcomesSchema } from "./action-preflight";
 import { CashSettlementSchema } from "./cash-settlement";
 import { EventPlanSchema } from "./event-plan";
 import { ObservationSchema } from "./observations";
@@ -64,6 +65,9 @@ export const ExtractDocSchema = z.object({
       "必填事件清单，按发生顺序；每组直接内嵌同成同撤的 changes（以及可选 messages），依赖事件排在前面。普通现实回合必须至少包含一条会成功结算的 world 事件；只有不结算当前现实且无其他待记事项的闪回才可写 []",
     ),
   cashSettlement: CashSettlementSchema,
+  actionOutcomes: ActionOutcomesSchema.optional().describe(
+    "有【动作预检索引】时必须逐项回执；没有预检时省略或 []，不产生额外动作",
+  ),
   observations: z
     .array(ObservationSchema)
     .optional()
@@ -94,6 +98,19 @@ export const ExtractDocSchema = z.object({
     .describe("考虑过但没抽的，每条写上原因，例如“只是打算，没发生”；没有写 []"),
 });
 
+/** 展示、建议与记忆元数据独立于必须原子结算的事件账目请求。 */
+export const ExtractMetadataBatchSchema = ExtractDocSchema.omit({
+  events: true,
+  cashSettlement: true,
+  actionOutcomes: true,
+  dropped: true,
+  sceneEnd: true,
+  pin: true,
+  clutch: true,
+  sceneMemory: true,
+}).strict();
+export type ExtractMetadataBatch = z.infer<typeof ExtractMetadataBatchSchema>;
+
 /**
  * 给 OpenAI 兼容端点发送原生 `json_schema` 时的安全结构：
  * 顶层所有固定字段都受严格 schema 约束，事件内的 `changes` 允许任意带 `type` 字段的指令对象（`additionalProperties: true`）。
@@ -112,6 +129,7 @@ const ExtractShapeSchema = z.object({
   choices: z.array(z.unknown()).optional().catch(undefined),
   events: z.unknown().optional(),
   cashSettlement: z.unknown().optional(),
+  actionOutcomes: z.unknown().optional(),
   observations: z.unknown().optional(),
   clutch: z.boolean().optional().catch(undefined),
   sceneEnd: z.boolean().optional().catch(undefined),
@@ -344,7 +362,31 @@ export function parseModelJson(raw: string): JsonResult {
 
 export type ShapeResult =
   | { readonly ok: true; readonly extract: ExtractShape }
-  | { readonly ok: false; readonly error: string };
+  | { readonly ok: false; readonly error: string; readonly issues?: readonly z.ZodIssue[] };
+
+/** 抽取格式局部修复只允许提交字段路径补丁，不让修复模型重写整份账目。 */
+export const ExtractPatchSchema = z
+  .strictObject({
+    patches: z
+      .array(
+        z
+          .strictObject({
+            path: z
+              .array(z.union([z.string().min(1), z.number().int().min(0)]))
+              .min(1)
+              .max(12),
+            value: z.unknown().optional(),
+            remove: z.boolean().optional(),
+          })
+          .refine((patch) => patch.remove === true || Object.hasOwn(patch, "value"), {
+            message: "补丁必须提供 value，或将 remove 设为 true",
+          }),
+      )
+      .min(1)
+      .max(32),
+  })
+  .describe("只修复校验报错的字段；path 使用 JSON 字段路径，remove 仅用于删除未知字段");
+export type ExtractPatch = z.infer<typeof ExtractPatchSchema>;
 
 export function readExtractShape(value: unknown): ShapeResult {
   if (typeof value !== "object" || value === null || Array.isArray(value)) {
@@ -386,12 +428,16 @@ export function readExtractShape(value: unknown): ShapeResult {
   const parsed = ExtractShapeSchema.safeParse(normalizedValue);
   return parsed.success
     ? { ok: true, extract: parsed.data }
-    : { ok: false, error: `抽取字段格式不正确：${issueText(parsed.error)}` };
+    : {
+        ok: false,
+        error: `抽取字段格式不正确：${issueText(parsed.error)}`,
+        issues: parsed.error.issues,
+      };
 }
 
 /** Zod 报错压成一行，给修复提示词和被丢弃的指令记录用 */
 export function issueText(error: z.ZodError): string {
   return error.issues
-    .map((i) => (i.path.length > 0 ? `${i.path.join(".")}：${i.message}` : i.message))
+    .map((i) => `${i.path.length > 0 ? i.path.join(".") : "根对象"}：${i.message}`)
     .join("；");
 }

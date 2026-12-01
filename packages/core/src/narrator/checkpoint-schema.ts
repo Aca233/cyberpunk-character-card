@@ -1,19 +1,24 @@
 import { z } from "zod";
+import { validateDomainWorld } from "../domains";
 import type { LlmMessage } from "../kernel/ports";
 import { GenerationStepSchema } from "../schemas/generation";
 import { TurnInputSchema } from "../schemas/turn";
 import { QuoteTermsSchema } from "../systems/commerce/schema";
 import { ImportanceSchema } from "../systems/memory/schema";
 import { registry } from "../systems/registry";
+import { validateThreadCityReferences } from "../systems/threads";
 import { EncounterDefSchema, RiskSchema, TravelModeSchema } from "../systems/travel/schema";
 import { LocationDefSchema } from "../systems/world/schema";
-import { ChoiceSchema, ExtractDocSchema } from "./block";
+import { ActionOutcomesSchema, ActionPreflightSchema } from "./action-preflight";
+import { ChoiceSchema, ExtractDocSchema, ExtractMetadataBatchSchema } from "./block";
+import { CashSettlementSchema } from "./cash-settlement";
 import {
   type ExtractedCheckpointData,
   type NarratedCheckpointData,
   type PreparedCheckpointData,
   type TurnCheckpoint,
   turnInputKey,
+  turnNarrativeFingerprint,
 } from "./checkpoint";
 import { readEventPlan } from "./event-plan";
 import { BuyProposalSchema, CounterHackRulingSchema, JudgeRulingSchema } from "./stages";
@@ -173,6 +178,8 @@ const MessageSchema: z.ZodType<LlmMessage> = z
   .strictObject({
     role: z.enum(["system", "user", "assistant"]),
     content: z.string(),
+    contextSource: z.enum(["builtin-recap", "builtin-recent"]).optional(),
+    schemaFallbackContent: z.string().optional(),
     images: z
       .array(
         z.strictObject({
@@ -182,8 +189,10 @@ const MessageSchema: z.ZodType<LlmMessage> = z
       )
       .optional(),
   })
-  .transform(({ images, ...message }) => ({
+  .transform(({ images, contextSource, schemaFallbackContent, ...message }) => ({
     ...message,
+    ...(contextSource !== undefined ? { contextSource } : {}),
+    ...(schemaFallbackContent !== undefined ? { schemaFallbackContent } : {}),
     ...(images !== undefined ? { images } : {}),
   }));
 const SamplingSchema = z
@@ -207,6 +216,7 @@ const PreparedSchema: z.ZodType<PreparedCheckpointData> = z
     counterHackSpec: CounterHackRulingSchema.strict().optional(),
     ruling: z.string().optional(),
     sandevistanBoosted: z.boolean(),
+    actionPreflight: z.array(ActionPreflightSchema).optional(),
     activeBoost: z.strictObject({ id: z.string(), name: z.string() }).optional(),
     recalled: z.array(MemorySchema),
     expanded: z.array(MemorySchema),
@@ -271,6 +281,49 @@ const NarratedSchema: z.ZodType<NarratedCheckpointData> = z
     usage: UsageSchema.optional(),
     notes: strings,
     dropped: z.array(DroppedSchema),
+    extractProgress: z
+      .strictObject({
+        protocolVersion: z.literal(2),
+        baseVersion: count,
+        inputKey: z.string().min(1),
+        narrativeFingerprint: z.string().min(1),
+        contractKey: z.string().min(1),
+        requestedDomains: strings,
+        settlement: z
+          .strictObject({
+            facts: z.array(z.unknown()),
+            cashSettlement: z.unknown(),
+            actionOutcomes: ActionOutcomesSchema,
+            domainRequests: z.array(z.unknown()),
+            dropped: strings,
+            sceneEnd: z.boolean(),
+            pin: z.boolean(),
+            clutch: z.boolean(),
+            sceneMemory: ExtractDocSchema.shape.sceneMemory,
+          })
+          .superRefine((settlement, ctx) => {
+            const cash = CashSettlementSchema.safeParse(settlement.cashSettlement);
+            if (!cash.success)
+              ctx.addIssue({
+                code: "custom",
+                path: ["cashSettlement"],
+                message: "现金核对结构无效",
+              });
+            if (settlement.domainRequests.length > 0)
+              ctx.addIssue({
+                code: "custom",
+                path: ["domainRequests"],
+                message: "未补齐领域的账目不能作为已完成批次恢复",
+              });
+          }),
+        settlementFailure: z.string().min(1).optional(),
+        metadata: ExtractMetadataBatchSchema.optional(),
+        metadataAttempted: z.boolean(),
+        usage: UsageSchema,
+        repairs: count,
+        repairUsage: UsageSchema,
+      })
+      .optional(),
   })
   .transform((narrated) => ({ ...narrated, usage: narrated.usage }));
 
@@ -293,18 +346,25 @@ const PatchSchema = z.discriminatedUnion("op", [
 const WorldSchema = z
   .strictObject({ time: z.number().int(), slices: z.record(z.string(), z.unknown()) })
   .superRefine((world, ctx) => {
-    // 复用各系统当前 schema；不执行旧快照迁移，也不将默认值写回断点世界。
-    for (const system of registry.order) {
-      const raw = world.slices[system.id];
-      if (raw === undefined) {
-        ctx.addIssue({ code: "custom", path: ["slices", system.id], message: "缺少系统状态" });
-        continue;
-      }
-      const result = system.state.safeParse(raw);
-      if (!result.success) {
-        for (const issue of result.error.issues)
-          ctx.addIssue({ ...issue, path: ["slices", system.id, ...issue.path] });
-      }
+    // 当前领域结构与聚合索引必须完整；不迁移旧断点，也不补写默认事实。
+    try {
+      validateDomainWorld(world);
+    } catch (error) {
+      ctx.addIssue({
+        code: "custom",
+        path: ["slices"],
+        message: error instanceof Error ? error.message : "当前领域状态损坏",
+      });
+      return;
+    }
+    try {
+      validateThreadCityReferences(world);
+    } catch (error) {
+      ctx.addIssue({
+        code: "custom",
+        path: ["slices", "worldSim", "scheduler"],
+        message: error instanceof Error ? error.message : "城市事实引用损坏",
+      });
     }
   });
 // 原始候选可能包含已被逐条拒绝的条目，不能要求它们再次全部通过业务 schema。
@@ -343,6 +403,7 @@ const ExtractedSchema: z.ZodType<ExtractedCheckpointData> = z
   }));
 
 const base = {
+  schemaVersion: z.literal(3),
   generationSteps: z.array(GenerationStepSchema).optional(),
   saveId: z.string().regex(/^[a-z0-9][a-z0-9-]{0,63}$/),
   baseVersion: count,
@@ -377,6 +438,30 @@ export const TurnCheckpointSchema: z.ZodType<TurnCheckpoint> = z
   .superRefine((checkpoint, ctx) => {
     if (checkpoint.inputKey !== turnInputKey(checkpoint.input))
       ctx.addIssue({ code: "custom", path: ["inputKey"], message: "断点输入键与原始输入不一致" });
+    const extractProgress = checkpoint.narrated?.extractProgress;
+    if (extractProgress) {
+      if (extractProgress.baseVersion !== checkpoint.baseVersion)
+        ctx.addIssue({
+          code: "custom",
+          path: ["narrated", "extractProgress", "baseVersion"],
+          message: "抽取批次与父断点版本不一致",
+        });
+      if (extractProgress.inputKey !== checkpoint.inputKey)
+        ctx.addIssue({
+          code: "custom",
+          path: ["narrated", "extractProgress", "inputKey"],
+          message: "抽取批次与父断点输入不一致",
+        });
+      if (
+        extractProgress.narrativeFingerprint !==
+        turnNarrativeFingerprint(checkpoint.narrated?.narrative ?? "")
+      )
+        ctx.addIssue({
+          code: "custom",
+          path: ["narrated", "extractProgress", "narrativeFingerprint"],
+          message: "抽取批次与已保存正文不一致",
+        });
+    }
     const liveInput = checkpoint.prepared.sandevistanBoosted
       ? { ...checkpoint.input, sandevistan: true }
       : checkpoint.input;
@@ -392,6 +477,30 @@ export const TurnCheckpointSchema: z.ZodType<TurnCheckpoint> = z
         path: ["prepared", "activeBoost"],
         message: "已启用加速但缺少对应设备",
       });
+    for (const [index, row] of (checkpoint.prepared.actionPreflight ?? []).entries()) {
+      if (!checkpoint.input.text.includes(row.intent.evidence))
+        ctx.addIssue({
+          code: "custom",
+          path: ["prepared", "actionPreflight", index, "intent", "evidence"],
+          message: "动作预检授权引文与原始输入不一致",
+        });
+      if (row.command && !registry.parseInternal(row.command).ok)
+        ctx.addIssue({
+          code: "custom",
+          path: ["prepared", "actionPreflight", index, "command"],
+          message: "预检命令不符合当前内核规则",
+        });
+      if (
+        row.intent.kind === "boost" &&
+        row.command &&
+        row.command.id !== checkpoint.prepared.activeBoost?.id
+      )
+        ctx.addIssue({
+          code: "custom",
+          path: ["prepared", "actionPreflight", index, "command", "id"],
+          message: "加速预检设备与本轮已核对设备不一致",
+        });
+    }
     if (checkpoint.stage === "extracted" && !checkpoint.prepared.ooc) {
       const plan = readEventPlan(checkpoint.extracted.shape.events);
       if (!plan.ok)

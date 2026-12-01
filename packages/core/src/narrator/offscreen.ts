@@ -14,5 +14,6 @@ export const OFFSCREEN_SYSTEM = [
 
 export * from "./offscreen-macro";
 export * from "./offscreen-merchants";
+export * from "./offscreen-pulse";
 export * from "./offscreen-social";
 export * from "./offscreen-trigger";

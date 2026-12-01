@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { stateOf } from "../domains";
 import type { WorldState } from "../kernel/world";
 import type { NarratedPurchase } from "../systems/commerce/quotes";
 import { quoteCyberware } from "../systems/cyberware/quote";
@@ -14,6 +15,7 @@ import { quoteTrade } from "../systems/inventory/trade";
 import { quoteTraumaMembership, TraumaStateSchema } from "../systems/trauma";
 import { vehicleCatalog } from "../systems/travel/vehicles";
 import { formatGameTime } from "../systems/world";
+import { ActionIntentsSchema } from "./action-preflight";
 
 /**
  * 一轮核心流程：① 判断（记忆调度与定性物理/社会裁决）→ ② 拼上下文 → ③ 写正文 → ④ 抽取。
@@ -216,25 +218,6 @@ export const CounterHackRulingSchema = z.object({
 });
 export type CounterHackRuling = z.infer<typeof CounterHackRulingSchema>;
 
-/** 主动设备只响应玩家的明确使用意图；模型判断不能因危险擅自替玩家启动。 */
-export function accelerationRequested(
-  input: { text: string; sandevistan?: boolean | undefined },
-  deviceName?: string,
-): boolean {
-  if (input.sandevistan === true) return true;
-  const named = /斯安.{0,2}斯坦|远地点|飞隼|沙坦|时间加速|子弹时间|神经超频|加速义体/;
-  return input.text.split(/[，。；！\n]/).some((clause) => {
-    if (!named.test(clause) && !(deviceName && clause.includes(deviceName))) return false;
-    if (
-      /(?:不|别|没|未|不要|不用|无需|停止|关闭|关掉|取消|能否|是否|能不能|可以|如果|假如|曾经|上次|刚才)|[吗？?]/.test(
-        clause,
-      )
-    )
-      return false;
-    return /开|启动|发动|激活|使用|用|借助|超频/.test(clause);
-  });
-}
-
 /** ① 判断的格式，同时用于原生 JSON Schema 约束与说明生成；ruling 和 buy 另外逐条校验 */
 export const JudgeDocSchema = z.object({
   read: z
@@ -255,10 +238,13 @@ export const JudgeDocSchema = z.object({
   buy: TransactionIntentSchema.nullable().describe(
     "玩家明确授权买入、卖出、服务、安装、拆卸、维修或还款时填写；一笔写对象，多笔或多件按实际顺序逐件列数组，不写价钱。询价、砍价或未同意成交写 null",
   ),
+  actionIntents: ActionIntentsSchema.optional().describe(
+    "按玩家明确授权顺序识别用掉物品、启动加速义体、快速破解/入侵、进入受安检地点；每项逐字引用输入 evidence，只提出意图供代码只读预演，不代表已成功。物品写实物/目录 id，医疗针写 maxdoc，抑制剂写 suppressant；普通拿取、穿戴、提问不列入。无则 []",
+  ),
   recall: z
     .array(z.string())
     .describe(
-      "从【可调的旧记忆】里挑出本轮用得上的条目标题（只抄竖线“｜”前面的完整标题），最多 3 条，按从旧到新排；没有列出或用不上写 []",
+      "从【可调的旧记忆】里复制本轮用得上条目的首段标识（第一个竖线“｜”前的稳定 id；没有 id 时抄完整标题），最多 3 条，按从旧到新排；没有列出或用不上写 []",
     ),
   foes: z
     .string()
@@ -302,12 +288,6 @@ export const JudgeDocSchema = z.object({
     .describe(
       "本轮是否可能引入尚未建卡的新人物（如搭讪陌生人、新店员/保安/线人、闯入陌生据点）或首次定型「还没定」的旧识；仅老熟人对话、独处、常规交易或既有敌人交火写 false",
     ),
-  sandevistan: z
-    .boolean()
-    .optional()
-    .describe(
-      "只有【当前状态】列有可用的「加速义体」时才可能写 true：当玩家明确要求开启/使用加速神经（含“开斯安威斯坦”“斯安慰斯坦”“远地点”“飞隼”“沙坦”“时间加速”“子弹时间”“神经超频”等），且是角色当前实际行动意图时写 true；不能因为危险替玩家自动开启；否则或未装/损坏/ooc 一律写 false",
-    ),
 });
 
 /** 闲聊只调度意图与人物记忆；任何需要裁决的线索都交回完整判断，不在轻量结构里猜结果。 */
@@ -338,6 +318,7 @@ const JudgeShapeSchema = z.object({
   ruling: z.unknown().optional(),
   counterHack: z.unknown().optional(),
   buy: z.unknown().optional(),
+  actionIntents: z.unknown().optional(),
   recall: z.array(z.unknown()).optional().catch(undefined),
   foes: z.string().nullable().optional().catch(undefined),
   npcPulse: z.string().nullable().optional().catch(undefined),
@@ -345,7 +326,6 @@ const JudgeShapeSchema = z.object({
   voiceCues: z.array(z.string()).optional().catch(undefined),
   continuityPins: z.array(z.string()).optional().catch(undefined),
   newNpcLikely: z.boolean().optional().catch(undefined),
-  sandevistan: z.boolean().optional().catch(undefined),
 });
 export type JudgeShape = z.infer<typeof JudgeShapeSchema>;
 
@@ -375,7 +355,6 @@ export function readJudgeShape(value: unknown): JudgeShapeResult {
     ...("ruling" in raw ? { ruling: coerceEmptyNull(raw.ruling) } : {}),
     ...("counterHack" in raw ? { counterHack: coerceEmptyNull(raw.counterHack) } : {}),
     ...("buy" in raw ? { buy: coerceEmptyNull(raw.buy) } : {}),
-    ...("sandevistan" in raw ? { sandevistan: coerceBool(raw.sandevistan) } : {}),
     ...("newNpcLikely" in raw ? { newNpcLikely: coerceBool(raw.newNpcLikely) } : {}),
   };
   if (
@@ -393,6 +372,8 @@ export function readJudgeShape(value: unknown): JudgeShapeResult {
 }
 
 export const MAX_RECALL = 3;
+/** 判断提示展示与召回校验共用同一候选范围。 */
+export const JUDGE_RECALL_CANDIDATES = 24;
 
 export function rulingText(ruling: JudgeRuling): string {
   const lead =
@@ -450,7 +431,7 @@ export function purchaseQuote(
   buy: BuyProposal,
 ): PurchaseQuote {
   if (buy.trauma !== undefined) {
-    const state = TraumaStateSchema.parse(world.slices.trauma ?? {});
+    const state = TraumaStateSchema.parse(stateOf(world, "trauma") ?? {});
     const quote = quoteTraumaMembership(state, buy.trauma, buy.tier, world.time);
     if (!quote.ok) return quote;
     return {
@@ -642,15 +623,16 @@ export function bigSpend(
   data: Readonly<Record<string, unknown>>,
   buy: BuyProposal,
 ): BigSpend | undefined {
-  const { eddies } = EconomyStateSchema.parse(world.slices.economy);
+  const { eddies } = EconomyStateSchema.parse(stateOf(world, "economy"));
   const quote = purchaseQuote(world, data, buy);
   return quote.ok && isBigSpend(quote.price, eddies)
     ? { label: quote.label, price: quote.price, eddies, quoteKey: quote.quoteKey }
     : undefined;
 }
 
-/** 一条旧记忆：标题给判断原样抄，正文给写正文；候选池和扩展层检索在 retrieve.ts */
+/** 一条旧记忆：检索候选用稳定 id 召回，标题与正文给叙事；预算拟合后的扩展片段可仅保留标题与正文。 */
 export interface Memory {
+  readonly id?: string;
   readonly title: string;
   readonly text: string;
 }

@@ -1,4 +1,5 @@
 import { districtLawFor, normalizeDistrictId } from "../../district-laws";
+import { stateOf } from "../../domains";
 import type { PlayerView } from "../../game";
 import type { LlmMessage } from "../../kernel/ports";
 import type { RuleModule, SectionStage } from "../../kernel/system";
@@ -87,20 +88,16 @@ export function recapFor(
       .map((t) => t.scene)
       .filter((s): s is number => s !== undefined),
   );
-  const text = recapSection(MemoryStateSchema.parse(world.slices.memory ?? {}), shown, maxTokens);
+  const text = recapSection(
+    MemoryStateSchema.parse(stateOf(world, "memory") ?? {}),
+    shown,
+    maxTokens,
+  );
   return text === undefined ? undefined : `【前情】\n${text}`;
 }
 
 /** 常驻核心负责说明的指令；其余指令由各系统的规则模块说明 */
-export const CORE_COMMANDS = [
-  "world",
-  "humanity",
-  "item",
-  "weaponHold",
-  "damage",
-  "heal",
-  "deadline",
-] as const;
+export { CORE_COMMANDS } from "../core-commands";
 
 /**
  * 所有非 OOC 回合固定或准常驻激活的规则模块 id（判断 / 正文 / 抽取共用）：
@@ -124,6 +121,11 @@ export const ALWAYS_ON_MODULE_IDS: ReadonlySet<string> = new Set([
   "cyberpsychosis",
   "merchant",
 ]);
+
+/** 写正文阶段常驻系统层的模块：剥离 cyberpsychosis，仅在高压义体负荷/已有症状/正文提及症状时随 stageModules 按需进入，避免日常戏份被神经症状规则干扰。 */
+export const NARRATE_ALWAYS_ON_MODULE_IDS: ReadonlySet<string> = new Set(
+  [...ALWAYS_ON_MODULE_IDS].filter((id) => id !== "cyberpsychosis"),
+);
 
 /** 剥离存档运行期扩展对象，还原纯静态内容包数据（供 system 层静态目录表稳定命中缓存）。 */
 export function staticBaseData(
@@ -406,9 +408,9 @@ export function hardHackBlockReason(
 ): string | undefined {
   if (!attemptsHacking(text)) return undefined;
   const safeData = data ?? {};
-  const cyber = CyberwareStateSchema.safeParse(world.slices.cyberware ?? {});
-  const health = HealthStateSchema.safeParse(world.slices.health ?? {});
-  const hacking = HackingStateSchema.safeParse(world.slices.hacking ?? {});
+  const cyber = CyberwareStateSchema.safeParse(stateOf(world, "cyberware") ?? {});
+  const health = HealthStateSchema.safeParse(stateOf(world, "health") ?? {});
+  const hacking = HackingStateSchema.safeParse(stateOf(world, "hacking") ?? {});
   const installed = cyber.success ? cyber.data.installed : [];
   const brokenChrome = health.success ? health.data.brokenChrome : [];
   const deckInfo = deckOf(installed, safeData, brokenChrome);
@@ -430,19 +432,19 @@ export function physicsSection(
   inputText: string,
 ): string | undefined {
   const safeData = data ?? {};
-  const economy = EconomyStateSchema.parse(world.slices.economy ?? {});
-  const clock = WorldClockStateSchema.parse(world.slices.world ?? {});
+  const economy = EconomyStateSchema.parse(stateOf(world, "economy") ?? {});
+  const clock = WorldClockStateSchema.parse(stateOf(world, "world") ?? {});
   const mergedData = withSavedPlaces(safeData, world);
   const place = clock.location ? locationCatalog(mergedData).get(clock.location) : undefined;
   const districtId = place ? normalizeDistrictId(place.district) : undefined;
   const districtLaw = place ? districtLawFor(safeData, place.district) : undefined;
 
-  const inv = InventoryStateSchema.safeParse(world.slices.inventory);
+  const inv = InventoryStateSchema.safeParse(stateOf(world, "inventory"));
   const items = safeData.items
     ? itemCatalog(withWorldObjects(safeData, inv.success ? inv.data.objects : {}))
     : new Map<string, ItemDef>();
-  const cyber = CyberwareStateSchema.safeParse(world.slices.cyberware ?? {});
-  const health = HealthStateSchema.safeParse(world.slices.health ?? {});
+  const cyber = CyberwareStateSchema.safeParse(stateOf(world, "cyberware") ?? {});
+  const health = HealthStateSchema.safeParse(stateOf(world, "health") ?? {});
   const installed = cyber.success ? cyber.data.installed : [];
   const brokenChrome = health.success ? health.data.brokenChrome : [];
   const chromeCatalog = cyberwareCatalog(safeData);
@@ -460,8 +462,8 @@ export function physicsSection(
     );
   }
 
-  const hacking = HackingStateSchema.safeParse(world.slices.hacking ?? {});
-  const safehouse = SafehouseStateSchema.safeParse(world.slices.safehouse ?? {});
+  const hacking = HackingStateSchema.safeParse(stateOf(world, "hacking") ?? {});
+  const safehouse = SafehouseStateSchema.safeParse(stateOf(world, "safehouse") ?? {});
   const inSafehouse =
     clock.location !== null &&
     safehouse.success &&
@@ -485,18 +487,17 @@ export function physicsSection(
       (c) => !tension.disabledEnemyChrome.includes(c),
     );
     const activeSceneText =
-      MemoryStateSchema.safeParse(world.slices.memory ?? {}).data?.active?.text ?? "";
+      MemoryStateSchema.safeParse(stateOf(world, "memory") ?? {}).data?.active?.text ?? "";
     const sceneContext = [
       place?.note ?? "",
       activeSceneText,
       ...tension.exposedWeakpoints,
       ...activeEnemyChrome,
-      inputText,
     ]
       .filter(Boolean)
       .join("\n");
 
-    const npcs = NpcStateSchema.safeParse(world.slices.npc ?? {});
+    const npcs = NpcStateSchema.safeParse(stateOf(world, "npc") ?? {});
     const stage = { location: clock.location, sceneStartedAt: clock.sceneStartedAt };
     const onStageNpcs = npcs.success
       ? Object.values(npcs.data.npcs).filter((n) => onStage(n, stage))
@@ -507,28 +508,36 @@ export function physicsSection(
         (n.alias !== undefined && n.alias !== "" && inputText.includes(n.alias)) ||
         inputText.includes(n.id),
     );
-    const targetAirGapped = AIR_GAP_HINT.test(sceneContext);
-    const mechanicalWeaponOnly =
-      WEAPON_GLITCH_HINT.test(inputText) && MECHANICAL_WEAPON_HINT.test(sceneContext);
     const targetUnchromed =
-      !mechanicalWeaponOnly &&
-      (UNCHROMED_HINT.test(inputText) ||
-        (targetedNpcs.length > 0 &&
-          targetedNpcs.every((n) => n.body !== undefined && n.body.cyberware.length === 0)));
-
-    const vector = DIRECT_LINK.test(inputText)
-      ? "directLink"
-      : breachedHere.length > 0 && /(?:子网|内网|摄像头|门禁|炮塔|终端|本地)/.test(inputText)
-        ? "localSubnet"
-        : "wireless";
-
-    const subnetCandidate =
-      SUBNET_GATE.test(sceneContext) ||
-      SUBNET_MENTION.test(activeSceneText) ||
-      SUBNET_MENTION.test(place?.note ?? "")
-        ? SUBNET_MENTION.exec(sceneContext)?.[1]
-        : undefined;
-    const requiredSubnet = vector === "localSubnet" ? breachedHere[0] : subnetCandidate;
+      targetedNpcs.length > 0 &&
+      targetedNpcs.every((n) => n.body !== undefined && n.body.cyberware.length === 0);
+    const topologyFacts = sceneContext
+      .split(/[。！？\n]/)
+      .filter(
+        (line) =>
+          AIR_GAP_HINT.test(line) ||
+          SUBNET_GATE.test(line) ||
+          SUBNET_MENTION.test(line) ||
+          UNCHROMED_HINT.test(line) ||
+          MECHANICAL_WEAPON_HINT.test(line),
+      );
+    if (topologyFacts.length > 0)
+      weaponAdvisories.push(
+        `已保存的拓扑/接口线索（仅约束原句所指对象，不能扩展到同场其他目标；疑问、猜测和否定仍保持原意）：${topologyFacts.map((line) => `「${line}」`).join("；")}。先确认本轮目标与接入路径；已确认气隙仅阻断其无线接入，不证明没有可用物理端口。`,
+      );
+    if (breachedHere.length > 0)
+      weaponAdvisories.push(
+        `当前地点已取得的子网接入：${breachedHere.join("、")}；只沿用这些实际网络的既有权限，不因此认定任意目标都属于该子网或可达。`,
+      );
+    weaponAdvisories.push(
+      DIRECT_LINK.test(inputText)
+        ? "玩家提及个人连接线/物理直插，这是拟议的接入方式；须先确认实际可达端口并完成接线，不能把玩家计划当成已经物理接通或绕过全部黑冰。"
+        : "本轮目标的无线接口、所属子网与可达路径须按已保存目标事实或现场实际核对；资料未明确时保持未知，不预先判定已接通或必定失败。",
+    );
+    if (WEAPON_GLITCH_HINT.test(inputText))
+      weaponAdvisories.push(
+        "武器故障类破解先核对目标武器实际是否具备电子火控接口；没有证据时不能把普通武器自行认定为纯机械或已联网。",
+      );
 
     const targetSelfIce = targetedNpcs.some((n) =>
       (n.body?.cyberware ?? []).some((id) => chromeCatalog.get(id)?.defenses?.includes("ice")),
@@ -594,7 +603,6 @@ export function physicsSection(
           )
         : hacking.data.programs;
     let missingProgramName: string | undefined;
-    let missingFootholdFor: string | undefined;
     if (hasCyberdeck && attemptsHacking(inputText)) {
       const mentionedProgram = [...qCatalog.values()].find(
         (q) => inputText.includes(q.name) || inputText.toLowerCase().includes(q.id),
@@ -617,7 +625,9 @@ export function physicsSection(
                     e.category !== "ultimate",
                 );
           if (!anyFoothold) {
-            missingFootholdFor = mentionedProgram.name;
+            weaponAdvisories.push(
+              `「${mentionedProgram.name}」上传前需要目标的实际破冰立足点；当前状态未确认这一目标已有立足点。本轮若玩家明确要求先破冰再上传，按实际先后与目标防线裁决；这项前置不等于整轮必定失败，也不代表已经破冰成功。`,
+            );
           }
         }
       }
@@ -630,26 +640,31 @@ export function physicsSection(
       }),
     );
 
-    hackCheck = {
-      vector,
-      hasCyberdeck,
-      breachedSubnets: breachedHere,
-      ...(targetAirGapped ? { targetAirGapped: true } : {}),
-      ...(requiredSubnet ? { requiredSubnet } : {}),
-      ...(targetUnchromed ? { targetUnchromed: true } : {}),
-      ...(mechanicalWeaponOnly ? { mechanicalWeaponOnly: true } : {}),
-      ...(hardenedIce ? { hardenedIce: true } : {}),
-      ...(targetSelfIce ? { targetSelfIce: true } : {}),
-      ...(targetSurgeShielded ? { targetSurgeShielded: true } : {}),
-      ...(targetThermalShielded ? { targetThermalShielded: true } : {}),
-      ...(targetHighTierChrome ? { targetHighTierChrome: true } : {}),
-      ...(enemyNetrunnerPresent ? { enemyNetrunnerPresent: true } : {}),
-      ...(hardenedFaction ? { hardenedFaction } : {}),
-      ...(playerDeckTier ? { playerDeckTier } : {}),
-      ...(missingProgramName ? { missingProgramName } : {}),
-      ...(missingFootholdFor ? { missingFootholdFor } : {}),
-      ...(hasCyberdeck ? { thermalLevel } : {}),
-    };
+    const defenses = [
+      targetSelfIce ? "目标自我 ICE" : undefined,
+      targetSurgeShielded ? "目标抗电涌屏蔽" : undefined,
+      targetThermalShielded ? "目标散热/防火屏蔽" : undefined,
+      targetHighTierChrome ? "目标高阶战斗义体" : undefined,
+      enemyNetrunnerPresent ? "现场存在网络黑客" : undefined,
+      hardenedIce ? "已知防线存在硬化黑冰" : undefined,
+      hardenedFaction ? `所属势力 ${hardenedFaction}` : undefined,
+    ].filter(Boolean);
+    if (defenses.length > 0)
+      weaponAdvisories.push(
+        `已知网络防线：${defenses.join("、")}；接通路径后仍须实际处理相应防线与反制，物理直插不自动消除它们。`,
+      );
+    if (hasCyberdeck)
+      weaponAdvisories.push(
+        `接入仓现状：${playerDeckTier ?? "未分档"}；当前热负荷 ${thermalLevel}。连续上传与强行超载按实际程序负荷结算，不因有仓而保证上传成功。`,
+      );
+    // 展示层只对可直接核对的硬件事实给硬阻断；路径、接线与同轮破冰由语义预检及实际事件核对。
+    if (!hasCyberdeck || targetUnchromed || missingProgramName)
+      hackCheck = {
+        vector: "wireless",
+        hasCyberdeck,
+        ...(targetUnchromed ? { targetUnchromed: true } : {}),
+        ...(missingProgramName ? { missingProgramName } : {}),
+      };
   }
 
   const result = evaluatePhysicsBoundaries({
@@ -661,7 +676,10 @@ export function physicsSection(
             weaponConcealment: loadout.concealment,
             ...(districtLaw ? { districtLaw } : {}),
             ...(inSafehouse ? { inSafehouse: true } : {}),
-            ...(HIGH_END_VENUE.test(inputText) ? { enteringHighEndVenue: true } : {}),
+            ...(HIGH_END_VENUE.test(inputText) &&
+            /高端|高档|毫米波|武器安检/.test(place?.note ?? "")
+              ? { enteringHighEndVenue: true }
+              : {}),
           },
         }
       : {}),
@@ -716,9 +734,18 @@ export function situation(
     const physics = physicsSection(world, extras.data, input.text);
     if (physics) parts.push(`【物理与安防现状】\n${physics}`);
   }
-  // 2077 世界时间线是背景创作参考，只在写正文阶段提供；判断步专注物理/社会裁决，抽取步只认定稿正文
+  // 2077 世界时间线是背景创作参考，只在写正文阶段按城区与输入相关性提供；判断步专注物理/社会裁决，抽取步只认定稿正文
   if (stage === "narrate") {
-    const canon = canonSection(extras.data, extras.startTime, world.time);
+    const clock = WorldClockStateSchema.parse(stateOf(world, "world"));
+    const hereDistrict = clock.location
+      ? locationCatalog(withSavedPlaces(extras.data ?? {}, world)).get(clock.location)?.district
+      : undefined;
+    const canon = canonSection(
+      extras.data,
+      extras.startTime,
+      world.time,
+      [hereDistrict, input.text].filter(Boolean).join(" "),
+    );
     if (canon) parts.push(`【2077 世界时间线】\n${canon}`);
   }
   if (stage !== "extract" && extras.opening && view.totalTurns === 0)
@@ -774,9 +801,9 @@ const NARRATIVE_SHARD =
 
 /** 计算玩家当前完好义体的纯事实神经负荷（供各阶段规则模块联动使用） */
 function playerChromeLoad(world: WorldState, data: Readonly<Record<string, unknown>> | undefined) {
-  const cyber = CyberwareStateSchema.safeParse(world.slices.cyberware ?? {});
+  const cyber = CyberwareStateSchema.safeParse(stateOf(world, "cyberware") ?? {});
   if (!cyber.success || cyber.data.installed.length === 0) return null;
-  const health = HealthStateSchema.safeParse(world.slices.health ?? {});
+  const health = HealthStateSchema.safeParse(stateOf(world, "health") ?? {});
   const broken = new Set(health.success ? health.data.brokenChrome : []);
   const catalog = cyberwareCatalog(data ?? {});
   const probes = cyber.data.installed
@@ -832,7 +859,7 @@ export function stageModules(
     if (hasCounterHack || narrativeHack) extraIds.add("hacking");
   }
   if (!base.some((m) => m.id === "travel")) {
-    const travelSlice = world.slices.travel as
+    const travelSlice = stateOf(world, "travel") as
       | { vehicles?: readonly { abandoned?: boolean }[] }
       | undefined;
     const hasActiveVehicle = (travelSlice?.vehicles ?? []).some((v) => !v.abandoned);
@@ -841,7 +868,7 @@ export function stageModules(
     }
   }
   if (!base.some((m) => m.id === "shards")) {
-    const inv = InventoryStateSchema.safeParse(world.slices.inventory ?? {});
+    const inv = InventoryStateSchema.safeParse(stateOf(world, "inventory") ?? {});
     const catalog = extras.data?.items ? itemCatalog(extras.data) : undefined;
     const carriesChip =
       inv.success &&
@@ -860,17 +887,17 @@ export function stageModules(
     const highLoad =
       load !== null &&
       (load.tier === "heavy" || load.tier === "extreme" || load.dualCore || load.fullBorg);
-    const cyber = CyberwareStateSchema.safeParse(world.slices.cyberware ?? {});
+    const cyber = CyberwareStateSchema.safeParse(stateOf(world, "cyberware") ?? {});
     const recentBoost =
       input.sandevistan === true ||
       (cyber.success && cyber.data.boost !== null && world.time - cyber.data.boost.lastAt <= 60);
-    const health = HealthStateSchema.safeParse(world.slices.health ?? {});
+    const health = HealthStateSchema.safeParse(stateOf(world, "health") ?? {});
     const severeInjury =
       health.success &&
       (health.data.condition !== "up" ||
         health.data.injuries.some((inj) => inj.tier === "heavy" || inj.tier === "lethal") ||
         health.data.lostLimbs.length > 0);
-    const combat = CombatStateSchema.safeParse(world.slices.combat ?? {});
+    const combat = CombatStateSchema.safeParse(stateOf(world, "combat") ?? {});
     const inCombat = combat.success && combat.data.active !== null;
     const narrativeSymptom = narrative !== undefined && NARRATIVE_NEURAL_SYMPTOM.test(narrative);
     if (

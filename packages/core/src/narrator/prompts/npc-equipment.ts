@@ -1,3 +1,4 @@
+import { stateOf } from "../../domains";
 import type { WorldState } from "../../kernel/world";
 import { cyberwareCatalog, SLOT_LABELS } from "../../systems/cyberware";
 import { RARITY_LABELS, type Rarity } from "../../systems/economy";
@@ -93,13 +94,13 @@ export function npcEquipmentReference(
   includeIds = false,
 ): string | undefined {
   if (!data) return undefined;
-  const npcs = Object.values(NpcStateSchema.parse(world.slices.npc ?? {}).npcs);
+  const npcs = Object.values(NpcStateSchema.parse(stateOf(world, "npc") ?? {}).npcs);
   // 未见过的原作人物不是模型最近的配装选择，不能拿内容包的默认配置惩罚常见型号。
   const customMet = npcs.filter((npc) => npc.met && !npc.canon);
   const recent = [...customMet]
     .sort((a, b) => (b.lastSeenAt ?? -1) - (a.lastSeenAt ?? -1))
     .slice(0, 16);
-  const objects = InventoryStateSchema.parse(world.slices.inventory ?? {}).objects;
+  const objects = InventoryStateSchema.parse(stateOf(world, "inventory") ?? {}).objects;
   const gearCounts = new Map<string, number>();
   const chromeCounts = new Map<string, number>();
   for (const npc of recent) {

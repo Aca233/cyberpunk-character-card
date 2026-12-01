@@ -8,7 +8,13 @@ import { registry } from "../../systems/registry";
 import { staticPlacesSection } from "../../systems/world";
 import { historyTurns } from "../budget";
 import { schemaDoc } from "../doc";
-import { FastJudgeDocSchema, JudgeDocSchema, type Memory } from "../stages";
+import {
+  FastJudgeDocSchema,
+  JUDGE_RECALL_CANDIDATES,
+  JudgeDocSchema,
+  type Memory,
+} from "../stages";
+import { auxiliaryContext } from "./auxiliary-context";
 import {
   ALWAYS_ON_MODULE_IDS,
   activeOpening,
@@ -19,7 +25,6 @@ import {
   type NarratorPrompt,
   type PromptExtras,
   recapFor,
-  situation,
   stageModules,
   staticBaseData,
 } from "./context";
@@ -57,12 +62,27 @@ export const JUDGE_STAGE = `【这一步：判断】
 - 义体分阶段订单：book 不付款、start 才交接付款、complete 完成原订单不重扣费；取消不自动装回已拆旧件。创伤小组退会与呼救不是购买（buy:null）。
 - destination 仅在玩家明确先到店再交易时填写；已有路线面板出行按当前出行信息理解。`;
 
-const JUDGE_RECALL_CANDIDATES = 24;
 const JUDGE_RECALL_SNIPPET = 28;
 
 const FAST_JUDGE_STAGE = `【这一步：日常交流判断】
 理解玩家实际说出口的内容、动作与念头，调度相关旧记忆，给后续正文保留人物诉求、底线、人情债与潜台词。你不写正文，也不替玩家添加意图。
 本轮已由代码初筛为平常交流；仍须结合当前状态、近期原文与场景记忆核对。只要发现实际行动、交易、人物对抗、物理限制或真实后果需要裁决，就写 needsFullJudge:true，由完整判断处理；不在这里省略或自行作出裁决。`;
+
+/** BASE_RULES 的判断阶段摘要：只收束表述，事实、权限、因果和内容边界不变。 */
+const FAST_BASE_RULES = `你在《赛博朋克 2077》夜之城文字沙盘中做判断，用简体中文与原作译名。
+- 只认玩家已输入的行动、台词与意图，不替玩家决定、开口或杜撰内心；念头不当说出口，身体反应须有实际刺激。
+- 后台秘密、异地事实、人物关系或传闻不自动成为玩家或其他 NPC 已知，必须有目击/通信/实际透露的来源。
+- 无骰点、数值门槛或行动配额；能力、武装、防护、接口/气隙、安防、伤残疲劳按现有事实，人物有自己的诉求、底线、人情债和日程，不因交情无条件服从。
+- 城市变化须有前因，条件齐备允许成功，也允许持续平静，不编造阻碍、伤害或隐患。
+- 财物、伤势、神经症状、归属、时间及已传播事迹由代码记账，服从当前状态和已定因果，不创造机制点数或结算。
+- 不写涉及未成年人的性内容。`;
+
+const FAST_OUTPUT_GUIDE = `【输出格式】
+只输出原生 schema 规定的一个 JSON 对象，全部字段必填；无内容用null或[]。
+read用“你想……”概括真实意图（ooc时null），ooc仅纯场外提问；recall只复制可调旧记忆首段标识（稳定id，无id时完整标题），最多3条从旧到新；foes写在场对手本轮打算，无则null。
+npcPulse点明被触动的既有诉求/底线/人情债与潜台词，不向玩家泄密；beat只写已有意图的事实落点与下一次决定前停笔边界。
+voiceCues最多4条既有辨识线索，须含姓名，不造习惯；continuityPins最多3条必须守住的已定事实，不把念头当台词。
+newNpcLikely只标可能新建或首次定型的人；needsFullJudge只在纯日常交流且无真实风险时false，动作/交易/移动/物理限制/人物对抗/伤势恶化或拿不准均true。`;
 
 function briefRecallLine(m: Memory): string {
   const flat = m.text.replace(/\s+/g, " ").trim();
@@ -70,9 +90,16 @@ function briefRecallLine(m: Memory): string {
     [...flat].length > JUDGE_RECALL_SNIPPET
       ? `${[...flat].slice(0, JUDGE_RECALL_SNIPPET).join("")}…`
       : flat;
-  return snippet ? `- ${m.title}｜${snippet}` : `- ${m.title}`;
+  const label = m.id ? `${m.id}｜${m.title}` : m.title;
+  return snippet ? `- ${label}｜${snippet}` : `- ${label}`;
 }
 
+const FULL_JUDGE_OUTPUT_GUIDE = `【输出格式】
+只输出原生 schema 规定的一个 JSON 对象，全部顶层字段必填；无内容写 null 或 []，不加解释或代码块。
+- read：用“你想……”概括玩家真实意图（纯场外提问写 ooc:true、read:null）；recall 最多挑 3 条可调旧记忆首段标识（从旧到新）。
+- ruling：日常无阻碍写 null；仅涉物理硬条件/潜入交火/人物底线时填 kind(blocked/costly/possible)、outcome、harm 与确已发生的 condition/npcDeaths。
+- buy：仅玩家明确授权当前成交时填；sandevistan 仅明确要求开启且设备可用时 true；actionIntents 仅填有输入逐字引文的用物/加速/骇入/破冰/门禁动作。
+- foes/npcPulse/beat/voiceCues/continuityPins/newNpcLikely 按在场局势如实给正文留锚点，不向玩家泄密。`;
 let output: string | undefined;
 let judgeStaticModulesText: string | undefined;
 
@@ -105,7 +132,7 @@ export function buildJudgePrompt(
   return buildJudgmentPrompt(world, records, plan, extras, memories, false);
 }
 
-/** 轻量判断保留同一份人物、场景与原文事实，只撤下本轮无需执行的重型裁决规则与 schema。 */
+/** 轻量判断使用社会/知识边界短视图；旁白仍使用完整人物卡，真实风险转完整判断。 */
 export function buildFastJudgePrompt(
   world: WorldState,
   records: readonly LogRecord[],
@@ -142,7 +169,18 @@ function buildJudgmentPrompt(
   const activeModulesText = modulesBlock("judge", dynamicModules);
   const content = userMessage({
     modules: activeModulesText,
-    scene: situation(world, records, view, plan, { ...extras, opening }, "judge"),
+    scene: auxiliaryContext(
+      world,
+      records,
+      view,
+      plan,
+      { ...extras, opening },
+      "judge",
+      plan.input.text,
+      false,
+      undefined,
+      fast,
+    ),
     recall: `【可调的旧记忆】\n${memories.length > 0 ? memories.slice(0, JUDGE_RECALL_CANDIDATES).map(briefRecallLine).join("\n") : "（没有）"}`,
     input: formatInput(plan.input),
     after: [
@@ -156,30 +194,50 @@ function buildJudgmentPrompt(
   // 系统层保持 100% 静态可缓存前缀（核心守则 + 常驻模块 + 固定地点表）；
   // 【前情】与步长对齐的【最近几轮】各自拆作独立 system 前缀块（不污染 assistant 角色，避免弱模型放弃 JSON 输出），
   // 让 OpenAI / Gemini / Anthropic 都能跨多轮命中静态规则、前情与近期原文前缀缓存。
-  const staticRules = systemMessage(
-    "judge",
-    fast
-      ? [
-          BASE_RULES,
-          FAST_JUDGE_STAGE,
-          `【输出格式】\n只输出一个 JSON 对象，不要解释，不要 markdown 代码块。\n${schemaDoc(FastJudgeDocSchema)}`,
-        ]
-      : [
-          BASE_RULES,
-          JUDGE_STAGE,
-          CARRY_AND_WEAPON_RULES,
-          judgeOutput(),
-          ...(staticModules ? [staticModules] : []),
-        ],
-  );
-  const system = staticPlaces ? `${staticRules}\n\n${staticPlaces}` : staticRules;
-  const messages: LlmMessage[] = [{ role: "system", content: system }];
-  if (recap) messages.push({ role: "system", content: recap });
+  const fastSystem = (format: string) =>
+    systemMessage("judge", [FAST_BASE_RULES, FAST_JUDGE_STAGE, format]);
+  const fullSystem = (format: string) => {
+    const core = systemMessage("judge", [
+      BASE_RULES,
+      JUDGE_STAGE,
+      CARRY_AND_WEAPON_RULES,
+      format,
+      ...(staticModules ? [staticModules] : []),
+    ]);
+    return staticPlaces ? `${core}\n\n${staticPlaces}` : core;
+  };
+  const staticRules = fast
+    ? fastSystem(FAST_OUTPUT_GUIDE)
+    : systemMessage("judge", [
+        BASE_RULES,
+        JUDGE_STAGE,
+        CARRY_AND_WEAPON_RULES,
+        FULL_JUDGE_OUTPUT_GUIDE,
+        ...(staticModules ? [staticModules] : []),
+      ]);
+  const system = fast
+    ? staticRules
+    : staticPlaces
+      ? `${staticRules}\n\n${staticPlaces}`
+      : staticRules;
+  const messages: LlmMessage[] = [
+    {
+      role: "system",
+      content: system,
+      schemaFallbackContent: fast
+        ? fastSystem(
+            `【输出格式】\n只输出一个 JSON 对象，不要解释，不要 markdown 代码块。\n${schemaDoc(FastJudgeDocSchema)}`,
+          )
+        : fullSystem(judgeOutput()),
+    },
+  ];
+  if (recap) messages.push({ role: "system", content: recap, contextSource: "builtin-recap" });
   for (const [idx, turn] of recentTurns.entries()) {
     const header = idx === 0 ? "【最近几轮】\n" : "【最近几轮·续】\n";
     messages.push({
       role: "system",
       content: `${header}${formatInput(turn.input)}\n${turn.text}`,
+      contextSource: "builtin-recent",
     });
   }
   messages.push({ role: "user", content });

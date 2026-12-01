@@ -1,5 +1,6 @@
 import { z } from "zod";
 import type { LlmResponseFormat } from "../kernel/ports";
+import { compactNativeSchema } from "./native-schema";
 
 /** 从 Zod schema 生成给模型看的简写格式，例如 {"type": "heal", "source": "maxdoc"|"rest"} */
 
@@ -63,7 +64,31 @@ function range(schema: JsonSchema, name: string): string {
   return name;
 }
 
-function render(schema: JsonSchema, compact = false): string {
+function unwrapNullable(schema: JsonSchema): {
+  readonly inner: JsonSchema;
+  readonly nullable: boolean;
+} {
+  const union = schema.anyOf ?? schema.oneOf;
+  if (union && union.length === 2) {
+    const nonNull = union.filter((s) => s.type !== "null");
+    if (nonNull.length === 1 && nonNull[0]) {
+      const { description: _innerDesc, ...rest } = nonNull[0];
+      return {
+        inner: { ...rest, ...(schema.description ? { description: schema.description } : {}) },
+        nullable: true,
+      };
+    }
+  }
+  if (Array.isArray(schema.type) && schema.type.includes("null")) {
+    const rest = schema.type.filter((t) => t !== "null");
+    if (rest.length === 1 && rest[0]) {
+      return { inner: { ...schema, type: rest[0] }, nullable: true };
+    }
+  }
+  return { inner: schema, nullable: false };
+}
+
+function render(schema: JsonSchema, compact = false, sparse = false): string {
   if (schema.modelDoc !== undefined) return schema.modelDoc;
   if (schema.const !== undefined) return JSON.stringify(schema.const);
   if (schema.enum) {
@@ -71,25 +96,32 @@ function render(schema: JsonSchema, compact = false): string {
     return compact ? (ENUM_ALIAS_MAP.get(joined) ?? joined) : joined;
   }
   const union = schema.anyOf ?? schema.oneOf;
-  if (union) return union.map((s) => render(s, compact)).join(compact ? "|" : " | ");
+  if (union) return union.map((s) => render(s, compact, sparse)).join(compact ? "|" : " | ");
   const types = Array.isArray(schema.type) ? schema.type : [schema.type];
   if (types.length > 1) {
-    return types.map((t) => render({ ...schema, type: t }, compact)).join(compact ? "|" : " | ");
+    return types
+      .map((t) => render({ ...schema, type: t }, compact, sparse))
+      .join(compact ? "|" : " | ");
   }
   switch (types[0]) {
     case "object": {
       const required = new Set(schema.required ?? []);
       const fields = Object.entries(schema.properties ?? {})
         .filter(([, value]) => value.hideFromModelDoc !== true)
-        .map(([key, value]) => {
+        .map(([key, rawValue]) => {
+          const unwrapped = sparse
+            ? unwrapNullable(rawValue)
+            : { inner: rawValue, nullable: false };
+          const value = unwrapped.inner;
+          const optional = !required.has(key) || unwrapped.nullable;
           const note = value.description ? `（${value.description}）` : "";
           const sep = compact ? ":" : ": ";
-          return `${JSON.stringify(key)}${required.has(key) ? "" : "?"}${sep}${render(value, compact)}${note}`;
+          return `${JSON.stringify(key)}${optional ? "?" : ""}${sep}${render(value, compact, sparse)}${note}`;
         });
       return `{${fields.join(compact ? "," : ", ")}}`;
     }
     case "array":
-      return `[${schema.items ? render(schema.items, compact) : "…"},…]`;
+      return `[${schema.items ? render(schema.items, compact, sparse) : "…"},…]`;
     case "integer":
       return range(schema, compact ? "int" : "整数");
     case "number":
@@ -118,9 +150,9 @@ export function schemaDoc(schema: z.ZodType): string {
 }
 
 /** 一条指令的说明：紧凑简写（共享枚举见 COMMAND_DOC_LEGEND），下一行是 schema 顶层的说明 */
-export function commandDoc(type: string, schema: z.ZodType): string {
+export function commandDoc(type: string, schema: z.ZodType, sparse = false): string {
   const { description, ...shape } = jsonSchemaOf(schema);
-  const line = `- ${type}：${render(shape, true)}`;
+  const line = `- ${type}：${render(shape, true, sparse)}`;
   return description ? `${line}\n  ${description}` : line;
 }
 
@@ -169,21 +201,35 @@ function withoutDescriptions(schema: Record<string, unknown>): Record<string, un
 }
 
 /** 构造传给模型供应商的原生 JSON 输出约束；不传 schema 时仅约束返回合法 JSON */
+const nativeSchemas = new WeakMap<z.ZodType, Map<boolean, string>>();
+
 export function responseJsonSchema(
   name: string,
   schema?: z.ZodType,
   options: { readonly descriptions?: boolean } = {},
 ): LlmResponseFormat {
-  const nativeSchema = schema
-    ? (z.toJSONSchema(schema, { io: "input", unrepresentable: "any" }) as Record<string, unknown>)
-    : undefined;
+  let nativeSchema: Record<string, unknown> | undefined;
+  if (schema) {
+    const descriptions = options.descriptions !== false;
+    const cached = nativeSchemas.get(schema) ?? new Map<boolean, string>();
+    let serialized = cached.get(descriptions);
+    if (serialized === undefined) {
+      const generated = z.toJSONSchema(schema, { io: "input", unrepresentable: "any" }) as Record<
+        string,
+        unknown
+      >;
+      serialized = JSON.stringify(
+        compactNativeSchema(descriptions ? generated : withoutDescriptions(generated)),
+      );
+      cached.set(descriptions, serialized);
+      nativeSchemas.set(schema, cached);
+    }
+    // Return fresh data so adapter/caller mutation cannot poison another request.
+    nativeSchema = JSON.parse(serialized) as Record<string, unknown>;
+  }
   return {
     type: "json",
     name,
-    ...(nativeSchema
-      ? {
-          schema: options.descriptions === false ? withoutDescriptions(nativeSchema) : nativeSchema,
-        }
-      : {}),
+    ...(nativeSchema ? { schema: nativeSchema } : {}),
   };
 }
