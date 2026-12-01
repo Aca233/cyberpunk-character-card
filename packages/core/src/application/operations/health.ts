@@ -40,7 +40,7 @@ export const healthOperations = defineOperationModule<
   HealthInternal
 >({
   id: "health",
-  queries: ["inventory", "world"],
+  queries: ["inventory"],
   commands: {
     damage: DamageCommandSchema,
     heal: HealCommandSchema,
@@ -69,7 +69,7 @@ export const healthOperations = defineOperationModule<
   },
   on: {
     "trade.medical": (draft, ctx) => {
-      applyHeal(draft, { type: "heal", source: "ripperdoc" }, ctx, { paidMedical: true });
+      applyHeal(draft, { type: "heal", source: "ripperdoc" }, ctx);
     },
   },
   tick: (draft, span) => recoverInjuries(draft, span),

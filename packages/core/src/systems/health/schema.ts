@@ -106,10 +106,8 @@ export function limbSlot(limb: Limb): "arms" | "legs" {
   return limb.endsWith("arm") ? "arms" : "legs";
 }
 
-/** turn 放进事实的左右臂、腿部义体（health 不能直接读义体，会成环） */
+/** turn 放进事实的手臂、腿部义体（health 不能直接读义体，会成环） */
 export const ChromeLimbsFactSchema = z.object({
-  leftArm: z.object({ id: z.string(), name: z.string() }).optional(),
-  rightArm: z.object({ id: z.string(), name: z.string() }).optional(),
   arms: z.object({ id: z.string(), name: z.string() }).optional(),
   legs: z.object({ id: z.string(), name: z.string() }).optional(),
 });
