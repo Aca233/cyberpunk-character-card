@@ -460,6 +460,12 @@ export function applyNpc(
     if (result.ok) npc.behaviorChips = states;
     return result;
   }
+  if (command.type === "npcScan" && facts.hasWorkingOptics === false) {
+    return {
+      ok: false,
+      reason: "当前没有装入完好的光学义眼，无法用义眼扫描对方（只能靠肉眼观察外表与明面装备）",
+    };
+  }
   if (
     command.type === "npcHurt" ||
     command.type === "npcHeal" ||

@@ -19,7 +19,14 @@ import {
   type HeatCommand,
   type HeatRelief,
   type HeatState,
+  MISDEMEANOR_EXPIRE_MINUTES,
+  PURSUIT_LABELS,
+  type PursuitLevel,
   RECENT_EVENTS,
+  WARRANT_SEVERITY_LABELS,
+  WARRANTS_KEPT,
+  type Warrant,
+  type WarrantSeverity,
 } from "./schema";
 
 /** 被人看见时各类事件的基础热度（全为 0.5 倍数）；羞辱、背叛、救人、帮忙不惊动警察 */
@@ -55,9 +62,104 @@ export interface HeatEventContext {
   readonly data?: Readonly<Record<string, unknown>> | undefined;
 }
 
-/** 整星显示 */
+/** 底层内部整档值（供旧档兼容映射使用；对外不再展示星级） */
 export function shownStars(stars: number): number {
   return Math.floor(stars);
+}
+
+/** 推导当前街头实时执法响应态势（取代 GTA 星级） */
+export function pursuitLevelOf(state: Pick<HeatState, "stars" | "recent">): PursuitLevel {
+  const level = shownStars(state.stars);
+  if (level <= 0) return "none";
+  if (level >= HEAT_MAX) return "maxtac";
+  const netwatchActive =
+    level >= 3 &&
+    (state.recent ?? []).some(
+      (e) =>
+        e.delta > 0 &&
+        (e.kind === "publicHack" || /网络监察|netwatch|黑墙|非法深潜/i.test(e.reason)),
+    );
+  if (netwatchActive) return "netwatch";
+  if (level >= 4) return "lockdown";
+  if (level >= 3) return "dispatch";
+  return "patrol";
+}
+
+/** 尚未销除的在逃通缉案底 */
+export function openWarrants(state: Pick<HeatState, "warrants">): readonly Warrant[] {
+  return (state.warrants ?? []).filter((w) => w.clearedAt === null);
+}
+
+/** 是否有已录入正脸身份的刑事重案/特大重罪在逃档案 */
+export function hasIdentifiedFelony(state: Pick<HeatState, "warrants">): boolean {
+  return openWarrants(state).some((w) => w.identified && w.severity !== "misdemeanor");
+}
+
+const SEVERITY_RANK: Readonly<Record<WarrantSeverity, number>> = {
+  misdemeanor: 1,
+  felony: 2,
+  capital: 3,
+};
+
+/** 写入或升级一条警务库通缉案底（同城区 25 分钟内同起案件合并升级，不重复刷条） */
+export function recordWarrant(
+  draft: Draft<HeatState>,
+  input: {
+    readonly at: number;
+    readonly district: string | null;
+    readonly severity: WarrantSeverity;
+    readonly reason: string;
+    readonly identified: boolean;
+    readonly securityTier: number;
+  },
+): Warrant {
+  if (!draft.warrants) draft.warrants = [];
+  const existing = draft.warrants.find(
+    (w) =>
+      w.clearedAt === null &&
+      w.district === input.district &&
+      Math.abs(input.at - w.at) <= INCIDENT_WINDOW_MINUTES,
+  );
+  if (existing) {
+    if (SEVERITY_RANK[input.severity] > SEVERITY_RANK[existing.severity]) {
+      existing.severity = input.severity;
+      existing.fine =
+        input.severity === "misdemeanor" ? (input.securityTier >= 3 ? 1500 : 800) : null;
+    }
+    if (input.identified) existing.identified = true;
+    if (!existing.reason.includes(input.reason) && existing.reason.length < 80) {
+      existing.reason = `${existing.reason}；${input.reason}`.slice(0, 120);
+    }
+    return existing;
+  }
+  const nextId = `warrant-${draft.warrants.length + 1}`;
+  const entry: Warrant = {
+    id: nextId,
+    at: input.at,
+    district: input.district,
+    severity: input.severity,
+    reason: input.reason.slice(0, 120),
+    identified: input.identified,
+    fine: input.severity === "misdemeanor" ? (input.securityTier >= 3 ? 1500 : 800) : null,
+    clearedAt: null,
+  };
+  draft.warrants.push(entry);
+  while (draft.warrants.length > WARRANTS_KEPT) {
+    const clearedIdx = draft.warrants.findIndex((w) => w.clearedAt !== null);
+    draft.warrants.splice(Math.max(clearedIdx, 0), 1);
+  }
+  return entry;
+}
+
+/** 缴清轻罪罚金时同步销除所有未结治安轻案 */
+export function clearMisdemeanorWarrants(draft: Draft<HeatState>, now: number, how: string): void {
+  if (!draft.warrants) return;
+  for (const w of draft.warrants) {
+    if (w.clearedAt === null && w.severity === "misdemeanor") {
+      w.clearedAt = now;
+      w.clearedHow = how;
+    }
+  }
 }
 
 /** 推断事件的受害对象类别：显式 victim 优先，否则结合势力表与关键词兜底；无法判定时归 unknown，不再误判成无辜平民 */
@@ -165,8 +267,33 @@ export function heatDelta(
     };
   }
 
+  if (event.explosive === true) {
+    const blastDelta = securityTier >= 3 ? 1.5 : securityTier >= 2 ? 1 : 0.5;
+    if (event.witnesses === 0 && !event.public && !event.reportedTo) {
+      return {
+        delta: blastDelta,
+        why: "爆炸巨响与冲击波惊动周边街区及 NCPD",
+        victim,
+        resolvedVictim,
+        securityTier,
+      };
+    }
+  }
+
   if (event.witnesses === 0 && !event.public && !event.reportedTo) {
     return { delta: 0, why: "没人看见", victim, resolvedVictim, securityTier };
+  }
+
+  if (event.silenced === true && !event.reportedTo && !event.public && event.witnesses <= 1) {
+    if (resolvedVictim === "gang" || resolvedVictim === "unknown") {
+      return {
+        delta: 0,
+        why: "消音/无声解决且未引起骚动，未惊动 NCPD",
+        victim,
+        resolvedVictim,
+        securityTier,
+      };
+    }
   }
 
   // 非暴力事件：publicHack / theft / vandalism
@@ -377,9 +504,10 @@ export function applyEvent(
   district: string | null,
   now: number,
   data?: Readonly<Record<string, unknown>>,
+  options?: { readonly faceConcealed?: boolean },
 ): ApplyOutcome {
   const computed = heatDelta(event, { district, data });
-  // 同城区 25 分钟同场冲突窗口内防按人头拆条或多回合持续交火反复叠星：按本类事件同场封顶裁剪增量
+  // 同城区 25 分钟同场冲突窗口内防按人头拆条或多回合持续交火反复加压：按本类事件同场封顶裁剪增量
   const sameDistrict = district === null || draft.district === null || district === draft.district;
   const sameIncidentAccumulated = sameDistrict
     ? draft.recent
@@ -398,17 +526,47 @@ export function applyEvent(
   const remaining = Math.max(0, cap - sameIncidentAccumulated);
   const capped = computed.delta > remaining;
   const delta = Math.min(computed.delta, remaining);
-  const why = capped && delta === 0 ? "同一场冲突的热度已结算，不重复叠星" : computed.why;
+  const why = capped && delta === 0 ? "同一场冲突的警方响应已结算，不重复叠加" : computed.why;
 
+  const beforePursuit = pursuitLevelOf(draft);
   const before = shownStars(draft.stars);
   draft.stars = Math.min(HEAT_MAX, draft.stars + delta);
   if (delta > 0) seen(draft, now);
   if (district !== null) draft.district = district;
   remember(draft, { at: now, kind: event.kind, delta, reason: event.reason });
   const after = shownStars(draft.stars);
+  const afterPursuit = pursuitLevelOf(draft);
   noticeRise(draft, before, after, now);
   const label = EVENT_LABELS[event.kind];
   const bounty = VIOLENT.has(event.kind) && delta > 0 ? postBounty(draft, event.reason, now) : null;
+
+  // 双轨通缉档案：露脸作案或网监硬件溯源才录入个人在逃案底；蒙面且无监控证物仅拉起当下街头布控
+  let warrantNote: string | null = null;
+  if (delta > 0) {
+    const identified = event.kind === "publicHack" ? delta >= 1 : options?.faceConcealed !== true;
+    if (identified) {
+      const severity: WarrantSeverity =
+        (computed.resolvedVictim === "ncpd" && VIOLENT.has(event.kind)) ||
+        after >= HEAT_MAX ||
+        (event.kind === "kill" && computed.resolvedVictim === "corp")
+          ? "capital"
+          : event.kind === "kill" || after >= 3 || (event.kind === "publicHack" && delta >= 1)
+            ? "felony"
+            : "misdemeanor";
+      const warrant = recordWarrant(draft, {
+        at: now,
+        district,
+        severity,
+        reason: event.reason,
+        identified: true,
+        securityTier: computed.securityTier,
+      });
+      warrantNote = `已录入${WARRANT_SEVERITY_LABELS[warrant.severity]}通缉档案（${warrant.id}）`;
+    } else {
+      warrantNote = "因面部遮蔽，警方暂未核实个人身份（仅触发街头实时布控，未挂个人案底）";
+    }
+  }
+
   const emit: Command[] = [];
   if (
     computed.resolvedVictim === "ncpd" &&
@@ -427,20 +585,14 @@ export function applyEvent(
   }
   const withEmit = (notes: string[]): ApplyOutcome =>
     emit.length > 0 ? { ok: true, notes, emit } : { ok: true, notes };
-  if (bounty) {
-    const base =
-      delta === 0 || before === after ? `警方热度 ${after} 星` : `警方热度 ${before} → ${after} 星`;
-    return withEmit([`${label}（${event.reason}）：${base}；${bounty}`]);
-  }
-  if (delta === 0) return withEmit([`${label}（${event.reason}）：警方热度不变，${why}`]);
-  if (before === after)
-    return withEmit([
-      draft.stars >= HEAT_MAX
-        ? `${label}（${event.reason}）：警方热度已经是 ${after} 星，到顶了，重新计时`
-        : `${label}（${event.reason}）：警方热度仍为 ${after} 星${why ? `（${why}）` : ""}`,
-    ]);
+  const extras = [warrantNote, bounty].filter((x): x is string => Boolean(x)).join("；");
+  if (delta === 0) return withEmit([`${label}（${event.reason}）：警方未升级响应，${why}`]);
+  const pursuitText =
+    beforePursuit === afterPursuit
+      ? `警方布控维持「${PURSUIT_LABELS[afterPursuit]}」`
+      : `警方布控升级：「${PURSUIT_LABELS[beforePursuit]}」→「${PURSUIT_LABELS[afterPursuit]}」`;
   return withEmit([
-    `${label}（${event.reason}）：警方热度 ${before} → ${after} 星${why ? `（${why}）` : ""}`,
+    `${label}（${event.reason}）：${pursuitText}${why ? `（${why}）` : ""}${extras ? `；${extras}` : ""}`,
   ]);
 }
 
@@ -536,18 +688,23 @@ export function applyBounty(
   };
 }
 
-/** 帮 NCPD 办了事：降一星，不碰悬赏 */
+/** 帮 NCPD 办了事或缴轻罪罚金：缓和一层街头布控，不碰重罪悬赏 */
 export function applyRelief(draft: Draft<HeatState>, command: HeatRelief): ApplyOutcome {
-  if (draft.stars === 0) return { ok: true, notes: [`${command.reason}：没有警方热度可降`] };
-  const before = shownStars(draft.stars);
+  if (draft.stars === 0) return { ok: true, notes: [`${command.reason}：当前无警方街头布控`] };
+  const before = pursuitLevelOf(draft);
   draft.stars = Math.max(0, draft.stars - 1);
+  const after = pursuitLevelOf(draft);
   return {
     ok: true,
-    notes: [`${command.reason}：警方热度 ${before} → ${shownStars(draft.stars)} 星`],
+    notes: [
+      before === after
+        ? `${command.reason}：街头布控维持「${PURSUIT_LABELS[after]}」`
+        : `${command.reason}：街头布控缓和为「${PURSUIT_LABELS[after]}」（原「${PURSUIT_LABELS[before]}」）`,
+    ],
   };
 }
 
-/** 贿赂降一星的价钱（高安保城区如公司广场巡警胃口翻倍） */
+/** 现场贿赂疏通巡警的价钱（高安保城区如公司广场巡警胃口翻倍） */
 export function bribeCost(stars: number, securityTier = 2): number {
   const base = BRIBE_PER_STAR * Math.max(1, Math.ceil(stars));
   return securityTier >= 3 ? base * 2 : base;
@@ -561,32 +718,139 @@ export function applyHeat(
     readonly district?: string | null;
     readonly data?: Readonly<Record<string, unknown>>;
     readonly eddies?: number;
+    readonly faceConcealed?: boolean;
+    readonly hasDeck?: boolean;
   },
 ): ApplyOutcome {
-  if (command.action === "seen") {
-    if (draft.stars === 0) return { ok: true, notes: ["没有警方热度，被看见也不要紧"] };
-    seen(draft, now);
-    return { ok: true, notes: [`被看见了（${command.reason}）：警方热度重新计时`] };
+  if (command.action === "clearWarrant") {
+    const active = (draft.warrants ?? []).filter((w) => w.clearedAt === null);
+    if (active.length === 0) return { ok: false, reason: "警务库里目前没有未销除的通缉案底" };
+    const target =
+      command.warrantId === undefined
+        ? active.length === 1
+          ? active[0]
+          : undefined
+        : active.find((w) => w.id === command.warrantId);
+    if (!target) {
+      return {
+        ok: false,
+        reason: `有多条未销通缉案底，请指明 warrantId（现有：${active.map((w) => w.id).join("、")}）`,
+      };
+    }
+    const how = command.how ?? (target.severity === "misdemeanor" ? "fine" : "fixer");
+    if (how === "fine") {
+      if (target.severity !== "misdemeanor") {
+        return {
+          ok: false,
+          reason: `「${target.reason}」属于${WARRANT_SEVERITY_LABELS[target.severity]}，不能仅靠缴罚金销案（需关系压案或黑客删档）`,
+        };
+      }
+      const cost = target.fine ?? 800;
+      if (options?.eddies !== undefined && options.eddies < cost) {
+        return {
+          ok: false,
+          reason: `缴清该条治安罚金需要 ${cost} 欧元，身上只有 ${options.eddies} 欧元`,
+        };
+      }
+      target.clearedAt = now;
+      target.clearedHow = `缴纳罚金 ${cost} 欧元：${command.reason}`;
+      return {
+        ok: true,
+        notes: [`已缴清治安罚金 ${cost} 欧元并销除通缉档案 ${target.id}（${target.reason}）`],
+        emit: [
+          { type: "money", delta: -cost, reason: `缴纳通缉罚金 ${target.id}：${command.reason}` },
+        ],
+      };
+    }
+    if (how === "fixer") {
+      if (target.severity === "capital") {
+        return {
+          ok: false,
+          reason:
+            "袭警或特大重罪案底已归入高压督办卷宗，普通关系无法压案，只能靠黑客删档或遮面潜逃",
+        };
+      }
+      const cost = target.severity === "felony" ? 5_000 : 1_500;
+      if (options?.eddies !== undefined && options.eddies < cost) {
+        return {
+          ok: false,
+          reason: `走关系压下这份${WARRANT_SEVERITY_LABELS[target.severity]}卷宗需要 ${cost} 欧元，身上只有 ${options.eddies} 欧元`,
+        };
+      }
+      target.clearedAt = now;
+      target.clearedHow = `关系压案（${cost} 欧元）：${command.reason}`;
+      return {
+        ok: true,
+        notes: [`已通过渠道花 ${cost} 欧元压下并销除通缉档案 ${target.id}（${target.reason}）`],
+        emit: [{ type: "money", delta: -cost, reason: `关系压案 ${target.id}：${command.reason}` }],
+      };
+    }
+    // hack 删档
+    if (options?.hasDeck === false) {
+      return { ok: false, reason: "身上没有完好的网络接入仓，无法直接入侵警务库抹除通缉档案" };
+    }
+    target.clearedAt = now;
+    target.clearedHow = `黑入警务库删档：${command.reason}`;
+    return {
+      ok: true,
+      notes: [`已从 NCPD 警务档案库抹除通缉记录 ${target.id}（${target.reason}）`],
+    };
   }
-  if (draft.stars === 0) return { ok: false, reason: "没有警方热度，不用贿赂" };
+
+  if (command.action === "seen") {
+    const activeWarrants = openWarrants(draft).filter((w) => w.identified);
+    if (draft.stars === 0) {
+      if (activeWarrants.length === 0) {
+        return { ok: true, notes: ["当前既无街头布控也无在逃案底，被盘查/拍到并无大碍"] };
+      }
+      if (options?.faceConcealed === true) {
+        return {
+          ok: true,
+          notes: [`路过盘查/监控（${command.reason}）：因面部遮蔽，未触发在逃档案人脸比对`],
+        };
+      }
+      const worst = activeWarrants.reduce((acc, w) =>
+        SEVERITY_RANK[w.severity] > SEVERITY_RANK[acc.severity] ? w : acc,
+      );
+      const reigniteStars = worst.severity === "capital" ? 4 : worst.severity === "felony" ? 3 : 1;
+      draft.stars = Math.max(draft.stars, reigniteStars);
+      seen(draft, now);
+      const nextPursuit = pursuitLevelOf(draft);
+      noticeRise(draft, 0, shownStars(draft.stars), now);
+      return {
+        ok: true,
+        notes: [
+          `在逃身份暴露（${command.reason}）：监控/巡警比中未销的${WARRANT_SEVERITY_LABELS[worst.severity]}档案（${worst.id}），街头布控立即重燃为「${PURSUIT_LABELS[nextPursuit]}」`,
+        ],
+      };
+    }
+    seen(draft, now);
+    return {
+      ok: true,
+      notes: [`被巡警或监控锁定行踪（${command.reason}）：街头布控警觉重置，撤警重新计时`],
+    };
+  }
+  if (draft.stars === 0) return { ok: false, reason: "当前没有警方街头布控，不用现场贿赂" };
   if (shownStars(draft.stars) >= 4) {
     return {
       ok: false,
-      reason: "4~5 星重罪/暴恐通缉无法现场贿赂打发，必须躲进有效安全屋避风头或通过大渠道洗记录",
+      reason: "特警封锁/暴恐清剿级别无法现场贿赂打发，必须脱离追捕、躲进安全屋或通过大渠道洗白",
     };
   }
   const seriousCutoff = now - 3 * HEAT_DECAY_MINUTES;
-  const hasCapitalOffense = draft.recent.some(
-    (e) =>
-      e.at >= seriousCutoff &&
-      e.delta > 0 &&
-      e.kind === "kill" &&
-      (NCPD_PATTERN.test(e.reason) || CORP_PATTERN.test(e.reason)),
-  );
+  const hasCapitalOffense =
+    openWarrants(draft).some((w) => w.severity === "capital") ||
+    draft.recent.some(
+      (e) =>
+        e.at >= seriousCutoff &&
+        e.delta > 0 &&
+        e.kind === "kill" &&
+        (NCPD_PATTERN.test(e.reason) || CORP_PATTERN.test(e.reason)),
+    );
   if (hasCapitalOffense) {
     return {
       ok: false,
-      reason: "近期背负杀警或公司高危重案，现场巡警不敢私下收钱放人，无法直接贿赂消星",
+      reason: "身背杀警或公司特大重案，现场巡警不敢私下收钱放人，无法直接贿赂脱身",
     };
   }
   const districtId = normalizeDistrictId(options?.district ?? draft.district);
@@ -598,24 +862,25 @@ export function applyHeat(
       reason: `现场打点需要 ${cost} 欧元，身上只有 ${options.eddies} 欧元`,
     };
   }
-  const before = shownStars(draft.stars);
+  const before = pursuitLevelOf(draft);
   draft.stars = Math.max(0, draft.stars - 1);
+  const after = pursuitLevelOf(draft);
   return {
     ok: true,
     notes: [
-      `贿赂（${command.reason}，支付 ${cost} 欧元）：警方热度 ${before} → ${shownStars(draft.stars)} 星`,
+      `现场疏通（${command.reason}，支付 ${cost} 欧元）：街头布控由「${PURSUIT_LABELS[before]}」缓和为「${PURSUIT_LABELS[after]}」`,
     ],
-    emit: [{ type: "money", delta: -cost, reason: `贿赂警察：${command.reason}` }],
+    emit: [{ type: "money", delta: -cost, reason: `疏通巡警：${command.reason}` }],
   };
 }
 
-/** 在自己的安全屋里连续躲够这么久（分钟），多降一星（本作改编） */
+/** 在自己的安全屋里连续躲够这么久（分钟），街头布控降一档 */
 export const HIDEOUT_MINUTES = 6 * 60;
 
 /**
- * 时间推进：从最后一次被看见算起每满一个游戏日降一星（所以 3 星以上睡一觉也清不掉）；
- * 在有效未上锁的安全屋里连续躲满 6 小时多降一星，每个游戏日最多一次且每次结算后重新计时，
- * 不再靠跨城区踩线白嫖消星。
+ * 时间推进：
+ * 1) 街头实时布控按时间与安全屋连续躲藏自然降级撤警；
+ * 2) 治安轻案超过 7 个游戏日转为冷案归档，但刑事重案与特大重罪案底不随时间消失。
  */
 export function tickHeat(
   draft: Draft<HeatState>,
@@ -625,7 +890,6 @@ export function tickHeat(
 ): void {
   if (hideout === true) draft.hideoutSince ??= span.from;
   else if (hideout === false) draft.hideoutSince = null;
-  // 按实际生效时间依次结算自然衰减与躲藏；跨日长推进和多轮短推进使用同一条时间线。
   while (draft.stars > 0) {
     const naturalAt =
       draft.decayedAt === null ? Number.POSITIVE_INFINITY : draft.decayedAt + HEAT_DECAY_MINUTES;
@@ -646,6 +910,18 @@ export function tickHeat(
     } else {
       draft.hideoutDay = Math.floor(hideoutAt / HEAT_DECAY_MINUTES);
       draft.hideoutSince = hideoutAt;
+    }
+  }
+  if (draft.warrants) {
+    for (const w of draft.warrants) {
+      if (
+        w.clearedAt === null &&
+        w.severity === "misdemeanor" &&
+        span.to - w.at >= MISDEMEANOR_EXPIRE_MINUTES
+      ) {
+        w.clearedAt = w.at + MISDEMEANOR_EXPIRE_MINUTES;
+        w.clearedHow = "超期转为冷案归档";
+      }
     }
   }
   if (district !== null) draft.district = district;

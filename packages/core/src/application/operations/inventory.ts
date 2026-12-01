@@ -110,6 +110,7 @@ export const inventoryOperations = defineOperationModule<
             draft,
             command,
             itemCatalog(withWorldObjects(ctx.data, draft.objects)),
+            ctx.facts,
           );
         case "shopOrder":
           return applyShopOrder(draft, command, ctx);

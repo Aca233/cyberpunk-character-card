@@ -19,6 +19,7 @@ import { ChronicleStateSchema } from "./systems/chronicle";
 import { CombatStateSchema } from "./systems/combat";
 import { CyberwareStateSchema, ripperdocList } from "./systems/cyberware";
 import { currentAttitude, FactionsStateSchema, factionCatalog } from "./systems/factions";
+import { HackingStateSchema } from "./systems/hacking";
 import { HealthStateSchema } from "./systems/health";
 import { shopList } from "./systems/inventory";
 import {
@@ -551,6 +552,32 @@ export async function runPhoneChat(
 ): Promise<PhoneChatResult> {
   const text = rawText.trim().slice(0, 300);
   if (text === "") return { ok: false, status: 409, reason: "先写一句话再发出去" };
+
+  if (CombatStateSchema.parse(stateOf(world, "combat")).active !== null) {
+    return {
+      ok: false,
+      status: 409,
+      reason: "交火中无暇低头打字发私信，请先脱离战斗或在主行动中呼救",
+    };
+  }
+  const playerHealth = HealthStateSchema.parse(stateOf(world, "health"));
+  if (playerHealth.condition !== "up") {
+    return {
+      ok: false,
+      status: 409,
+      reason:
+        playerHealth.condition === "dead"
+          ? "你已经身亡，无法发送消息"
+          : "当前处于重伤昏迷/濒死状态，无法操作全息私信",
+    };
+  }
+  if (HackingStateSchema.parse(stateOf(world, "hacking") ?? {}).dive !== null) {
+    return {
+      ok: false,
+      status: 409,
+      reason: "正在潜网椅上深度潜入，无法同时收发常规手机私信",
+    };
+  }
 
   const target = validatePhoneChatTarget(world, contact);
   if (!target.ok) return { ok: false, status: 409, reason: target.reason };

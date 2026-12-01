@@ -125,6 +125,10 @@ export const WorldClockStateSchema = z.object({
   caffeineDoses: z.array(z.number().int()).optional(),
   /** 咖啡因暂时压住困意的截止时刻（分钟），替代不了真正睡眠 */
   caffeineUntil: z.number().int().nullable().optional(),
+  /** 最近 12 小时内注射肾上腺素的时间点（分钟），独立于咖啡因计数 */
+  adrenalineDoses: z.array(z.number().int()).optional(),
+  /** 肾上腺素药效维持截止时刻（分钟） */
+  adrenalineUntil: z.number().int().nullable().optional(),
 });
 export type WorldClockState = z.infer<typeof WorldClockStateSchema>;
 

@@ -2,12 +2,15 @@ import { defineOperationModule } from "../../kernel/system";
 
 import { type CombatState, EVIDENCE_STARS } from "../../systems/combat";
 import type { EconomyState } from "../../systems/economy";
+import type { HackingState } from "../../systems/hacking";
 import {
   applyBounty,
   applyEvent,
   applyHeat,
   applyRelief,
+  clearMisdemeanorWarrants,
   noticeRise,
+  recordWarrant,
   shownStars,
   tickHeat,
 } from "../../systems/heat/apply";
@@ -28,6 +31,8 @@ import {
 import { heatStatus } from "../../systems/heat/status";
 import { heatThreats } from "../../systems/heat/threats";
 import { heatView } from "../../systems/heat/view";
+import { itemCatalog, withWorldObjects } from "../../systems/inventory/apply";
+import type { InventoryState } from "../../systems/inventory/schema";
 import type { NpcState } from "../../systems/npc";
 import { locationCatalog, type WorldClockState } from "../../systems/world";
 
@@ -39,23 +44,38 @@ function districtOf(
   return locationCatalog(data).get(location)?.district ?? null;
 }
 
-/** 警方热度：事件按目击和动静推导，随时间、换城区和贿赂下降；贿赂的钱交给欧元系统扣 */
+function isFaceConcealed(
+  inventory: InventoryState,
+  data: Readonly<Record<string, unknown>>,
+): boolean {
+  const catalog = itemCatalog(withWorldObjects(data, inventory.objects));
+  return Object.values(inventory.clothing).some((id) => {
+    if (!id) return false;
+    const def = inventory.objects[id]?.definition ?? catalog.get(id);
+    return def?.stealthTags?.includes("face-conceal") === true;
+  });
+}
+
+/** 警方布控与通缉案底：事件按对象、是否遮面、声学动静与城区推导，街头布控随隐匿撤警，重罪案底持久留存 */
 export const heatOperations = defineOperationModule<
   HeatState,
   EventCommand | HeatCommand | BountyCommand,
   HeatRelief
 >({
   id: "heat",
-  queries: ["world", "economy", "combat", "npc", "factions"],
+  queries: ["world", "economy", "combat", "npc", "factions", "inventory", "hacking"],
   commands: { event: EventCommandSchema, heat: HeatCommandSchema, bounty: BountyCommandSchema },
   internal: { "heat.relief": HeatReliefSchema },
   apply(draft, command, ctx) {
     const district = districtOf(ctx.read<WorldClockState>("world").location, ctx.data);
+    const faceConcealed = isFaceConcealed(ctx.read<InventoryState>("inventory"), ctx.data);
     if (command.type === "heat")
       return applyHeat(draft, command, ctx.now, {
         district,
         data: ctx.data,
         eddies: ctx.read<EconomyState>("economy").eddies,
+        faceConcealed,
+        hasDeck: ctx.read<HackingState>("hacking").deck !== null,
       });
     if (command.type === "bounty")
       return applyBounty(draft, command, ctx.now, {
@@ -63,13 +83,14 @@ export const heatOperations = defineOperationModule<
         eddies: ctx.read<EconomyState>("economy").eddies,
       });
     if (command.type === "heat.relief") return applyRelief(draft, command);
-    return applyEvent(draft, command, district, ctx.now, ctx.data);
+    return applyEvent(draft, command, district, ctx.now, ctx.data, { faceConcealed });
   },
   on: {
     "world.arrived": (draft) => {
       draft.hideoutSince = null;
     },
-    "trade.fine": (draft) => {
+    "trade.fine": (draft, ctx) => {
+      clearMisdemeanorWarrants(draft, ctx.now, "缴纳罚金结案");
       applyRelief(draft, { type: "heat.relief", reason: "缴纳罚款" });
     },
     "npc.died": (draft, ctx) => {
@@ -87,7 +108,7 @@ export const heatOperations = defineOperationModule<
     const hideout = typeof ctx.facts.hideout === "boolean" ? ctx.facts.hideout : undefined;
     // 证据按实际入库时间结算；躲藏也按相同的连续时间线推进。
     let from = span.from;
-    // combat 先结算录像；只处理本次时间跨度内入库的证据，后续推进不重复涨星
+    // combat 先结算录像；只处理本次时间跨度内入库的证据，后续推进不重复加压
     const evidence = ctx
       .read<CombatState>("combat")
       .footage.filter(
@@ -111,6 +132,14 @@ export const heatOperations = defineOperationModule<
       draft.decayedAt = at;
       if (draft.hideoutSince !== null) draft.hideoutSince = at;
       noticeRise(draft, before, shownStars(draft.stars), at);
+      recordWarrant(draft, {
+        at,
+        district,
+        severity: "felony",
+        reason: "现场监控录像移交 NCPD 证物库立案",
+        identified: true,
+        securityTier: 2,
+      });
     }
     tickHeat(draft, { from, to: span.to }, district, hideout);
   },

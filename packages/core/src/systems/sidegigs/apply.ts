@@ -1,5 +1,7 @@
 import type { Draft } from "immer";
 import type { ApplyOutcome, Command, SystemContext } from "../../kernel/system";
+import type { CombatState } from "../combat";
+import type { CyberwareState } from "../cyberware";
 import {
   type Attitude,
   attitudeLabel,
@@ -7,6 +9,7 @@ import {
   FactionsStateSchema,
   factionCatalog,
 } from "../factions";
+import type { HealthState } from "../health";
 import type { TravelState } from "../travel";
 import { resolveVehicleAt, vehicleCatalog } from "../travel";
 import { formatGameTime, locationCatalog, type WorldClockState } from "../world";
@@ -114,6 +117,25 @@ export function applySidegig(
   const fctx = resolveSidegigFaction(gig, ctx.data, ctx.read("factions"), district);
 
   if (command.action === "enter") {
+    if (ctx.read<CombatState>("combat").active !== null) {
+      return fail("交战中顾不上报名参赛，先解决眼前局面");
+    }
+    const health = ctx.read<HealthState>("health");
+    if (health.condition !== "up") {
+      return fail("当前处于重伤失能状态，无法参加地下赛事");
+    }
+    if (health.injuries.some((i) => !i.treated && (i.tier === "heavy" || i.tier === "lethal"))) {
+      return fail("身上带有未处理的重创/致命伤，无法通过地下赛场入场检录，请先救治稳住伤势");
+    }
+    if (gig.kind === "fight") {
+      if (health.lostLimbs.length > 0) {
+        return fail("肢体残缺未修复，无法参加地下拳赛");
+      }
+      const cyber = ctx.read<CyberwareState>("cyberware");
+      if (cyber.recoveryUntil != null && cyber.recoveryUntil > ctx.now) {
+        return fail("正处于大型义体术后排异适应期，剧烈拳赛易致神经崩溃，暂不能上场");
+      }
+    }
     if (draft.active !== null) {
       const now = gigCatalog(ctx.data).find((g) => g.id === draft.active?.gig);
       return fail(`${now?.name ?? draft.active.gig}还没比完，先写 win、lose 或 quit`);

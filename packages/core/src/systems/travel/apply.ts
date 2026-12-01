@@ -13,7 +13,10 @@ import {
   FactionsStateSchema,
   factionCatalog,
 } from "../factions";
-import { HeatStateSchema } from "../heat";
+import { HackingStateSchema } from "../hacking/schema";
+import { HealthStateSchema } from "../health/schema";
+import { HeatStateSchema, hasIdentifiedFelony, type PursuitLevel, pursuitLevelOf } from "../heat";
+import { InventoryStateSchema } from "../inventory/schema";
 import {
   type LogisticsState,
   LogisticsStateSchema,
@@ -117,6 +120,18 @@ export interface TripWorld {
   readonly logistics?: LogisticsState;
   /** 含玩家本人在内的同行人数（1 + 存活的同行 NPC 数），用于比对载具座位数 */
   readonly partySize?: number;
+  /** 玩家当前身体状态（昏迷/濒死/死亡禁自行出行） */
+  readonly condition?: "up" | "down" | "dying" | "dead";
+  /** 腿部断肢或重创未愈（禁止步行跨区） */
+  readonly legsImpaired?: boolean;
+  /** 正在潜网椅上深度潜入（禁止出行） */
+  readonly diving?: boolean;
+  /** 当前街头执法态势 */
+  readonly pursuit?: PursuitLevel;
+  /** 是否有已录入正脸的刑事重案/特大重罪在逃通缉档案 */
+  readonly hasIdentifiedFelony?: boolean;
+  /** 玩家当前穿戴的服装 id 列表（结合 data.items 判定是否遮面） */
+  readonly wornIds?: readonly string[];
 }
 
 /** 查询起点/终点或其经营入口是否受物流道路封锁影响 */
@@ -134,11 +149,45 @@ export function logisticsBlockForLocations(
   return routeBlocked(logistics, [...expanded]);
 }
 
+function hasFaceConcealWorn(
+  wornIds: readonly string[] | undefined,
+  data: Readonly<Record<string, unknown>>,
+): boolean {
+  if (!wornIds || wornIds.length === 0 || !Array.isArray(data.items)) return false;
+  const worn = new Set(wornIds);
+  for (const raw of data.items) {
+    if (typeof raw !== "object" || raw === null) continue;
+    const rec = raw as { readonly id?: unknown; readonly stealthTags?: unknown };
+    if (
+      typeof rec.id === "string" &&
+      worn.has(rec.id) &&
+      Array.isArray(rec.stealthTags) &&
+      rec.stealthTags.includes("face-conceal")
+    ) {
+      return true;
+    }
+  }
+  return false;
+}
+
 export function tripWorldOf(world: {
   readonly time: number;
   readonly slices: Readonly<Record<string, unknown>>;
 }): TripWorld {
   const clock = WorldClockStateSchema.parse(stateOf(world, "world"));
+  const heatState = HeatStateSchema.parse(stateOf(world, "heat"));
+  const health =
+    stateOf(world, "health") !== undefined
+      ? HealthStateSchema.parse(stateOf(world, "health"))
+      : undefined;
+  const hacking =
+    stateOf(world, "hacking") !== undefined
+      ? HackingStateSchema.parse(stateOf(world, "hacking"))
+      : undefined;
+  const inventory =
+    stateOf(world, "inventory") !== undefined
+      ? InventoryStateSchema.parse(stateOf(world, "inventory"))
+      : undefined;
   const npcSlice = stateOf(world, "npc") as
     | {
         readonly npcs?: Readonly<
@@ -156,11 +205,28 @@ export function tripWorldOf(world: {
   const companions = Object.values(npcSlice?.npcs ?? {}).filter(
     (card) => card.alive !== false && card.following === true,
   ).length;
+  const wornIds = inventory
+    ? Object.values(inventory.clothing).filter((id): id is string => typeof id === "string")
+    : [];
+  const legsImpaired = Boolean(
+    health &&
+      (health.lostLimbs.includes("left-leg") ||
+        health.lostLimbs.includes("right-leg") ||
+        health.injuries.some(
+          (i) =>
+            !i.treated && i.tier === "lethal" && (i.part === "left-leg" || i.part === "right-leg"),
+        )),
+  );
   return {
     now: world.time,
     scene: clock.scene,
     location: clock.location,
-    heat: HeatStateSchema.parse(stateOf(world, "heat")).stars,
+    heat: heatState.stars,
+    pursuit: pursuitLevelOf(heatState),
+    hasIdentifiedFelony: hasIdentifiedFelony(heatState),
+    wornIds,
+    ...(health ? { condition: health.condition, legsImpaired } : {}),
+    diving: hacking?.dive !== null && hacking?.dive !== undefined,
     deeds: CharacterStateSchema.parse(stateOf(world, "character")).deeds,
     eddies: EconomyStateSchema.parse(stateOf(world, "economy")).eddies,
     inCombat: CombatStateSchema.parse(stateOf(world, "combat")).active !== null,
@@ -426,6 +492,14 @@ function routeHazard(
     }
   }
 
+  if (mode === "metro") {
+    const faceConcealed = hasFaceConcealWorn(w.wornIds, data);
+    if (w.pursuit === "dispatch" || (w.hasIdentifiedFelony && !faceConcealed)) {
+      risk = "high";
+      warnings.push("轻轨闸机配备人脸与义体扫描，未遮面进站极易触发在逃通缉警报");
+    }
+  }
+
   return { risk, warnings };
 }
 
@@ -572,11 +646,32 @@ function blockOf(
   cost: number,
 ): string | undefined {
   if (!there) return "这个地点不在地点表里";
+  if (w.condition === "dead") return "你已经身亡，无法出行";
+  if (w.condition === "down" || w.condition === "dying") {
+    return "重伤昏迷/濒死状态，无法自行出行；需先急救稳定伤势、呼叫创伤小组或由旁人送医";
+  }
+  if (w.diving) return "正在潜网椅上深度潜入，请先断开潜网连接拔线后再离开";
   if (w.inCombat) return "战斗中走不开";
   if (here && here.id === there.id) return "已经在这里了";
   if (d === undefined)
     return spot(there) ? "现在的位置不在地图上，用自由输入写怎么去" : `${there.name}还没上地图`;
-  if (mode === "metro" && !(here?.metro && there.metro)) return "两头不都有轻轨站";
+  if (mode === "walk" && w.legsImpaired) {
+    return "腿部断肢或致命创伤未愈，无法长途步行跨区（请改乘载具或德拉曼）";
+  }
+  if (mode === "metro") {
+    if (!(here?.metro && there.metro)) return "两头不都有轻轨站";
+    if (w.pursuit === "lockdown" || w.pursuit === "maxtac") {
+      return "特警封锁/暴恐清剿期间 NCART 轻轨全线封站安检，无法进站乘车";
+    }
+  }
+  if (mode === "taxi") {
+    if (w.pursuit === "lockdown" || w.pursuit === "maxtac") {
+      return "特警封锁/暴恐清剿期间，德拉曼合规专车拒绝接单";
+    }
+    if (here?.district === "恶土" || there.district === "恶土") {
+      return "恶土荒原超出德拉曼城区铺装路面运营范围，请自驾或另寻交通方式";
+    }
+  }
   if (cost > w.eddies) return `钱不够：要 ${cost}，只有 ${w.eddies}`;
   return undefined;
 }
@@ -776,11 +871,30 @@ export function applyTravel(
   const companions = Object.values(npcSlice?.npcs ?? {}).filter(
     (card) => card.alive !== false && card.following === true,
   ).length;
+  const heatState = HeatStateSchema.parse(ctx.read("heat"));
+  const health = HealthStateSchema.parse(ctx.read("health"));
+  const hacking = HackingStateSchema.parse(ctx.read("hacking") ?? {});
+  const inventory = InventoryStateSchema.parse(ctx.read("inventory") ?? {});
+  const wornIds = Object.values(inventory.clothing).filter(
+    (id): id is string => typeof id === "string",
+  );
+  const legsImpaired =
+    health.lostLimbs.includes("left-leg") ||
+    health.lostLimbs.includes("right-leg") ||
+    health.injuries.some(
+      (i) => !i.treated && i.tier === "lethal" && (i.part === "left-leg" || i.part === "right-leg"),
+    );
   const w: TripWorld = {
     now: ctx.now,
     scene: clock.scene,
     location: clock.location,
-    heat: ctx.read<{ stars: number }>("heat").stars,
+    heat: heatState.stars,
+    pursuit: pursuitLevelOf(heatState),
+    hasIdentifiedFelony: hasIdentifiedFelony(heatState),
+    wornIds,
+    condition: health.condition,
+    legsImpaired,
+    diving: hacking.dive !== null,
     deeds: CharacterStateSchema.parse(ctx.read("character")).deeds,
     eddies: ctx.read<{ eddies: number }>("economy").eddies,
     inCombat: ctx.read<{ active: unknown }>("combat").active !== null,

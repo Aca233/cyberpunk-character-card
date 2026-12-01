@@ -1,24 +1,46 @@
 import { stateOf } from "../../domains";
 import type { EventContext, SystemEvent } from "../../kernel/system";
-import { shownStars } from "./apply";
-import { HeatStateSchema } from "./schema";
+import { openWarrants, pursuitLevelOf } from "./apply";
+import { HeatStateSchema, PURSUIT_LABELS, WARRANT_SEVERITY_LABELS } from "./schema";
 
-/** 悬赏新挂、涨价、了结与通缉星级上升；不读取赏金猎人的隐藏资料 */
+/** 警方布控升级、新挂/销除在逃案底与悬赏变动；不读取赏金猎人的隐藏资料 */
 export function heatEvents({ before, after }: EventContext): readonly SystemEvent[] {
   const prevState = HeatStateSchema.parse(stateOf(before.world, "heat"));
   const nextState = HeatStateSchema.parse(stateOf(after.world, "heat"));
   const was = prevState.bounties.filter((b) => b.resolvedAt === null);
   const now = nextState.bounties.filter((b) => b.resolvedAt === null);
   const result: SystemEvent[] = [];
-  const prevStars = shownStars(prevState.stars);
-  const nextStars = shownStars(nextState.stars);
-  if (nextStars > prevStars) {
+  const prevPursuit = pursuitLevelOf(prevState);
+  const nextPursuit = pursuitLevelOf(nextState);
+  if (nextState.stars > prevState.stars && nextPursuit !== prevPursuit) {
     result.push({
       source: "heat",
       icon: "warning",
-      text: `通缉等级上升：${prevStars} → ${nextStars} 星`,
+      text: `警方布控升级：${PURSUIT_LABELS[prevPursuit]} → ${PURSUIT_LABELS[nextPursuit]}`,
       tone: "bad",
     });
+  }
+  const prevWarrants = new Map(openWarrants(prevState).map((w) => [w.id, w] as const));
+  const nextWarrants = new Map(openWarrants(nextState).map((w) => [w.id, w] as const));
+  for (const w of nextWarrants.values()) {
+    if (!prevWarrants.has(w.id)) {
+      result.push({
+        source: "heat",
+        icon: "warning",
+        text: `录入在逃通缉档案（${WARRANT_SEVERITY_LABELS[w.severity]}）：${w.reason}`,
+        tone: "bad",
+      });
+    }
+  }
+  for (const w of prevWarrants.values()) {
+    if (!nextWarrants.has(w.id)) {
+      result.push({
+        source: "heat",
+        icon: "attention",
+        text: `通缉档案已销案：${w.reason}`,
+        tone: "good",
+      });
+    }
   }
   for (const b of now) {
     const old = was.find((p) => p.id === b.id);

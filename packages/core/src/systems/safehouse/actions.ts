@@ -1,7 +1,9 @@
 import { z } from "zod";
 import { stateOf } from "../../domains";
 import { type Command, defineAction } from "../../kernel/system";
+import type { WorldState } from "../../kernel/world";
 import { EconomyStateSchema } from "../economy";
+import { HealthStateSchema } from "../health";
 import { apartmentAt, apartmentList, apartmentLocked, quoteHomeRent } from "./apply";
 import { SafehouseStateSchema } from "./schema";
 import { ownStorageTargets, type StorageTarget } from "./storage";
@@ -65,11 +67,23 @@ function storageTarget(targets: readonly StorageTarget[], identity: string) {
   return matches.length === 1 ? matches[0] : undefined;
 }
 
+function storageActionBlocked(world: WorldState): string | null {
+  if ((stateOf(world, "combat") as { active?: unknown } | undefined)?.active) {
+    return "交火中来不及整理住所或后备箱物品";
+  }
+  if (HealthStateSchema.parse(stateOf(world, "health")).condition !== "up") {
+    return "当前重伤失能，无法搬运或存取物品";
+  }
+  return null;
+}
+
 /** 安全屋的操作：买公寓；统一由操作入口结算 */
 export const safehouseActions = {
   placeItem: defineAction({
     schema: PlaceItemActionSchema,
     commands: (action, { world, data }) => {
+      const blocked = storageActionBlocked(world);
+      if (blocked) return blocked;
       const target = storageTarget(ownStorageTargets(world, data), action.where);
       if (!target) return "只能直接存取自己住所或车辆中的物品，其他交接请在行动里描述";
       const allowed = action.action === "leave" ? target.canStore : target.canTake;
@@ -90,6 +104,8 @@ export const safehouseActions = {
   transferItem: defineAction({
     schema: TransferItemActionSchema,
     commands: (action, { world, data }) => {
+      const blocked = storageActionBlocked(world);
+      if (blocked) return blocked;
       const targets = ownStorageTargets(world, data);
       const fromTarget = storageTarget(targets, action.from);
       const toTarget = storageTarget(targets, action.to);
@@ -134,6 +150,8 @@ export const safehouseActions = {
         return `不在${def.name}那里，先过去看房`;
       const combat = (stateOf(world, "combat") as { active?: unknown } | undefined)?.active;
       if (combat) return "打斗中顾不上买房";
+      if (HealthStateSchema.parse(stateOf(world, "health")).condition !== "up")
+        return "当前重伤失能，无法办理购房手续";
       const homes = SafehouseStateSchema.parse(stateOf(world, "safehouse") ?? {}).homes;
       const locked = apartmentLocked(homes, def);
       if (locked) return locked;
@@ -166,6 +184,8 @@ export const safehouseActions = {
       if (home.tenure !== "rented") return `${home.name}是买断自有房产，不需要交房租`;
       const combat = (stateOf(world, "combat") as { active?: unknown } | undefined)?.active;
       if (combat) return "交火中顾不上转账交房租";
+      if (HealthStateSchema.parse(stateOf(world, "health")).condition !== "up")
+        return "当前重伤失能，无法转账交房租";
       const quote = quoteHomeRent(home, world.time);
       const eddies = EconomyStateSchema.parse(stateOf(world, "economy")).eddies;
       if (eddies < quote.amount)

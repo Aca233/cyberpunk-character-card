@@ -441,6 +441,7 @@ export function applyWeaponHold(
   draft: Inventory,
   command: WeaponHoldCommand,
   catalog: ReadonlyMap<string, ItemDef>,
+  facts: Readonly<Record<string, unknown>> = {},
 ): ApplyOutcome {
   const used = new Map<string, number>();
   let hands = 0;
@@ -457,7 +458,16 @@ export function applyWeaponHold(
     hands += weaponHands(def);
     names.push(def.name);
   }
-  if (hands > 2) return fail("这些武器无法同时正常持握，请按正文记录最终实际持用的武器");
+  const maxHands = typeof facts.availableHands === "number" ? facts.availableHands : 2;
+  if (hands > maxHands) {
+    return fail(
+      maxHands === 0
+        ? "双臂缺失或失能，当前无法握持任何武器"
+        : maxHands === 1
+          ? "单臂缺失或失能，无法稳持双手长枪/重武器或双持，请改用单手武器"
+          : "这些武器无法同时正常持握，请按正文记录最终实际持用的武器",
+    );
+  }
   draft.heldWeapons = [...command.weapons];
   return ok(names.length > 0 ? `当前持用：${names.join("、")}` : "已收起手中武器");
 }

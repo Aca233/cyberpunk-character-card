@@ -12,7 +12,17 @@ const CLOTHING_SLOTS = ClothingSlotSchema.options;
  * 只读热度的星数：heat 运行时引用 npc，这里不反过来引用 heat 入口。
  * 和热度系统一样只算整星，攒着的半星路人看不出来
  */
-const HeatStarsSchema = z.object({ stars: z.number().default(0) });
+const HeatStarsSchema = z.object({
+  stars: z.number().default(0),
+  warrants: z
+    .array(
+      z.object({
+        identified: z.boolean(),
+        clearedAt: z.number().int().nullable(),
+      }),
+    )
+    .optional(),
+});
 
 /** 出身带出来的口音和做派；查不到的出身只写出身 */
 const ORIGIN_ACCENTS: Readonly<Record<string, string>> = {
@@ -48,6 +58,7 @@ export interface Looks {
   readonly lostLimbs: readonly string[];
   readonly wound: string;
   readonly heatStars: number;
+  readonly hasIdentifiedWarrant?: boolean;
 }
 
 /** 别人眼里的你：每轮从出身、口音、穿着、看得见的义体、伤势、外界传开的事迹和热度拼一行 */
@@ -113,16 +124,28 @@ export function perceivedLine(
     bits.push(`外界风声（${rep.label}）：有人听过${recent}`);
   }
   if (looks.heatStars >= WANTED_STARS) {
+    const pursuitDesc =
+      looks.heatStars >= 5
+        ? "暴恐机动队全城武装清剿"
+        : looks.heatStars >= 4
+          ? "NCPD 重装特警封锁追捕"
+          : "NCPD 警车主动追捕";
     bits.push(
       faceConcealed
-        ? `NCPD 通缉中（${looks.heatStars} 星），因面部有遮蔽，常规监控与普通路人无法直接人脸识别认出，但身形、标志性重装与近距核验仍会引起警觉`
-        : `NCPD 通缉中（${looks.heatStars} 星），赏金猎人和眼尖的人认得出`,
+        ? `${pursuitDesc}中，因面部有遮蔽，常规监控与普通路人无法直接人脸识别认出，但身形、标志性重装与近距核验仍会引起警觉`
+        : `${pursuitDesc}中，赏金猎人和眼尖的巡警认得出你的脸`,
     );
   } else if (looks.heatStars > 0) {
     bits.push(
       faceConcealed
-        ? `NCPD 在留意（${looks.heatStars} 星），面部遮蔽降低了被街头直接认脸的可能`
-        : `NCPD 在留意（${looks.heatStars} 星）`,
+        ? "NCPD 街区巡警在协查，面部遮蔽降低了被街头直接认脸的可能"
+        : "NCPD 街区巡警在协查你的行踪",
+    );
+  } else if (looks.hasIdentifiedWarrant) {
+    bits.push(
+      faceConcealed
+        ? "NCPD 档案库挂着你的在逃通缉记录，目前面部有遮蔽暂避开了自动人脸比对"
+        : "NCPD 档案库挂着你的露脸在逃通缉记录，高安区监控、轻轨闸机或岐路司扫脸会触发警报",
     );
   }
   return bits.join("；");
@@ -146,6 +169,7 @@ export function perceivedView({ world, data }: ViewContext): string {
       lostLimbs: health.lostLimbs,
       wound: woundTag(health),
       heatStars: Math.floor(heat.stars),
+      hasIdentifiedWarrant: (heat.warrants ?? []).some((w) => w.clearedAt === null && w.identified),
     },
     cyberwareCatalog(data),
     items,

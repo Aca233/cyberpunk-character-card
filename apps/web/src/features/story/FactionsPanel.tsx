@@ -360,6 +360,21 @@ export function FactionsBody({
                       {f.id === "ncpd" && view.ncpd.cleared > 0 && (
                         <p className={styles.feedNote}>处理过 {view.ncpd.cleared} 条警情</p>
                       )}
+                      {f.id === "ncpd" && view.heat.pursuit !== "none" && (
+                        <p className={styles.feedNote}>
+                          当前街头布控：{view.heat.pursuitLabel}
+                          {view.heat.lastSeen ? `（最近目击 ${view.heat.lastSeen}）` : ""}
+                        </p>
+                      )}
+                      {f.id === "ncpd" &&
+                        view.heat.warrants.map((w) => (
+                          <p key={w.id} className={styles.feedNote}>
+                            通缉档案「{w.severityLabel}」（{w.since} 起
+                            {w.district ? ` · ${w.district}` : ""}）：{w.reason}
+                            {w.identified ? " · 已录入正脸" : ""}
+                            {w.fine !== null ? ` · 可缴罚金 ${w.fine} €$` : ""}
+                          </p>
+                        ))}
                       {f.id === "ncpd" &&
                         view.heat.bounties.map((b) => (
                           <p key={b.id} className={styles.feedNote}>

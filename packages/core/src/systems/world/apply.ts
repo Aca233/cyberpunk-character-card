@@ -130,6 +130,28 @@ export function isCaffeineOverdose(
   return (state.caffeineDoses ?? []).filter((t) => t >= cutoff).length >= CAFFEINE_OVERDOSE_DOSES;
 }
 
+const ADRENALINE_EFFECT_MINUTES = 120;
+const ADRENALINE_OVERDOSE_DOSES = 2;
+
+/** 肾上腺素注射液是否仍在药效窗口内 */
+export function isAdrenalineActive(
+  state: Pick<WorldClockState, "adrenalineUntil">,
+  now: number,
+): boolean {
+  return typeof state.adrenalineUntil === "number" && state.adrenalineUntil > now;
+}
+
+/** 12 小时内连续注射多针肾上腺素引发严重心悸与血管负荷告警 */
+export function isAdrenalineOverdose(
+  state: Pick<WorldClockState, "adrenalineDoses">,
+  now: number,
+): boolean {
+  const cutoff = now - CAFFEINE_WINDOW_MINUTES;
+  return (
+    (state.adrenalineDoses ?? []).filter((t) => t >= cutoff).length >= ADRENALINE_OVERDOSE_DOSES
+  );
+}
+
 /** 黑蕾丝是否处于药效窗口内（短时亢奋与麻痹痛觉） */
 export function isBlackLaceActive(
   state: Pick<WorldClockState, "blackLaceActiveUntil">,
@@ -417,12 +439,16 @@ export function applyWorldDrug(
   }
   if (command.drug === "adrenaline-shot") {
     const cutoff = now - CAFFEINE_WINDOW_MINUTES;
-    draft.caffeineDoses = [...(draft.caffeineDoses ?? []).filter((t) => t >= cutoff), now];
-    draft.caffeineUntil = Math.max(draft.caffeineUntil ?? now, now + 120);
-    return {
-      ok: true,
-      notes: ["肾上腺素推入静脉（约 2 小时）：心跳骤升、强行顶住剧痛与困意，药效过后会加倍乏力"],
-    };
+    const recent = [...(draft.adrenalineDoses ?? []).filter((t) => t >= cutoff), now];
+    draft.adrenalineDoses = recent;
+    draft.adrenalineUntil = Math.max(draft.adrenalineUntil ?? now, now + ADRENALINE_EFFECT_MINUTES);
+    const notes = [
+      "肾上腺素推入静脉（约 2 小时）：心跳骤升、强行顶住剧痛与困意，药效过后会加倍乏力",
+    ];
+    if (recent.length >= ADRENALINE_OVERDOSE_DOSES) {
+      notes.push("12 小时内重复推注肾上腺素：心律剧烈紊乱、胸口发紧且伴视野发黑风险");
+    }
+    return { ok: true, notes };
   }
   if (command.drug === "health-booster") {
     return {

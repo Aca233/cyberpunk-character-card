@@ -92,6 +92,17 @@ export function settleExtractedEvents(
     }
   }
   if (Object.keys(limbChrome).length > 0) facts.chrome = limbChrome;
+  const healthSlice = stateOf(world, "health") as
+    | { brokenChrome?: readonly string[]; lostLimbs?: readonly string[] }
+    | undefined;
+  const brokenChrome = healthSlice?.brokenChrome ?? [];
+  const lostLimbs = healthSlice?.lostLimbs ?? [];
+  facts.hasWorkingOptics = installedChrome.some(
+    (c) => c.slot === "eyes" && !brokenChrome.includes(c.id),
+  );
+  const lostArms =
+    (lostLimbs.includes("left-arm") ? 1 : 0) + (lostLimbs.includes("right-arm") ? 1 : 0);
+  facts.availableHands = Math.max(0, 2 - lostArms);
   const combatSlice = stateOf(world, "combat") as { active?: unknown } | undefined;
   if (combatSlice?.active) facts.inCombat = true;
   const here = (stateOf(world, "world") as { location?: unknown } | undefined)?.location;

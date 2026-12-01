@@ -3,6 +3,8 @@ import { stateOf } from "../../domains";
 import type { ViewContext } from "../../kernel/system";
 import {
   formatGameTime,
+  isAdrenalineActive,
+  isAdrenalineOverdose,
   isBlackLaceActive,
   isBlackLaceWithdrawal,
   isCaffeineActive,
@@ -65,6 +67,8 @@ export function worldView({ world, data }: ViewContext) {
       fatigued: isFatigued(clock),
       caffeineActive: isCaffeineActive(clock, world.time),
       caffeineOverdose: isCaffeineOverdose(clock, world.time),
+      adrenalineActive: isAdrenalineActive(clock, world.time),
+      adrenalineOverdose: isAdrenalineOverdose(clock, world.time),
       blackLaceActive: isBlackLaceActive(clock, world.time),
       blackLaceWithdrawal: isBlackLaceWithdrawal(clock, world.time),
     },

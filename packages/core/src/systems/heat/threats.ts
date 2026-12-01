@@ -1,32 +1,42 @@
 import { stateOf } from "../../domains";
 import type { Threat, ViewContext } from "../../kernel/system";
-import { HeatStateSchema } from "./schema";
+import { openWarrants, pursuitLevelOf } from "./apply";
+import { HeatStateSchema, PURSUIT_LABELS, WARRANT_SEVERITY_LABELS } from "./schema";
 
-/** 警方交的威胁：整星的热度一条，没了结的悬赏各一条；有赏金猎人登场的算正在追杀 */
+/** 警方交的威胁：当前街头布控一条、在逃露脸重罪档案一条、没了结的悬赏各一条 */
 export function heatThreats({ world }: ViewContext): readonly Threat[] {
   const state = HeatStateSchema.parse(stateOf(world, "heat"));
   const result: Threat[] = [];
+  const pursuit = pursuitLevelOf(state);
   const stars = Math.floor(state.stars);
-  if (stars > 0) {
+  if (pursuit !== "none") {
     const last = state.recent.findLast((e) => e.delta > 0);
-    const isNetwatch =
-      stars >= 3 &&
-      state.recent.some(
-        (e) =>
-          e.delta > 0 &&
-          (e.kind === "publicHack" || /网络监察|netwatch|黑墙|非法深潜/i.test(e.reason)),
-      );
-    const who = stars >= 5 ? "暴恐机动队" : isNetwatch ? "网络监察" : "NCPD";
+    const who = pursuit === "maxtac" ? "暴恐机动队" : pursuit === "netwatch" ? "网络监察" : "NCPD";
+    const label = PURSUIT_LABELS[pursuit];
     result.push({
       id: "heat:ncpd",
       source: "heat",
       sourceLabel: who,
       who,
-      level: stars,
-      reason: last
-        ? `${who}追缉（${stars} 星），最近一件：${last.reason}`
-        : `${who}追缉（${stars} 星）`,
+      level: Math.max(1, stars),
+      reason: last ? `${label}，最近一件：${last.reason}` : label,
     });
+  } else {
+    const seriousWarrants = openWarrants(state).filter(
+      (w) => w.identified && w.severity !== "misdemeanor",
+    );
+    if (seriousWarrants.length > 0) {
+      const capital = seriousWarrants.some((w) => w.severity === "capital");
+      const top = seriousWarrants[seriousWarrants.length - 1];
+      result.push({
+        id: "heat:warrant",
+        source: "heat",
+        sourceLabel: "在逃档案",
+        who: "NCPD 通缉库",
+        level: capital ? 4 : 3,
+        reason: `在逃通缉档案（${WARRANT_SEVERITY_LABELS[top?.severity ?? "felony"]}｜已录入正脸）：${top?.reason ?? "重案在身"}；不遮面进入高安区、轻轨闸机或遭盘查将重新触发出警`,
+      });
+    }
   }
   for (const b of state.bounties) {
     if (b.resolvedAt !== null) continue;

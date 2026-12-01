@@ -58,6 +58,12 @@ export const worldStatus: readonly SystemStatus[] = [
       if (v.time.caffeineOverdose) {
         lines.push("咖啡因过量：短时间内喝了太多咖啡/提神饮料，心悸、指尖发紧且肠胃不适");
       }
+      if (v.time.adrenalineActive) {
+        lines.push("肾上腺素药效：肾上腺素强行顶住痛觉与疲惫，脉搏急促，药效退后将出现明显虚脱");
+      }
+      if (v.time.adrenalineOverdose) {
+        lines.push("肾上腺素过量：短时间内重复推注肾上腺素，心律剧烈紊乱、视野发紧且伴冷汗");
+      }
       if (v.time.blackLaceActive) {
         lines.push("药物亢奋：黑蕾丝药效生效中，痛觉麻痹、肌肉发力与反应亢奋，情绪趋于冷硬暴躁");
       }

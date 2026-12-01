@@ -1,12 +1,61 @@
 import { z } from "zod";
 
 export const HEAT_MAX = 5;
-/** 自然下降的间隔：从最后一次被人看见算起，每满一个游戏日降一星 */
+/** 自然下降的间隔：从最后一次被人看见算起，每满一个游戏日降一档街面布控 */
 export const HEAT_DECAY_MINUTES = 1440;
-/** 贿赂每降一星的价钱 = 这个数 × 当前星级（暂定） */
+/** 贿赂疏通巡警的基础价钱（随当前布控态势与城区安保上浮） */
 export const BRIBE_PER_STAR = 1000;
 /** 最近事件留几条 */
 export const RECENT_EVENTS = 10;
+
+/** 街头实时执法响应态势（取代 GTA 星级制度） */
+export const PURSUIT_LEVELS = [
+  "none",
+  "patrol",
+  "dispatch",
+  "lockdown",
+  "maxtac",
+  "netwatch",
+] as const;
+export const PursuitLevelSchema = z.enum(PURSUIT_LEVELS);
+export type PursuitLevel = z.infer<typeof PursuitLevelSchema>;
+export const PURSUIT_LABELS: Readonly<Record<PursuitLevel, string>> = {
+  none: "无布控",
+  patrol: "巡警协查",
+  dispatch: "警车追捕",
+  lockdown: "特警封锁",
+  maxtac: "暴恐清剿",
+  netwatch: "网监锁定",
+};
+
+/** 警务数据库通缉案底严重度（长期在逃记录，重罪不随时间自动洗白） */
+export const WARRANT_SEVERITIES = ["misdemeanor", "felony", "capital"] as const;
+export const WarrantSeveritySchema = z.enum(WARRANT_SEVERITIES);
+export type WarrantSeverity = z.infer<typeof WarrantSeveritySchema>;
+export const WARRANT_SEVERITY_LABELS: Readonly<Record<WarrantSeverity, string>> = {
+  misdemeanor: "治安轻案",
+  felony: "刑事重案",
+  capital: "袭警/特大重罪",
+};
+
+export const WARRANTS_KEPT = 12;
+/** 治安轻案躲过 7 个游戏日后自然转为冷案归档；刑事重案与特大重罪不随时间消失 */
+export const MISDEMEANOR_EXPIRE_MINUTES = 7 * HEAT_DECAY_MINUTES;
+
+export const WarrantSchema = z.object({
+  id: z.string().min(1),
+  at: z.number().int(),
+  district: z.string().nullable(),
+  severity: WarrantSeveritySchema,
+  reason: z.string().min(1),
+  /** 是否已拍到正脸或录入个人身份（蒙面且无监控/生物证物时为 false） */
+  identified: z.boolean(),
+  /** 治安轻案可缴罚金金额；重案/特大重罪为 null */
+  fine: z.number().int().min(0).nullable(),
+  clearedAt: z.number().int().nullable(),
+  clearedHow: z.string().min(1).optional(),
+});
+export type Warrant = z.infer<typeof WarrantSchema>;
 
 /** 事件类别：叙事模型只报告发生了什么，通缉热度由代码推导 */
 export const EVENT_KINDS = [
@@ -110,6 +159,8 @@ export const HeatStateSchema = z.object({
     .default([]),
   /** 悬赏：不随时间消失，只能靠剧情了结 */
   bounties: z.array(BountySchema).default([]),
+  /** 警务数据库通缉案底（可选持久化字段，兼容既有存档；重罪不随时间自动消失） */
+  warrants: z.array(WarrantSchema).max(WARRANTS_KEPT).optional(),
 });
 export type HeatState = z.infer<typeof HeatStateSchema>;
 
@@ -128,12 +179,16 @@ export const EventCommandSchema = z
     target: z.string().min(1).optional(),
     witnesses: z.number().int().min(0).max(1000),
     public: z.boolean(),
-    /** 有人报了警：没人看见也照样涨 */
+    /** 有人报了警：没人看见也照样触发响应 */
     reportedTo: z.literal("ncpd").optional(),
+    /** 使用消音武器或无声暗杀 */
+    silenced: z.boolean().optional(),
+    /** 使用炸药、手雷或重型爆炸火力 */
+    explosive: z.boolean().optional(),
     reason: z.string().min(1),
   })
   .describe(
-    "事件：只报告发生了什么，热度由代码按对象身份与城区警力推导；同一场交火或清剿只写一条汇总 event，严禁按阵亡人数拆成多条 kill。victim 标明目标身份（帮派写 gang，平民写 civilian，企业安保写 corp，NCPD/暴恐写 ncpd），witnesses 仅计无辜旁观/可能报警者（不包含交火敌方成员），public 是闹市或公众场合，reportedTo 只在有人报了警时写",
+    "事件：只报告发生了什么，警方街头布控与通缉案底由代码按对象身份、是否遮面、声学动静与城区警力推导；同一场交火或清剿只写一条汇总 event，严禁按阵亡人数拆成多条 kill。victim 标明目标身份（帮派写 gang，平民写 civilian，企业安保写 corp，NCPD/暴恐写 ncpd），witnesses 仅计无辜旁观/可能报警者（不包含交火敌方成员），public 是闹市或公众场合，使用消音武器加 silenced:true，使用手雷炸药加 explosive:true，reportedTo 只在有人报了警时写",
   );
 export type EventCommand = z.infer<typeof EventCommandSchema>;
 
@@ -141,11 +196,13 @@ export type EventCommand = z.infer<typeof EventCommandSchema>;
 export const HeatCommandSchema = z
   .object({
     type: z.literal("heat"),
-    action: z.enum(["bribe", "seen"]),
+    action: z.enum(["bribe", "seen", "clearWarrant"]),
+    warrantId: z.string().min(1).optional(),
+    how: z.enum(["fine", "fixer", "hack"]).optional(),
     reason: z.string().min(1),
   })
   .describe(
-    "警方热度：bribe 是贿赂警察成功，降一星，代码按星级扣欧元（5 星不能贿赂）；seen 是被摄像头或盘查看见但没犯新事，自然下降重新计时",
+    "警方响应与案底：bribe 现场贿赂巡警缓和一层布控（特警封锁/暴恐清剿与杀警重案不可贿赂）；seen 被摄像头或盘查看见（若有露脸在逃案底且未遮面会自动重新拉响追捕）；clearWarrant 销除一条在逃通缉案底（how 写 fine 缴轻案罚金、fixer 走关系压案、hack 黑入警务库删档）",
   );
 export type HeatCommand = z.infer<typeof HeatCommandSchema>;
 

@@ -1,7 +1,7 @@
 import type { StatusContext, SystemStatus } from "../../kernel/system";
 import type { heatView } from "./view";
 
-/** 【当前状态】里警方热度的几行：过往之后的热度星级，NCPD 警情之后的悬赏 */
+/** 【当前状态】里警方现场布控、在逃通缉档案与悬赏（完全去星级化） */
 
 type HeatView = ReturnType<typeof heatView>;
 
@@ -12,18 +12,37 @@ export const heatStatus: readonly SystemStatus[] = [
     order: 100,
     lines(ctx) {
       const h = heatOf(ctx);
-      if (!(h.stars > 0 || h.half)) return [];
-      const modeNote =
-        h.enforcement === "maxtac"
-          ? "【暴恐机动队（MaxTac）武装清剿】：重装浮空车空降封锁街区、创伤小组停止出勤、绝对不可贿赂"
-          : h.enforcement === "netwatch"
-            ? "【网络监察（NetWatch）跨网追缉】：公共终端与接入仓频段受监控嗅探，联网易遭远程反制与神经烧毁"
-            : h.stars >= 4
-              ? "【高危重罪通缉】：NCPD 重装警力布控，无法现场贿赂"
-              : "";
-      return [
-        `警方热度：${h.stars} 星${h.half ? "多" : ""}${modeNote ? `｜${modeNote}` : ""}${h.lastSeen ? `，最后一次被看见是 ${h.lastSeen}` : ""}${h.decayIn !== null ? `，再过 ${Math.ceil(h.decayIn / 60)} 小时不犯事就降一星` : ""}`,
-      ];
+      const lines: string[] = [];
+      if (h.pursuit !== "none") {
+        const modeNote =
+          h.pursuit === "maxtac"
+            ? "【暴恐机动队（MaxTac）武装清剿】：重装浮空车空降封锁街区、创伤小组停止出勤、轻轨停运且绝对不可贿赂"
+            : h.pursuit === "netwatch"
+              ? "【网络监察（NetWatch）跨网追缉】：公共终端与接入仓频段受监控嗅探，联网易遭远程反制与神经烧毁"
+              : h.pursuit === "lockdown"
+                ? "【重装特警封锁】：主干道设卡、轻轨与德拉曼停运、无法现场贿赂"
+                : h.pursuit === "dispatch"
+                  ? "【警车出动追捕】：周边街区巡逻密集、常去地点可能有便衣蹲守"
+                  : "【街区巡警协查】：路口与高安区巡警会留意可疑人员并可能拦检";
+        lines.push(
+          `警方现场布控：${h.pursuitLabel}｜${modeNote}${h.lastSeen ? `（最近目击 ${h.lastSeen}）` : ""}${h.decayIn !== null ? `；继续隐匿约 ${Math.ceil(h.decayIn / 60)} 小时后街面布控降级` : ""}`,
+        );
+      }
+      for (const w of h.warrants) {
+        const idNote = w.identified
+          ? "已录入正脸身份（不遮面过闸机/高安区易触发警报）"
+          : "身份未明";
+        const clearHint =
+          w.severity === "misdemeanor"
+            ? `可缴罚金 ${w.fine ?? 800} 欧元、走关系压案或避风头 7 天转冷案`
+            : w.severity === "felony"
+              ? "不随时间自动洗白，需高价关系压案或黑客入侵警务库删档"
+              : "袭警/特大重罪：不可贿赂压案，仅可黑客删档或长期遮面潜逃";
+        lines.push(
+          `在逃通缉档案 ${w.id}（${w.severityLabel}｜${idNote}${w.district ? `｜${w.district}` : ""}）：${w.reason}（${w.since} 立案；${clearHint}）`,
+        );
+      }
+      return lines;
     },
   },
   {

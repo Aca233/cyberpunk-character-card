@@ -74,6 +74,8 @@ function shopCommands(
   action: ShopAction,
   data: Readonly<Record<string, unknown>>,
 ): Command[] | string {
+  const health = HealthStateSchema.parse(stateOf(world, "health"));
+  if (health.condition !== "up") return "当前重伤失能，无法进行交易";
   const command = {
     type: "trade",
     action: action.type === "buyItem" ? "buy" : "sell",
@@ -81,7 +83,7 @@ function shopCommands(
     with: action.shop,
     reason: "通过商店面板完成交易",
   } as const;
-  const quote = quoteTrade(world, data, command);
+  const quote = quoteTrade(world, data, command, { inCombat: inCombat(world) });
   if (!quote.ok) return quote.reason;
 
   if (action.type === "buyItem" && action.forNpc) {
@@ -143,6 +145,8 @@ export const inventoryActions = {
     schema: EquipItemActionSchema,
     commands: (action, { world, data }) => {
       if (inCombat(world)) return "战斗中换装备要花一个动作，在行动里写";
+      if (HealthStateSchema.parse(stateOf(world, "health")).condition !== "up")
+        return "当前重伤失能，无法穿脱或调整装备";
       const def = itemCatalog(data).get(action.id);
       if (def?.kind === "weapon") return "武器放进背包即可直接使用，无需装武器槽";
       return [
@@ -159,6 +163,8 @@ export const inventoryActions = {
     schema: UnequipItemActionSchema,
     commands: (action, { world, data }) => {
       if (inCombat(world)) return "战斗中换装备要花一个动作，在行动里写";
+      if (HealthStateSchema.parse(stateOf(world, "health")).condition !== "up")
+        return "当前重伤失能，无法穿脱或调整装备";
       const def = itemCatalog(data).get(action.id);
       if (def?.kind === "weapon") return "武器已在随身背包里，无需单独收起";
       return [{ type: "item", action: "unequip", id: action.id, reason: "在装备栏里换" }];
@@ -168,6 +174,8 @@ export const inventoryActions = {
     schema: ModWeaponActionSchema,
     commands: (action, { world }) => {
       if (inCombat(world)) return "战斗中来不及改装武器";
+      if (HealthStateSchema.parse(stateOf(world, "health")).condition !== "up")
+        return "当前重伤失能，无法拆装武器配件";
       return [
         { type: "inventory.mod", action: action.action, weapon: action.weapon, mod: action.mod },
       ];
@@ -178,6 +186,12 @@ export const inventoryActions = {
     commands: (action, { world }) => {
       if (action.action === "apply" && inCombat(world)) {
         return "战斗中来不及整套换装，请在行动里描述";
+      }
+      if (
+        action.action === "apply" &&
+        HealthStateSchema.parse(stateOf(world, "health")).condition !== "up"
+      ) {
+        return "当前重伤失能，无法换装";
       }
       return [
         {
@@ -263,6 +277,8 @@ export const inventoryActions = {
     schema: GunsmithActionSchema,
     commands: (action, { world, data }) => {
       if (inCombat(world)) return "战斗中无法进行枪匠工坊改装";
+      if (HealthStateSchema.parse(stateOf(world, "health")).condition !== "up")
+        return "当前重伤失能，无法操作枪匠工坊";
       const command: GunsmithCommand = {
         ...action,
         reason: "通过枪匠工坊完成定制服务",

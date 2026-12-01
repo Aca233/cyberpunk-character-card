@@ -1947,7 +1947,7 @@ export function Zone({
             tint="transparent"
             height={96}
             style={{ ["--border-delay" as string]: "-1.8s" } as CSSProperties}
-            className={`${styles.zoneFrame} ${styles.cardBorderFx} ${styles.borderFxYellow}${heat.stars >= 3 || stealth.level >= 2 ? ` ${styles.borderFxUrgent}` : ""}`}
+            className={`${styles.zoneFrame} ${styles.cardBorderFx} ${styles.borderFxYellow}${heat.pursuit === "dispatch" || heat.pursuit === "lockdown" || heat.pursuit === "maxtac" || heat.pursuit === "netwatch" || stealth.level >= 2 ? ` ${styles.borderFxUrgent}` : ""}`}
           />
           <div className={styles.zoneText}>
             <div className={styles.zoneTitleRow}>
@@ -1962,8 +1962,28 @@ export function Zone({
               <span title={view.weather.note}>{view.weather.label}</span>
             </span>
             <span className={styles.heat}>
-              {"★".repeat(heat.stars)}
-              <span className={styles.starsEmpty}>{"★".repeat(5 - heat.stars)}</span>
+              {heat.pursuit !== "none" ? (
+                <small
+                  title={`当前街头执法态势：${heat.pursuitLabel}${heat.lastSeen ? `（最近目击 ${heat.lastSeen}）` : ""}`}
+                >
+                  {`▲ ${heat.pursuitLabel}`}
+                </small>
+              ) : heat.warrants.length > 0 ? (
+                <small
+                  title={`NCPD 数据库挂有 ${heat.warrants.length} 条未销通缉档案（${heat.warrants.map((w) => `${w.severityLabel}：${w.reason}`).join("；")}）`}
+                >
+                  {`▲ 在逃案底 ×${heat.warrants.length}`}
+                </small>
+              ) : bounty === 0 && stealth.level === 0 ? (
+                <span className={styles.starsEmpty}>无布控</span>
+              ) : null}
+              {heat.pursuit !== "none" && heat.warrants.length > 0 && (
+                <small
+                  title={`未销通缉档案：${heat.warrants.map((w) => `${w.severityLabel}：${w.reason}`).join("；")}`}
+                >
+                  {` · 案底 ×${heat.warrants.length}`}
+                </small>
+              )}
               {bounty > 0 && <small>{` 悬赏 ${bounty.toLocaleString("en-US")} €$`}</small>}
               {stealth.level > 0 && (
                 <small

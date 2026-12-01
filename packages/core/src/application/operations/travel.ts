@@ -48,6 +48,8 @@ export const travelOperations = defineOperationModule<
     "ncpd",
     "npc",
     "logistics",
+    "health",
+    "hacking",
   ],
   commands: { vehicle: VehicleCommandSchema },
   internal: {
