@@ -21,9 +21,14 @@ export interface DocStore {
   remove(path: string): Promise<boolean>;
 }
 
+/** 列表只投影展示字段，不代表存档已通过当前结构校验。 */
+export type SaveListMeta = Pick<SaveMeta, "title" | "characterId" | "createdAt" | "startTime">;
+
 /** 存档：meta、只追加的回合日志、快照 */
 export interface SaveStorage extends Storage {
   list(): Promise<string[]>;
+  /** 仅读取列表展示字段，不触发迁移或完整读档。 */
+  readSummary(id: string): Promise<SaveListMeta>;
   /** 已经有这个存档时抛 SaveExistsError */
   create(id: string, meta: SaveMeta): Promise<void>;
   /** 没有这个存档时抛 SaveNotFoundError */

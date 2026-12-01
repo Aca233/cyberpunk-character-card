@@ -12,6 +12,7 @@ import {
   type DocStore,
   isSaveId,
   SaveExistsError,
+  type SaveListMeta,
   SaveMovedError,
   SaveNotFoundError,
   type SaveStorage,
@@ -46,6 +47,14 @@ const LOG = "log";
 /** 快照，键是 [存档 id, nextSeq]，值是 JSON 文本 */
 const SNAPSHOTS = "snapshots";
 const STORES = [DOCS, METAS, LOG, SNAPSHOTS] as const;
+
+/** 列表元信息只是只读投影，不解释存档版本或解析完整主板、工坊数据。 */
+const SaveListMetaSchema = SaveMetaSchema.pick({
+  title: true,
+  characterId: true,
+  createdAt: true,
+  startTime: true,
+}).strip();
 
 export function openGameDb(
   name = DB_NAME,
@@ -260,6 +269,15 @@ export class IdbSaveStore implements SaveStorage {
       req(tx.objectStore(METAS).getAllKeys()),
     );
     return keys.filter((k): k is string => typeof k === "string" && isSaveId(k)).sort();
+  }
+
+  async readSummary(id: string): Promise<SaveListMeta> {
+    checkSaveId(id);
+    const text: unknown = await inTx(this.db, [METAS], "readonly", (tx) =>
+      req(tx.objectStore(METAS).get(id)),
+    );
+    if (typeof text !== "string") throw new SaveNotFoundError(`没有这个存档：${id}`);
+    return SaveListMetaSchema.parse(JSON.parse(text));
   }
 
   async create(id: string, meta: SaveMeta): Promise<void> {

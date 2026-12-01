@@ -316,7 +316,7 @@ export class GameService {
     const out: Record<string, unknown>[] = [];
     for (const id of await this.deps.saves.list()) {
       try {
-        const meta = await this.deps.saves.readMeta(id);
+        const meta = await this.deps.saves.readSummary(id);
         out.push({ id, ...meta, running: this.deps.hub.running(id) !== undefined });
       } catch (error) {
         this.deps.log(

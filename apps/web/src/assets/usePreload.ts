@@ -1,14 +1,8 @@
 import type { CharacterCard } from "@cp/core";
-import { type QueryClient, useQueryClient } from "@tanstack/react-query";
+import type { QueryClient } from "@tanstack/react-query";
 import { useEffect } from "react";
 import { useLocation } from "react-router";
-import {
-  api,
-  type CharacterEntry,
-  type SaveImageBindings,
-  type SaveSummary,
-  turnImagesOf,
-} from "../api/client";
+import { api, type CharacterEntry, type SaveImageBindings, turnImagesOf } from "../api/client";
 import { backdropOf, itemArtOf, portraitOf, shopPoiIconOf } from "../features/story/art";
 import { vehicleArtOf } from "../features/story/vehicle-art";
 import type { View } from "../features/story/view";
@@ -27,12 +21,10 @@ import {
 
 /**
  * React Query 数据预热与路由/局面级精准预载 hooks：
- * - 启动期预填主菜单与本地词典缓存，并顺手预热最近一份存档的状态与地点背景。
+ * - 启动期只预填主菜单摘要与本地词典缓存，不读取或重放存档正文。
  * - 按当前路由提升对应页面资源优先级；剧情回合生成期间自动暂停低优后台预载。
  * - 进入剧情与角色工作台后，针对当前可见/即将触达的地点、人物、装备、义体与生成立绘做高优预载。
  */
-
-const byNewest = (a: SaveSummary, b: SaveSummary) => b.createdAt.localeCompare(a.createdAt);
 
 function prefetchStoredImage(queryClient: QueryClient, imageId: string | null | undefined): void {
   const id = imageId?.trim();
@@ -46,40 +38,9 @@ function prefetchStoredImage(queryClient: QueryClient, imageId: string | null | 
     .catch(() => {});
 }
 
-/** 预热指定存档的 state / saveImages 缓存，并高优预载其当前地点背景图 */
-function warmSaveEntry(queryClient: QueryClient, saveId: string): void {
-  if (!saveId) return;
-  void queryClient
-    .prefetchQuery({
-      queryKey: ["saveImages", saveId],
-      queryFn: () => api.saveImages(saveId),
-      staleTime: 15_000,
-    })
-    .catch(() => {});
-
-  void queryClient
-    .fetchQuery({
-      queryKey: ["state", saveId],
-      queryFn: () => api.state(saveId),
-      staleTime: 15_000,
-    })
-    .then((view) => {
-      const district =
-        view.names.district ?? view.travel.destinations.find((d) => d.here)?.district ?? null;
-      const bg = backdropOf({
-        location: view.location,
-        locationName: view.names.location,
-        district,
-        period: view.time.period,
-      });
-      void preloadAsset(bg, "high", { decode: true });
-    })
-    .catch(() => {});
-}
-
 let initialQueriesWarmed = false;
 
-/** 启动画面期间静默预热主菜单与通用静态查询缓存，消除首次进入主菜单/点击继续的等待 */
+/** 启动画面期间只预热菜单所需数据；完整存档在玩家明确进入时才加载，避免长档拖死启动页。 */
 export function warmInitialQueries(queryClient: QueryClient): void {
   if (initialQueriesWarmed) return;
   initialQueriesWarmed = true;
@@ -109,18 +70,13 @@ export function warmInitialQueries(queryClient: QueryClient): void {
     .catch(() => {});
 
   void queryClient
-    .fetchQuery({ queryKey: ["saves"], queryFn: api.saves, staleTime: 15_000 })
-    .then((saves) => {
-      const latest = [...saves].sort(byNewest)[0];
-      if (latest) warmSaveEntry(queryClient, latest.id);
-    })
+    .prefetchQuery({ queryKey: ["saves"], queryFn: api.saves, staleTime: 15_000 })
     .catch(() => {});
 }
 
 /** 挂在根路由 Shell 中：根据路由阶段编排预载节奏，并在回合生成忙碌时暂停后台低优预热 */
 export function useRoutePreload(busy: boolean): void {
   const { pathname } = useLocation();
-  const queryClient = useQueryClient();
 
   useEffect(() => {
     setPreloadBusy(busy);
@@ -142,10 +98,6 @@ export function useRoutePreload(busy: boolean): void {
       preloadStoryShellAssets("normal");
       preloadMapAssets("normal");
       preloadBackgroundCatalog();
-
-      const cachedSaves = queryClient.getQueryData<SaveSummary[]>(["saves"]);
-      const latest = cachedSaves ? [...cachedSaves].sort(byNewest)[0] : undefined;
-      if (latest) warmSaveEntry(queryClient, latest.id);
       return;
     }
 
@@ -164,7 +116,7 @@ export function useRoutePreload(busy: boolean): void {
     }
 
     preloadBackgroundCatalog();
-  }, [pathname, queryClient]);
+  }, [pathname]);
 }
 
 /** 剧情主界面局面级精准预载：按当前地点、在场人物、装备/义体/货架与绑定立绘插图高优插队 */
