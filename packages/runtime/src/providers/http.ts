@@ -199,6 +199,7 @@ export async function* readSse(
   const reader = body.getReader();
   const decoder = new TextDecoder();
   let buffer = "";
+  let skipLineFeed = false;
   let event: string | undefined;
   let id: string | undefined;
   let data: string[] = [];
@@ -235,6 +236,26 @@ export async function* readSse(
     }
     return undefined;
   };
+  function* consumeText(text: string): Generator<SseEvent> {
+    // 单独 CR 也是完整行尾；先派发，再跳过可能在下一块抵达的 LF。
+    if (skipLineFeed && text !== "") {
+      skipLineFeed = false;
+      if (text.startsWith("\n")) text = text.slice(1);
+    }
+    buffer += text;
+    let newline = buffer.search(/\r|\n/);
+    while (newline >= 0) {
+      if (signal?.aborted) throw new AbortedError();
+      const line = buffer.slice(0, newline);
+      const carriageReturn = buffer[newline] === "\r";
+      skipLineFeed = carriageReturn && newline === buffer.length - 1;
+      const width = carriageReturn && buffer[newline + 1] === "\n" ? 2 : 1;
+      buffer = buffer.slice(newline + width);
+      const out = consumeLine(line);
+      if (out) yield out;
+      newline = buffer.search(/\r|\n/);
+    }
+  }
   try {
     while (true) {
       if (signal?.aborted) throw new AbortedError();
@@ -248,27 +269,14 @@ export async function* readSse(
       if (signal?.aborted) throw new AbortedError();
       if (chunk.done) break;
       // stream: true 让被切开的多字节汉字留到下一块再解码
-      buffer += decoder.decode(chunk.value, { stream: true });
-      let newline = buffer.search(/\r\n|\r|\n/);
-      // 末尾单独的 \r 可能是 \r\n 的前半，等下一块再处理
-      while (newline >= 0 && !(buffer[newline] === "\r" && newline === buffer.length - 1)) {
-        if (signal?.aborted) throw new AbortedError();
-        const line = buffer.slice(0, newline);
-        buffer = buffer.slice(newline + (buffer.startsWith("\r\n", newline) ? 2 : 1));
-        const out = consumeLine(line);
-        if (out) yield out;
-        newline = buffer.search(/\r\n|\r|\n/);
-      }
+      yield* consumeText(decoder.decode(chunk.value, { stream: true }));
     }
     if (signal?.aborted) throw new AbortedError();
     // 流结束时刷新解码器残留字节并处理无尾换行的末行
-    buffer += decoder.decode();
+    yield* consumeText(decoder.decode());
     if (buffer !== "") {
-      for (const line of buffer.split(/\r\n|\r|\n/)) {
-        if (signal?.aborted) throw new AbortedError();
-        const out = consumeLine(line);
-        if (out) yield out;
-      }
+      const out = consumeLine(buffer);
+      if (out) yield out;
     }
     if (signal?.aborted) throw new AbortedError();
     const out = flush();

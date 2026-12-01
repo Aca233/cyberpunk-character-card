@@ -5,6 +5,7 @@ import {
   type SaveMeta,
   SaveMetaSchema,
   type Snapshot,
+  type TurnCheckpoint,
 } from "@cp/core";
 import { ImageBindingError, StoredImageSchema } from "./images";
 import {
@@ -18,6 +19,15 @@ import {
   SnapshotFileSchema,
 } from "./ports";
 import { AbortedError } from "./providers/http";
+import {
+  parseCurrentSaveLog,
+  parseCurrentSaveMeta,
+  prepareSaveBundle,
+  rawSaveRecords,
+  saveBundleLines,
+  saveInitialWorld,
+  validateCurrentWorld,
+} from "./save-migration";
 
 /**
  * IndexedDB 版存储：纯前端（静态网站）用，角色卡、预设、模型配置和存档都存在浏览器里。
@@ -261,12 +271,17 @@ export class IdbSaveStore implements SaveStorage {
       // 万一有以前留下的同名日志或快照，一起清掉，新存档从空日志开始
       tx.objectStore(LOG).delete(saveRange(id));
       tx.objectStore(SNAPSHOTS).delete(saveRange(id));
+      tx.objectStore(SNAPSHOTS).add(JSON.stringify({ nextSeq: 0, world: saveInitialWorld(meta) }), [
+        id,
+        0,
+      ]);
       await req(metas.add(body, id));
     });
   }
 
   async readMeta(id: string): Promise<SaveMeta> {
     checkSaveId(id);
+    await this.ensureCurrent(id);
     const text: unknown = await inTx(this.db, [METAS], "readonly", (tx) =>
       req(tx.objectStore(METAS).get(id)),
     );
@@ -276,6 +291,7 @@ export class IdbSaveStore implements SaveStorage {
 
   async readLog(id: string): Promise<string> {
     checkSaveId(id);
+    await this.ensureCurrent(id);
     const rows = await inTx(this.db, [METAS, LOG], "readonly", async (tx) => {
       await requireMeta(tx, id);
       return req(tx.objectStore(LOG).getAll(saveRange(id)));
@@ -317,13 +333,20 @@ export class IdbSaveStore implements SaveStorage {
     meta: SaveMeta,
     lines: readonly string[],
     snapshot: Snapshot,
+    options: {
+      readonly snapshots?: readonly Snapshot[];
+      readonly checkpoint?: TurnCheckpoint;
+    } = {},
   ): Promise<void> {
     checkSaveId(id);
     const body = `${JSON.stringify(SaveMetaSchema.parse(meta), null, 2)}\n`;
     for (const line of lines) checkLine(line);
     if (snapshot.nextSeq !== lines.length) throw new Error("导入快照的版本与日志条数不一致");
-    const snapshotBody = JSON.stringify(SnapshotFileSchema.parse(snapshot));
-    await inTx(this.db, [METAS, LOG, SNAPSHOTS], "readwrite", async (tx) => {
+    SnapshotFileSchema.parse(snapshot);
+    const allSnapshots = new Map((options.snapshots ?? []).map((entry) => [entry.nextSeq, entry]));
+    allSnapshots.set(snapshot.nextSeq, snapshot);
+    if (!allSnapshots.has(0)) allSnapshots.set(0, { nextSeq: 0, world: saveInitialWorld(meta) });
+    await inTx(this.db, [METAS, LOG, SNAPSHOTS, DOCS], "readwrite", async (tx) => {
       const metas = tx.objectStore(METAS);
       if ((await req(metas.count(id))) > 0) throw new SaveExistsError(`存档已存在：${id}`);
       const log = tx.objectStore(LOG);
@@ -332,28 +355,38 @@ export class IdbSaveStore implements SaveStorage {
       snapshots.delete(saveRange(id));
       // 不逐条等：任何请求失败都会中止同一个事务，inTx 等 complete 才返回。
       for (const [seq, line] of lines.entries()) log.add(line, [id, seq]);
-      snapshots.add(snapshotBody, [id, snapshot.nextSeq]);
+      for (const entry of allSnapshots.values()) {
+        snapshots.add(JSON.stringify(SnapshotFileSchema.parse(entry)), [id, entry.nextSeq]);
+      }
+      if (options.checkpoint) {
+        tx.objectStore(DOCS).add(JSON.stringify(options.checkpoint), `turn-checkpoints/${id}.json`);
+      }
       await req(metas.add(body, id));
     });
   }
 
   /** 每行都是整行写进去的，不会有写到一半的尾巴 */
   async loadLog(id: string): Promise<ParsedLog> {
-    return parseLog(await this.readLog(id));
+    return parseCurrentSaveLog(await this.readLog(id));
   }
 
-  /** 读出所有能解析的快照；坏掉的快照跳过，日志才是准的 */
+  /** 当前快照必须完整符合当前结构，损坏数据明确报错并保留原值。 */
   async readSnapshots(id: string): Promise<readonly Snapshot[]> {
     checkSaveId(id);
+    await this.ensureCurrent(id);
     const rows = await inTx(this.db, [SNAPSHOTS], "readonly", (tx) =>
       req(tx.objectStore(SNAPSHOTS).getAll(saveRange(id))),
     );
     const snapshots: Snapshot[] = [];
     for (const row of rows) {
       try {
-        snapshots.push(SnapshotFileSchema.parse(JSON.parse(String(row))));
-      } catch {
-        // 快照只是加速用的缓存，坏了就从更早的快照或从头重放
+        const snapshot = SnapshotFileSchema.parse(JSON.parse(String(row)));
+        validateCurrentWorld(snapshot.world);
+        snapshots.push(snapshot);
+      } catch (error) {
+        throw new Error(
+          `存档快照损坏或不符合版本 3，原始数据已保留：${error instanceof Error ? error.message : String(error)}`,
+        );
       }
     }
     return snapshots.sort((a, b) => a.nextSeq - b.nextSeq);
@@ -361,26 +394,89 @@ export class IdbSaveStore implements SaveStorage {
 
   async writeSnapshot(id: string, snapshot: Snapshot): Promise<void> {
     checkSaveId(id);
+    SnapshotFileSchema.parse(snapshot);
+    validateCurrentWorld(snapshot.world);
     await inTx(this.db, [METAS, SNAPSHOTS], "readwrite", async (tx) => {
       await requireMeta(tx, id);
       const store = tx.objectStore(SNAPSHOTS);
       await req(store.put(JSON.stringify(snapshot), [id, snapshot.nextSeq]));
       // 键按 nextSeq 从小到大排，只留最近 SNAPSHOT_KEEP 个
       const keys = await req(store.getAllKeys(saveRange(id)));
-      for (const old of keys.slice(0, Math.max(0, keys.length - SNAPSHOT_KEEP))) store.delete(old);
+      const recent = keys.filter((key) => Array.isArray(key) && key[1] !== 0);
+      for (const old of recent.slice(0, Math.max(0, recent.length - SNAPSHOT_KEEP)))
+        store.delete(old);
     });
   }
 
-  /** 彻底删除存档的 meta、全部回合日志与快照 */
+  /** 彻底删除存档、未完成断点与这份存档的一次性迁移备份。 */
   async remove(id: string): Promise<boolean> {
     checkSaveId(id);
-    return inTx(this.db, [METAS, LOG, SNAPSHOTS], "readwrite", async (tx) => {
+    return inTx(this.db, [METAS, LOG, SNAPSHOTS, DOCS], "readwrite", async (tx) => {
       const metas = tx.objectStore(METAS);
       if ((await req(metas.count(id))) === 0) return false;
       metas.delete(id);
       tx.objectStore(LOG).delete(saveRange(id));
       tx.objectStore(SNAPSHOTS).delete(saveRange(id));
+      tx.objectStore(DOCS).delete(`turn-checkpoints/${id}.json`);
+      tx.objectStore(DOCS).delete(`migration-backups/${id}-v1.json`);
+      tx.objectStore(DOCS).delete(`migration-backups/${id}-v2.json`);
       return true;
+    });
+  }
+
+  /** 所有旧数据先在内存完整验证；正式数据、断点和原始备份同一事务提交。 */
+  private async ensureCurrent(id: string): Promise<void> {
+    await inTx(this.db, [METAS, LOG, SNAPSHOTS, DOCS], "readwrite", async (tx) => {
+      const metas = tx.objectStore(METAS);
+      const text: unknown = await req(metas.get(id));
+      if (typeof text !== "string") throw new SaveNotFoundError(`没有这个存档：${id}`);
+      const meta: unknown = JSON.parse(text);
+      if (SaveMetaSchema.safeParse(meta).success) {
+        parseCurrentSaveMeta(meta);
+        return;
+      }
+      const log = tx.objectStore(LOG);
+      const snapshots = tx.objectStore(SNAPSHOTS);
+      const docs = tx.objectStore(DOCS);
+      const rows = await req(log.getAll(saveRange(id)));
+      const snapshotRows = await req(snapshots.getAll(saveRange(id)));
+      const checkpointPath = `turn-checkpoints/${id}.json`;
+      const checkpointText: unknown = await req(docs.get(checkpointPath));
+      const bundle = prepareSaveBundle({
+        meta,
+        records: rawSaveRecords(rows.map(String).join("")),
+        snapshots: snapshotRows.map((row) => JSON.parse(String(row))),
+        ...(typeof checkpointText === "string" ? { checkpoint: JSON.parse(checkpointText) } : {}),
+      });
+      if (bundle.checkpoint && bundle.checkpoint.saveId !== id) {
+        throw new Error("未完成回合的断点属于其他存档，原始数据已保留，未迁移");
+      }
+      const fromVersion =
+        typeof meta === "object" && meta !== null && "schemaVersion" in meta
+          ? meta.schemaVersion
+          : 1;
+      const backupPath = `migration-backups/${id}-v${String(fromVersion)}.json`;
+      if ((await req(docs.count(backupPath))) > 0) {
+        throw new Error("此存档已存在迁移备份但仍是旧结构，原始数据已保留，请先导出检查");
+      }
+      await req(
+        docs.add(
+          JSON.stringify({
+            meta: text,
+            lines: rows,
+            snapshots: snapshotRows,
+            checkpoint: checkpointText ?? null,
+          }),
+          backupPath,
+        ),
+      );
+      await req(metas.put(JSON.stringify(bundle.meta), id));
+      await req(log.delete(saveRange(id)));
+      for (const [seq, line] of saveBundleLines(bundle).entries()) log.add(line, [id, seq]);
+      await req(snapshots.delete(saveRange(id)));
+      for (const snapshot of bundle.snapshots)
+        snapshots.add(JSON.stringify(snapshot), [id, snapshot.nextSeq]);
+      if (bundle.checkpoint) docs.put(JSON.stringify(bundle.checkpoint), checkpointPath);
     });
   }
 }

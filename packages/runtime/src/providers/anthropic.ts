@@ -19,6 +19,7 @@ import {
   UpstreamError,
 } from "./http";
 import { anthropicJsonSchema } from "./json-schema";
+import { messagesForSchema } from "./schema-messages";
 import { markLlmConnected } from "./stream-watchdog";
 
 /** Anthropic 原生 Messages API（/v1/messages）流式接入 */
@@ -226,12 +227,12 @@ export function anthropicClient(profile: Profile, apiKey: string): LlmClient {
       const topK = request.topK ?? profile.topK;
       const issue = profileSamplingIssue({ ...profile, temperature });
       if (issue) throw new UpstreamError(issue);
+      const outputConfig = outputFormatFor(profile, request);
       const { system, messages } = buildMessages(
-        request.messages,
+        messagesForSchema(request, outputConfig !== undefined),
         request.responseFormat?.type === "json",
         cacheControlFor(profile),
       );
-      const outputConfig = outputFormatFor(profile, request);
       const body: Record<string, unknown> = {
         model: profile.model,
         max_tokens: maxTokens,
@@ -268,8 +269,8 @@ export function anthropicClient(profile: Profile, apiKey: string): LlmClient {
 
       let inputTokens = 0;
       let outputTokens = 0;
-      let cachedInputTokens = 0;
-      let cacheWriteTokens = 0;
+      let cachedInputTokens: number | undefined;
+      let cacheWriteTokens: number | undefined;
       let hasUsage = false;
       let finishReason = "";
       let visible = false;
@@ -332,13 +333,13 @@ export function anthropicClient(profile: Profile, apiKey: string): LlmClient {
       }
       // Anthropic 的 input_tokens 只含未命中缓存的部分；总输入应加回 cache_read 与 cache_creation，
       // 与 OpenAI prompt_tokens / Gemini promptTokenCount 口径保持一致，便于统一计算缓存命中率。
-      const totalInputTokens = inputTokens + cachedInputTokens + cacheWriteTokens;
+      const totalInputTokens = inputTokens + (cachedInputTokens ?? 0) + (cacheWriteTokens ?? 0);
       const usage: LlmUsage | undefined = hasUsage
         ? {
             inputTokens: totalInputTokens,
             outputTokens,
-            ...(cachedInputTokens > 0 ? { cachedInputTokens } : {}),
-            ...(cacheWriteTokens > 0 ? { cacheWriteTokens } : {}),
+            ...(cachedInputTokens !== undefined ? { cachedInputTokens } : {}),
+            ...(cacheWriteTokens !== undefined ? { cacheWriteTokens } : {}),
           }
         : undefined;
       if (!visible) {

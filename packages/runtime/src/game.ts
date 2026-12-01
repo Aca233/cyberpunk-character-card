@@ -10,7 +10,6 @@ import {
   type ActionRequest,
   applyPlayerAction,
   applyRecordPatches,
-  type BackgroundRecord,
   boardStart,
   buildExtractPrompt,
   buildImageSceneContext,
@@ -29,7 +28,6 @@ import {
   extractThoughtFromText,
   type GenerationStep,
   HISTORY_TURNS,
-  isSnapshotValid,
   judgeCandidates,
   LEDGER_TURNS,
   type LlmMessage,
@@ -53,17 +51,14 @@ import {
   type OffscreenPace,
   type PhoneChatRequest,
   type PlayerView,
-  parseLog,
   phoneRules,
   pickLoadouts,
   pickSnapshot,
   pickStartLocation,
   projectState,
   type Rng,
-  registry,
   replay,
   rewriteNarrative,
-  runDeferredWorldTasks,
   runNarratorTurn,
   runPhoneChat,
   type SaveMeta,
@@ -75,6 +70,7 @@ import {
   saveCharacter,
   sceneStartSeq,
   serializeRecord,
+  stateOf,
   type TurnCheckpoint,
   type TurnCheckpointSummary,
   TurnInputSchema,
@@ -89,19 +85,12 @@ import {
   validatePhoneChatTarget,
   voidedSeqs,
   type WorldState,
-  withAllSlices,
   worldRules,
 } from "@cp/core";
 import { z } from "zod";
-import {
-  type BackgroundWorldStatus,
-  backgroundVersionCompatible,
-  backgroundWorldStatus,
-  hasWorldTasks,
-  pendingWorldFollowups,
-  WORLD_FOLLOWUP_TASK,
-  type WorldFollowupResult,
-} from "./background-world";
+import { type BackgroundWorldStatus, backgroundVersionCompatible } from "./background-world";
+import type { BackgroundWorldEvents } from "./background-world-events";
+import { BackgroundWorldWorker } from "./background-world-worker";
 import type { CharacterStore } from "./characters";
 import { TurnCheckpointCorruptError, type TurnCheckpointStore } from "./checkpoints";
 import type { ConfigService } from "./config";
@@ -114,6 +103,7 @@ import type { PresetStore } from "./presets";
 import { AbortedError, UpstreamError } from "./providers/http";
 import type { LlmRouter } from "./providers/index";
 import { randomHex } from "./random";
+import { prepareSaveBundle, saveInitialWorld, validateCurrentWorld } from "./save-migration";
 import type { TurnHub, TurnRun } from "./turns";
 import type { WorkshopStore } from "./workshop";
 import { requiredPackIds, workshopRuntime } from "./workshop-content";
@@ -143,42 +133,14 @@ export const CreateSaveSchema = z.strictObject({
 export const SAVE_EXPORT_FORMAT = "cp2077-save";
 export const SaveExportSchema = z.object({
   format: z.literal(SAVE_EXPORT_FORMAT),
-  version: z.literal(1),
+  version: z.union([z.literal(1), z.literal(2), z.literal(3)]),
   exportedAt: z.string().optional(),
   meta: z.unknown(),
   records: z.array(z.unknown()),
   snapshot: z.unknown().optional(),
+  snapshots: z.array(z.unknown()).optional(),
+  checkpoint: z.unknown().optional(),
 });
-
-const ImportedSnapshotSchema = z.object({
-  nextSeq: z.number().int().min(0),
-  world: z.object({ time: z.number().int(), slices: z.record(z.string(), z.unknown()) }),
-});
-
-/** 键按字母排的 JSON，用来比两个世界状态是否一样 */
-function stableJson(value: unknown): string {
-  return JSON.stringify(value, (_key, v: unknown) =>
-    v !== null && typeof v === "object" && !Array.isArray(v)
-      ? Object.fromEntries(Object.entries(v).sort(([a], [b]) => a.localeCompare(b)))
-      : v,
-  );
-}
-
-/** 导入不能只确认补丁能执行：最终每块系统状态都必须能被当前版本读取。 */
-function validateImportedWorld(world: WorldState): void {
-  const shape = ImportedSnapshotSchema.shape.world.safeParse(world);
-  if (!shape.success) throw new Error(`世界状态结构不合法：${shape.error.message}`);
-  const known = new Set(registry.order.map((system) => system.id));
-  for (const id of Object.keys(world.slices)) {
-    if (!known.has(id)) throw new Error(`世界状态包含当前版本不支持的系统：${id}`);
-  }
-  for (const system of registry.order) {
-    const state = system.state.safeParse(world.slices[system.id]);
-    if (!state.success) {
-      throw new Error(`系统 ${system.id} 的状态不合法：${state.error.message}`);
-    }
-  }
-}
 
 /** 改写沿用原回合的结算；它的结算前世界应追溯到最初被改写的回合。 */
 function originalTurnSeq(record: TurnRecord, records: readonly LogRecord[]): number {
@@ -194,9 +156,9 @@ function originalTurnSeq(record: TurnRecord, records: readonly LogRecord[]): num
 }
 
 function openingContextOf(world: WorldState, startTime: number): OpeningContext {
-  const char = characterRules.CharacterStateSchema.safeParse(world.slices.character);
-  const safehouse = safehouseRules.SafehouseStateSchema.safeParse(world.slices.safehouse);
-  const npcs = npcRules.NpcStateSchema.safeParse(world.slices.npc);
+  const char = characterRules.CharacterStateSchema.safeParse(stateOf(world, "character"));
+  const safehouse = safehouseRules.SafehouseStateSchema.safeParse(stateOf(world, "safehouse"));
+  const npcs = npcRules.NpcStateSchema.safeParse(stateOf(world, "npc"));
   const acquaintances = npcs.success
     ? Object.values(npcs.data.npcs)
         .filter((n) => n.met)
@@ -245,6 +207,7 @@ export interface GameDeps {
   /** 本地图片绑定存储：删档时顺手清理该存档的图片绑定 */
   readonly images?: ImageStore | undefined;
   readonly workshop?: WorkshopStore | undefined;
+  readonly backgroundEvents?: BackgroundWorldEvents | undefined;
 }
 
 interface Loaded {
@@ -268,14 +231,25 @@ class CheckpointWriteError extends Error {
 }
 
 function addUsage(a: TurnUsage | undefined, b: TurnUsage): TurnUsage | undefined {
-  if (!a && b.inputTokens === 0 && b.outputTokens === 0) return undefined;
+  if (
+    !a &&
+    b.inputTokens === 0 &&
+    b.outputTokens === 0 &&
+    b.cachedInputTokens === undefined &&
+    b.cacheWriteTokens === undefined
+  )
+    return undefined;
   const cached = (a?.cachedInputTokens ?? 0) + (b.cachedInputTokens ?? 0);
   const write = (a?.cacheWriteTokens ?? 0) + (b.cacheWriteTokens ?? 0);
   return {
     inputTokens: (a?.inputTokens ?? 0) + b.inputTokens,
     outputTokens: (a?.outputTokens ?? 0) + b.outputTokens,
-    ...(cached > 0 ? { cachedInputTokens: cached } : {}),
-    ...(write > 0 ? { cacheWriteTokens: write } : {}),
+    ...(a?.cachedInputTokens !== undefined || b.cachedInputTokens !== undefined
+      ? { cachedInputTokens: cached }
+      : {}),
+    ...(a?.cacheWriteTokens !== undefined || b.cacheWriteTokens !== undefined
+      ? { cacheWriteTokens: write }
+      : {}),
   };
 }
 
@@ -290,43 +264,30 @@ export class GameService {
   private readonly generationTraces = new Map<string, GenerationTrace>();
   /** 后台异步向量预热的取消句柄：新一轮提交时立即中止，避免争抢资源或阻塞 */
   private readonly prewarmControllers = new Map<string, AbortController>();
-  private readonly backgroundWorkers = new Map<string, AbortController>();
-  private readonly backgroundAttempts = new Map<AbortController, number>();
-  private readonly backgroundCancellations = new Map<string, Set<number>>();
-  private readonly backgroundErrors = new Map<string, string>();
-  private readonly backgroundPauses = new Map<string, number>();
+  private readonly backgroundWorker: BackgroundWorldWorker;
   /** 确认绑定本次输入、存档版本和完整报价；重启或状态改变后需重新确认。 */
   private readonly pendingSpends = new Map<
     string,
     { version: number; input: string; quoteKey: string }
   >();
 
-  constructor(private readonly deps: GameDeps) {}
-
-  private cancelBackground(saveId: string): void {
-    const controller = this.backgroundWorkers.get(saveId);
-    if (!controller) return;
-    controller.abort();
-    this.backgroundWorkers.delete(saveId);
-    const attempt = this.backgroundAttempts.get(controller);
-    if (attempt !== undefined) {
-      const canceled = this.backgroundCancellations.get(saveId) ?? new Set<number>();
-      canceled.add(attempt);
-      this.backgroundCancellations.set(saveId, canceled);
-    }
-  }
-
-  private async withBackgroundPaused<T>(saveId: string, work: () => Promise<T>): Promise<T> {
-    this.backgroundPauses.set(saveId, (this.backgroundPauses.get(saveId) ?? 0) + 1);
-    this.cancelBackground(saveId);
-    try {
-      return await work();
-    } finally {
-      const remaining = (this.backgroundPauses.get(saveId) ?? 1) - 1;
-      if (remaining > 0) this.backgroundPauses.set(saveId, remaining);
-      else this.backgroundPauses.delete(saveId);
-      this.scheduleBackground(saveId);
-    }
+  constructor(private readonly deps: GameDeps) {
+    this.backgroundWorker = new BackgroundWorldWorker({
+      saves: deps.saves,
+      config: deps.config,
+      llm: deps.llm,
+      hub: deps.hub,
+      clock: deps.clock,
+      rng: deps.rng,
+      log: deps.log,
+      locks: this.locks,
+      backgroundEvents: deps.backgroundEvents,
+      load: (id) => this.load(id),
+      worldAt: (id, meta, records) => this.worldAt(id, meta, records),
+      checkpointState: (id) => this.checkpointState(id),
+      dataFor: (meta) => this.runtime(meta).data,
+      maybeSnapshot: (id, version) => this.maybeSnapshot(id, version),
+    });
   }
 
   private cancelPrewarm(saveId: string): void {
@@ -336,295 +297,9 @@ export class GameService {
     prev.abort();
   }
 
-  /** 后台失败只能由用户主动恢复；待处理事实、成功部分及拒答分类都保留在日志里。 */
+  /** Backend task policy is owned by the worker; GameService only delegates lifecycle. */
   retryBackground(id: string): Promise<Reply> {
-    this.cancelBackground(id);
-    return this.locks.run(id, async () => {
-      const { records } = await this.load(id);
-      if (this.deps.hub.running(id)) {
-        return { status: 409, body: { error: "本轮仍在生成，请结束后再恢复后台更新" } };
-      }
-      const pending = pendingWorldFollowups(records);
-      const failed = pending.filter((job) => job.status !== "pending");
-      const version = logVersion(records);
-      const lines = failed.map((job, index) =>
-        serializeRecord({
-          kind: "background",
-          seq: version + index,
-          at: this.deps.clock.now().toISOString(),
-          sourceSeq: job.source.seq,
-          sceneId: String(job.source.scene ?? 0),
-          task: WORLD_FOLLOWUP_TASK,
-          payload: {
-            status: "pending",
-            remaining: job.tasks,
-            errors: [],
-            notes: ["玩家主动恢复后台更新"],
-            generationSteps: [],
-          } satisfies WorldFollowupResult,
-          patches: [],
-        }),
-      );
-      if (lines.length > 0) await this.deps.saves.appendManyAt(id, version, lines);
-      this.backgroundErrors.delete(id);
-      this.scheduleBackground(id);
-      return { status: 200, body: { pending: pending.length, version: version + lines.length } };
-    });
-  }
-
-  private scheduleBackground(id: string): void {
-    if (
-      this.backgroundWorkers.has(id) ||
-      this.backgroundErrors.has(id) ||
-      this.backgroundPauses.has(id) ||
-      this.deps.hub.running(id)
-    )
-      return;
-    const controller = new AbortController();
-    this.backgroundWorkers.set(id, controller);
-    void this.runBackground(id, controller)
-      .catch(async (error) => {
-        if (controller.signal.aborted) return;
-        const redact = await this.deps.config.redactor();
-        const message = redact(error instanceof Error ? error.message : String(error));
-        this.backgroundErrors.set(
-          id,
-          `后台更新结果尚未可靠保存：${message}；正文和待办仍保留，请勿刷新，可手动重试`,
-        );
-        this.deps.log(`存档 ${id} 后台更新失败：${message}`);
-      })
-      .finally(() => {
-        this.backgroundAttempts.delete(controller);
-        if (this.backgroundWorkers.get(id) === controller) this.backgroundWorkers.delete(id);
-      });
-  }
-
-  private async runBackground(id: string, controller: AbortController): Promise<void> {
-    const signal = controller.signal;
-    while (!signal.aborted) {
-      const job = await this.locks.run(id, async () => {
-        if (signal.aborted || this.deps.hub.running(id) || this.backgroundPauses.has(id)) return;
-        let loaded = await this.load(id);
-        // 闪回期间冻结现实世界；原始待办留在日志，回到现在后再恢复。
-        if (characterRules.CharacterStateSchema.parse(loaded.world.slices.character).flashback)
-          return;
-        const { checkpoint, checkpointError } = await this.checkpointState(id);
-        if (checkpointError || checkpoint?.baseVersion === logVersion(loaded.records)) return;
-        let pending = pendingWorldFollowups(loaded.records);
-        const canceled = this.backgroundCancellations.get(id);
-        if (canceled) {
-          const interrupted = pending.filter(
-            (item) =>
-              item.status === "running" &&
-              item.resultSeq !== undefined &&
-              canceled.has(item.resultSeq),
-          );
-          const resumed: BackgroundRecord[] = interrupted.map((item, index) => ({
-            kind: "background",
-            seq: loaded.records.length + index,
-            at: this.deps.clock.now().toISOString(),
-            sourceSeq: item.source.seq,
-            sceneId: String(item.source.scene ?? 0),
-            task: WORLD_FOLLOWUP_TASK,
-            payload: {
-              status: "pending",
-              remaining: item.tasks,
-              errors: [],
-              notes: ["新操作已取消旧后台请求，待办将按最新状态重算"],
-              generationSteps: [],
-            } satisfies WorldFollowupResult,
-            patches: [],
-          }));
-          if (resumed.length > 0) {
-            await this.deps.saves.appendManyAt(
-              id,
-              loaded.records.length,
-              resumed.map(serializeRecord),
-            );
-            loaded = { ...loaded, records: [...loaded.records, ...resumed] };
-            pending = pendingWorldFollowups(loaded.records);
-          }
-          this.backgroundCancellations.delete(id);
-        }
-        // 拒答和失败不会被轮询、刷新或其他待办隐式重试。
-        if (pending.some((item) => item.status !== "pending")) return;
-        const next = pending[0];
-        if (!next) return;
-        const turns = effectiveTurns(loaded.records);
-        const last = turns.at(-1);
-        // 未定稿仍可按账目改写；不要让补丁插在原回合和替换回合之间。
-        if (last?.draft || last?.unsettled !== undefined) return;
-        const latest = turns.findLast(
-          (turn) => !turn.ooc && !turn.draft && turn.unsettled === undefined,
-        );
-        if (!latest) return;
-        const beforeSource = await this.worldAt(
-          id,
-          loaded.meta,
-          loaded.records.slice(0, next.source.seq),
-        );
-        const beforeLatest =
-          latest.seq === next.source.seq
-            ? beforeSource
-            : await this.worldAt(id, loaded.meta, loaded.records.slice(0, latest.seq));
-        const attempt: BackgroundRecord = {
-          kind: "background",
-          seq: logVersion(loaded.records),
-          at: this.deps.clock.now().toISOString(),
-          sourceSeq: next.source.seq,
-          sceneId: String(next.source.scene ?? 0),
-          task: WORLD_FOLLOWUP_TASK,
-          payload: {
-            status: "running",
-            remaining: next.tasks,
-            errors: [],
-            notes: ["后台请求已登记；刷新或意外中断后须手动重试"],
-            generationSteps: [],
-          } satisfies WorldFollowupResult,
-          patches: [],
-        };
-        this.backgroundAttempts.set(controller, attempt.seq);
-        await this.deps.saves.appendAt(id, attempt.seq, serializeRecord(attempt));
-        return {
-          ...loaded,
-          records: [...loaded.records, attempt],
-          next,
-          latest,
-          beforeSource,
-          beforeLatest,
-          version: attempt.seq + 1,
-        };
-      });
-      if (!job || signal.aborted) return;
-      const runtime = this.runtime(job.meta);
-      const redact = await this.deps.config.redactor();
-      const trace = new GenerationTrace(await this.deps.config.secrets(), () => undefined);
-      let payload: WorldFollowupResult;
-      let patches: BackgroundRecord["patches"] = [];
-      try {
-        const aux = await this.deps.llm.resolve("aux");
-        const narrator = aux.ok ? undefined : await this.deps.llm.resolve("narrator");
-        const profile = aux.ok ? aux.profile : narrator?.ok ? narrator.profile : undefined;
-        if (!profile) throw new Error(aux.ok ? "辅助模型未配置" : aux.error);
-        const result = await runDeferredWorldTasks(
-          {
-            llm: this.deps.llm,
-            rng: this.deps.rng,
-            data: runtime.data,
-            startTime: job.meta.startTime,
-            saveId: id,
-            signal,
-            auxContextWindow: profile.contextWindow,
-            auxMaxOutputTokens: profile.maxOutputTokens,
-            onGenerationStep: (step) => trace.snapshot({ ...step, model: profile.model }),
-            onGenerationDelta: (delta) => trace.delta(delta),
-          },
-          {
-            source: job.next.source,
-            beforeSource: job.beforeSource,
-            world: job.world,
-            records: job.records,
-            tasks: job.next.tasks,
-            latest: job.latest,
-            beforeLatest: job.beforeLatest,
-          },
-        );
-        patches = [...result.offscreenPatches, ...result.memoryPatches];
-        payload = {
-          status:
-            result.errors.length > 0
-              ? result.blocked
-                ? "blocked"
-                : "error"
-              : hasWorldTasks(result.remaining)
-                ? "pending"
-                : "complete",
-          remaining: result.remaining,
-          errors: result.errors.map(redact),
-          notes: result.considered.map(redact),
-          generationSteps: trace.values(),
-          ...(result.offscreenTrace ? { offscreen: result.offscreenTrace } : {}),
-          ...(result.summaryTrace ? { summary: result.summaryTrace } : {}),
-          usage: result.usage,
-        };
-      } catch (error) {
-        if (
-          signal.aborted ||
-          error instanceof NarratorAbortedError ||
-          error instanceof AbortedError
-        )
-          return;
-        trace.finish(
-          error instanceof NarratorBlockedError ? "blocked" : "error",
-          error instanceof Error ? error.message : String(error),
-        );
-        payload = {
-          status: error instanceof NarratorBlockedError ? "blocked" : "error",
-          remaining: job.next.tasks,
-          errors: [redact(error instanceof Error ? error.message : String(error))],
-          notes: ["后台工作未完成，已提交正文和账目不受影响"],
-          generationSteps: trace.values(),
-        };
-      }
-      if (signal.aborted) return;
-      const committed = await this.locks.run(id, async () => {
-        if (signal.aborted || this.deps.hub.running(id) || this.backgroundPauses.has(id))
-          return false;
-        const { records } = await this.load(id);
-        const version = logVersion(records);
-        if (voidedSeqs(records).has(job.next.source.seq)) return false;
-        const active = pendingWorldFollowups(records).find(
-          (item) => item.source.seq === job.next.source.seq,
-        );
-        // 另一标签已完成、重试或接手同一待办时，旧 attempt 不能覆盖它的状态。
-        if (active?.resultSeq !== job.version - 1) return false;
-        const { checkpoint, checkpointError } = await this.checkpointState(id);
-        if (checkpointError || checkpoint?.baseVersion === version) return false;
-        const stale = version !== job.version;
-        // 跨标签的新进度使世界补丁过期；失败仍保留分类，成功结果只恢复待办重算。
-        const savedPayload = stale
-          ? {
-              ...payload,
-              status:
-                payload.status === "blocked" || payload.status === "error"
-                  ? payload.status
-                  : ("pending" as const),
-              remaining: job.next.tasks,
-              notes: [
-                ...payload.notes,
-                "后台期间存档已更新，旧世界补丁整组弃用，待办与失败分类保留",
-              ],
-            }
-          : payload;
-        const record: BackgroundRecord = {
-          kind: "background",
-          seq: version,
-          at: this.deps.clock.now().toISOString(),
-          sourceSeq: job.next.source.seq,
-          sceneId: String(job.next.source.scene ?? 0),
-          task: WORLD_FOLLOWUP_TASK,
-          payload: savedPayload,
-          patches: stale ? [] : patches,
-        };
-        const line = serializeRecord(record);
-        try {
-          await this.deps.saves.appendAt(id, version, line);
-        } catch (error) {
-          // 只重试保存已收到的结果；先核对首写是否成功，绝不再次请求模型。
-          const stored = await this.deps.saves.loadLog(id);
-          if (stored.records.length !== version) {
-            const existing = stored.records[version];
-            if (!existing || serializeRecord(existing) !== line) throw error;
-          } else {
-            await this.deps.saves.appendAt(id, version, line);
-          }
-        }
-        await this.maybeSnapshot(id, version + 1);
-        return true;
-      });
-      // 陈旧结果整组弃用，原始待办仍在；下次状态读取/回合提交从最新状态重算。
-      if (!committed || payload.status === "error" || payload.status === "blocked") return;
-    }
+    return this.backgroundWorker.retry(id);
   }
 
   private runtime(meta: SaveMeta) {
@@ -653,7 +328,7 @@ export class GameService {
   }
 
   async deleteSave(saveId: string): Promise<Reply> {
-    this.cancelBackground(saveId);
+    this.backgroundWorker.cancel(saveId);
     return this.locks.run(saveId, async () => {
       if (this.deps.hub.running(saveId) !== undefined) {
         return { status: 409, body: { error: "这个存档正在生成回合，请先停止后再删除" } };
@@ -661,8 +336,7 @@ export class GameService {
       const removed = await this.deps.saves.remove(saveId);
       if (!removed) return { status: 404, body: { error: "没有这个存档" } };
       this.pendingSpends.delete(saveId);
-      this.backgroundErrors.delete(saveId);
-      this.backgroundCancellations.delete(saveId);
+      this.backgroundWorker.forget(saveId);
       await Promise.all([
         this.deps.checkpoints?.clear(saveId).catch(() => undefined),
         this.deps.embeddingCache?.remove(saveId).catch(() => undefined),
@@ -749,6 +423,7 @@ export class GameService {
         : pickStartLocation(matchInput, runtime.content.loadouts ?? []));
     const { npcOverrides: _o, customNpcs: _c, ...saveInput } = input;
     const meta: SaveMeta = {
+      schemaVersion: 3,
       ...saveInput,
       startLocation,
       createdAt: this.deps.clock.now().toISOString(),
@@ -775,73 +450,85 @@ export class GameService {
     return this.locks.run(id, async (): Promise<Reply> => {
       const meta = await this.deps.saves.readMeta(id);
       const log = await this.deps.saves.loadLog(id);
-      const snapshot = pickSnapshot(await this.deps.saves.readSnapshots(id), log.records) ?? null;
+      const snapshots = await this.deps.saves.readSnapshots(id);
+      const initial = snapshots.find((snapshot) => snapshot.nextSeq === 0) ?? {
+        nextSeq: 0,
+        world: saveInitialWorld(meta),
+      };
+      const checkpoint = await this.deps.checkpoints?.get(id);
+      const snapshot = pickSnapshot(snapshots, log.records) ?? null;
       return {
         status: 200,
         body: {
           format: SAVE_EXPORT_FORMAT,
-          version: 1,
+          version: 3,
           exportedAt: this.deps.clock.now().toISOString(),
           meta,
           records: log.records,
           snapshot,
+          snapshots: snapshots.some((entry) => entry.nextSeq === 0)
+            ? snapshots
+            : [initial, ...snapshots],
+          ...(checkpoint ? { checkpoint } : {}),
         },
       };
     });
   }
 
-  /** 导入完整导出：逐行校验日志、从头重放；快照对不上时以日志为准，建成一个新存档 */
+  /** 导入完整导出：逐行校验日志和全部快照，从头重放后建成一个新存档。 */
   async importSave(input: z.output<typeof SaveExportSchema>): Promise<Reply> {
-    const meta = SaveMetaSchema.safeParse(input.meta);
-    if (!meta.success) {
-      return {
-        status: 400,
-        body: { error: "存档信息（meta）格式不兼容或已损坏，无法导入当前版本" },
-      };
-    }
-    let records: readonly LogRecord[];
+    let prepared: ReturnType<typeof prepareSaveBundle>;
     try {
-      records = parseLog(input.records.map((r) => `${JSON.stringify(r)}\n`).join("")).records;
+      const metaVersion = z.record(z.string(), z.unknown()).parse(input.meta).schemaVersion;
+      const matchesVersion =
+        input.version === 1
+          ? metaVersion === undefined || metaVersion === 1
+          : metaVersion === input.version;
+      if (!matchesVersion) throw new Error("导出文件版本与存档结构版本不一致");
+      prepared = prepareSaveBundle({
+        meta: input.meta,
+        records: input.records,
+        snapshots: [...(input.snapshots ?? []), ...(input.snapshot ? [input.snapshot] : [])],
+        ...(input.checkpoint !== undefined ? { checkpoint: input.checkpoint } : {}),
+      });
     } catch (error) {
       return {
         status: 400,
         body: { error: error instanceof Error ? error.message : String(error) },
       };
     }
+    const { meta, records } = prepared;
     let world: WorldState;
-    const runtime = this.runtime(meta.data);
+    const runtime = this.runtime(meta);
     try {
-      pendingWorldFollowups(records);
       world = replay(
-        { nextSeq: 0, world: withAllSlices(newGameWorld(meta.data, runtime.content)) },
+        prepared.snapshots.find((snapshot) => snapshot.nextSeq === 0) as Snapshot,
         records,
       );
-      validateImportedWorld(world);
+      validateCurrentWorld(world);
       projectState(world, records, runtime.data);
     } catch (error) {
       const why = error instanceof Error ? error.message : String(error);
       return { status: 400, body: { error: `回合日志重放不了：${why}` } };
     }
-    const notes: string[] = [];
-    if (input.snapshot !== undefined && input.snapshot !== null) {
-      const snap = ImportedSnapshotSchema.safeParse(input.snapshot);
-      let same = false;
-      if (snap.success && isSnapshotValid(snap.data, records)) {
-        try {
-          const fromSnap = replay({ ...snap.data, world: withAllSlices(snap.data.world) }, records);
-          same = stableJson(fromSnap) === stableJson(world);
-        } catch {
-          same = false;
-        }
-      }
-      if (!same) notes.push("导出文件里的快照和回合日志对不上，已按回合日志重建");
-    }
+    const notes: string[] = prepared.migrated
+      ? ["旧存档已完整转换为版本 3，历史、撤销记录和断点均已校验"]
+      : [];
     const id = newSaveId();
-    await this.deps.saves.createImported(id, meta.data, records.map(serializeRecord), {
-      nextSeq: records.length,
-      world,
-    });
-    return { status: 201, body: { id, ...meta.data, notes } };
+    await this.deps.saves.createImported(
+      id,
+      meta,
+      records.map(serializeRecord),
+      {
+        nextSeq: records.length,
+        world,
+      },
+      {
+        snapshots: prepared.snapshots,
+        ...(prepared.checkpoint ? { checkpoint: { ...prepared.checkpoint, saveId: id } } : {}),
+      },
+    );
+    return { status: 201, body: { id, ...meta, notes } };
   }
 
   private async checkpointState(id: string): Promise<{
@@ -893,22 +580,7 @@ export class GameService {
           ? await this.worldAt(id, meta, records.slice(0, -1))
           : undefined;
       const view = projectState(world, records, this.runtime(meta).data, before);
-      const pending = pendingWorldFollowups(records);
-      const backgroundError = this.backgroundErrors.get(id);
-      const canceled = this.backgroundCancellations.get(id);
-      const recoveringCancellation = pending.some(
-        (item) =>
-          item.status === "running" &&
-          item.resultSeq !== undefined &&
-          canceled?.has(item.resultSeq),
-      );
-      const background: BackgroundWorldStatus = backgroundError
-        ? { status: "error", pending: pending.length, error: backgroundError }
-        : backgroundWorldStatus(
-            pending,
-            recoveringCancellation || this.backgroundWorkers.get(id)?.signal.aborted === false,
-          );
-      if (background.status === "pending" || recoveringCancellation) this.scheduleBackground(id);
+      const background = this.backgroundWorker.status(id, records);
       const version = logVersion(records);
       const { checkpoint: cp, checkpointError } = await this.checkpointState(id);
       if (checkpointError) return { ...view, checkpointError, background };
@@ -932,127 +604,131 @@ export class GameService {
 
   submit(id: string, request: TurnRequest): Promise<Reply> {
     this.cancelPrewarm(id);
-    this.cancelBackground(id);
+    this.backgroundWorker.cancel(id);
     const { hub } = this.deps;
-    return this.locks.run(id, async (): Promise<Reply> => {
-      const { meta, world, records } = await this.load(id);
-      const runtime = this.runtime(meta);
-      const version = logVersion(records);
-      const done = records.find((r) => r.kind === "turn" && r.requestId === request.requestId);
-      if (done) return { status: 200, body: { duplicate: true, seq: done.seq, version } };
-      const dead = deathBlock(world, records, version, runtime.data);
-      if (dead) return dead;
-      const same = hub.byRequest(id, request.requestId);
-      if (same) return { status: 202, body: { turnId: same.turnId, replayed: true } };
-      const busy = hub.running(id);
-      if (busy)
-        return {
-          status: 409,
-          body: {
-            error: "上一轮还在生成，先等它结束或停止",
-            turnId: busy.turnId,
-            input: busy.input,
-            version,
-          },
-        };
-      if (!backgroundVersionCompatible(records, request.baseVersion)) {
-        return { status: 409, body: { error: "存档已经更新过，请刷新后再提交", version } };
-      }
-      if (request.input.sandevistan) {
-        const blocked = sandevistanBlock(world, records, runtime.data);
-        if (blocked) return { status: 409, body: { error: blocked, version } };
-      }
-      if (request.input.travel !== undefined) {
-        const blocked = travelBlock(world, runtime.data, request.input.travel);
-        if (blocked) return { status: 409, body: { error: blocked, version } };
-      }
-      if (request.input.replyTo !== undefined) {
-        const blocked = phoneRules.replyBlock(world, request.input.replyTo);
-        if (blocked) return { status: 409, body: { error: blocked, version } };
-      }
-      const unavailable = await this.llmUnavailable();
-      if (unavailable) return unavailable;
-      const { checkpoint: storedCheckpoint, checkpointError } = await this.checkpointState(id);
-      if (checkpointError) {
-        return { status: 409, body: { error: checkpointError, code: "checkpoint_corrupt" } };
-      }
-      const inputKey = turnInputKey(request.input);
-      const checkpoint =
-        storedCheckpoint &&
-        storedCheckpoint.baseVersion === version &&
-        storedCheckpoint.inputKey === inputKey
-          ? storedCheckpoint
-          : undefined;
-      const run = hub.start(id, request.requestId, version, request.input);
-      void this.execute(
-        run,
-        world,
-        records,
-        runtime.data,
-        { kind: "action", input: request.input },
-        meta.opening,
-        meta.startTime,
-        request.offscreen,
-        request.encounters,
-        meta.startLocation,
-        checkpoint,
-      );
-      return { status: 202, body: { turnId: run.turnId, replayed: false } };
-    });
+    return this.locks
+      .run(id, async (): Promise<Reply> => {
+        const { meta, world, records } = await this.load(id);
+        const runtime = this.runtime(meta);
+        const version = logVersion(records);
+        const done = records.find((r) => r.kind === "turn" && r.requestId === request.requestId);
+        if (done) return { status: 200, body: { duplicate: true, seq: done.seq, version } };
+        const dead = deathBlock(world, records, version, runtime.data);
+        if (dead) return dead;
+        const same = hub.byRequest(id, request.requestId);
+        if (same) return { status: 202, body: { turnId: same.turnId, replayed: true } };
+        const busy = hub.running(id);
+        if (busy)
+          return {
+            status: 409,
+            body: {
+              error: "上一轮还在生成，先等它结束或停止",
+              turnId: busy.turnId,
+              input: busy.input,
+              version,
+            },
+          };
+        if (!backgroundVersionCompatible(records, request.baseVersion)) {
+          return { status: 409, body: { error: "存档已经更新过，请刷新后再提交", version } };
+        }
+        if (request.input.sandevistan) {
+          const blocked = sandevistanBlock(world, records, runtime.data);
+          if (blocked) return { status: 409, body: { error: blocked, version } };
+        }
+        if (request.input.travel !== undefined) {
+          const blocked = travelBlock(world, runtime.data, request.input.travel);
+          if (blocked) return { status: 409, body: { error: blocked, version } };
+        }
+        if (request.input.replyTo !== undefined) {
+          const blocked = phoneRules.replyBlock(world, request.input.replyTo);
+          if (blocked) return { status: 409, body: { error: blocked, version } };
+        }
+        const unavailable = await this.llmUnavailable();
+        if (unavailable) return unavailable;
+        const { checkpoint: storedCheckpoint, checkpointError } = await this.checkpointState(id);
+        if (checkpointError) {
+          return { status: 409, body: { error: checkpointError, code: "checkpoint_corrupt" } };
+        }
+        const inputKey = turnInputKey(request.input);
+        const checkpoint =
+          storedCheckpoint &&
+          storedCheckpoint.baseVersion === version &&
+          storedCheckpoint.inputKey === inputKey
+            ? storedCheckpoint
+            : undefined;
+        const run = hub.start(id, request.requestId, version, request.input);
+        void this.execute(
+          run,
+          world,
+          records,
+          runtime.data,
+          { kind: "action", input: request.input },
+          meta.opening,
+          meta.startTime,
+          request.offscreen,
+          request.encounters,
+          meta.startLocation,
+          checkpoint,
+        );
+        return { status: 202, body: { turnId: run.turnId, replayed: false } };
+      })
+      .finally(() => this.backgroundWorker.schedule(id));
   }
 
   /** 界面操作（装备、交易、读消息等）：不调用模型，结算后写一条 action 记录 */
   action(id: string, request: ActionRequest): Promise<Reply> {
-    this.cancelBackground(id);
-    return this.locks.run(id, async (): Promise<Reply> => {
-      const { meta, world, records } = await this.load(id);
-      const runtime = this.runtime(meta);
-      const version = logVersion(records);
-      const done = records.find((r) => r.kind === "action" && r.requestId === request.requestId);
-      if (done) return { status: 200, body: { duplicate: true, seq: done.seq, version } };
-      const dead = deathBlock(world, records, version, runtime.data);
-      if (dead) return dead;
-      if (this.deps.hub.running(id)) {
-        return { status: 409, body: { error: "这一轮还在生成，等它结束再操作", version } };
-      }
-      if (!backgroundVersionCompatible(records, request.baseVersion)) {
-        return { status: 409, body: { error: "存档已经更新过，请刷新后再操作", version } };
-      }
-      const checkpointBlock = await this.checkpointWriteBlock(id, version);
-      if (checkpointBlock) return checkpointBlock;
-      const result = applyPlayerAction(world, request.action, {
-        rng: this.deps.rng,
-        data: runtime.data,
-        facts: {
-          memorySourceThrough: records.reduce((last, record) => Math.max(last, record.seq), -1),
-        },
-      });
-      if (!result.ok) return { status: 409, body: { error: result.reason, version } };
-      const record: ActionRecord = {
-        kind: "action",
-        seq: version,
-        at: this.deps.clock.now().toISOString(),
-        requestId: request.requestId,
-        action: request.action,
-        commands: [...result.commands],
-        notes: [...result.notes],
-        patches: [...result.patches],
-      };
-      try {
-        await this.deps.saves.appendAt(id, version, serializeRecord(record));
-      } catch (error) {
-        if (!(error instanceof SaveMovedError)) throw error;
-        return { status: 409, body: { error: error.message, version: error.actual } };
-      }
-      await this.clearCheckpointBestEffort(id);
-      await this.maybeSnapshot(id, version + 1);
-      return { status: 200, body: { seq: version, version: version + 1, notes: result.notes } };
-    });
+    this.backgroundWorker.cancel(id);
+    return this.locks
+      .run(id, async (): Promise<Reply> => {
+        const { meta, world, records } = await this.load(id);
+        const runtime = this.runtime(meta);
+        const version = logVersion(records);
+        const done = records.find((r) => r.kind === "action" && r.requestId === request.requestId);
+        if (done) return { status: 200, body: { duplicate: true, seq: done.seq, version } };
+        const dead = deathBlock(world, records, version, runtime.data);
+        if (dead) return dead;
+        if (this.deps.hub.running(id)) {
+          return { status: 409, body: { error: "这一轮还在生成，等它结束再操作", version } };
+        }
+        if (!backgroundVersionCompatible(records, request.baseVersion)) {
+          return { status: 409, body: { error: "存档已经更新过，请刷新后再操作", version } };
+        }
+        const checkpointBlock = await this.checkpointWriteBlock(id, version);
+        if (checkpointBlock) return checkpointBlock;
+        const result = applyPlayerAction(world, request.action, {
+          rng: this.deps.rng,
+          data: runtime.data,
+          facts: {
+            memorySourceThrough: records.reduce((last, record) => Math.max(last, record.seq), -1),
+          },
+        });
+        if (!result.ok) return { status: 409, body: { error: result.reason, version } };
+        const record: ActionRecord = {
+          kind: "action",
+          seq: version,
+          at: this.deps.clock.now().toISOString(),
+          requestId: request.requestId,
+          action: request.action,
+          commands: [...result.commands],
+          notes: [...result.notes],
+          patches: [...result.patches],
+        };
+        try {
+          await this.deps.saves.appendAt(id, version, serializeRecord(record));
+        } catch (error) {
+          if (!(error instanceof SaveMovedError)) throw error;
+          return { status: 409, body: { error: error.message, version: error.actual } };
+        }
+        await this.clearCheckpointBestEffort(id);
+        await this.maybeSnapshot(id, version + 1);
+        return { status: 200, body: { seq: version, version: version + 1, notes: result.notes } };
+      })
+      .finally(() => this.backgroundWorker.schedule(id));
   }
 
   /** 手机窗口内轻量直聊：仅调辅助模型与双人窄上下文，推进 1–3 分钟游戏时钟并记入 action 日志 */
   phoneChat(id: string, request: PhoneChatRequest): Promise<Reply> {
-    return this.withBackgroundPaused(id, () => this.executePhoneChat(id, request));
+    return this.backgroundWorker.withPaused(id, () => this.executePhoneChat(id, request));
   }
 
   private async executePhoneChat(id: string, request: PhoneChatRequest): Promise<Reply> {
@@ -1171,54 +847,56 @@ export class GameService {
    * 骰子之后重新掷；每个场景只能重来一次，作废记录就是履历里的“重来过”
    */
   restart(id: string, request: z.output<typeof RestartRequestSchema>): Promise<Reply> {
-    this.cancelBackground(id);
-    return this.locks.run(id, async (): Promise<Reply> => {
-      const { meta, world, records } = await this.load(id);
-      const runtime = this.runtime(meta);
-      const version = logVersion(records);
-      if (this.deps.hub.running(id)) {
-        return { status: 409, body: { error: "这一轮还在生成，等它结束再操作", version } };
-      }
-      if (!backgroundVersionCompatible(records, request.baseVersion)) {
-        return { status: 409, body: { error: "存档已经更新过，请刷新后再操作", version } };
-      }
-      const view = projectState(world, records, runtime.data);
-      if (!view.death) return { status: 409, body: { error: "角色还活着，不用重来", version } };
-      if (!view.death.canRestart) {
-        return {
-          status: 409,
-          body: {
-            error: "这个场景已经重来过一次，这一次是真的死了",
-            version,
-          },
-        };
-      }
-      const start = sceneStartSeq(newGameWorld(meta, runtime.content), records);
-      const voided = voidedSeqs(records);
-      const targets = records.filter(
-        (r) => r.seq >= start && r.kind !== "void" && !voided.has(r.seq),
-      );
-      const at = this.deps.clock.now().toISOString();
-      const lines = targets.map((target, index) => {
-        const record: VoidRecord = {
-          kind: "void",
-          seq: version + index,
-          at,
-          target: target.seq,
-          reason: "restart",
-          scene: view.scene,
-        };
-        return serializeRecord(record);
-      });
-      try {
-        await this.deps.saves.appendManyAt(id, version, lines);
-      } catch (error) {
-        if (!(error instanceof SaveMovedError)) throw error;
-        return { status: 409, body: { error: error.message, version: error.actual } };
-      }
-      await this.clearCheckpointBestEffort(id);
-      return { status: 200, body: { version: version + targets.length, voided: targets.length } };
-    });
+    this.backgroundWorker.cancel(id);
+    return this.locks
+      .run(id, async (): Promise<Reply> => {
+        const { meta, world, records } = await this.load(id);
+        const runtime = this.runtime(meta);
+        const version = logVersion(records);
+        if (this.deps.hub.running(id)) {
+          return { status: 409, body: { error: "这一轮还在生成，等它结束再操作", version } };
+        }
+        if (!backgroundVersionCompatible(records, request.baseVersion)) {
+          return { status: 409, body: { error: "存档已经更新过，请刷新后再操作", version } };
+        }
+        const view = projectState(world, records, runtime.data);
+        if (!view.death) return { status: 409, body: { error: "角色还活着，不用重来", version } };
+        if (!view.death.canRestart) {
+          return {
+            status: 409,
+            body: {
+              error: "这个场景已经重来过一次，这一次是真的死了",
+              version,
+            },
+          };
+        }
+        const start = sceneStartSeq(newGameWorld(meta, runtime.content), records);
+        const voided = voidedSeqs(records);
+        const targets = records.filter(
+          (r) => r.seq >= start && r.kind !== "void" && !voided.has(r.seq),
+        );
+        const at = this.deps.clock.now().toISOString();
+        const lines = targets.map((target, index) => {
+          const record: VoidRecord = {
+            kind: "void",
+            seq: version + index,
+            at,
+            target: target.seq,
+            reason: "restart",
+            scene: view.scene,
+          };
+          return serializeRecord(record);
+        });
+        try {
+          await this.deps.saves.appendManyAt(id, version, lines);
+        } catch (error) {
+          if (!(error instanceof SaveMovedError)) throw error;
+          return { status: 409, body: { error: error.message, version: error.actual } };
+        }
+        await this.clearCheckpointBestEffort(id);
+        return { status: 200, body: { version: version + targets.length, voided: targets.length } };
+      })
+      .finally(() => this.backgroundWorker.schedule(id));
   }
 
   /**
@@ -1226,59 +904,61 @@ export class GameService {
    * 网页再按输入提交流程重发。
    */
   regenerate(id: string, request: z.output<typeof RegenerateRequestSchema>): Promise<Reply> {
-    this.cancelBackground(id);
-    return this.locks.run(id, async (): Promise<Reply> => {
-      const { meta, world, records } = await this.load(id);
-      const runtime = this.runtime(meta);
-      const version = logVersion(records);
-      if (this.deps.hub.running(id)) {
-        return { status: 409, body: { error: "这一轮还在生成，等它结束再操作", version } };
-      }
-      if (!backgroundVersionCompatible(records, request.baseVersion)) {
-        return { status: 409, body: { error: "存档已经更新过，请刷新后再操作", version } };
-      }
-      if (projectState(world, records, runtime.data).death) {
-        return { status: 409, body: { error: "角色已经死了，不能重新生成", version } };
-      }
-      const voided = voidedSeqs(records);
-      const latestTurn = effectiveTurns(records).at(-1);
-      if (!latestTurn) {
-        return { status: 409, body: { error: "还没有可以重新生成的回合", version } };
-      }
-      const input = TurnInputSchema.safeParse(latestTurn.input);
-      if (!input.success) {
-        return { status: 409, body: { error: "这一轮的输入读不出来，不能重新生成", version } };
-      }
-      const targets =
-        latestTurn.draft === true && latestTurn.patches.length === 0
-          ? [latestTurn]
-          : records.filter(
-              (r) => r.seq >= latestTurn.seq && r.kind !== "void" && !voided.has(r.seq),
-            );
-      const at = this.deps.clock.now().toISOString();
-      const lines = targets.map((target, index) => {
-        const record: VoidRecord = {
-          kind: "void",
-          seq: version + index,
-          at,
-          target: target.seq,
-          reason: "regenerate",
+    this.backgroundWorker.cancel(id);
+    return this.locks
+      .run(id, async (): Promise<Reply> => {
+        const { meta, world, records } = await this.load(id);
+        const runtime = this.runtime(meta);
+        const version = logVersion(records);
+        if (this.deps.hub.running(id)) {
+          return { status: 409, body: { error: "这一轮还在生成，等它结束再操作", version } };
+        }
+        if (!backgroundVersionCompatible(records, request.baseVersion)) {
+          return { status: 409, body: { error: "存档已经更新过，请刷新后再操作", version } };
+        }
+        if (projectState(world, records, runtime.data).death) {
+          return { status: 409, body: { error: "角色已经死了，不能重新生成", version } };
+        }
+        const voided = voidedSeqs(records);
+        const latestTurn = effectiveTurns(records).at(-1);
+        if (!latestTurn) {
+          return { status: 409, body: { error: "还没有可以重新生成的回合", version } };
+        }
+        const input = TurnInputSchema.safeParse(latestTurn.input);
+        if (!input.success) {
+          return { status: 409, body: { error: "这一轮的输入读不出来，不能重新生成", version } };
+        }
+        const targets =
+          latestTurn.draft === true && latestTurn.patches.length === 0
+            ? [latestTurn]
+            : records.filter(
+                (r) => r.seq >= latestTurn.seq && r.kind !== "void" && !voided.has(r.seq),
+              );
+        const at = this.deps.clock.now().toISOString();
+        const lines = targets.map((target, index) => {
+          const record: VoidRecord = {
+            kind: "void",
+            seq: version + index,
+            at,
+            target: target.seq,
+            reason: "regenerate",
+          };
+          return serializeRecord(record);
+        });
+        try {
+          await this.deps.saves.appendManyAt(id, version, lines);
+        } catch (error) {
+          if (!(error instanceof SaveMovedError)) throw error;
+          return { status: 409, body: { error: error.message, version: error.actual } };
+        }
+        await this.clearCheckpointBestEffort(id);
+        const pending = { kind: "input", input: input.data };
+        return {
+          status: 200,
+          body: { version: version + targets.length, voided: latestTurn.seq, pending },
         };
-        return serializeRecord(record);
-      });
-      try {
-        await this.deps.saves.appendManyAt(id, version, lines);
-      } catch (error) {
-        if (!(error instanceof SaveMovedError)) throw error;
-        return { status: 409, body: { error: error.message, version: error.actual } };
-      }
-      await this.clearCheckpointBestEffort(id);
-      const pending = { kind: "input", input: input.data };
-      return {
-        status: 200,
-        body: { version: version + targets.length, voided: latestTurn.seq, pending },
-      };
-    });
+      })
+      .finally(() => this.backgroundWorker.schedule(id));
   }
 
   /**
@@ -1286,67 +966,69 @@ export class GameService {
    * 并将该回合的原始玩家输入返回给前端，便于玩家直接修改后再发或放弃。
    */
   undoTurn(id: string, request: z.output<typeof UndoTurnRequestSchema>): Promise<Reply> {
-    this.cancelBackground(id);
-    return this.locks.run(id, async (): Promise<Reply> => {
-      const { meta, world, records } = await this.load(id);
-      const runtime = this.runtime(meta);
-      const version = logVersion(records);
-      if (this.deps.hub.running(id)) {
-        return { status: 409, body: { error: "这一轮还在生成，等它结束再删楼", version } };
-      }
-      if (!backgroundVersionCompatible(records, request.baseVersion)) {
-        return { status: 409, body: { error: "存档已经更新过，请刷新后再操作", version } };
-      }
-      const view = projectState(world, records, runtime.data);
-      if (view.ended && !view.death) {
-        return { status: 409, body: { error: "这个角色的故事已经结束，不能删楼", version } };
-      }
-      const voided = voidedSeqs(records);
-      const effective = effectiveTurns(records);
-      const targetTurn =
-        request.fromSeq !== undefined
-          ? effective.find((t) => t.seq === request.fromSeq)
-          : effective.at(-1);
-      if (!targetTurn) {
-        return { status: 404, body: { error: "找不到要删除的那一楼（可能已被撤销）", version } };
-      }
-      const targets =
-        targetTurn.draft === true &&
-        targetTurn.patches.length === 0 &&
-        targetTurn.seq === effective.at(-1)?.seq
-          ? [targetTurn]
-          : records.filter(
-              (r) => r.seq >= targetTurn.seq && r.kind !== "void" && !voided.has(r.seq),
-            );
-      const at = this.deps.clock.now().toISOString();
-      const lines = targets.map((target, index) => {
-        const record: VoidRecord = {
-          kind: "void",
-          seq: version + index,
-          at,
-          target: target.seq,
-          reason: "undo",
+    this.backgroundWorker.cancel(id);
+    return this.locks
+      .run(id, async (): Promise<Reply> => {
+        const { meta, world, records } = await this.load(id);
+        const runtime = this.runtime(meta);
+        const version = logVersion(records);
+        if (this.deps.hub.running(id)) {
+          return { status: 409, body: { error: "这一轮还在生成，等它结束再删楼", version } };
+        }
+        if (!backgroundVersionCompatible(records, request.baseVersion)) {
+          return { status: 409, body: { error: "存档已经更新过，请刷新后再操作", version } };
+        }
+        const view = projectState(world, records, runtime.data);
+        if (view.ended && !view.death) {
+          return { status: 409, body: { error: "这个角色的故事已经结束，不能删楼", version } };
+        }
+        const voided = voidedSeqs(records);
+        const effective = effectiveTurns(records);
+        const targetTurn =
+          request.fromSeq !== undefined
+            ? effective.find((t) => t.seq === request.fromSeq)
+            : effective.at(-1);
+        if (!targetTurn) {
+          return { status: 404, body: { error: "找不到要删除的那一楼（可能已被撤销）", version } };
+        }
+        const targets =
+          targetTurn.draft === true &&
+          targetTurn.patches.length === 0 &&
+          targetTurn.seq === effective.at(-1)?.seq
+            ? [targetTurn]
+            : records.filter(
+                (r) => r.seq >= targetTurn.seq && r.kind !== "void" && !voided.has(r.seq),
+              );
+        const at = this.deps.clock.now().toISOString();
+        const lines = targets.map((target, index) => {
+          const record: VoidRecord = {
+            kind: "void",
+            seq: version + index,
+            at,
+            target: target.seq,
+            reason: "undo",
+          };
+          return serializeRecord(record);
+        });
+        try {
+          await this.deps.saves.appendManyAt(id, version, lines);
+        } catch (error) {
+          if (!(error instanceof SaveMovedError)) throw error;
+          return { status: 409, body: { error: error.message, version: error.actual } };
+        }
+        await this.clearCheckpointBestEffort(id);
+        const parsedInput = TurnInputSchema.safeParse(targetTurn.input);
+        return {
+          status: 200,
+          body: {
+            version: version + targets.length,
+            voided: targets.length,
+            fromSeq: targetTurn.seq,
+            ...(parsedInput.success ? { input: parsedInput.data } : {}),
+          },
         };
-        return serializeRecord(record);
-      });
-      try {
-        await this.deps.saves.appendManyAt(id, version, lines);
-      } catch (error) {
-        if (!(error instanceof SaveMovedError)) throw error;
-        return { status: 409, body: { error: error.message, version: error.actual } };
-      }
-      await this.clearCheckpointBestEffort(id);
-      const parsedInput = TurnInputSchema.safeParse(targetTurn.input);
-      return {
-        status: 200,
-        body: {
-          version: version + targets.length,
-          voided: targets.length,
-          fromSeq: targetTurn.seq,
-          ...(parsedInput.success ? { input: parsedInput.data } : {}),
-        },
-      };
-    });
+      })
+      .finally(() => this.backgroundWorker.schedule(id));
   }
 
   /**
@@ -1355,7 +1037,7 @@ export class GameService {
    * 追加的回合照抄指令和状态变化，只换正文，用 replaces 一行替换掉原来那一轮
    */
   rewrite(id: string, request: z.output<typeof RegenerateRequestSchema>): Promise<Reply> {
-    return this.withBackgroundPaused(id, () => this.executeRewrite(id, request));
+    return this.backgroundWorker.withPaused(id, () => this.executeRewrite(id, request));
   }
 
   private async executeRewrite(
@@ -1668,18 +1350,22 @@ export class GameService {
                 : (record.offscreenSkip ??
                   (record.ooc ? "场外提问，不推演" : "尚未触发需要推演的世界变化")),
           // 这一轮结算之后城里的动静（含已结束的），只在剧透视图里看
-          city: cityRules.CityStateSchema.parse(
-            applyRecordPatches(world, record.patches).slices.city ?? {},
-          ).events.map((e) => ({
-            id: e.id,
-            title: e.title,
-            body: e.body,
-            district: e.district ?? null,
-            status: cityRules.CITY_STATUS_LABELS[e.status],
-            weight: e.weight,
-            over: e.status === "over",
-            updatedAt: e.updatedAt,
-          })),
+          city: cityRules
+            .listCityEvents(
+              cityRules.CityStateSchema.parse(
+                stateOf(applyRecordPatches(world, record.patches), "city") ?? {},
+              ),
+            )
+            .map((e) => ({
+              id: e.id,
+              title: e.title,
+              body: e.body,
+              district: e.district ?? null,
+              status: cityRules.CITY_STATUS_LABELS[e.status],
+              weight: e.weight,
+              over: e.status === "over",
+              updatedAt: e.updatedAt,
+            })),
           // 账目对账：最近 10 轮各改了哪些硬数值，和当时生效的指令
           ledger: await (async () => {
             const ledgerStart = effectiveTurns(upto).slice(-LEDGER_TURNS)[0]?.seq ?? 0;
@@ -1687,10 +1373,7 @@ export class GameService {
             return buildLedger(base, upto);
           })(),
           unsettled: record.unsettled ?? null,
-          check: record.check ?? null,
           choices: record.choices ?? [],
-          dice: record.dice,
-          resolves: record.resolves ?? null,
           usage: record.usage ?? null,
           totalUsage: total,
           prompt,
@@ -1755,7 +1438,6 @@ export class GameService {
           text: record.text,
           commands: record.commands,
           dropped: record.dropped,
-          check: record.check ?? null,
           choices: record.choices ?? [],
         },
       };
@@ -1781,8 +1463,10 @@ export class GameService {
       const { meta, world, records } = await this.load(id);
       const runtime = this.runtime(meta);
       const view = projectState(world, records, runtime.data);
-      const clock = worldRules.WorldClockStateSchema.safeParse(world.slices.world);
-      const commerce = commerceRules.CommerceStateSchema.safeParse(world.slices.commerce ?? {});
+      const clock = worldRules.WorldClockStateSchema.safeParse(stateOf(world, "world"));
+      const commerce = commerceRules.CommerceStateSchema.safeParse(
+        stateOf(world, "commerce") ?? {},
+      );
       const { checkpoint: storedCheckpoint, checkpointError } = await this.checkpointState(id);
       const checkpoint =
         storedCheckpoint && storedCheckpoint.baseVersion === logVersion(records)
@@ -1830,9 +1514,6 @@ export class GameService {
         read: t.read ?? null,
         ruling: t.ruling ?? null,
         decided: t.decided ?? [],
-        dice: t.dice ?? [],
-        check: t.check ?? null,
-        resolves: t.resolves ?? null,
         commands: t.commands,
         dropped: t.dropped,
         considered: t.considered ?? [],
@@ -2019,8 +1700,8 @@ export class GameService {
           )
         : [];
       const eddies =
-        typeof (world.slices.economy as { eddies?: unknown } | undefined)?.eddies === "number"
-          ? (world.slices.economy as { eddies: number }).eddies
+        typeof (stateOf(world, "economy") as { eddies?: unknown } | undefined)?.eddies === "number"
+          ? (stateOf(world, "economy") as { eddies: number }).eddies
           : 0;
 
       return {
@@ -2291,7 +1972,6 @@ export class GameService {
               : "complete",
         ...(usage ? { usage } : {}),
       });
-      this.scheduleBackground(run.saveId);
       if (embedder && !turn.draft && !turn.ooc) {
         void this.prewarmEmbeddings(run.saveId, embedder, turn.world, records);
       }
@@ -2372,6 +2052,7 @@ export class GameService {
       }
     } finally {
       this.generationTraces.delete(run.turnId);
+      this.backgroundWorker.schedule(run.saveId);
     }
   }
 
@@ -2531,7 +2212,8 @@ export class GameService {
       nextSeq: 0,
       world: newGameWorld(meta, runtime.content),
     };
-    return { ...snapshot, world: withAllSlices(snapshot.world) };
+    validateCurrentWorld(snapshot.world);
+    return snapshot;
   }
 
   /** 从适用于这段日志的快照重建世界；调用方持有这个存档的锁 */
@@ -2570,7 +2252,7 @@ export class GameService {
   /** 调用方持有这个存档的锁 */
   private async load(id: string): Promise<Loaded> {
     const { saves } = this.deps;
-    const meta = await saves.readMeta(id);
+    const meta = SaveMetaSchema.parse(await saves.readMeta(id));
     const runtime = this.runtime(meta);
     const log = await saves.loadLog(id);
     if (log.droppedPartialTail) this.deps.log(`存档 ${id} 的回合日志末尾有半行，已经截掉`);
@@ -2578,10 +2260,13 @@ export class GameService {
       nextSeq: 0,
       world: newGameWorld(meta, runtime.content),
     };
+    validateCurrentWorld(snapshot.world);
+    const world = replay(snapshot, log.records);
+    validateCurrentWorld(world);
     return {
       meta,
       records: log.records,
-      world: replay({ ...snapshot, world: withAllSlices(snapshot.world) }, log.records),
+      world,
     };
   }
 }

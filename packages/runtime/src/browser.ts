@@ -1,5 +1,6 @@
 import exampleConfig from "../../../config.example.json";
 import { createApp } from "./app";
+import { BackgroundWorldEvents } from "./background-world-events";
 import { CharacterStore } from "./characters";
 import { TurnCheckpointStore } from "./checkpoints";
 import { ConfigService } from "./config";
@@ -21,6 +22,7 @@ export interface LocalBackend {
   /** 和 fetch 一样用；路径要带 /api 前缀 */
   readonly fetch: (request: Request) => Promise<Response>;
   readonly hub: TurnHub;
+  readonly backgroundEvents: BackgroundWorldEvents;
 }
 
 /** 本地请求用的地址：只认本机来源的校验会放行，不会真的发到网络上 */
@@ -40,6 +42,7 @@ export async function createLocalBackend(
   const config = new ConfigService(docs, "config.json");
   await config.init();
   const hub = new TurnHub();
+  const backgroundEvents = new BackgroundWorldEvents();
   const app = createApp({
     config,
     saves: new IdbSaveStore(db),
@@ -51,7 +54,8 @@ export async function createLocalBackend(
     embeddingCache: new EmbeddingCacheStore(docs),
     workshop: new WorkshopStore(docs),
     hub,
+    backgroundEvents,
     log: (message) => console.warn(message),
   });
-  return { fetch: async (request) => app.fetch(request), hub };
+  return { fetch: async (request) => app.fetch(request), hub, backgroundEvents };
 }

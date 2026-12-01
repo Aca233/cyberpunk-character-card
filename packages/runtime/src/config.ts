@@ -42,8 +42,8 @@ const tunables = {
   maxOutputTokens: z.number().int().min(1).optional(),
   /** 上下文窗口（token），上下文预算按它分配 */
   contextWindow: z.number().int().min(4096),
-  /** Gemini 3 系列的思考强度 */
-  thinkingLevel: z.enum(["low", "medium", "high"]).optional(),
+  /** 思考强度（off 关闭思考，minimal 最低思考，low/medium/high 分档） */
+  thinkingLevel: z.enum(["off", "minimal", "low", "medium", "high"]).optional(),
   /** off：不传安全设置（3.x 默认即关闭）；blockNone：不拦截但返回评分 */
   safety: z.enum(["off", "blockNone"]).optional(),
   embeddingModel: z.string().min(1).optional(),
@@ -104,7 +104,7 @@ export const ProfilePatchSchema = z
     presencePenalty: z.number().min(-2).max(2).nullable().optional(),
     seed: z.number().int().min(0).max(2_147_483_647).nullable().optional(),
     maxOutputTokens: z.number().int().min(1).nullable().optional(),
-    thinkingLevel: z.enum(["low", "medium", "high"]).nullable().optional(),
+    thinkingLevel: z.enum(["off", "minimal", "low", "medium", "high"]).nullable().optional(),
     embeddingModel: z.string().min(1).nullable().optional(),
   })
   .partial();

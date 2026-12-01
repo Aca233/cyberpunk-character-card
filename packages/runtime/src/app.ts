@@ -1,6 +1,7 @@
 import { glossary } from "@cp/content";
 import type { Clock, Rng } from "@cp/core";
 import { Hono } from "hono";
+import type { BackgroundWorldEvents } from "./background-world-events";
 import type { CharacterStore } from "./characters";
 import { TurnCheckpointStore } from "./checkpoints";
 import type { ConfigService } from "./config";
@@ -31,6 +32,8 @@ export interface AppDeps {
   readonly log: (message: string) => void;
   readonly clock?: Clock;
   readonly hub?: TurnHub;
+  /** 浏览器本地后台任务推送；与 LocalBackend 暴露同一个通知源。 */
+  readonly backgroundEvents?: BackgroundWorldEvents | undefined;
   /** 测试时可以换成固定骰子 */
   readonly rng?: Rng;
   /** 玩家导入的酒馆预设；不传时没有预设接口，写正文也不套预设 */
@@ -77,6 +80,7 @@ export function createApp(deps: AppDeps): Hono {
     config: deps.config,
     llm,
     hub,
+    backgroundEvents: deps.backgroundEvents,
     clock,
     rng: deps.rng ?? cryptoRng,
     log,

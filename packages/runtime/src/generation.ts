@@ -84,15 +84,22 @@ export class GenerationTrace {
   delta(delta: GenerationStepDelta): void {
     const step = this.steps.get(delta.id);
     if (step?.status !== "running") return;
-    const key = `${delta.id}:${delta.channel}`;
-    let stream = this.streams.get(key);
-    if (!stream) {
-      stream = new SafeTextStream(this.secrets);
-      this.streams.set(key, stream);
+    let text = "";
+    if (delta.text !== "") {
+      const key = `${delta.id}:${delta.channel}`;
+      let stream = this.streams.get(key);
+      if (!stream) {
+        stream = new SafeTextStream(this.secrets);
+        this.streams.set(key, stream);
+      }
+      text = stream.append(delta.text);
     }
-    const text = stream.append(delta.text);
-    if (!text) return;
-    this.steps.set(delta.id, { ...step, [delta.channel]: (step[delta.channel] ?? "") + text });
+    if (!text && delta.timing === undefined) return;
+    this.steps.set(delta.id, {
+      ...step,
+      ...delta.timing,
+      ...(text !== "" ? { [delta.channel]: (step[delta.channel] ?? "") + text } : {}),
+    });
     this.emit({ type: "stepDelta", ...delta, text });
   }
 

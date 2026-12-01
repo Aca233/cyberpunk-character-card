@@ -18,6 +18,7 @@ import {
   toAbortSignal,
   UpstreamError,
 } from "./http";
+import { messagesForSchema } from "./schema-messages";
 import { markLlmConnected } from "./stream-watchdog";
 
 /** Gemini 原生文本流；不自动重试或续写，避免额外调用。 */
@@ -303,19 +304,90 @@ function sanitizeGeminiSchema(
   return out;
 }
 
+/** 已知现代型号支持标准 JSON Schema，保留本地完整约束和共享引用，不展开为旧版 Schema。 */
+function usesGeminiJsonSchema(profile: Profile): boolean {
+  return (
+    (profile.type === "gemini" || profile.type === "vertex") &&
+    /^(?:models\/)?gemini-(?:2\.5|3(?:\.\d+)?|4(?:\.\d+)?)(?:-|$)/i.test(profile.model)
+  );
+}
+
+/** Google 仅保证其原生支持子集；未支持的限制原样保留，并仍由本地合同严格校验。 */
+function geminiJsonSchema(schema: Record<string, unknown>): Record<string, unknown> {
+  const maps = new Set(["properties", "$defs", "definitions", "patternProperties"]);
+  const children = new Set([
+    "items",
+    "additionalProperties",
+    "contains",
+    "not",
+    "if",
+    "then",
+    "else",
+    "propertyNames",
+  ]);
+  const arrays = new Set(["anyOf", "oneOf", "allOf", "prefixItems"]);
+  const objectOf = (value: unknown): Record<string, unknown> | undefined =>
+    value !== null && typeof value === "object" && !Array.isArray(value)
+      ? (value as Record<string, unknown>)
+      : undefined;
+  const visit = (node: Record<string, unknown>, depth: number): Record<string, unknown> => {
+    if (depth > 64) throw new UpstreamError("Gemini 输出格式嵌套过深，无法完整保留其字段约束");
+    const out: Record<string, unknown> = { ...node };
+    if (depth === 0) delete out.$schema;
+    if (Object.hasOwn(node, "const") && !Object.hasOwn(node, "enum")) {
+      out.enum = [node.const];
+      delete out.const;
+    }
+    for (const [key, value] of Object.entries(node)) {
+      const object = objectOf(value);
+      if (maps.has(key) && object) {
+        out[key] = Object.fromEntries(
+          Object.entries(object).map(([name, child]) => [
+            name,
+            objectOf(child) ? visit(child as Record<string, unknown>, depth + 1) : child,
+          ]),
+        );
+      } else if (children.has(key) && object) {
+        out[key] = visit(object, depth + 1);
+      } else if (arrays.has(key) && Array.isArray(value)) {
+        out[key] = value.map((child) =>
+          objectOf(child) ? visit(child as Record<string, unknown>, depth + 1) : child,
+        );
+      }
+    }
+    return out;
+  };
+  return visit(schema, 0);
+}
+
 const SEMI_STATIC_SYSTEM_PREFIX = /^(?:【前情】|【最近几轮)/;
 
 /** 只提取连续 system 前缀；历史内的 system 留在原位置，不能上提破坏预设/世界书的深度。 */
 function splitGeminiMessages(request: LlmRequest): {
   readonly staticSystem: string;
   readonly semiStaticSystem: string;
+  readonly canCacheSystem: boolean;
   readonly conversation: LlmRequest["messages"];
 } {
-  const firstConversation = request.messages.findIndex((m) => m.role !== "system");
-  const prefixLength = firstConversation < 0 ? request.messages.length : firstConversation;
+  const schema = request.responseFormat?.schema;
+  const messages = messagesForSchema(request, schema !== undefined && !hasOpenObject(schema));
+  const firstConversation = messages.findIndex((m) => m.role !== "system");
+  const prefixLength = firstConversation < 0 ? messages.length : firstConversation;
+  const prefix = messages.slice(0, prefixLength);
+  const isBuiltinContext = (message: LlmRequest["messages"][number]) =>
+    message.role === "system" &&
+    (message.contextSource === "builtin-recap" || message.contextSource === "builtin-recent");
+  const contextStart = prefix.findIndex(isBuiltinContext);
+  // 仅显式标记且连续位于前缀尾部的内置任务资料可转 contents。
+  // 后面若有预设/世界书 system，不跨过它搬移内容或改变其深度；仍走完整 system 保守路径。
+  const contextSuffix =
+    contextStart >= 0 && prefix.slice(contextStart).every(isBuiltinContext)
+      ? prefix.slice(contextStart)
+      : [];
+  const instructionPrefix = contextSuffix.length > 0 ? prefix.slice(0, contextStart) : prefix;
   const staticParts: string[] = [];
   const semiParts: string[] = [];
-  for (const m of request.messages.slice(0, prefixLength)) {
+  for (const m of instructionPrefix) {
     if (m.content.trim() === "") continue;
     if (semiParts.length > 0 || SEMI_STATIC_SYSTEM_PREFIX.test(m.content)) {
       semiParts.push(m.content);
@@ -326,7 +398,12 @@ function splitGeminiMessages(request: LlmRequest): {
   return {
     staticSystem: staticParts.join("\n\n"),
     semiStaticSystem: semiParts.join("\n\n"),
-    conversation: request.messages.slice(prefixLength),
+    // 遇到后继 system 屏障而留下的内置资料，无论标题或空白均不能纳入静态缓存。
+    canCacheSystem: semiParts.length === 0 && !instructionPrefix.some(isBuiltinContext),
+    conversation: [
+      ...contextSuffix.map((message) => ({ ...message, role: "user" as const })),
+      ...messages.slice(prefixLength),
+    ],
   };
 }
 
@@ -342,10 +419,11 @@ type GeminiPart =
 export function geminiBody(profile: Profile, request: LlmRequest, cachedContent?: string) {
   const issue = profileSamplingIssue(profile);
   if (issue) throw new UpstreamError(issue);
-  const { staticSystem, semiStaticSystem, conversation } = splitGeminiMessages(request);
+  const { staticSystem, semiStaticSystem, canCacheSystem, conversation } =
+    splitGeminiMessages(request);
   const fullSystem = [staticSystem, semiStaticSystem].filter(Boolean).join("\n\n");
-  // cachedContent 不允许再传 systemInstruction；半静态 system 必须保持系统角色，不能降为 user。
-  const effectiveCachedContent = semiStaticSystem === "" ? cachedContent : undefined;
+  // 未获 contextSource 授权的半静态 system 保持原角色；缓存只替代完整指令前缀。
+  const effectiveCachedContent = canCacheSystem ? cachedContent : undefined;
   const contents: { role: "user" | "model"; parts: GeminiPart[] }[] = [];
   for (const m of conversation) {
     if (m.role === "system" && m.content.trim() === "") continue;
@@ -377,12 +455,50 @@ export function geminiBody(profile: Profile, request: LlmRequest, cachedContent?
   const maxOutputTokens = request.maxOutputTokens ?? profile.maxOutputTokens;
   const temperature = request.temperature ?? profile.temperature;
   const topP = request.topP ?? profile.topP;
-  const responseSchema =
+  const isGemini25 = /^(?:models\/)?gemini-2\.5(?:-|$)/i.test(profile.model);
+  const isGemini3Plus = /^(?:models\/)?gemini-(?:3(?:\.\d+)?|4(?:\.\d+)?)(?:-|$)/i.test(
+    profile.model,
+  );
+  const isGeminiFlash = /flash/i.test(profile.model);
+  const effectiveThinking =
+    (isGemini3Plus ? request.reasoningEffort : undefined) ?? profile.thinkingLevel;
+  const thinkingConfig = (() => {
+    // Gemini 2.5：Flash/Flash-Lite 支持 thinkingBudget: 0 关闭思考；Pro 型号最低只允许 128（传 0 会 400）。
+    if (isGemini25) {
+      if (
+        profile.thinkingLevel === "off" ||
+        (profile.thinkingLevel === undefined && request.reasoningEffort === "minimal")
+      ) {
+        return { thinkingBudget: isGeminiFlash ? 0 : 128, includeThoughts: false };
+      }
+      if (profile.thinkingLevel === "minimal") {
+        return { thinkingBudget: isGeminiFlash ? 256 : 128, includeThoughts: false };
+      }
+      return profile.thinkingLevel !== undefined
+        ? { thinkingLevel: profile.thinkingLevel, includeThoughts: false }
+        : undefined;
+    }
+    if (effectiveThinking === undefined) return undefined;
+    if (effectiveThinking === "off" || effectiveThinking === "minimal") {
+      // Gemini 3/4 Flash 原生支持 minimal；Pro 等非 Flash 型号保守回落至 low
+      return {
+        thinkingLevel: isGeminiFlash ? "minimal" : "low",
+        includeThoughts: false,
+      };
+    }
+    return { thinkingLevel: effectiveThinking, includeThoughts: false };
+  })();
+  const nativeSchema =
     request.responseFormat?.type === "json" &&
     request.responseFormat.schema &&
     !hasOpenObject(request.responseFormat.schema)
-      ? sanitizeGeminiSchema(request.responseFormat.schema)
+      ? request.responseFormat.schema
       : undefined;
+  const modernSchema = usesGeminiJsonSchema(profile);
+  const responseSchema =
+    nativeSchema && !modernSchema ? sanitizeGeminiSchema(nativeSchema) : undefined;
+  const responseJsonSchema =
+    nativeSchema && modernSchema ? geminiJsonSchema(nativeSchema) : undefined;
   // 仅当用户显式设置 thinkingLevel 时发送 thinkingConfig（includeThoughts 默认即 false），
   // 避免向不支持 thinkingConfig 的旧 Gemini 型号强行发送该字段导致 400。
   return {
@@ -407,14 +523,8 @@ export function geminiBody(profile: Profile, request: LlmRequest, cachedContent?
       ...(profile.seed !== undefined ? { seed: profile.seed } : {}),
       ...(request.responseFormat?.type === "json" ? { responseMimeType: "application/json" } : {}),
       ...(responseSchema ? { responseSchema } : {}),
-      ...(profile.thinkingLevel !== undefined
-        ? {
-            thinkingConfig: {
-              thinkingLevel: profile.thinkingLevel,
-              includeThoughts: false,
-            },
-          }
-        : {}),
+      ...(responseJsonSchema ? { responseJsonSchema } : {}),
+      ...(thinkingConfig !== undefined ? { thinkingConfig } : {}),
     },
     // 沿用配置含义：off/未设置不传，遵循上游默认；blockNone 显式传阈值。
     // 被拦截时报告 blocked，不重试修改安全设置。
@@ -472,19 +582,18 @@ export function geminiClient(
       const issue = profileSamplingIssue(profile);
       if (issue) throw new UpstreamError(issue);
       // 缓存只包含实际发送的 system 前缀，历史注入仍随 contents 发送。
-      const { staticSystem, semiStaticSystem } = splitGeminiMessages(request);
+      const { staticSystem, canCacheSystem } = splitGeminiMessages(request);
       const headers = await headersFor(profile, apiKey, signal ?? undefined);
-      // 半静态段随历史增长；保留完整 systemInstruction，使用上游隐式缓存，避免反复创建远端缓存。
-      const cachedContent =
-        semiStaticSystem === ""
-          ? await resolveGeminiCachedContent(
-              profile,
-              cacheEndpointFor(profile, apiKey),
-              headers,
-              staticSystem,
-              signal ?? undefined,
-            )
-          : undefined;
+      // 未标记的半静态指令保留完整 systemInstruction；内置只读上下文已按明确来源留在 contents。
+      const cachedContent = canCacheSystem
+        ? await resolveGeminiCachedContent(
+            profile,
+            cacheEndpointFor(profile, apiKey),
+            headers,
+            staticSystem,
+            signal ?? undefined,
+          )
+        : undefined;
       let res = await post(
         provider,
         urlFor(profile, apiKey),
@@ -608,13 +717,13 @@ export function geminiClient(
         if (reason === "STOP") finishReason = reason;
       }
       if (signal?.aborted) throw new AbortedError();
-      const cachedInputTokens = tokens?.cachedContentTokenCount ?? 0;
+      const cachedInputTokens = tokens?.cachedContentTokenCount;
       const usage: LlmUsage | undefined = tokens
         ? {
             inputTokens: tokens.promptTokenCount ?? 0,
             // 思考 token 按输出计费，一起算进输出
             outputTokens: (tokens.candidatesTokenCount ?? 0) + (tokens.thoughtsTokenCount ?? 0),
-            ...(cachedInputTokens > 0 ? { cachedInputTokens } : {}),
+            ...(cachedInputTokens !== undefined ? { cachedInputTokens } : {}),
           }
         : undefined;
       if (!visible) {

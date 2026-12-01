@@ -1,4 +1,4 @@
-import type { ParsedLog, SaveMeta, Snapshot, Storage } from "@cp/core";
+import type { ParsedLog, SaveMeta, Snapshot, Storage, TurnCheckpoint } from "@cp/core";
 import { z } from "zod";
 
 /**
@@ -28,7 +28,7 @@ export interface SaveStorage extends Storage {
   create(id: string, meta: SaveMeta): Promise<void>;
   /** 没有这个存档时抛 SaveNotFoundError */
   readMeta(id: string): Promise<SaveMeta>;
-  /** 读取并解析日志；末尾有写到一半的行时截到最后一条完整记录 */
+  /** 读取并严格解析完整日志；不完整或含未知字段时明确报错并保留原值。 */
   loadLog(id: string): Promise<ParsedLog>;
   /** 导入新存档：meta、完整日志与快照必须一起提交；失败时不得留下可见的半份存档。 */
   createImported(
@@ -36,6 +36,10 @@ export interface SaveStorage extends Storage {
     meta: SaveMeta,
     lines: readonly string[],
     snapshot: Snapshot,
+    options?: {
+      readonly snapshots?: readonly Snapshot[];
+      readonly checkpoint?: TurnCheckpoint;
+    },
   ): Promise<void>;
   /**
    * 写回前的快照核对：确认日志现在正好有 seq 条记录，再追加这一行，核对和追加不可分
@@ -53,9 +57,9 @@ const SAVE_ID = /^[a-z0-9][a-z0-9-]{0,63}$/;
 export const SNAPSHOT_KEEP = 10;
 
 /** 读快照时的格式校验；文件版和 IndexedDB 版共用 */
-export const SnapshotFileSchema = z.object({
+export const SnapshotFileSchema = z.strictObject({
   nextSeq: z.number().int().min(0),
-  world: z.object({ time: z.number().int(), slices: z.record(z.string(), z.unknown()) }),
+  world: z.strictObject({ time: z.number().int(), slices: z.record(z.string(), z.unknown()) }),
 });
 
 export class SaveNotFoundError extends Error {

@@ -53,10 +53,12 @@ function appendQuery(url: string, apiKeyQuery?: string): string {
 function patchUrlFor(collectionUrl: string, resourceName: string, apiKeyQuery?: string): string {
   const base = new URL(collectionUrl);
   // resourceName 形如 "cachedContents/xxx" 或 "projects/.../locations/.../cachedContents/xxx"
-  const cleanName = resourceName.replace(/^\/+/, "");
-  const versionMatch = /^(\/v\d+[a-z0-9]*)\//u.exec(base.pathname);
-  const versionPrefix = versionMatch ? versionMatch[1] : "";
-  base.pathname = cleanName.startsWith("v") ? `/${cleanName}` : `${versionPrefix}/${cleanName}`;
+  const cleanName = resourceName.replace(/^\/+/, "").replace(/^v\d+[a-z0-9]*\//u, "");
+  const collectionSuffix = cleanName.startsWith("projects/")
+    ? /(?:projects\/[^/]+\/locations\/[^/]+\/)?cachedContents$/u
+    : /cachedContents$/u;
+  // 只替换集合资源部分，保留网关路径、API 版本以及原有 query。
+  base.pathname = base.pathname.replace(/\/+$/, "").replace(collectionSuffix, () => cleanName);
   if (apiKeyQuery) base.searchParams.set("key", apiKeyQuery);
   return base.toString();
 }

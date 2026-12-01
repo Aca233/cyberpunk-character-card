@@ -18,6 +18,7 @@ import {
   UpstreamError,
 } from "./http";
 import { supportsOpenAiStrictSchema } from "./json-schema";
+import { messagesForSchema } from "./schema-messages";
 import { markLlmConnected } from "./stream-watchdog";
 
 /** OpenAI 兼容接口（/chat/completions）：OpenAI 本身、New API 一类中转站、Ollama 都走这里 */
@@ -108,6 +109,42 @@ function isOpenRouter(profile: Profile): boolean {
   return profile.type === "openai" && hostOf(profile) === "openrouter.ai";
 }
 
+/** 兼容接口仅向已识别的思考模型发送强度，不猜未知型号的支持范围。 */
+function modelReasoningEffort(profile: Profile, request: LlmRequest): string | undefined {
+  if (profile.type !== "openai") return undefined;
+  const raw = request.reasoningEffort ?? profile.thinkingLevel;
+  const deepseekV4 =
+    /(?:^|\/)(?:deepseek-v4|dsv4)(?:\.\d+)?(?:-|$)/i.test(profile.model) ||
+    /(?:^|\/)deepseek-flash(?:-|$)/i.test(profile.model);
+  if (deepseekV4) {
+    // V4 的 off/minimal 映射到 low，medium 映射到 high；正文未指定时仍遵循上游默认。
+    if (raw === "off" || raw === "minimal") return "low";
+    if (raw === "medium") return "high";
+    return raw;
+  }
+  if (/^(?:models\/)?gemini-(?:3(?:\.\d+)?|4(?:\.\d+)?)(?:-|$)/i.test(profile.model)) {
+    if (raw === "off") return /flash/i.test(profile.model) ? "minimal" : "low";
+    if (raw === "minimal" && !/flash/i.test(profile.model)) return "low";
+    return raw;
+  }
+  if (/^(?:models\/)?gemini-2\.5(?:-|$)/i.test(profile.model)) {
+    const isFlash = /flash/i.test(profile.model);
+    if (profile.thinkingLevel === "off") return isFlash ? "none" : "low";
+    if (profile.thinkingLevel === "minimal") return isFlash ? "minimal" : "low";
+    if (profile.thinkingLevel === undefined && request.reasoningEffort === "minimal") {
+      return isFlash ? "none" : undefined;
+    }
+    return profile.thinkingLevel;
+  }
+  if (/(?:^|\/)gpt-5(?:[-.]|$)/i.test(profile.model) && raw !== undefined) {
+    return raw === "off" ? "minimal" : raw;
+  }
+  if (/(?:^|\/)(?:o1|o3|o4)(?:[-.]|$)/i.test(profile.model) && raw !== undefined) {
+    return raw === "off" || raw === "minimal" ? "low" : raw;
+  }
+  return undefined;
+}
+
 /** 仅向官方 OpenAI 或用户显式开启 promptCacheMode:"on" 的非 Claude 端点附加 prompt_cache_key */
 function supportsPromptCacheKey(profile: Profile): boolean {
   if (profile.type !== "openai" || profile.promptCacheMode === "off") return false;
@@ -175,7 +212,7 @@ function cleanOpenAiJsonSchema(schema: Record<string, unknown>): Record<string, 
 function buildOpenAiResponseFormat(
   request: LlmRequest,
   mode: OpenAiJsonMode,
-  official: boolean,
+  strictSchema: boolean,
 ): Record<string, unknown> | undefined {
   if (request.responseFormat?.type !== "json" || mode === "none") return undefined;
   if (mode === "json_schema" && request.responseFormat.schema) {
@@ -187,7 +224,7 @@ function buildOpenAiResponseFormat(
           "output",
         // Only a closed, already-required wire contract is safe for native strict.
         // Relay/model compatibility and optional/null semantics must not be guessed.
-        strict: official && supportsOpenAiStrictSchema(request.responseFormat.schema),
+        strict: strictSchema,
         schema: cleanOpenAiJsonSchema(request.responseFormat.schema),
       },
     };
@@ -204,6 +241,7 @@ export function openAiClient(profile: Profile, apiKey: string | undefined): LlmC
       const maxTokens = request.maxOutputTokens ?? profile.maxOutputTokens;
       const temperature = request.temperature ?? profile.temperature;
       const topP = request.topP ?? profile.topP;
+      const reasoningEffort = modelReasoningEffort(profile, request);
       const relayCache = relayClaudeCacheControl(profile);
       // 严禁重排消息顺序或修改预设注入深度；只在原位为静态 system 末尾、半静态前情与历史末尾附带 cache_control。
       let lastStaticSystemIdx = -1;
@@ -226,43 +264,44 @@ export function openAiClient(profile: Profile, apiKey: string | undefined): LlmC
       }
       const nonSystemCount = request.messages.filter((m) => m.role !== "system").length;
       const historyTailIdx = relayCache && nonSystemCount >= 3 ? request.messages.length - 2 : -1;
-      const formattedMessages = request.messages.map((m: LlmMessage, idx: number) => {
-        const markCache =
-          relayCache !== undefined &&
-          (idx === lastStaticSystemIdx ||
-            idx === recapSystemIdx ||
-            (historyTailIdx < 0 && idx === lastRecentSystemIdx) ||
-            idx === historyTailIdx);
-        if (m.role === "user" && m.images?.length) {
-          return {
-            role: m.role,
-            content: [
-              ...m.images.map((img) => ({
-                type: "image_url" as const,
-                image_url: { url: `data:${img.mimeType};base64,${img.data}` },
-              })),
-              {
-                type: "text" as const,
-                text: m.content,
-                ...(markCache ? { cache_control: relayCache } : {}),
-              },
-            ],
-          };
-        }
-        if (markCache) {
-          return {
-            role: m.role,
-            content: [{ type: "text" as const, text: m.content, cache_control: relayCache }],
-          };
-        }
-        return { role: m.role, content: m.content };
-      });
+      const formatMessages = (messages: readonly LlmMessage[]) =>
+        messages.map((m, idx) => {
+          const markCache =
+            relayCache !== undefined &&
+            (idx === lastStaticSystemIdx ||
+              idx === recapSystemIdx ||
+              (historyTailIdx < 0 && idx === lastRecentSystemIdx) ||
+              idx === historyTailIdx);
+          if (m.role === "user" && m.images?.length) {
+            return {
+              role: m.role,
+              content: [
+                ...m.images.map((img) => ({
+                  type: "image_url" as const,
+                  image_url: { url: `data:${img.mimeType};base64,${img.data}` },
+                })),
+                {
+                  type: "text" as const,
+                  text: m.content,
+                  ...(markCache ? { cache_control: relayCache } : {}),
+                },
+              ],
+            };
+          }
+          if (markCache) {
+            return {
+              role: m.role,
+              content: [{ type: "text" as const, text: m.content, cache_control: relayCache }],
+            };
+          }
+          return { role: m.role, content: m.content };
+        });
       const baseBody = {
         model: profile.model,
-        messages: formattedMessages,
         stream: true,
         stream_options: { include_usage: true },
         ...(maxTokens !== undefined ? { max_tokens: maxTokens } : {}),
+        ...(reasoningEffort !== undefined ? { reasoning_effort: reasoningEffort } : {}),
         ...(temperature !== undefined ? { temperature } : {}),
         ...(topP !== undefined ? { top_p: topP } : {}),
         ...(profile.frequencyPenalty !== undefined
@@ -284,20 +323,34 @@ export function openAiClient(profile: Profile, apiKey: string | undefined): LlmC
       const modeKey = jsonModeKey(profile);
       const wantsSchema =
         request.responseFormat?.type === "json" && request.responseFormat.schema !== undefined;
+      const strictSchema =
+        wantsSchema &&
+        isOfficialOpenAi(profile) &&
+        !profile.model.startsWith("ft:") &&
+        supportsOpenAiStrictSchema(request.responseFormat?.schema ?? {});
+      // A relay accepting json_schema does not establish that it enforces the contract.
+      // When complete field instructions are available, send that single source of truth
+      // with JSON mode instead of hiding it behind an unverified non-strict schema.
+      const documentedJson =
+        wantsSchema &&
+        !strictSchema &&
+        request.messages.some((message) => message.schemaFallbackContent !== undefined);
       let currentMode: OpenAiJsonMode =
         request.responseFormat?.type !== "json"
           ? "none"
-          : (jsonModeFallback.get(modeKey) ?? (wantsSchema ? "json_schema" : "json_object"));
-      if (currentMode === "json_schema" && !wantsSchema) currentMode = "json_object";
+          : (jsonModeFallback.get(modeKey) ??
+            (wantsSchema && !documentedJson ? "json_schema" : "json_object"));
+      if (currentMode === "json_schema" && (!wantsSchema || documentedJson))
+        currentMode = "json_object";
 
       let res: Response;
       for (;;) {
-        const responseFormat = buildOpenAiResponseFormat(
-          request,
-          currentMode,
-          isOfficialOpenAi(profile) && !profile.model.startsWith("ft:"),
-        );
-        const body = responseFormat ? { ...baseBody, response_format: responseFormat } : baseBody;
+        const responseFormat = buildOpenAiResponseFormat(request, currentMode, strictSchema);
+        const body = {
+          ...baseBody,
+          messages: formatMessages(messagesForSchema(request, currentMode === "json_schema")),
+          ...(responseFormat ? { response_format: responseFormat } : {}),
+        };
         res = await post(provider, url, headers, body, signal);
         markLlmConnected(signal);
         if (res.ok) break;
@@ -420,13 +473,13 @@ export function openAiClient(profile: Profile, apiKey: string | undefined): LlmC
               chunk.usage.prompt_tokens_details?.cached_tokens ??
               chunk.usage.prompt_cache_hit_tokens ??
               chunk.usage.cache_read_input_tokens ??
-              0;
-            const write = chunk.usage.cache_creation_input_tokens ?? 0;
+              usage?.cachedInputTokens;
+            const write = chunk.usage.cache_creation_input_tokens ?? usage?.cacheWriteTokens;
             usage = {
-              inputTokens: chunk.usage.prompt_tokens ?? 0,
-              outputTokens: chunk.usage.completion_tokens ?? 0,
-              ...(cached > 0 ? { cachedInputTokens: cached } : {}),
-              ...(write > 0 ? { cacheWriteTokens: write } : {}),
+              inputTokens: chunk.usage.prompt_tokens ?? usage?.inputTokens ?? 0,
+              outputTokens: chunk.usage.completion_tokens ?? usage?.outputTokens ?? 0,
+              ...(cached !== undefined ? { cachedInputTokens: cached } : {}),
+              ...(write !== undefined ? { cacheWriteTokens: write } : {}),
             };
           }
         }
