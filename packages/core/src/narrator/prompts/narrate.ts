@@ -10,6 +10,7 @@ import { memoryRecords } from "../../systems/memory";
 import { NpcStateSchema } from "../../systems/npc/schema";
 import { registry } from "../../systems/registry";
 import { examplesSection } from "../examples";
+import { sceneMemoryContext } from "../scene-memory";
 import type { Memory } from "../stages";
 import {
   activeOpening,
@@ -262,7 +263,15 @@ export function buildNarratorPrompt(
     ),
   ].filter((n) => n !== "");
   const scene = situation(world, records, view, plan, { ...extras, opening }, "narrate");
-  const recall = recalledSection(extras.recalled);
+  const visibleAnchorIds = sceneMemoryContext(world, plan.input.text)?.visibleAnchorIds;
+  const recalled = extras.recalled?.filter((memory) => {
+    if (!visibleAnchorIds || visibleAnchorIds.size === 0) return true;
+    const id = memory.id?.startsWith("anchor:")
+      ? memory.id.slice("anchor:".length)
+      : /^记忆锚点 ([a-z0-9][a-z0-9-]*)：/.exec(memory.title)?.[1];
+    return id === undefined || !visibleAnchorIds.has(id);
+  });
+  const recall = recalledSection(recalled);
   const pacingHint = extras.hasPreset
     ? ""
     : resolveDynamicWordCountBudget(extras.intensity ?? "dialogue").directive.replace(/^- /, "");

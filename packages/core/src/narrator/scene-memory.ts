@@ -49,8 +49,13 @@ export function memoryAnchorText(anchor: MemoryAnchor): string {
   return `${anchor.text}（${status}；登记于 ${formatGameTime(anchor.at)}${anchor.resolution ? `；结果记于 ${formatGameTime(anchor.resolution.at)}` : ""}）`;
 }
 
+export interface SceneMemoryContext {
+  readonly text: string;
+  readonly visibleAnchorIds: ReadonlySet<string>;
+}
+
 /** 主线和抽取共用同一小块记忆；未展示的锚点仍留在持久库与检索候选池里。 */
-export function sceneMemorySection(world: WorldState, input = ""): string | undefined {
+export function sceneMemoryContext(world: WorldState, input = ""): SceneMemoryContext | undefined {
   const memory = MemoryStateSchema.parse(stateOf(world, "memory") ?? {});
   const scene = WorldClockStateSchema.parse(stateOf(world, "world")).scene;
   const active = memory.active?.scene === scene ? memory.active : null;
@@ -97,11 +102,13 @@ export function sceneMemorySection(world: WorldState, input = ""): string | unde
     lines.push(`玩家已纠正第 ${entry.scene + 1} 场（替代该场旧原文与衍生记忆）：${entry.text}`);
   let size = lines.join("\n").length;
   let shown = 0;
+  const visibleAnchorIds = new Set<string>();
   for (const anchor of anchors) {
     if (shown >= ANCHORS_SHOWN) break;
     const line = `- ${anchor.id}｜${memoryAnchorText(anchor)}`;
     if (size + line.length + 65 > SECTION_CHARS) continue;
     lines.push(line);
+    visibleAnchorIds.add(anchor.id);
     size += line.length + 1;
     shown++;
   }
@@ -109,7 +116,11 @@ export function sceneMemorySection(world: WorldState, input = ""): string | unde
     lines.push(
       `另有 ${anchors.length - shown} 条已保存锚点，可从旧记忆检索；本轮没提及的保持原样。`,
     );
-  return lines.join("\n");
+  return { text: lines.join("\n"), visibleAnchorIds };
+}
+
+export function sceneMemorySection(world: WorldState, input = ""): string | undefined {
+  return sceneMemoryContext(world, input)?.text;
 }
 
 export interface WorkingMemoryResult {

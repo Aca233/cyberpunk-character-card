@@ -35,7 +35,13 @@ function cacheRateOf(
   inputTokens: number | undefined,
   cachedTokens: number | undefined,
 ): number | undefined {
-  if (!inputTokens || !cachedTokens || cachedTokens <= 0) return undefined;
+  if (
+    inputTokens === undefined ||
+    inputTokens <= 0 ||
+    cachedTokens === undefined ||
+    cachedTokens < 0
+  )
+    return undefined;
   return Math.min(100, Math.round((cachedTokens / inputTokens) * 100));
 }
 
@@ -205,12 +211,16 @@ function StepTelemetry({ step }: { readonly step: GenerationStep }) {
           <span className={styles.metricTitle}>前缀缓存命中</span>
           <div className={styles.metricValueRow}>
             <strong className={styles.metricMain}>
-              {cacheRate !== undefined ? `${cacheRate}%` : "0%"}
+              {cacheRate !== undefined
+                ? `${cacheRate}%`
+                : usage.cachedInputTokens !== undefined
+                  ? "已报告"
+                  : "未知"}
             </strong>
             <span className={styles.metricSub}>
-              {usage.cachedInputTokens
+              {usage.cachedInputTokens !== undefined
                 ? `${usage.cachedInputTokens.toLocaleString()} / ${usage.inputTokens.toLocaleString()}`
-                : "未命中或上游未报"}
+                : "上游未报告"}
             </span>
           </div>
           <div className={styles.cacheTrack} aria-hidden>
@@ -308,7 +318,7 @@ const StepItem = memo(function StepItem({ step }: { readonly step: GenerationSte
               估 {formatTokens(step.estimatedInputTokens)}
             </span>
           ) : null}
-          {cacheRate !== undefined && (
+          {step.usage?.cachedInputTokens !== undefined && cacheRate !== undefined && (
             <span
               className={styles.cachePill}
               title={`前缀缓存命中 ${step.usage?.cachedInputTokens?.toLocaleString() ?? 0} tokens`}
@@ -343,7 +353,7 @@ const StepItem = memo(function StepItem({ step }: { readonly step: GenerationSte
             />
           )}
           {step.input !== undefined && (
-            <TextField label="完整输入提示词" text={step.input} collapsible />
+            <TextField label="应用层请求（provider 适配前）" text={step.input} collapsible />
           )}
           {step.finishReason && (
             <p className={styles.finishReason}>
@@ -384,6 +394,8 @@ export const GenerationSteps = memo(function GenerationSteps({
     let actualIn = 0;
     let actualOut = 0;
     let cachedIn = 0;
+    let cacheReportedSteps = 0;
+    let cacheUnknownSteps = 0;
     let estIn = 0;
     let hasActual = false;
 
@@ -398,7 +410,14 @@ export const GenerationSteps = memo(function GenerationSteps({
         hasActual = true;
         actualIn += step.usage.inputTokens;
         actualOut += step.usage.outputTokens;
-        cachedIn += step.usage.cachedInputTokens ?? 0;
+        if (step.usage.cachedInputTokens !== undefined) {
+          cacheReportedSteps += 1;
+          cachedIn += step.usage.cachedInputTokens;
+        } else {
+          cacheUnknownSteps += 1;
+        }
+      } else if (step.input !== undefined) {
+        cacheUnknownSteps += 1;
       }
       if (step.estimatedInputTokens !== undefined) {
         estIn += step.estimatedInputTokens;
@@ -412,7 +431,10 @@ export const GenerationSteps = memo(function GenerationSteps({
           ? "stopped"
           : "complete";
     const totalMs = Number.isFinite(minStart) ? Math.max(0, maxEnd - minStart) : 0;
-    const cacheRate = cacheRateOf(actualIn, cachedIn);
+    const cacheRate =
+      cacheUnknownSteps === 0 && cacheReportedSteps > 0
+        ? cacheRateOf(actualIn, cachedIn)
+        : undefined;
     return {
       completed,
       overallStatus,
@@ -421,6 +443,9 @@ export const GenerationSteps = memo(function GenerationSteps({
       actualOut,
       estIn,
       hasActual,
+      cachedIn,
+      cacheReportedSteps,
+      cacheUnknownSteps,
       cacheRate,
     };
   }, [steps, running, now]);
@@ -464,9 +489,16 @@ export const GenerationSteps = memo(function GenerationSteps({
               估入 {formatTokens(summary.estIn)}
             </span>
           ) : null}
-          {summary.cacheRate !== undefined && (
-            <span className={styles.cachePill} title="本轮累计前缀缓存命中率">
-              缓存 {summary.cacheRate}%
+          {(summary.cacheReportedSteps > 0 || summary.cacheUnknownSteps > 0) && (
+            <span
+              className={styles.cachePill}
+              title={`缓存命中实报 ${summary.cachedIn.toLocaleString()} tokens；${summary.cacheUnknownSteps} 个请求未报告缓存用量`}
+            >
+              {summary.cacheUnknownSteps > 0
+                ? summary.cacheReportedSteps > 0
+                  ? `缓存部分已报 ${formatTokens(summary.cachedIn)}`
+                  : "缓存用量未知"
+                : `缓存 ${summary.cacheRate ?? 0}%`}
             </span>
           )}
           <span className={styles.totalTime}>{formatSeconds(summary.totalMs)}</span>
