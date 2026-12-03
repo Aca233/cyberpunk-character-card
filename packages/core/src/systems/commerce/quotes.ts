@@ -156,11 +156,16 @@ export function agreedQuote(
   const matching = Object.values(quotes).filter(
     (q) => quoteTermsIssue(q) === undefined && sameQuoteTerms(q, selector),
   );
-  // 旧的已消费报价不阻止下一次按货架买；仍在有效期内的谈妥条件优先。
-  const quote =
-    matching
-      .filter((q) => q.status === "offered" && (q.expiresAt === null || q.expiresAt > world.time))
-      .sort((a, b) => b.at - a.at)[0] ?? null;
+  // 并列报价的附带条件保存在原文中，不能按登记时间或相同金额代替玩家选择。
+  const available = matching.filter(
+    (q) => q.status === "offered" && (q.expiresAt === null || q.expiresAt > world.time),
+  );
+  if (available.length > 1)
+    return invalidQuote(
+      `同一交易存在多个有效报价（${available.map((q) => `${q.id}：${q.price} 欧元`).join("、")}），须按玩家选定的完整条件明确引用对应 offer，不能按报价顺序或金额自动选择`,
+    );
+  // 旧的已消费报价不阻止下一次按货架买；唯一有效报价可直接沿用。
+  const quote = available[0] ?? null;
   if (quote) return { ok: true, quote };
   const incomplete = Object.values(quotes).find(
     (quote) =>

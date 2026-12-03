@@ -480,17 +480,27 @@ export function quoteTrade(
     ...(request.action === "service" ? { service: request.service } : {}),
     ...(request.offer ? { offer: request.offer } : {}),
   };
-  let match = agreedQuote(world, { seller: party.id, ...quoteSelector });
-  // 谈价时可能把 seller 写成了店主人物 id（例如 wilson / yoko-tsuru），成交解析到店铺后仍兼容对应店主报价
-  if (shop && (!match.ok || match.quote === null)) {
-    const aliasSellers = [...(shop.keeperNpc ? [shop.keeperNpc] : []), ...shop.serviceNpcs].filter(
-      (id) => id !== party.id,
-    );
+  // 店主与店铺可以指向同一交易方，但不能用另一身份的报价绕过歧义或失效检查。
+  const aliasSellers = shop
+    ? [...new Set([...(shop.keeperNpc ? [shop.keeperNpc] : []), ...shop.serviceNpcs])].filter(
+        (id) => id !== party.id,
+      )
+    : [];
+  const seller =
+    referencedOffer && aliasSellers.includes(referencedOffer.seller)
+      ? referencedOffer.seller
+      : party.id;
+  let match = agreedQuote(world, { seller, ...quoteSelector });
+  if (shop && !request.offer && match.ok) {
     for (const seller of aliasSellers) {
       const candidate = agreedQuote(world, { seller, ...quoteSelector });
-      if (candidate.ok && candidate.quote !== null) {
+      if (!candidate.ok) return candidate;
+      if (candidate.quote !== null) {
+        if (match.quote !== null)
+          return invalidQuote(
+            `店铺与店主人物名下有多个有效报价（${match.quote.id}、${candidate.quote.id}），须按玩家选择明确引用 offer，不能自动选价`,
+          );
         match = candidate;
-        break;
       }
     }
   }

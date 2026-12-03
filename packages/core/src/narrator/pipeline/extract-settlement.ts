@@ -412,13 +412,32 @@ export function settleExtractedEvents(
     : undefined;
   if (settle && !inFlashback && !enteredFlashback) {
     const cashIssue = cashSettlementIssue(shape.cashSettlement, world, settled.world, narrative);
-    if (cashIssue)
+    if (cashIssue) {
+      b.stageResult(
+        "extract",
+        JSON.stringify(
+          {
+            result: "现金核对未通过，本轮账目未提交",
+            reason: cashIssue,
+            cashSettlement: shape.cashSettlement,
+            purchases: preparedPurchases,
+            events: applied.events,
+            accepted,
+            dropped: b.dropped,
+            notes: b.notes,
+          },
+          null,
+          2,
+        ),
+        false,
+      );
       throw new NarratorStageError(
         "extract",
         `④ 现金核对未通过：${cashIssue}；本轮账目未提交，已保留判断与正文，点重试将重新记账`,
         true,
         "narrated",
       );
+    }
   }
   b.stageResult(
     "extract",

@@ -66,7 +66,7 @@ export const CommerceSemantics = {
         .min(1)
         .max(80)
         .describe(
-          "新报价稳定 id；未成交报价缺实物或必要条款时，可在现场重展确认后沿原 id、原价、原有条件补全；不能复用已使用或撤回的 id",
+          "新报价稳定 id；并列选项各用独立 id，后报不表示撤回前报。未成交报价缺实物或必要条款时，可在现场重展确认后沿原 id、原价、原有条件补全；不能复用已使用或撤回的 id",
         ),
       price: z
         .number()
@@ -81,7 +81,7 @@ export const CommerceSemantics = {
         .min(2)
         .max(500)
         .describe(
-          "独立逐字引用本轮正文中卖方报出或接受价格与交易条件的原话，可与外层 fact.evidence 复用同一句；不转述，不只引玩家出价、意向、假设或未获回应的要求",
+          "独立逐字引用本轮正文中卖方报出或接受价格与完整附带条件的原话，并列选项逐项保留各自条件；可与外层 fact.evidence 复用同一句；不转述，不只引玩家出价、意向、假设或未获回应的要求",
         ),
       expiresAt: z
         .union([z.string(), z.number().int()])

@@ -62,7 +62,7 @@ const EXTRACT_SEMANTICS: Readonly<Record<string, string>> = {
   factions:
     "只记组织实际获知的大事，态度每次最多变两档；私人交情另记人物。入职/晋升/脱离/违约/站队/地盘各按事实；政变须真实活领袖，不能凭空易主；自动对头联动不重复写。",
   commerce:
-    "对方明确给出的有效报价即使玩家尚未接受也记offer，evidence引正文；服务报价 service 写执行类型、target 保留具体业务 id，成交 serviceTarget 沿 target。正文展示目录外待售实物（含枪匠货架直装 mod）时用 offer.definition+origin 登记对方持有，报价不发玩家物品也不扣款。未知且无人物卡的现场服务者通过offer.party登记真实name与当前location，seller用独立稳定身份，不把地点当交易对方。正文前已核验并当轮成交的同条件报价不重复新建offer，成交沿原报价/旧件条件，勿重记钱货。service仅现场体验实际开始/暂停/恢复/完成/退出。",
+    "对方明确给出的有效报价即使玩家尚未接受也记offer，evidence引正文完整价格及附带条件；并列选项各存独立id，报价顺序不表示取代，只有正文明确撤回才withdraw。成交引用玩家选定条件对应的offer。服务报价 service 写执行类型、target 保留具体业务 id，成交 serviceTarget 沿 target。正文展示目录外待售实物（含枪匠货架直装 mod）时用 offer.definition+origin 登记对方持有，报价不发玩家物品也不扣款。未知且无人物卡的现场服务者通过offer.party登记真实name与当前location，seller用独立稳定身份，不把地点当交易对方。正文前已核验并当轮成交的同条件报价不重复新建offer，成交沿原报价/旧件条件，勿重记钱货。service仅现场体验实际开始/暂停/恢复/完成/退出。",
   city: "rumorHeard 只在玩家本轮确实听到对应编号的新传闻时记，幕后存在或已知不重记。",
   logistics: "route 只记真实封路/恢复，写具体地点与证据；正常到货代码按供货单推进，不手动补库存。",
   merchant:

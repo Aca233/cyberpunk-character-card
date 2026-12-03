@@ -192,7 +192,7 @@ export const OfferCommandSchema = QuoteTermsSchema.extend({
     .min(1)
     .max(80)
     .describe(
-      "新报价的稳定 id；未成交报价缺实物或必要条款时可在现场重展确认后沿原 id、原价、原有条件补全；不能复用已用过或撤回的 id",
+      "新报价的稳定 id；并列选项各用独立 id，后报不表示撤回前报。未成交报价缺实物或必要条款时可在现场重展确认后沿原 id、原价、原有条件补全；不能复用已用过或撤回的 id",
     ),
   price: z
     .number()
@@ -208,7 +208,7 @@ export const OfferCommandSchema = QuoteTermsSchema.extend({
     .min(2)
     .max(500)
     .describe(
-      "逐字引用本轮正文中对方报出或接受价格与交易条件的原话；不能只引用玩家出价、意向、假设或未获回应的要求",
+      "逐字引用本轮正文中对方报出或接受价格与完整附带条件的原话，并列选项逐项保留各自条件；不能只引用玩家出价、意向、假设或未获回应的要求",
     ),
   expiresAt: GameTimeSchema.optional().describe("仅对方明确说了报价有效期时填写，不自行设截止时间"),
   definition: ItemDefSchema.optional().describe(
