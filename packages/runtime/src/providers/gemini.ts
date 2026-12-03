@@ -686,11 +686,16 @@ export function geminiClient(
       }
 
       let finishReason = "";
+      let upstreamFinishReason: string | undefined;
+      let sawSentinel = false;
       let visible = false;
       let hasThought = false;
       let tokens: z.infer<typeof ChunkSchema>["usageMetadata"];
       for await (const event of readSse(provider, res.body, signal)) {
-        if (event.data === "[DONE]") break;
+        if (event.data === "[DONE]") {
+          sawSentinel = true;
+          break;
+        }
         let raw: unknown;
         try {
           raw = JSON.parse(event.data);
@@ -727,6 +732,7 @@ export function geminiClient(
         const candidate = chunk.candidates?.find((c) => (c.index ?? 0) === 0);
         if (!candidate) continue;
         const reason = candidate.finishReason;
+        if (reason && reason.trim() !== "") upstreamFinishReason = reason;
         if (
           (reason && GEMINI_BLOCK_REASONS.has(reason)) ||
           candidate.safetyRatings?.some((r) => r.blocked)
@@ -784,6 +790,9 @@ export function geminiClient(
       yield {
         type: "done",
         finishReason: finishReason || "incomplete",
+        ...(upstreamFinishReason !== undefined ? { upstreamFinishReason } : {}),
+        termination:
+          upstreamFinishReason !== undefined ? "provider" : sawSentinel ? "sentinel" : "eof",
         ...(usage ? { usage } : {}),
       };
     },

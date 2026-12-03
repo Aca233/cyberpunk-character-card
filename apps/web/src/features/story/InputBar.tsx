@@ -589,8 +589,10 @@ export function InputBar({
               </button>
 
               <span className={styles.footerAction}>
+                {/* 停止可在点击内完成；分开节点，避免复用为 submit 后触发同一次点击的默认提交。 */}
                 {busy || streaming ? (
                   <Button
+                    key="stop"
                     small
                     onClick={onStop}
                     disabled={stopping}
@@ -600,6 +602,7 @@ export function InputBar({
                   </Button>
                 ) : (
                   <Button
+                    key="send"
                     type="submit"
                     primary
                     small

@@ -391,6 +391,8 @@ export function openAiClient(profile: Profile, apiKey: string | undefined): LlmC
       }
 
       let finishReason = "";
+      let upstreamFinishReason: string | undefined;
+      let sawSentinel = false;
       let usage: LlmUsage | undefined;
       let visible = false;
       let hasThought = false;
@@ -401,6 +403,7 @@ export function openAiClient(profile: Profile, apiKey: string | undefined): LlmC
       try {
         for await (const event of readSse(provider, res.body, signal)) {
           if (event.data === "[DONE]") {
+            sawSentinel = true;
             break;
           }
           let chunk: ChatChunk;
@@ -439,6 +442,9 @@ export function openAiClient(profile: Profile, apiKey: string | undefined): LlmC
               return;
             }
             if (choice.finish_reason) finishReason = choice.finish_reason;
+            if (typeof choice.finish_reason === "string" && choice.finish_reason.trim() !== "") {
+              upstreamFinishReason = choice.finish_reason;
+            }
             if (finishReason === "content_filter" || finishReason === "refusal") {
               yield { type: "blocked", reason: "上游在生成途中拦截了这段内容" };
               return;
@@ -523,6 +529,9 @@ export function openAiClient(profile: Profile, apiKey: string | undefined): LlmC
       yield {
         type: "done",
         finishReason: finishReason || "incomplete",
+        ...(upstreamFinishReason !== undefined ? { upstreamFinishReason } : {}),
+        termination:
+          upstreamFinishReason !== undefined ? "provider" : sawSentinel ? "sentinel" : "eof",
         ...(usage ? { usage } : {}),
       };
     },

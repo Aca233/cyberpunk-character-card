@@ -273,6 +273,8 @@ export function anthropicClient(profile: Profile, apiKey: string): LlmClient {
       let cacheWriteTokens: number | undefined;
       let hasUsage = false;
       let finishReason = "";
+      let upstreamFinishReason: string | undefined;
+      let sawSentinel = false;
       let visible = false;
       let hasThought = false;
 
@@ -289,7 +291,11 @@ export function anthropicClient(profile: Profile, apiKey: string): LlmClient {
       };
 
       for await (const event of readSse(provider, res.body, signal)) {
-        if (!event.data || event.data === "[DONE]") continue;
+        if (event.data === "[DONE]") {
+          sawSentinel = true;
+          continue;
+        }
+        if (!event.data) continue;
         let payload: AnthropicEvent;
         try {
           payload = JSON.parse(event.data) as AnthropicEvent;
@@ -321,8 +327,15 @@ export function anthropicClient(profile: Profile, apiKey: string): LlmClient {
           }
         } else if (kind === "message_delta") {
           if (payload.delta?.stop_reason) finishReason = payload.delta.stop_reason;
+          if (
+            typeof payload.delta?.stop_reason === "string" &&
+            payload.delta.stop_reason.trim() !== ""
+          ) {
+            upstreamFinishReason = payload.delta.stop_reason;
+          }
           if (payload.usage) absorbUsage(payload.usage);
         } else if (kind === "message_stop") {
+          sawSentinel = true;
           break;
         }
       }
@@ -354,6 +367,9 @@ export function anthropicClient(profile: Profile, apiKey: string): LlmClient {
         type: "done",
         // message_stop / EOF 不能代替明确 stop_reason。
         finishReason: finishReason || "incomplete",
+        ...(upstreamFinishReason !== undefined ? { upstreamFinishReason } : {}),
+        termination:
+          upstreamFinishReason !== undefined ? "provider" : sawSentinel ? "sentinel" : "eof",
         ...(usage ? { usage } : {}),
       };
     },

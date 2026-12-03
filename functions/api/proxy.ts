@@ -122,6 +122,7 @@ export async function handleRelay(request: Request): Promise<Response> {
       method: request.method,
       headers,
       body: hasBody ? request.body : null,
+      signal: request.signal,
       redirect: "follow",
       // 流式请求体在部分运行时需要声明 half
       ...(hasBody ? { duplex: "half" } : {}),

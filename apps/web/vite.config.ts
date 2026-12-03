@@ -24,10 +24,16 @@ function forwardWebHandler(
     else if (value !== undefined) headers.set(name, value);
   }
   const hasBody = req.method !== "GET" && req.method !== "HEAD";
+  const controller = new AbortController();
+  const abort = () => controller.abort();
+  // 等待上游响应头期间也必须响应断开，不能等到开始读取响应体才监听。
+  res.once("close", abort);
+  if (res.destroyed) abort();
   const request = new Request(`${origin}${req.url ?? "/"}`, {
     method: req.method ?? "GET",
     headers,
     body: hasBody ? (req as unknown as RequestInit["body"]) : null,
+    signal: controller.signal,
     ...(hasBody ? { duplex: "half" } : {}),
   } as RequestInit);
   handler(request)
@@ -38,18 +44,33 @@ function forwardWebHandler(
       });
       if (!out.body) return res.end();
       const reader = out.body.getReader();
-      res.on("close", () => void reader.cancel().catch(() => {}));
-      for (;;) {
-        const { done, value } = await reader.read();
-        if (done) break;
-        res.write(value);
+      const cancel = () => void reader.cancel().catch(() => {});
+      res.on("close", cancel);
+      if (res.destroyed) cancel();
+      try {
+        for (;;) {
+          const { done, value } = await reader.read();
+          if (done) break;
+          res.write(value);
+        }
+      } finally {
+        res.off("close", cancel);
+        await reader.cancel().catch(() => {});
+        reader.releaseLock();
       }
-      res.end();
+      if (!res.destroyed) res.end();
     })
-    .catch((error: unknown) => {
-      if (!res.headersSent) res.statusCode = 502;
-      res.end(String(error));
-    });
+    .catch(() => {
+      if (res.destroyed) return;
+      if (res.headersSent) {
+        res.destroy();
+        return;
+      }
+      res.statusCode = 502;
+      res.setHeader("content-type", "text/plain; charset=utf-8");
+      res.end("转发响应中断");
+    })
+    .finally(() => res.off("close", abort));
 }
 
 /** 开发和预览时提供与线上一致的 /api/proxy 转发（线上是 functions/api/proxy.ts） */

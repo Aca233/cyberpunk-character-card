@@ -5,6 +5,7 @@
 
 name = "cyberpunk"
 compatibility_date = "2026-11-01"
+compatibility_flags = ["enable_request_signal"]
 pages_build_output_dir = "apps/web/dist"
 
 [[d1_databases]]
