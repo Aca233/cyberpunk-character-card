@@ -1,7 +1,15 @@
 import { z } from "zod";
 import { stateOf } from "../domains";
 import type { WorldState } from "../kernel/world";
-import { invalidQuote, type NarratedPurchase, type QuoteFailure } from "../systems/commerce/quotes";
+import {
+  invalidQuote,
+  type NarratedPurchase,
+  type QuoteFailure,
+  quoteTermsConflict,
+  quoteTermsIssue,
+  recoverableQuote,
+} from "../systems/commerce/quotes";
+import { CommerceStateSchema } from "../systems/commerce/schema";
 import { quoteCyberware } from "../systems/cyberware/quote";
 import { cyberwareSettlement, quoteCyberwareService } from "../systems/cyberware/service";
 import {
@@ -44,7 +52,11 @@ export const BuyProposalSchema = z
       .min(1)
       .optional()
       .describe("仅玩家明确先前往某处再成交时写目标地点 id；不能为了交易擅自补出行"),
-    offer: z.string().min(1).optional().describe("沿用已谈妥报价时写报价 id"),
+    offer: z
+      .string()
+      .min(1)
+      .optional()
+      .describe("沿用已谈妥报价写稳定 id；其已保存条款可补齐缺项，不能覆盖明确的新条件"),
     operation: z
       .enum(["buy", "install", "remove", "repair", "repay", "calibrate"])
       .optional()
@@ -68,7 +80,7 @@ export const BuyProposalSchema = z
     serviceOrder: z.string().min(1).optional().describe("义体服务订单 id；普通一次完成操作不填"),
     serviceAction: z.enum(["book", "start", "complete", "resume", "cancel"]).optional(),
     scheduledAt: z.number().int().optional().describe("预约开始游戏分钟，仅预约操作填写"),
-    replace: z.string().min(1).optional().describe("玩家明确同意拆下的旧义体 id"),
+    replace: z.string().min(1).optional().describe("玩家明确同意拆下的旧义体或枪匠同槽旧配件 id"),
     armSide: z
       .enum(["left", "right", "both"])
       .optional()
@@ -78,6 +90,12 @@ export const BuyProposalSchema = z
     service: ServiceSchema.optional().describe(
       "买服务写：meal 吃一顿，drink 一杯酒，lodging 住一晚，cab 打车，info 买情报，medical 看伤，fine 罚款，favor 打点/破译/办事/定金或尾款，bd-session 店内超梦，adult-service 成年从业者服务",
     ),
+    serviceTarget: z
+      .string()
+      .min(1)
+      .max(80)
+      .optional()
+      .describe("具体服务身份，沿报价 target；自由业务与 service:favor/info 分开，固定服务可省略"),
     amount: z
       .number()
       .int()
@@ -113,13 +131,17 @@ export const BuyProposalSchema = z
   })
   .refine(
     (b) =>
+      (b.offer !== undefined &&
+        [b.item, b.service, b.cyberware, b.gunsmith, b.trauma, b.operation, b.serviceAction].every(
+          (v) => v === undefined,
+        )) ||
       [b.item, b.service, b.cyberware, b.gunsmith, b.trauma].filter((v) => v !== undefined)
         .length ===
-      (b.operation === "repay" ||
-      b.operation === "calibrate" ||
-      (b.serviceAction && b.serviceAction !== "book")
-        ? 0
-        : 1),
+        (b.operation === "repay" ||
+        b.operation === "calibrate" ||
+        (b.serviceAction && b.serviceAction !== "book")
+          ? 0
+          : 1),
     {
       message:
         "item、service、cyberware、gunsmith、trauma 写一个；义体还款或神经校准只写 operation:repay/calibrate 与 with",
@@ -136,9 +158,15 @@ export const BuyProposalSchema = z
       b.cyberware !== undefined,
     { message: "buy、install、remove、repair 需要指定 cyberware" },
   )
-  .refine((b) => b.gunsmith === undefined || b.weapon !== undefined, {
-    message: "枪匠工坊服务需要指定随身武器 weapon",
+  .refine((b) => b.gunsmith === undefined || b.weapon !== undefined || b.offer !== undefined, {
+    message: "枪匠工坊服务需要指定随身武器 weapon 或引用已保存 weapon 的 offer",
   })
+  .refine(
+    (b) => b.serviceTarget === undefined || b.service !== undefined || b.offer !== undefined,
+    {
+      message: "serviceTarget 仅用于具体付费服务或引用服务报价",
+    },
+  )
   .refine((b) => (b.serviceAction !== undefined) === (b.serviceOrder !== undefined), {
     message: "服务订单操作必须同时给出 serviceOrder 与 serviceAction",
   })
@@ -456,6 +484,67 @@ export function purchaseQuote(
   data: Readonly<Record<string, unknown>>,
   buy: BuyProposal,
 ): PurchaseQuote {
+  if (buy.offer !== undefined) {
+    const quote = CommerceStateSchema.parse(stateOf(world, "commerce") ?? {}).quotes[buy.offer];
+    if (quote?.status === "offered" && (quote.expiresAt === null || quote.expiresAt > world.time)) {
+      const kind =
+        buy.item !== undefined
+          ? "item"
+          : buy.gunsmith !== undefined
+            ? "gunsmith"
+            : buy.cyberware !== undefined
+              ? "cyberware"
+              : buy.service !== undefined || buy.operation === "calibrate"
+                ? "service"
+                : quote.kind;
+      const action =
+        buy.gunsmith ??
+        (buy.operation === "calibrate" || buy.operation === "repay" ? "service" : buy.operation) ??
+        (buy.item !== undefined
+          ? (buy.action ?? "buy")
+          : kind === "service"
+            ? "service"
+            : quote.action);
+      const target =
+        buy.item ??
+        buy.cyberware ??
+        (buy.operation === "calibrate"
+          ? "neural-calibration"
+          : kind === "gunsmith"
+            ? (((buy.gunsmith ?? quote.action) === "convert" ? buy.weapon : buy.mod) ??
+              quote.target)
+            : (buy.serviceTarget ?? quote.target));
+      if (
+        quoteTermsConflict(quote, {
+          seller: buy.with ?? quote.seller,
+          kind,
+          action,
+          target,
+          service: buy.service,
+          replace: buy.replace,
+          tradeIn: buy.tradeIn,
+          part: buy.part,
+          disposition: buy.disposition,
+          weapon: buy.weapon,
+          source: buy.source,
+          slot: buy.slot,
+          lock: buy.lock,
+          conversion: buy.conversion,
+        }) ||
+        (buy.amount !== undefined && buy.amount !== quote.price)
+      )
+        return invalidQuote("明确指定的交易对象、金额或条件与原报价不一致，需要重新确认新报价");
+      const issue = quoteTermsIssue(quote);
+      if (issue)
+        return recoverableQuote(`原报价缺少可核验的交易条款，需要对方在现场重新确认：${issue}`);
+    }
+    if (
+      [buy.item, buy.service, buy.cyberware, buy.gunsmith, buy.operation].every(
+        (value) => value === undefined,
+      )
+    )
+      return invalidQuote("引用的报价不存在、不能使用或不能唯一确定交易种类");
+  }
   if (buy.trauma !== undefined) {
     const blocked = membershipBlock(
       HealthStateSchema.parse(stateOf(world, "health")).condition,
@@ -633,6 +722,7 @@ export function purchaseQuote(
     action,
     item: buy.item,
     service: buy.service,
+    serviceTarget: buy.serviceTarget,
     with: buy.with,
     offer: buy.offer,
     amount: buy.amount,
@@ -646,7 +736,8 @@ export function purchaseQuote(
       buy.service ? "service" : "item",
       action,
       q.counterparty,
-      buy.service ?? buy.item,
+      q.target,
+      q.service,
       q.price,
       q.quote?.id,
       buy.destination,
@@ -656,7 +747,8 @@ export function purchaseQuote(
       seller: q.counterparty,
       kind: buy.service ? "service" : "item",
       action,
-      target: buy.service ?? buy.item ?? "",
+      target: q.target,
+      ...(q.service !== undefined ? { service: q.service } : {}),
       price: q.price,
     },
   };

@@ -1,3 +1,4 @@
+import type { z } from "zod";
 import type { Command } from "../../kernel/system";
 import type { ExtractShape } from "../block";
 import { issueText } from "../block";
@@ -24,7 +25,19 @@ interface Fact {
 
 export type CompileDeltaResult =
   | { readonly ok: true; readonly extract: ExtractShape }
-  | { readonly ok: false; readonly error: string };
+  | { readonly ok: false; readonly error: string; readonly issues?: readonly z.ZodIssue[] };
+
+/** 因果格式错误只开放明确的依赖叶子，不能借整包重写删除合法领域事实。 */
+function causalFailure(
+  error: string,
+  paths: readonly (readonly (string | number)[])[],
+): CompileDeltaResult {
+  return {
+    ok: false,
+    error,
+    issues: paths.map((path) => ({ code: "custom", path: [...path], message: error })),
+  };
+}
 
 function valuesOf(field: DeltaField, value: unknown): readonly unknown[] {
   return value === undefined || value === null
@@ -76,7 +89,11 @@ function changesOf(
 export function compileTurnDelta(value: unknown, contract: TurnDeltaContract): CompileDeltaResult {
   const parsed = contract.schema.safeParse(contract.normalizeInput(value));
   if (!parsed.success)
-    return { ok: false, error: `TurnDelta 格式不正确：${issueText(parsed.error)}` };
+    return {
+      ok: false,
+      error: `TurnDelta 格式不正确：${issueText(parsed.error)}`,
+      issues: parsed.error.issues,
+    };
   try {
     const { facts: rawFacts, ...rawMetadata } = parsed.data as Record<string, unknown>;
     const facts = (rawFacts as unknown[]).map((fact) => contract.decodeFact(fact) as Fact);
@@ -106,7 +123,12 @@ export function compileTurnDelta(value: unknown, contract: TurnDeltaContract): C
     for (let index = 0; index < facts.length; index += 1) {
       const fact = facts[index] as Fact;
       if (index === 0 && (fact.afterPrevious || fact.atomicWithPrevious)) {
-        return { ok: false, error: "第一项事实不能依赖或合并不存在的前一项事实" };
+        return causalFailure(
+          "第一项事实不能依赖或合并不存在的前一项事实",
+          ["afterPrevious", "atomicWithPrevious"]
+            .filter((field) => fact[field] === true)
+            .map((field) => ["facts", index, field]),
+        );
       }
       const { grouped, detached } = changesOf(fact, contract);
       const messages = fact.messages ? (contract.decodeMessages(fact.messages) as unknown[]) : [];
@@ -115,7 +137,7 @@ export function compileTurnDelta(value: unknown, contract: TurnDeltaContract): C
       }
       const requires = new Set<string>(fact.dependsOnMainAction ? ["$action"] : []);
       if (fact.afterPrevious) for (const event of previous) requires.add(event.id);
-      for (const evidence of fact.causedBy) {
+      for (const [causeIndex, evidence] of fact.causedBy.entries()) {
         let causes = evidenceEvents.get(evidence);
         let ownerCount = evidenceOwners.get(evidence)?.size ?? 0;
         if (!causes) {
@@ -126,10 +148,10 @@ export function compileTurnDelta(value: unknown, contract: TurnDeltaContract): C
           }
         }
         if (!causes || (ownerCount > 1 && causes.size > 1)) {
-          return {
-            ok: false,
-            error: `facts[${index}].causedBy 的引文${causes ? "对应多个独立事实，有歧义" : "不是前序事实的 evidence"}：${evidence}`,
-          };
+          return causalFailure(
+            `facts[${index}].causedBy 的引文${causes ? "对应多个独立事实，有歧义" : "不是前序事实的 evidence"}：${evidence}`,
+            [["facts", index, "causedBy", causeIndex]],
+          );
         }
         for (const id of causes) requires.add(id);
       }
@@ -156,7 +178,7 @@ export function compileTurnDelta(value: unknown, contract: TurnDeltaContract): C
             command.type === "gunsmith"
           ) {
             if (arrivalEventId) dependencies.add(arrivalEventId);
-            for (const key of [command.offer, command.with, command.doc]) {
+            for (const key of [command.offer, command.with, command.doc, command.shop]) {
               const offerEvt = typeof key === "string" ? offerCreated.get(key) : undefined;
               if (offerEvt) dependencies.add(offerEvt);
             }
@@ -192,7 +214,17 @@ export function compileTurnDelta(value: unknown, contract: TurnDeltaContract): C
       // 同一物理事实中的人物与交易变化保持原子；纯人物备注按独立投影拆分。
       // 需要精确动作先后的同成同撤过程，用相邻事实 + atomicWithPrevious 表达。
       if (grouped.length > 0 || messages.length > 0) {
-        addEvent([...detached, ...grouped], "fact", messages);
+        // 同事实的抵达/结束时刻先落定，人物再按该现场与时刻建卡或见面；
+        // 其余指令仍排在建卡之后，不能把引用新人物的交易、委托等提前。
+        const changes =
+          detached.length === 0
+            ? grouped
+            : [
+                ...grouped.filter((command) => command.type === "world"),
+                ...detached,
+                ...grouped.filter((command) => command.type !== "world"),
+              ];
+        addEvent(changes, "fact", messages);
       } else {
         for (const [offset, command] of detached.entries())
           addEvent([command], `npc-${offset + 1}`);
@@ -203,13 +235,15 @@ export function compileTurnDelta(value: unknown, contract: TurnDeltaContract): C
           event.requires.includes("$action"),
         );
         if (previousDependsOnAction !== fact.dependsOnMainAction) {
-          return {
-            ok: false,
-            error: `facts[${index}] 与前一项的主行动条件不同，不能合成同成同撤的事实`,
-          };
+          return causalFailure(`facts[${index}] 与前一项的主行动条件不同，不能合成同成同撤的事实`, [
+            ["facts", index, "atomicWithPrevious"],
+          ]);
         }
         const target = previous[0];
-        if (!target) return { ok: false, error: `facts[${index}] 没有可合并的前序事实` };
+        if (!target)
+          return causalFailure(`facts[${index}] 没有可合并的前序事实`, [
+            ["facts", index, "atomicWithPrevious"],
+          ]);
         const merged = [...previous, ...generated];
         const mergedIds = new Set(merged.map((event) => event.id));
         const combinedRequires = new Set(merged.flatMap((event) => event.requires));

@@ -2,6 +2,11 @@ import type { z } from "zod";
 import { issueText } from "./block";
 import { jsonSchemaOf, schemaDoc } from "./doc";
 import { estimateTokens } from "./prompts/layers";
+import {
+  alignRepairContainerValue,
+  preservesRepairFields,
+  type RepairPath,
+} from "./repair-preservation";
 
 export type RepairStage =
   | "judge"
@@ -42,7 +47,7 @@ export interface ValidationFailure {
 
 const BATCH_TASK = `下面是同一阶段中格式不合法的条目。只修字段格式，不改原意、不补充事实；文本字段超出字数上限时，保留原意精简到上限以内。
 只返回 {"fixes":[{"key":"原样的条目键","value":修好的条目}]}。
-只允许修列出的条目，每个 key 最多一次；修不了的省略。不得返回或改动其他条目。`;
+只允许修列出的条目中明确报错的字段，每个 key 最多一次；修不了的省略。保留其余字段、身份、动作、金额、部位、地点与实体定义；不得靠删除正确字段修复其他错误。`;
 
 /**
  * 按条目对应的 JSON Schema 做无歧义、零语义漂移的标量类型规整：
@@ -113,7 +118,198 @@ function trySafeParse(schema: z.ZodType, raw: unknown) {
   const coerced = coerceByJsonSchema(raw, jsonSchemaOf(schema) as Record<string, unknown>);
   if (coerced === raw) return first;
   const second = schema.safeParse(coerced);
-  return second.success ? second : first;
+  return second;
+}
+
+function atRepairPath(value: unknown, path: RepairPath): unknown {
+  let current = value;
+  for (const part of path) {
+    if (typeof current !== "object" || current === null || !Object.hasOwn(current, part))
+      return undefined;
+    current = Reflect.get(current, part);
+  }
+  return current;
+}
+
+function repairPath(parts: readonly PropertyKey[]): RepairPath | undefined {
+  if (
+    parts.some(
+      (part) =>
+        (typeof part !== "string" && typeof part !== "number") ||
+        part === "__proto__" ||
+        part === "constructor" ||
+        part === "prototype",
+    )
+  )
+    return undefined;
+  return parts as RepairPath;
+}
+
+/** Union branch errors are relative; never grant an entire existing object as a repair leaf. */
+function formatRepairPaths(
+  original: unknown,
+  issues: readonly z.ZodIssue[],
+  prefix: RepairPath = [],
+): readonly RepairPath[] | undefined {
+  const paths: RepairPath[] = [];
+  for (const issue of issues) {
+    const path = repairPath([...prefix, ...issue.path]);
+    if (!path) return undefined;
+    const before = atRepairPath(original, path);
+    if (issue.code === "invalid_union") {
+      if (issue.errors.length === 0) {
+        if (typeof before === "object" && before !== null) return undefined;
+        paths.push(path);
+        continue;
+      }
+      const candidates = issue.errors
+        .map((errors) => formatRepairPaths(original, errors, path))
+        .filter((candidate) => candidate !== undefined);
+      if (candidates.length === 0) return undefined;
+      // An incompatible scalar branch cannot open a valid object's sibling fields.
+      const precise = candidates.filter((candidate) =>
+        candidate.every((leaf) => leaf.length > path.length),
+      );
+      const selected = precise.length > 0 ? precise : candidates;
+      const first = selected[0];
+      if (!first) return undefined;
+      if (
+        !selected.every(
+          (candidate) =>
+            candidate.length === first.length &&
+            candidate.every(
+              (leaf, index) =>
+                leaf.length === first[index]?.length &&
+                leaf.every((part, offset) => part === first[index]?.[offset]),
+            ),
+        )
+      )
+        return undefined;
+      paths.push(...first);
+      continue;
+    }
+    if (issue.code === "unrecognized_keys") {
+      for (const key of issue.keys) {
+        const value = atRepairPath(original, [...path, key]);
+        if (
+          value !== null &&
+          value !== undefined &&
+          !(Array.isArray(value) && value.length === 0) &&
+          !(typeof value === "object" && Object.keys(value).length === 0)
+        )
+          return undefined;
+        const removable = repairPath([...path, key]);
+        if (!removable) return undefined;
+        paths.push(removable);
+      }
+      continue;
+    }
+    if (typeof before === "object" && before !== null) {
+      // Wrong container types have no valid child fields. Size/refinement errors do.
+      if (issue.code !== "invalid_type") return undefined;
+      const actual = Array.isArray(before) ? "array" : "object";
+      if (issue.expected === actual) return undefined;
+    }
+    paths.push(path);
+  }
+  return paths;
+}
+
+function copyRepairValue(value: unknown): unknown {
+  if (Array.isArray(value)) return value.map(copyRepairValue);
+  if (typeof value !== "object" || value === null) return value;
+  return Object.fromEntries(
+    Object.entries(value).map(([key, child]) => [key, copyRepairValue(child)]),
+  );
+}
+
+/** Reparse an original payload with only the reported bad fields replaced. */
+function preservesFormatMeaning(
+  entry: ValidationEntry,
+  repaired: unknown,
+  rawRepair: unknown,
+): boolean {
+  const original = coerceByJsonSchema(
+    entry.raw,
+    jsonSchemaOf(entry.schema) as Record<string, unknown>,
+  );
+  const invalid = entry.schema.safeParse(original);
+  if (invalid.success) return preservesRepairFields(invalid.data, repaired, []);
+  const paths = formatRepairPaths(original, invalid.error.issues);
+  if (!paths) return false;
+  let patched = copyRepairValue(original);
+  for (const path of paths) {
+    const previous = atRepairPath(original, path);
+    let replacement = atRepairPath(repaired, path);
+    if (typeof previous === "object" && previous !== null) {
+      const aligned = alignRepairContainerValue(previous, atRepairPath(rawRepair, path));
+      if (!aligned) return false;
+      replacement = aligned.value;
+    }
+    if (path.length === 0) {
+      patched = copyRepairValue(replacement);
+      continue;
+    }
+    const parent = atRepairPath(patched, path.slice(0, -1));
+    const key = path.at(-1);
+    if (typeof parent !== "object" || parent === null || key === undefined) return false;
+    if (replacement === undefined) Reflect.deleteProperty(parent, key);
+    else Reflect.set(parent, key, copyRepairValue(replacement));
+  }
+  const expected = trySafeParse(entry.schema, patched);
+  return expected.success && preservesRepairFields(expected.data, repaired, []);
+}
+
+/** 报价修复只能补缺和规整标量，不能靠删除实体登记或改变已给条款取得合法格式。 */
+function preservesOfferMeaning(before: unknown, after: unknown, schema: z.ZodType): boolean {
+  if (typeof before !== "object" || before === null || !("type" in before)) return true;
+  if (before.type !== "commerce.offer") return true;
+  if (typeof after !== "object" || after === null) return false;
+  const original = coerceByJsonSchema(before, jsonSchemaOf(schema) as Record<string, unknown>);
+  if (typeof original !== "object" || original === null) return false;
+  const same = (a: unknown, b: unknown): boolean => {
+    if (typeof a === "string" && typeof b === "string") return a.trim() === b.trim();
+    if (Object.is(a, b)) return true;
+    if (Array.isArray(a))
+      return Array.isArray(b) && a.length === b.length && a.every((entry, i) => same(entry, b[i]));
+    if (typeof a !== "object" || a === null || typeof b !== "object" || b === null) return false;
+    return Object.entries(a).every(([key, value]) =>
+      value === undefined ? true : Object.hasOwn(b, key) && same(value, Reflect.get(b, key)),
+    );
+  };
+  const shape = "shape" in schema ? (schema.shape as Record<string, z.ZodType>) : undefined;
+  const fields = [
+    "type",
+    "id",
+    "seller",
+    "kind",
+    "action",
+    "target",
+    "price",
+    "expiresAt",
+    "replace",
+    "part",
+    "disposition",
+    "tradeIn",
+    "service",
+    "weapon",
+    "source",
+    "slot",
+    "lock",
+    "conversion",
+    "definition",
+    "origin",
+    "party",
+  ];
+  return fields.every((field) => {
+    const value = Reflect.get(original, field);
+    if (value === undefined) return true;
+    const canonical = shape?.[field]?.safeParse(value);
+    return (
+      Object.hasOwn(after, field) &&
+      same(canonical?.success ? canonical.data : value, Reflect.get(after, field))
+    );
+  });
 }
 
 /** 已合法的条目保持不变；全部错误只发一个批次，超额或修复失败继续保留错误供结算拦截。 */
@@ -153,6 +349,7 @@ export async function validateEntries(
     selected.set(entry.key, entry);
   }
   const repaired: string[] = [];
+  const rejected = new Map<string, string>();
   if (batch.length > 0) {
     const result = await repair(BATCH_TASK, JSON.stringify(batch));
     const fixes =
@@ -168,6 +365,14 @@ export async function validateEntries(
         if (!entry || keys.filter((key) => key === fix.key).length !== 1) continue;
         const parsed = trySafeParse(entry.schema, fix.value);
         if (parsed.success) {
+          if (!preservesFormatMeaning(entry, parsed.data, fix.value)) {
+            rejected.set(entry.key, "格式修复改动了未报错字段或删除原有账目，不能采用");
+            continue;
+          }
+          if (!preservesOfferMeaning(entry.raw, parsed.data, entry.schema)) {
+            rejected.set(entry.key, "格式修复删除或改写了原报价条款或实物登记，不能采用");
+            continue;
+          }
           values.set(entry.key, parsed.data);
           repaired.push(entry.key);
         }
@@ -177,6 +382,11 @@ export async function validateEntries(
   return {
     values,
     repaired,
-    failures: invalid.filter(({ entry }) => !values.has(entry.key)),
+    failures: invalid
+      .filter(({ entry }) => !values.has(entry.key))
+      .map((failure) => ({
+        ...failure,
+        reason: rejected.get(failure.entry.key) ?? failure.reason,
+      })),
   };
 }

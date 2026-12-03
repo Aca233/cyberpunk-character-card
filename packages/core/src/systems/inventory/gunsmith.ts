@@ -5,21 +5,28 @@ import type { WorldReadModel } from "../../kernel/query";
 import type { ApplyOutcome, Command } from "../../kernel/system";
 import {
   agreedQuote,
+  CommerceStateSchema,
   checkNarratedPurchase,
   invalidQuote,
   type NarratedPurchase,
   type QuoteFailure,
+  quoteTermsConflict,
+  recoverableQuote,
 } from "../commerce";
 import { EconomyStateSchema, MONEY_CAP } from "../economy";
 import { LogisticsStateSchema } from "../logistics";
+import type { NpcState } from "../npc/schema";
 import { merchantAt, merchantSites, type WorldClockState } from "../world";
 import {
   defaultInstanceStateFromDef,
   foldBackWeapon,
   itemCatalog,
   materializeWeapon,
+  mountedWeaponOf,
   putToBackpack,
   shopList,
+  stowDetachedMod,
+  syncWeaponModCustody,
   takeFromBackpack,
   withWorldObjects,
 } from "./apply";
@@ -221,6 +228,36 @@ export function quoteGunsmith(
     if (request.conversion) return invalidQuote("安装改装件不接受改造模式参数");
     const modDef = catalog.get(request.mod);
     if (modDef?.kind !== "mod" || modDef.modSlot === undefined) {
+      const offers = CommerceStateSchema.parse(stateOf(world, "commerce")).quotes;
+      const dangling = Object.values(offers).find(
+        (quote) =>
+          (request.offer === undefined || quote.id === request.offer) &&
+          quote.status === "offered" &&
+          (quote.expiresAt === null || quote.expiresAt > world.time) &&
+          quote.seller === shop.id &&
+          quote.kind === "gunsmith" &&
+          quote.action === "install" &&
+          quote.target === request.mod,
+      );
+      if (
+        dangling &&
+        quoteTermsConflict(dangling, {
+          seller: shop.id,
+          kind: "gunsmith",
+          action: "install",
+          target: request.mod,
+          weapon: request.weapon,
+          source: request.source ?? "shelf",
+          lock: request.lock ?? false,
+          ...(request.slot ? { slot: request.slot } : {}),
+          ...(request.replace ? { replace: request.replace } : {}),
+        })
+      )
+        return invalidQuote("报价不存在或交易对象、物件、旧件条件不一致");
+      if (dangling)
+        return recoverableQuote(
+          `报价 ${dangling.id} 的改装件 ${request.mod} 缺少实物登记；须让卖方现场重新展示并确认原价、武器与安装条件后再付款`,
+        );
       return invalidQuote(`没有改装件 ${request.mod}`);
     }
     if (request.slot !== undefined && request.slot !== modDef.modSlot) {
@@ -251,6 +288,30 @@ export function quoteGunsmith(
       replaces = { id: existingModId, name: catalog.get(existingModId)?.name ?? existingModId };
     }
     if (source === "shelf") {
+      const modObject = inventory.objects[modDef.id];
+      if (
+        modObject &&
+        modObject.holder !== `shop:${shop.id}` &&
+        modObject.holder !== shop.id &&
+        modObject.holder !== shop.keeperNpc
+      )
+        return invalidQuote(`${modDef.name}不属于${shop.name}，不能从其他持有记录购买直装`);
+      const custodian = modObject
+        ? (stateOf(world, "npc") as NpcState).npcs[modObject.holder]
+        : undefined;
+      if (custodian && !custodian.body?.gear.includes(modDef.id))
+        return invalidQuote(`${custodian.name}的配件持有记录与装备不一致，不能确认交付来源`);
+      if (
+        modObject?.location !== undefined &&
+        modObject.location !== null &&
+        !merchantAt(
+          resolved.data,
+          shop.id,
+          modObject.location,
+          (stateOf(world, "world") as WorldClockState).location,
+        )
+      )
+        return { ok: false, reason: `${modDef.name}仍在别处，不能隔空安装` };
       if ((merchant.stock[modDef.id] ?? 0) < 1) {
         return { ok: false, reason: `${shop.name}没有${modDef.name}的现货` };
       }
@@ -258,7 +319,10 @@ export function quoteGunsmith(
         modDef.price !== undefined ? shopAdjustedPrice(modDef.price, shop, mood) : undefined;
       serviceFee = isSlotLocked || lock ? laborFee(modDef.price ?? 500, shop, mood) : 0;
     } else {
-      if ((inventory.backpack[modDef.id] ?? 0) < 1) {
+      if (
+        (inventory.backpack[modDef.id] ?? 0) < 1 ||
+        (inventory.objects[modDef.id] && inventory.objects[modDef.id]?.holder !== "player")
+      ) {
         return { ok: false, reason: `背包里没有${modDef.name}` };
       }
       if (!isSlotLocked && !lock) {
@@ -266,6 +330,15 @@ export function quoteGunsmith(
       }
       partsFee = 0;
       serviceFee = laborFee(modDef.price ?? 500, shop, mood);
+    }
+    if (inventory.objects[modDef.id]) {
+      const mounted = mountedWeaponOf(inventory, modDef.id);
+      if (mounted) return invalidQuote(`${modDef.name}已安装在 ${mounted}，不能复制安装`);
+      if (
+        (inventory.backpack[modDef.id] ?? 0) > (source === "backpack" ? 1 : 0) ||
+        (source === "shelf" && (merchant.stock[modDef.id] ?? 0) !== 1)
+      )
+        return invalidQuote(`${modDef.name}的独立实物数量与来源记录不一致`);
     }
     label = `${weaponDef.name} ${replaces ? "换装" : "加装"} ${modDef.name}`;
   } else if (request.action === "detach") {
@@ -348,31 +421,20 @@ export function quoteGunsmith(
     }
   }
 
-  let agreement = agreedQuote(world, {
+  const agreement = agreedQuote(world, {
     seller: shop.id,
     kind: "gunsmith",
     action: request.action,
     target: quoteTarget,
+    weapon: request.weapon,
+    ...(source ? { source } : {}),
+    ...(slot ? { slot } : {}),
+    ...(request.action === "install" ? { lock } : {}),
+    ...(replaces ? { replace: replaces.id } : {}),
+    ...(conversion ? { conversion } : {}),
     ...(request.offer ? { offer: request.offer } : {}),
   });
   if (!agreement.ok) return agreement;
-  if (
-    !agreement.quote &&
-    request.offer === undefined &&
-    request.action === "convert" &&
-    baseId !== request.weapon
-  ) {
-    const fallback = agreedQuote(world, {
-      seller: shop.id,
-      kind: "gunsmith",
-      action: request.action,
-      target: baseId,
-    });
-    if (fallback.ok && fallback.quote) {
-      agreement = fallback;
-      quoteTarget = baseId;
-    }
-  }
 
   const computedTotal = partsFee !== undefined ? partsFee + serviceFee : undefined;
   const total = agreement.quote?.price ?? computedTotal;
@@ -502,6 +564,7 @@ export function applyGunsmith(
     };
   }
   const ws = obj.weaponState;
+  const emit: Command[] = [];
 
   if (q.action === "install") {
     if (!q.mod || !q.slot || !q.source) {
@@ -527,9 +590,19 @@ export function applyGunsmith(
       return { ok: false, reason: `背包里没有${modDef.name}` };
     }
     const oldMod = ws.mods[q.slot];
-    if (oldMod !== undefined) putToBackpack(draft, oldMod);
+    if (oldMod !== undefined)
+      stowDetachedMod(draft, oldMod, world.time, `从 ${targetId} 换下并返还`);
     ws.mods[q.slot] = q.mod;
+    if (q.source === "shelf") {
+      const previousHolder = (stateOf(world, "inventory") as InventoryState).objects[q.mod]?.holder;
+      const previousNpc = previousHolder
+        ? (stateOf(world, "npc") as NpcState).npcs[previousHolder]
+        : undefined;
+      if (previousNpc?.body?.gear.includes(q.mod))
+        emit.push({ type: "npcGear", id: previousNpc.id, action: "remove", item: q.mod });
+    }
     if (q.lock && !ws.lockedSlots.includes(q.slot)) ws.lockedSlots.push(q.slot);
+    syncWeaponModCustody(draft, targetId, world.time, q.label);
     obj.changedAt = world.time;
     obj.lastChange = `${q.shopName}：${q.replaces ? "换装" : "加装"} ${modDef.name}`;
   } else if (q.action === "detach") {
@@ -538,7 +611,7 @@ export function applyGunsmith(
     }
     Reflect.deleteProperty(ws.mods, q.slot);
     ws.lockedSlots = ws.lockedSlots.filter((s) => s !== q.slot);
-    putToBackpack(draft, q.mod);
+    stowDetachedMod(draft, q.mod, world.time, `从 ${targetId} 拆下并返还`);
     obj.changedAt = world.time;
     obj.lastChange = `${q.shopName}：拆除并解锁 ${q.modName ?? q.mod}`;
     foldBackWeapon(draft, targetId);
@@ -555,7 +628,6 @@ export function applyGunsmith(
     }
   }
 
-  const emit: Command[] = [];
   if (q.total > 0) {
     emit.push({
       type: "money",

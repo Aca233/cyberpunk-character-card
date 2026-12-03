@@ -114,7 +114,9 @@ export const TensionCommandSchema = z
     backupArrived: z
       .boolean()
       .optional()
-      .describe("增援已经实际到达时才写 true，预计时间到零不等于到达"),
+      .describe(
+        "增援已经实际到达时才写 true；预计时间到零不等于到达。当前现场尚无来源记录时须同时写真实 backupCause，已有来源则沿用",
+      ),
     triggerBackupInMinutes: z
       .number()
       .int()
@@ -122,6 +124,23 @@ export const TensionCommandSchema = z
       .max(120)
       .optional()
       .describe("对方刚呼叫增援，大约多少分钟后赶到"),
+  })
+  .superRefine((command, ctx) => {
+    if (command.triggerBackupInMinutes !== undefined && !command.backupCause?.trim())
+      ctx.addIssue({
+        code: "custom",
+        path: ["backupCause"],
+        message: "增援需要已发生的呼叫、警报或巡逻依据",
+      });
+    if (
+      command.cancelBackupReason !== undefined &&
+      (command.triggerBackupInMinutes !== undefined || command.backupArrived === true)
+    )
+      ctx.addIssue({
+        code: "custom",
+        path: ["cancelBackupReason"],
+        message: "取消与发出或到达增援不能写在同一条记录",
+      });
   })
   .describe("现场局势物理追踪：只记客观硬件损耗、增援距离、已露出弱点与暴露状态；不作任何数值加成");
 export type TensionCommand = z.infer<typeof TensionCommandSchema>;

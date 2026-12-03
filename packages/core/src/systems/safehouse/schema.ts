@@ -1,5 +1,6 @@
 import { z } from "zod";
 import { ContainerCapacitySchema } from "../../shared/containers";
+import { ItemOriginSchema, requireItemDefinitionOrigin } from "../../shared/item-origin";
 import { ItemDefSchema } from "../inventory/schema";
 
 /** 住所产权类型：租住（周期交租，逾期断水电锁门）或自有买断（免房租） */
@@ -92,7 +93,7 @@ export const ItemPlaceCommandSchema = z
       ),
     /** 首次把现场物品/尸体直接放进车里或留在某处时提供 */
     definition: ItemDefSchema.optional(),
-    origin: z.string().min(1).max(240).optional(),
+    origin: ItemOriginSchema.optional(),
     note: z
       .string()
       .trim()
@@ -102,6 +103,7 @@ export const ItemPlaceCommandSchema = z
       .describe("可选的容器内具体位置，例如武器架、床头柜；不能代替 where 的容器身份。"),
     reason: z.string().trim().min(1).max(80),
   })
+  .superRefine(requireItemDefinitionOrigin)
   .superRefine((command, ctx) => {
     if (command.source !== undefined && command.action !== "leave") {
       ctx.addIssue({ code: "custom", path: ["source"], message: "取回物品时不能指定随身来源" });

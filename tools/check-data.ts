@@ -79,6 +79,7 @@ import type { z } from "zod";
 import { architectureBoundaryIssues } from "./architecture-boundaries";
 import { ROOT } from "./assets/manifest";
 import { merchantDataIssues } from "./merchant-data";
+import { protocolIntegrityIssues } from "./protocol-integrity";
 
 /**
  * pnpm check-data：检查架构边界、content schema、跨表引用和重复 id。
@@ -88,6 +89,7 @@ import { merchantDataIssues } from "./merchant-data";
 const errors: string[] = [];
 const notes: string[] = [];
 errors.push(...architectureBoundaryIssues(ROOT));
+errors.push(...protocolIntegrityIssues());
 {
   const byId = new Map(domainDefinitions.map((d) => [d.id, d]));
   for (const domain of domainDefinitions) {

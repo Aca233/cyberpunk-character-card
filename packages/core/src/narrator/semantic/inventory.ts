@@ -5,6 +5,28 @@ import {
   NpcCreateBodyItemDefsItemSchema,
 } from "./shared";
 
+const ItemOriginSchema = z
+  .string()
+  .trim()
+  .min(1)
+  .max(240)
+  .describe(
+    "新物件的真实来源及此前归属；与 definition 同填，仅依据已发生事实，不以放置位置或动作代替",
+  );
+
+function requireItemDefinitionOrigin(
+  value: { readonly definition?: unknown; readonly origin?: string | undefined },
+  ctx: z.RefinementCtx,
+): void {
+  if (value.definition !== undefined && !value.origin?.trim()) {
+    ctx.addIssue({
+      code: "custom",
+      path: ["origin"],
+      message: "登记新物件必须说明真实来源 origin；仅依据已发生事实，不能用放置位置或动作代替",
+    });
+  }
+}
+
 /** 模型语义协议的显式定义；不导入领域指令或运行时注册表。 */
 export const InventorySemantics = {
   "inventory.items": z
@@ -108,12 +130,7 @@ export const InventorySemantics = {
           "首次获得目录外独立物件时写完整定义，definition.id 必须等于 id；不要重新定义已有物件",
         )
         .optional(),
-      origin: z
-        .string()
-        .min(1)
-        .max(240)
-        .describe("首次出现的物件从哪里来、此前属于谁；必须依据已发生的事实")
-        .optional(),
+      origin: ItemOriginSchema.optional(),
       weaponState: z
         .strictObject({
           baseId: z.string().min(1),
@@ -131,6 +148,7 @@ export const InventorySemantics = {
         .optional(),
       slot: z.number().int().min(1).max(3).meta({ hideFromModelDoc: true }).optional(),
     })
+    .superRefine(requireItemDefinitionOrigin)
     .describe(
       "物品：gain 获得、lose 失去、use 使用；equip/unequip 仅穿脱服装或切换治疗品/手雷快捷栏。武器与胸挂、携行包等 misc 物品随身即可取用或生效，不发装备指令；离身按实际去向记录 itemPlace 留置或 lose 交付。目录外物件首次 gain 写 definition 和 origin，此后始终复用同一 id。use 只消耗一次性物品；用钥匙、工具等不发 use。",
     ),
@@ -163,6 +181,14 @@ export const InventorySemantics = {
         ])
         .describe(
           "service 写：meal 吃一顿，drink 一杯酒，lodging 住一晚，cab 打车，info 买情报，medical 看伤，fine 罚款，favor 打点，bd-session 店内超梦，adult-service 成年从业者服务",
+        )
+        .optional(),
+      serviceTarget: z
+        .string()
+        .min(1)
+        .max(80)
+        .describe(
+          "具体服务身份；自由业务沿报价 target，不能用 favor/info 替换其业务 id；固定服务可省略",
         )
         .optional(),
       offer: z
@@ -278,7 +304,7 @@ export const InventorySemantics = {
           "目标容器身份：住所 home:<住所id>、车辆 vehicle:<车辆id>、场景 place:<地点id>、人物用人物id。住所内的架子/柜子等子位置写 note，不写 where；当前位置的本地住处或场景可省略 where。不能把住所所在地图地点id当作住所。",
         ),
       definition: NpcCreateBodyItemDefsItemSchema.optional(),
-      origin: z.string().min(1).max(240).optional(),
+      origin: ItemOriginSchema.optional(),
       note: z
         .string()
         .min(1)
@@ -287,6 +313,7 @@ export const InventorySemantics = {
         .describe("可选的容器内具体位置，例如武器架、床头柜；不能代替 where 的容器身份。"),
       reason: z.string().min(1).max(80),
     })
+    .superRefine(requireItemDefinitionOrigin)
     .describe(
       "留置与取回：只有玩家明确把东西留在家、放进车里、留在某处或暂交某人，或从这些地方拿回随身时才写；普通杂物不建档。容器目标必须使用带类型的身份：住所 home:<住所id>、车辆 vehicle:<车辆id>、场景 place:<地点id>、人物用人物id；住所内架子/柜子等具体位置放在 note。不能用住所的地图地点id代替住所，若在当前位置的本地住处或场景可省略 where。回家换装拿物再出门在同一轮里一起完成，穿戴中或快捷栏的物品留下时自动脱下。",
     ),

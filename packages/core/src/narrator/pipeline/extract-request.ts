@@ -130,16 +130,15 @@ export async function requestExtractShape(ctx: ExtractStageContext): Promise<Ext
         };
       };
       let prompt = build();
-      if (estimateExtract(prompt) > auxWindow - auxOutput && includeNpcEquipment) {
-        includeNpcEquipment = false;
-        prompt = build();
-        noteOnce(b.notes, "抽取窗口不足，撤下可选新人物装备参考；完整正文与世界事实保留");
-      }
       if (estimateExtract(prompt) > auxWindow - auxOutput && includeCatalogDetails) {
-        includeNpcEquipment = false;
         includeCatalogDetails = false;
         prompt = build();
         noteOnce(b.notes, "抽取窗口不足，撤下可选物件能力展开；完整正文与相关实体索引保留");
+      }
+      if (estimateExtract(prompt) > auxWindow - auxOutput && includeNpcEquipment) {
+        includeNpcEquipment = false;
+        prompt = build();
+        noteOnce(b.notes, "抽取窗口仍不足，撤下新人物装备选型参考；建卡原则与相关实体索引保留");
       }
       if (estimateExtract(prompt) > auxWindow - auxOutput) {
         throw new NarratorStageError(
@@ -269,15 +268,41 @@ export async function requestExtractShape(ctx: ExtractStageContext): Promise<Ext
       const evidenceIssues: z.ZodIssue[] = [];
       if (normalizedRecord && Array.isArray(normalizedRecord.facts)) {
         for (const [index, rawFact] of normalizedRecord.facts.entries()) {
-          if (typeof rawFact !== "object" || rawFact === null || !("evidence" in rawFact)) continue;
-          if (typeof rawFact.evidence !== "string") continue;
-          const quote = rawFact.evidence.trim();
-          if (quote === "" || !evidenceMatches(extractNarrative, quote)) {
+          if (typeof rawFact !== "object" || rawFact === null || Array.isArray(rawFact)) continue;
+          const fact = rawFact as Record<string, unknown>;
+          if (
+            typeof fact.evidence === "string" &&
+            !evidenceMatches(extractNarrative, fact.evidence)
+          ) {
             evidenceIssues.push({
               code: "custom",
               path: ["facts", index, "evidence"],
               message: "必须逐字引用本轮定稿正文；当前引文无法核对，不能采用对应账目",
             });
+          }
+          const commerce = fact.commerce;
+          if (
+            typeof commerce !== "object" ||
+            commerce === null ||
+            !("offer" in commerce) ||
+            !Array.isArray(commerce.offer)
+          )
+            continue;
+          for (const [offerIndex, rawOffer] of commerce.offer.entries()) {
+            if (
+              typeof rawOffer !== "object" ||
+              rawOffer === null ||
+              !("evidence" in rawOffer) ||
+              typeof rawOffer.evidence !== "string"
+            )
+              continue;
+            if (!evidenceMatches(extractNarrative, rawOffer.evidence))
+              evidenceIssues.push({
+                code: "custom",
+                path: ["facts", index, "commerce", "offer", offerIndex, "evidence"],
+                message:
+                  "报价 evidence 须独立引用本轮正文中的卖方报价或接受条件原话；不能用转述，也不以外层事实引文替换",
+              });
           }
         }
       }

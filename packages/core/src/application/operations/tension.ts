@@ -4,7 +4,12 @@ import { defineOperationModule, type RuleModule } from "../../kernel/system";
 import type { WorldState } from "../../kernel/world";
 
 import { resolveSiteLocation, siteAt, siteKey } from "../../shared/site-state";
-import { advanceTension, tensionFacts } from "../../systems/tension/apply";
+import {
+  advanceTension,
+  advanceTensionClock,
+  backupSourceIssue,
+  tensionFacts,
+} from "../../systems/tension/apply";
 import {
   type TensionCommand,
   TensionCommandSchema,
@@ -56,33 +61,20 @@ export const tensionOperations = defineOperationModule<TensionState, TensionComm
     }
     const key = siteKey(resolved.location);
     const site = tensionAt(draft, resolved.location);
-    if (command.triggerBackupInMinutes !== undefined && !command.backupCause) {
+    if (command.triggerBackupInMinutes !== undefined && !command.backupCause?.trim()) {
       return { ok: false, reason: "增援需要已发生的呼叫、警报或巡逻依据" };
     }
     if (
-      command.cancelBackupReason &&
+      command.cancelBackupReason?.trim() &&
       (command.triggerBackupInMinutes !== undefined || command.backupArrived === true)
     ) {
       return { ok: false, reason: "取消与发出或到达增援不能写在同一条记录" };
     }
-    if (command.backupArrived === true && site.backupCause === null && !command.backupCause) {
-      return { ok: false, reason: "尚无增援来源，不能直接宣称抵达" };
-    }
+    const sourceIssue = backupSourceIssue(site, command);
+    if (sourceIssue) return { ok: false, reason: sourceIssue };
     const next = advanceTension(site, command);
     draft.sites[key] = { ...next, active: command.active ?? next.active };
     return { ok: true };
-  },
-  on: {
-    "scene.end": (draft) => {
-      for (const site of Object.values(draft.sites)) {
-        if (site.backupArrived || site.backupEtaMinutes === 0) {
-          site.backupEtaMinutes = null;
-          site.backupCause = null;
-          site.backupArrived = false;
-          site.active = false;
-        }
-      }
-    },
   },
   // 镜头切换不改变现场事实，远离玩家的现场也按游戏时间计时；超时已抵达且玩家长期离开的增援自动收尾，不再挂数周。
   tick(draft, span, ctx) {
@@ -90,22 +82,7 @@ export const tensionOperations = defineOperationModule<TensionState, TensionComm
     const here = ctx.read<WorldClockState>("world").location;
     const hereKey = here ? siteKey(here) : null;
     for (const [key, site] of Object.entries(draft.sites)) {
-      if (site.backupEtaMinutes !== null && !site.backupArrived) {
-        const remaining = site.backupEtaMinutes - minutes;
-        if (remaining <= -120 || (remaining <= 0 && key !== hereKey && minutes >= 120)) {
-          site.backupEtaMinutes = null;
-          site.backupCause = null;
-          site.backupArrived = false;
-          site.active = false;
-        } else {
-          site.backupEtaMinutes = Math.max(0, remaining);
-        }
-      } else if (site.backupArrived && key !== hereKey && minutes >= 120) {
-        site.backupEtaMinutes = null;
-        site.backupCause = null;
-        site.backupArrived = false;
-        site.active = false;
-      }
+      draft.sites[key] = advanceTensionClock(site, minutes, key === hereKey);
     }
   },
   rules: [tensionRules],

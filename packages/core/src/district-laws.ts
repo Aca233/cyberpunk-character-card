@@ -41,7 +41,10 @@ const DISTRICT_ALIAS_MAP: Readonly<Record<string, string>> = {
 export function normalizeDistrictId(district: string | null | undefined): string | undefined {
   if (!district) return undefined;
   const trimmed = district.trim();
-  return DISTRICT_ALIAS_MAP[trimmed] ?? trimmed;
+  const alias = DISTRICT_ALIAS_MAP[trimmed];
+  if (alias) return alias;
+  const withoutSuffix = trimmed.endsWith("区") ? trimmed.slice(0, -1) : undefined;
+  return (withoutSuffix ? DISTRICT_ALIAS_MAP[withoutSuffix] : undefined) ?? trimmed;
 }
 
 /** 从 data.districtLaws 查找城区物理与法制规则 */

@@ -153,22 +153,22 @@ export function buildPreparedNarration(
     requestInputTokens({ purpose: "narrator", messages: messagesOf(p) });
   let prompt = build();
   for (let total = totalOf(prompt); total > limit; total = totalOf(prompt)) {
-    if (includeNpcEquipment) {
-      includeNpcEquipment = false;
-      cuts.push("整份超出，先撤下新人物装备选型参考，保留记忆与历史");
-    } else if (dynamicWorldbookEntries.length > 0) {
+    if (dynamicWorldbookEntries.length > 0) {
       const droppedWb = dynamicWorldbookEntries[0];
       dynamicWorldbookEntries = dynamicWorldbookEntries.slice(1);
       cuts.push(`整份超出，裁去低优先级世界书条目「${droppedWb?.entryName ?? "未命名"}」`);
     } else if (expanded.length > 0) {
       expanded = expanded.slice(0, -1);
       cuts.push("整份超出，扩展层少补一条");
-    } else if (recapTokens > 0 && (prompt.parts?.recap ?? 0) > 0) {
-      recapTokens = recapTokens >= 400 ? Math.floor(recapTokens / 2) : 0;
-      cuts.push(`整份超出，【前情】额度降到 ${recapTokens}`);
     } else if (loreSection !== undefined) {
       loreSection = undefined;
       cuts.push("整份超出，不带设定资料");
+    } else if (includeNpcEquipment) {
+      includeNpcEquipment = false;
+      cuts.push("整份仍超出，才撤下新人物装备选型参考；人物建卡原则保留");
+    } else if (recapTokens > 0 && (prompt.parts?.recap ?? 0) > 0) {
+      recapTokens = recapTokens >= 400 ? Math.floor(recapTokens / 2) : 0;
+      cuts.push(`整份超出，【前情】额度降到 ${recapTokens}`);
     } else if (hot > MIN_HISTORY) {
       hot = stepDownHistory(promptRecords, hot, historyStride);
       cuts.push(`整份超出，原文按缓存步长收紧（剩 ${hot} 轮）`);

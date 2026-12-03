@@ -56,7 +56,8 @@ export const JUDGE_STAGE = `【这一步：判断】
 【交易确认（buy）】
 - 仅玩家明确授权当前成交（买/卖/付费服务/义体操作/枪匠改造/预约动作/创伤会籍）时填写；询价、砍价、未获同意的新条件以及【上一轮之后玩家刚刚在界面完成的操作】已结算事项写 null。多笔或多件按授权顺序逐项列数组，同款两件列两项。
 - with 始终写实际交易对方稳定 id（不默认同地第一家）；车辆与固定商品/服务按代码共用报价，不自填 amount、不猜折扣。
-- 自由剧情付费（破译、打点、定金/尾款、定制情报）写 service:favor 或 info 与实际对方 with；玩家明确支付谈妥整数金额时填 amount。沿用 offer 时 amount 必须与其金额相同；玩家明确另谈新金额时不引用旧 offer。普通商品/武器/义体/固定服务绝不填 amount。
+- 已有 offer 可引用其稳定 id 补齐已保存条款；显式的新条件不得被旧报价覆盖，缺实物或必要条款须现场重展确认后再成交。
+- 自由剧情付费（破译、打点、定金/尾款、定制情报）写 service:favor 或 info 与实际对方 with，serviceTarget 保留具体业务 id；玩家明确支付谈妥整数金额时填 amount。沿用 offer 时 amount 必须与其金额相同；玩家明确另谈新金额时不引用旧 offer。普通商品/武器/义体/固定服务绝不填 amount。
 - 店内超梦用 service:bd-session，成年从业者服务用 service:adult-service，谈妥成交才填，不用 favor/info 代付；义体神经校准用 operation:calibrate 与医生 with，不用 favor/medical/info 代付（本期仍有效且未临期或已在界面完成的不重做）。
 - 常规未锁定枪械配件日常装卸免费在界面完成，不填 buy；仅货架直装、拆改锁定槽、智能靶向联锁或精工固锁写 gunsmith。
 - 义体分阶段订单：book 不付款、start 才交接付款、complete 完成原订单不重扣费；取消不自动装回已拆旧件。创伤小组退会与呼救不是购买（buy:null）。

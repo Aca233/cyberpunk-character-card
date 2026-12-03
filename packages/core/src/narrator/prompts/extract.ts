@@ -62,13 +62,13 @@ const EXTRACT_SEMANTICS: Readonly<Record<string, string>> = {
   factions:
     "只记组织实际获知的大事，态度每次最多变两档；私人交情另记人物。入职/晋升/脱离/违约/站队/地盘各按事实；政变须真实活领袖，不能凭空易主；自动对头联动不重复写。",
   commerce:
-    "对方明确给出的有效报价即使玩家尚未接受也记offer，evidence引正文；正文展示目录外待售实物时用 offer.definition+origin 登记对方持有，报价不发玩家物品也不扣款。未知且无人物卡的现场服务者通过offer.party登记真实name与当前location，seller用独立稳定身份，不把地点当交易对方。正文前已核验并当轮成交的同条件报价不重复新建offer，成交沿原报价/旧件条件，勿重记钱货。service仅现场体验实际开始/暂停/恢复/完成/退出。",
+    "对方明确给出的有效报价即使玩家尚未接受也记offer，evidence引正文；服务报价 service 写执行类型、target 保留具体业务 id，成交 serviceTarget 沿 target。正文展示目录外待售实物（含枪匠货架直装 mod）时用 offer.definition+origin 登记对方持有，报价不发玩家物品也不扣款。未知且无人物卡的现场服务者通过offer.party登记真实name与当前location，seller用独立稳定身份，不把地点当交易对方。正文前已核验并当轮成交的同条件报价不重复新建offer，成交沿原报价/旧件条件，勿重记钱货。service仅现场体验实际开始/暂停/恢复/完成/退出。",
   city: "rumorHeard 只在玩家本轮确实听到对应编号的新传闻时记，幕后存在或已知不重记。",
   logistics: "route 只记真实封路/恢复，写具体地点与证据；正常到货代码按供货单推进，不手动补库存。",
   merchant:
     "营业、人员更替和订货/取消须已发生且店方确认，附证据；重访不重置库存，stock:0 就是无货。供货到货后付款，不预扣订金或生成债务；死亡离场者不能本人营业。",
   gunsmith:
-    "枪匠货架直装/拆锁/智能联锁/精工固锁沿共同报价与真实 source/slot/lock，日常未锁配件装卸免费；不另发钱货或重复交易。",
+    "枪匠报价及成交绑定实际 weapon 和配件 target；install 的 source/slot/lock、detach 的 slot、convert 的 conversion/必要 slot 沿共同报价，换下旧件 replace 返还背包。日常未锁配件装卸免费；不另发钱货或重复交易。",
   health:
     "injuries 按最终创口（graze擦伤/heavy重击贯通/lethal致命）及 part/reason，limb仅明确的真实断肢重创；战斗伤不另记普通 injury。healthCondition 仅已定裁决确认 down/dying/dead，风险/昏迷/时间不证明死亡，濒死/死亡须 lethal；普通治疗不自动痊愈或恢复生命状态。",
   reputation:
@@ -128,7 +128,7 @@ function extractModuleGuide(module: RuleModule, commands: ReadonlySet<string>): 
 
 function npcCreationGuide(commands: ReadonlySet<string>): string | undefined {
   if (!commands.has("npc") && !commands.has("npcUpdate")) return undefined;
-  return "【首次建卡与定型】\n实质互动、推动剧情，或被玩家定向观察/扫描/跟踪的现场人物须 create（背景路人不建）；非原作未定型旧识首次正式出场用 profile 一次补齐（canon 不 profile，已定型 body 不覆盖）。写 look/outfit/voice/1–3句 samples/具体 want/limit（关键人物带后台 secret，不自动 knowledge）；body 按身份配 gear 与 1–3 件错开部位常见义体（头目/重保配防护，黑客配接入仓与 self-ice）。";
+  return "【首次建卡与定型】\n实质互动、推动剧情，或被玩家定向观察/扫描/跟踪/偷听而成为具体行动目标或线索来源的现场人物须 create（不要求先搭话或知道姓名，无名沿用正文称呼；背景路人不建）；非原作未定型旧识首次正式出场用 profile 一次补齐（canon 不 profile，已定型 body 不覆盖）。写 look/outfit/voice/1–3句 samples/具体 want/limit（关键人物带后台 secret，不自动 knowledge）；body 尽量落实与身份、财力相称的衣着/随身物和 1–3 件常见义体，不要因字段可选而默认留空；只有正文明确纯肉身、排斥植入或极端拮据才不配义体，普通路人也不统一塞枪或重装。";
 }
 
 function holdingGuide(commands: ReadonlySet<string>): string | undefined {

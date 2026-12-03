@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { ItemOriginSchema, requireItemDefinitionOrigin } from "../../shared/item-origin";
 import {
   type WeaponConcealment,
   WeaponConcealmentSchema,
@@ -577,12 +578,7 @@ export const ItemCommandSchema = z
     definition: ItemDefSchema.optional().describe(
       "首次获得目录外独立物件时写完整定义，definition.id 必须等于 id；不要重新定义已有物件",
     ),
-    origin: z
-      .string()
-      .min(1)
-      .max(240)
-      .optional()
-      .describe("首次出现的物件从哪里来、此前属于谁；必须依据已发生的事实"),
+    origin: ItemOriginSchema.optional(),
     weaponState: WeaponInstanceStateSchema.optional().describe(
       "获得带预装改装的武器时可附带其改装状态；改装件 id 必须真实存在且兼容该武器",
     ),
@@ -595,6 +591,7 @@ export const ItemCommandSchema = z
     /** 所有武器统一放进背包；保留可选槽位参数以免开局数据调用出错 */
     slot: z.number().int().min(1).max(3).optional().meta({ hideFromModelDoc: true }),
   })
+  .superRefine(requireItemDefinitionOrigin)
   .describe(
     "物品：gain 获得、lose 失去、use 使用；equip/unequip 仅穿脱服装或切换治疗品/手雷快捷栏。武器与胸挂、携行包等 misc 物品随身即可取用或生效，不发装备指令；离身按实际去向记录 itemPlace 留置或 lose 交付。目录外物件首次 gain 写 definition 和 origin，此后始终复用同一 id。use 只消耗一次性物品；用钥匙、工具等不发 use。",
   );
@@ -611,6 +608,15 @@ export const TradeCommandSchema = z
     service: ServiceSchema.optional().describe(
       "service 写：meal 吃一顿，drink 一杯酒，lodging 住一晚，cab 打车，info 买情报，medical 看伤，fine 罚款，favor 打点，bd-session 店内超梦，adult-service 成年从业者服务",
     ),
+    serviceTarget: z
+      .string()
+      .trim()
+      .min(1)
+      .max(80)
+      .optional()
+      .describe(
+        "具体服务身份；沿用自定义服务报价时等于报价 target，service 仍写服务类型；固定服务可省略",
+      ),
     offer: z
       .string()
       .min(1)
@@ -642,6 +648,9 @@ export const TradeCommandSchema = z
       message: "buy 和 sell 只写 item，service 只写 service",
     },
   )
+  .refine((t) => t.serviceTarget === undefined || t.action === "service", {
+    message: "serviceTarget 只用于服务消费，普通商品不填写",
+  })
   .refine(
     (t) =>
       t.amount === undefined ||
@@ -724,20 +733,22 @@ export const InventoryInternalSchemas = {
   }),
   "inventory.spend": z.object({ type: z.literal("inventory.spend"), slot: QuickSlotNameSchema }),
   /** 安全屋/留置系统发出：把随身物品（或现场物体）留在指定位置，或从该位置拿回随身 */
-  "inventory.place": z.strictObject({
-    type: z.literal("inventory.place"),
-    action: z.enum(["leave", "take"]),
-    item: z.string().min(1),
-    count: z.number().int().min(1).default(1),
-    source: z.enum(["backpack", "worn", "quick"]).optional(),
-    kind: PlacedKindSchema,
-    target: z.string().min(1),
-    location: z.string().nullable(),
-    note: z.string().min(1).max(120).optional(),
-    reason: z.string().min(1).optional(),
-    definition: ItemDefSchema.optional(),
-    origin: z.string().min(1).max(240).optional(),
-  }),
+  "inventory.place": z
+    .strictObject({
+      type: z.literal("inventory.place"),
+      action: z.enum(["leave", "take"]),
+      item: z.string().min(1),
+      count: z.number().int().min(1).default(1),
+      source: z.enum(["backpack", "worn", "quick"]).optional(),
+      kind: PlacedKindSchema,
+      target: z.string().min(1),
+      location: z.string().nullable(),
+      note: z.string().min(1).max(120).optional(),
+      reason: z.string().min(1).optional(),
+      definition: ItemDefSchema.optional(),
+      origin: ItemOriginSchema.optional(),
+    })
+    .superRefine(requireItemDefinitionOrigin),
   /** 车辆系统发出：随车留置的物品和独立物件随车更新所在地点 */
   "inventory.relocateVehicle": z.strictObject({
     type: z.literal("inventory.relocateVehicle"),

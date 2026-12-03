@@ -22,12 +22,38 @@ export const CommerceSemantics = {
         .min(1)
         .max(80)
         .describe(
-          "这一件商品、义体或服务的 id；一份报价对应一次单件交付。神经校准固定为 neural-calibration，kind:service、action:service，成交仍用 cyberware calibrate",
+          "具体商品、义体或服务身份；枪匠 install/detach 写配件 id，convert 写实际武器 id；固定服务通常与 service 同名，自由服务保留具体业务 id。神经校准为 neural-calibration，成交走 cyberware calibrate",
         ),
+      service: z
+        .enum([
+          "meal",
+          "drink",
+          "lodging",
+          "cab",
+          "info",
+          "medical",
+          "fine",
+          "favor",
+          "bd-session",
+          "adult-service",
+        ])
+        .describe("普通服务执行类型；自由业务用 favor/info，target 保留具体业务身份。神经校准不填")
+        .optional(),
+      weapon: z.string().min(1).max(64).describe("枪匠报价绑定的实际随身武器 id").optional(),
+      source: z.enum(["shelf", "backpack"]).describe("枪匠 install 配件来源").optional(),
+      slot: z
+        .enum(["muzzle", "scope", "plugin"])
+        .describe("枪匠 install/detach 或精工固锁的槽位")
+        .optional(),
+      lock: z.boolean().describe("枪匠 install 是否顺带固锁该槽位").optional(),
+      conversion: z
+        .enum(["smart-link", "precision-lock"])
+        .describe("枪匠 convert 的结构改造类型")
+        .optional(),
       replace: z
         .string()
         .min(1)
-        .describe("安装义体需要替换时，双方明确约定拆下的旧义体 id")
+        .describe("双方约定拆下的旧义体，或枪匠 install 同槽位旧配件 id；枪匠旧件返还背包")
         .optional(),
       part: z.string().min(1).describe("自带义体实物 id；该报价不含另一件义体的购入").optional(),
       disposition: z.enum(["keep", "sell", "scrap"]).describe("旧件明确去向").optional(),
@@ -40,7 +66,7 @@ export const CommerceSemantics = {
         .min(1)
         .max(80)
         .describe(
-          "新报价的稳定 id；仅未成交报价缺失实物时，可在现场重新展示后沿用原 id、原价和原条件，附 definition 与 origin 补全；不能复用已用过或撤回的 id",
+          "新报价稳定 id；未成交报价缺实物或必要条款时，可在现场重展确认后沿原 id、原价、原有条件补全；不能复用已使用或撤回的 id",
         ),
       price: z
         .number()
@@ -55,7 +81,7 @@ export const CommerceSemantics = {
         .min(2)
         .max(500)
         .describe(
-          "逐字引用本轮正文中对方报出或接受价格与交易条件的原话；不能只引用玩家出价、意向、假设或未获回应的要求",
+          "独立逐字引用本轮正文中卖方报出或接受价格与交易条件的原话，可与外层 fact.evidence 复用同一句；不转述，不只引玩家出价、意向、假设或未获回应的要求",
         ),
       expiresAt: z
         .union([z.string(), z.number().int()])
@@ -63,7 +89,7 @@ export const CommerceSemantics = {
         .meta({ modelDoc: "文本" })
         .optional(),
       definition: NpcCreateBodyItemDefsItemSchema.optional().describe(
-        "目录外且正文明确展示的待售实物首次登记定义；仅 item/buy，与 origin 同填，id 必须等于 target，不覆盖已有定义",
+        "目录外正文已展示的待售实物；item/buy 或 gunsmith/install/source:shelf，与 origin 同填、id=target；枪匠必须为 mod，不覆盖已有定义",
       ),
       origin: z
         .string()
@@ -83,11 +109,20 @@ export const CommerceSemantics = {
     })
     .superRefine((offer, ctx) => {
       if (offer.definition !== undefined || offer.origin !== undefined) {
-        if (offer.kind !== "item" || offer.action !== "buy")
+        const registersItem = offer.kind === "item" && offer.action === "buy";
+        const registersMod =
+          offer.kind === "gunsmith" && offer.action === "install" && offer.source === "shelf";
+        if (!registersItem && !registersMod)
           ctx.addIssue({
             code: "custom",
             path: ["definition"],
-            message: "只有物品买入报价（kind=item、action=buy）可以登记卖方待售实物",
+            message: "待售实物仅用于 item/buy 或 gunsmith/install/source:shelf 报价",
+          });
+        if (registersMod && offer.definition !== undefined && offer.definition.kind !== "mod")
+          ctx.addIssue({
+            code: "custom",
+            path: ["definition", "kind"],
+            message: "枪匠直装报价只能登记真实改装件 mod",
           });
         if (offer.definition === undefined || offer.origin === undefined)
           ctx.addIssue({

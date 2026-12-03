@@ -48,7 +48,7 @@ export async function settlePostTurnOffscreenTrack(
   input: {
     readonly track: OffscreenTrack;
     readonly batch: Extract<OffscreenBatch, { kind: "ready" }>;
-    readonly reply: Reply | { failed: true };
+    readonly reply: Reply | { failed: true; error: string };
     readonly world: WorldState;
     readonly previousErrors: readonly string[];
     readonly retrySeq: number;
@@ -92,7 +92,7 @@ export async function settlePostTurnOffscreenTrack(
   };
   if ("failed" in reply) {
     considered.push(`${label}请求失败，保留待处理事项`);
-    errors.push(`${label}请求失败，待处理事实已保留`);
+    errors.push(`${label}请求失败：${reply.error}；待处理事实已保留`);
   } else if ("blocked" in reply) {
     considered.push(`${label}被辅助模型拒答：${reply.blocked}`);
     errors.push(`${label}被辅助模型拒答：${reply.blocked}`);

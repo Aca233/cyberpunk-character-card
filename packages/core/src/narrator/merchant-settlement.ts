@@ -92,6 +92,7 @@ function purchaseCommand(p: BuyProposal, q: PurchaseQuote): Command {
     action: p.service ? "service" : (p.action ?? "buy"),
     item: p.item,
     service: p.service,
+    serviceTarget: p.serviceTarget,
     with: p.with,
     offer: p.offer,
     ...(p.amount !== undefined ? { amount: p.amount } : {}),
@@ -431,7 +432,9 @@ export function applyMerchantCommands(
           proposal.amount === undefined &&
           candidate.proposal.amount !== undefined &&
           proposal.service !== undefined &&
-          proposal.service === candidate.proposal.service
+          proposal.service === candidate.proposal.service &&
+          (proposal.serviceTarget ?? proposal.service) ===
+            (candidate.proposal.serviceTarget ?? candidate.proposal.service)
             ? candidate.proposal.amount
             : undefined;
         const actual = purchaseQuote(current, ctx.data ?? {}, {

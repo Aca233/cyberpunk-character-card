@@ -6,10 +6,15 @@ import { falloutKinds } from "../../systems/fallout";
 import { registry } from "../../systems/registry";
 import { tripFact } from "../../systems/travel";
 import { WorldClockStateSchema } from "../../systems/world";
-import { cashSettlementIssue, withCashSettlementIssue } from "../cash-settlement";
+import { cashSettlementIssue } from "../cash-settlement";
 import { type ExtractedCheckpointData, NarratorStageError } from "../checkpoint";
 import { applyEventCommands, type SettlementEvent } from "../event-settlement";
 import { sceneTitle } from "../scene";
+import {
+  commandRequiresReceipt,
+  REQUIRED_RECEIPT_KINDS,
+  REQUIRED_RECEIPT_POLICIES,
+} from "../semantic/bindings";
 import type { ExtractStageContext } from "./extract-context";
 import type { ReconciledExtract } from "./extract-reconcile";
 import type { ExtractValidation } from "./extract-validation";
@@ -185,6 +190,7 @@ export function settleExtractedEvents(
           (c) =>
             (c.type === "world" && c.location !== undefined) ||
             c.type === "trade" ||
+            c.type === "gunsmith" ||
             c.type === "cyberware" ||
             c.type === "cyberware.service",
         )
@@ -250,6 +256,47 @@ export function settleExtractedEvents(
     } else {
       b.drop(command.type, command, result.reason, "rules");
     }
+  }
+  const rawChanges = new Map<string, unknown>(
+    eventPlan.changes.map((command, index) => [`changes[${index}]`, command] as const),
+  );
+  for (const kind of REQUIRED_RECEIPT_KINDS) {
+    if (!settle || inFlashback) break;
+    const policy = REQUIRED_RECEIPT_POLICIES[kind];
+    const failed = applied.events.find((event) => {
+      if (event.status === "applied") return false;
+      if (policy.allowActionBlocked && event.blockedByAction === true) return false;
+      const commands = events.find((planned) => planned.id === event.id)?.commands ?? [];
+      const entries = eventPlan.events.find((planned) => planned.id === event.id)?.entries ?? [];
+      return (
+        commands.some((command) => commandRequiresReceipt(command, kind)) ||
+        entries.some((entry) => commandRequiresReceipt(rawChanges.get(entry), kind))
+      );
+    });
+    if (!failed) continue;
+    const { label, fallback } = policy;
+    b.stageResult(
+      "extract",
+      JSON.stringify(
+        {
+          result: `${label}未能完整登记，本轮账目未提交`,
+          reason: failed.reason,
+          events: applied.events,
+          accepted,
+          dropped: b.dropped,
+          notes: b.notes,
+        },
+        null,
+        2,
+      ),
+      false,
+    );
+    throw new NarratorStageError(
+      "extract",
+      `④ ${label}记账未完成：事件 ${failed.id}（${failed.reason ?? fallback}）；本轮账目未提交，已保存判断与正文，点重试将按原文重新记账`,
+      true,
+      "narrated",
+    );
   }
   if (settle && !inFlashback && !enteredFlashback) {
     if (
@@ -358,24 +405,20 @@ export function settleExtractedEvents(
     afterWorld.scene === beforeWorld.scene ? settled.world : world,
     deps.data ?? {},
   );
-  let computedUnsettled = settle
+  const computedUnsettled = settle
     ? failedEvent
       ? `事件 ${failedEvent.id} 未生效：${failedEvent.reason}；独立事件已保留，可按账目改写正文`
       : unsettledReason(b.dropped)
     : undefined;
   if (settle && !inFlashback && !enteredFlashback) {
     const cashIssue = cashSettlementIssue(shape.cashSettlement, world, settled.world, narrative);
-    if (cashIssue) {
-      if (computedUnsettled !== undefined)
-        computedUnsettled = withCashSettlementIssue(computedUnsettled, cashIssue);
-      else
-        throw new NarratorStageError(
-          "extract",
-          `④ 现金核对未通过：${cashIssue}；本轮账目未提交，已保留判断与正文，点重试将重新记账`,
-          true,
-          "narrated",
-        );
-    }
+    if (cashIssue)
+      throw new NarratorStageError(
+        "extract",
+        `④ 现金核对未通过：${cashIssue}；本轮账目未提交，已保留判断与正文，点重试将重新记账`,
+        true,
+        "narrated",
+      );
   }
   b.stageResult(
     "extract",

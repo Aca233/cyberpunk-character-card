@@ -87,7 +87,7 @@ export function settlePostTurnMemory(
   ctx: PostTurnContext,
   memory: PostTurnMemoryPlan,
   currentWorld: WorldState,
-  summaryReply: Reply | { failed: true } | undefined,
+  summaryReply: Reply | { failed: true; error: string } | undefined,
   applyCtx: ApplyContext,
 ) {
   const { b, plan, narrative } = ctx;
@@ -135,7 +135,7 @@ export function settlePostTurnMemory(
       if ("failed" in summaryReply) {
         considered.push("场景摘要请求失败，保留完整场景提要与记忆锚点");
         remaining.summary = true;
-        errors.push("场景摘要请求失败，完整场景提要与记忆锚点已保留");
+        errors.push(`场景摘要请求失败：${summaryReply.error}；完整场景提要与记忆锚点已保留`);
       } else if ("blocked" in summaryReply) {
         considered.push(`场景摘要被辅助模型拒答：${summaryReply.blocked}`);
         remaining.summary = true;

@@ -138,7 +138,7 @@ export const NewPlaceSchema = z.object({
     .string()
     .min(1)
     .describe(
-      "所属城区的中文名（如恶土、沃森）或地图城区 id（如 badlands、watson），不是具体地点 id",
+      "所属城区的中文名（如恶土、沃森，也接受沃森区等常见‘区’后缀）或地图城区 id（如 badlands、watson），不是具体地点 id",
     ),
   /** 可选街区中文名（如 北区、歌舞伎、日本街、谷地），用于同城跨街区精确定位 */
   sub: z.string().min(1).optional(),

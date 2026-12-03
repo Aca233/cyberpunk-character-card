@@ -43,6 +43,39 @@ export { placedHolderTag };
 const ok = (...notes: string[]): ApplyOutcome => ({ ok: true, notes });
 const fail = (reason: string): ApplyOutcome => ({ ok: false, reason });
 
+/** 独立配件装在宿主上时不是另一件可单独领取、留置或交易的实物。 */
+export function mountedWeaponOf(draft: InventoryState, modId: string): string | undefined {
+  return Object.entries(draft.objects).find(([, object]) =>
+    Object.values(object.weaponState?.mods ?? {}).includes(modId),
+  )?.[0];
+}
+
+/** 配件依附武器实体转移归属，不另生成背包/留置数量；拆卸后再恢复独立持有。 */
+export function syncWeaponModCustody(
+  draft: Inventory,
+  weaponId: string,
+  now: number,
+  reason: string,
+): void {
+  const weapon = draft.objects[weaponId];
+  if (!weapon?.weaponState) return;
+  for (const modId of Object.values(weapon.weaponState.mods)) {
+    if (modId === undefined) continue;
+    const mod = draft.objects[modId];
+    if (!mod) continue;
+    mod.holder = weapon.holder;
+    mod.location = weapon.location;
+    mod.changedAt = now;
+    mod.lastChange = `随宿主 ${weaponId}：${reason}`.slice(0, 240);
+  }
+}
+
+function initialWeaponModIssue(draft: Inventory, state: WeaponInstanceState): string | undefined {
+  return Object.values(state.mods).some((id) => id !== undefined && draft.objects[id] !== undefined)
+    ? "独立改装件必须从真实来源装配，不能通过新武器状态复制"
+    : undefined;
+}
+
 function nextWeaponInstanceId(draft: Inventory, baseId: string): string {
   let candidate = `wpn:${baseId}:${draft.nextWeaponSeq}`;
   draft.nextWeaponSeq += 1;
@@ -228,6 +261,11 @@ export function putToBackpack(draft: Inventory, id: string): void {
 }
 const put = putToBackpack;
 
+export function stowDetachedMod(draft: Inventory, id: string, now: number, reason: string): void {
+  put(draft, id);
+  moveObject(draft, id, "player", null, now, reason);
+}
+
 function takeFromPlayer(
   draft: Inventory,
   id: string,
@@ -310,11 +348,15 @@ export function applyPlaceItem(
   now = 0,
 ): ApplyOutcome {
   const { action, item: id, count, kind, target, location, note, reason } = command;
+  const mounted = draft.objects[id] ? mountedWeaponOf(draft, id) : undefined;
+  if (mounted) return fail(`这件配件仍安装在 ${mounted}，须先真实拆卸后再转移`);
   const holder = placedHolderTag(kind, target);
   const summary = (note ?? reason ?? (action === "leave" ? "留在别处" : "取回随身")).slice(0, 240);
 
   if (action === "leave") {
     if (command.definition !== undefined) {
+      const origin = command.origin?.trim();
+      if (!origin) return fail("新物件必须说明真实来源 origin");
       if (command.source !== undefined) return fail("随身来源只能引用已有物品");
       if (count !== 1) return fail("首次登记独立物件每次只能留置 1 件，多件物品请分别使用独立 id");
       if (catalog.has(id) || draft.objects[id]) return fail("已有物件不可重新定义，直接使用原 id");
@@ -326,11 +368,13 @@ export function applyPlaceItem(
       if (initialWs) {
         const wsError = validateWeaponState(def, initialWs, catalog);
         if (wsError) return fail(wsError);
+        const custodyIssue = initialWeaponModIssue(draft, initialWs);
+        if (custodyIssue) return fail(custodyIssue);
       }
       draft.objects[id] = {
         kind: "story",
         definition: def,
-        origin: command.origin ?? summary,
+        origin,
         holder,
         location,
         changedAt: now,
@@ -417,6 +461,7 @@ function moveObject(
   object.location = location;
   object.changedAt = now;
   object.lastChange = reason.slice(0, 240);
+  syncWeaponModCustody(draft, id, now, reason);
 }
 
 export function takeFromBackpack(draft: Inventory, id: string): boolean {
@@ -494,6 +539,8 @@ export function applyItem(
   options: { readonly shopTransfer?: boolean; readonly autoQuick?: boolean } = {},
 ): ApplyOutcome {
   let def = catalog.get(command.id) ?? draft.objects[command.id]?.definition;
+  const mounted = draft.objects[command.id] ? mountedWeaponOf(draft, command.id) : undefined;
+  if (mounted) return fail(`这件配件仍安装在 ${mounted}，须先真实拆卸后再单独取得或转移`);
   if (command.weaponState !== undefined && command.action !== "gain") {
     return fail("只有获得物品时才能指定 weaponState");
   }
@@ -501,7 +548,8 @@ export function applyItem(
     if (command.action !== "gain") return fail("只有首次获得物件时才能登记定义");
     if (def || draft.objects[command.id]) return fail("已有物件不可重新定义，直接使用原 id");
     if (command.definition.id !== command.id) return fail("物件定义的 id 必须与取得的 id 一致");
-    if (!command.origin) return fail("新物件必须说明真实来源 origin");
+    const origin = command.origin?.trim();
+    if (!origin) return fail("新物件必须说明真实来源 origin");
     const parsed = ItemDefSchema.safeParse(command.definition);
     if (!parsed.success) return fail("新物件定义不完整");
     def = parsed.data;
@@ -519,11 +567,13 @@ export function applyItem(
     if (initialWs) {
       const wsError = validateWeaponState(def, initialWs, catalog);
       if (wsError) return fail(wsError);
+      const custodyIssue = initialWeaponModIssue(draft, initialWs);
+      if (custodyIssue) return fail(custodyIssue);
     }
     draft.objects[def.id] = {
       kind: "story",
       definition: def,
-      origin: command.origin,
+      origin,
       holder: "world",
       location,
       changedAt: now,
@@ -561,6 +611,8 @@ export function applyItem(
       if (initialWs) {
         const wsError = validateWeaponState(def, initialWs, catalog, true);
         if (wsError) return fail(wsError);
+        const custodyIssue = initialWeaponModIssue(draft, initialWs);
+        if (custodyIssue) return fail(custodyIssue);
         if (!isCleanWeaponState(initialWs)) {
           const instanceId = materializeWeapon(
             draft,
@@ -1085,7 +1137,7 @@ export function applyMod(
       return fail(`${weapon.name} 的${MOD_SLOT_LABELS[slot]}已锁定，需前往枪匠工坊改动`);
     }
     Reflect.deleteProperty(obj.weaponState.mods, slot);
-    put(draft, modId);
+    stowDetachedMod(draft, modId, now, `从 ${weaponId} 拆下`);
     obj.changedAt = now;
     obj.lastChange = `拆下 ${mod.name}`;
     foldBackWeapon(draft, weaponId);
@@ -1095,6 +1147,13 @@ export function applyMod(
   if (!check.ok) return fail(check.reason);
   if (obj?.weaponState?.mods[slot] === modId) {
     return fail(`${weapon.name} 上已经装着 ${mod.name}`);
+  }
+  const modObject = draft.objects[modId];
+  if (modObject) {
+    const mounted = mountedWeaponOf(draft, modId);
+    if (mounted) return fail(`${mod.name}已安装在 ${mounted}，不能复制安装`);
+    if (modObject.holder !== "player" || draft.backpack[modId] !== 1)
+      return fail(`${mod.name}的独立实物归属或数量与背包不一致`);
   }
   if (!take(draft, modId)) return fail(`背包里没有 ${mod.name}`);
   if (obj) {
@@ -1106,10 +1165,11 @@ export function applyMod(
       };
     }
     const old = obj.weaponState.mods[slot];
-    if (old !== undefined) put(draft, old);
+    if (old !== undefined) stowDetachedMod(draft, old, now, `从 ${weaponId} 换下`);
     obj.weaponState.mods[slot] = modId;
     obj.changedAt = now;
     obj.lastChange = `加装 ${mod.name}`;
+    syncWeaponModCustody(draft, weaponId, now, `加装 ${mod.name}`);
     return ok(
       `${mod.name} 装到 ${weapon.name} 的${MOD_SLOT_LABELS[slot]}${old === undefined ? "" : "，换下的放回背包"}`,
     );
@@ -1132,6 +1192,7 @@ export function applyMod(
     now,
   );
   put(draft, instanceId);
+  syncWeaponModCustody(draft, instanceId, now, `加装 ${mod.name}`);
   return ok(`${mod.name} 装到 ${weapon.name} 的${MOD_SLOT_LABELS[slot]}`);
 }
 

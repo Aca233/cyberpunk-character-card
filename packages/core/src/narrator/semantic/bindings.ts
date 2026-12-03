@@ -43,6 +43,47 @@ export const SEMANTIC_RULE_DOMAINS = [
 
 type PayloadAdapter = (payload: unknown) => unknown;
 
+export const REQUIRED_RECEIPT_KINDS = [
+  "offer",
+  "presence",
+  "registration",
+  "reinforcement",
+] as const;
+export type RequiredReceiptKind = (typeof REQUIRED_RECEIPT_KINDS)[number];
+
+export const REQUIRED_RECEIPT_POLICIES = {
+  offer: {
+    label: "报价",
+    fallback: "报价条款或实物未通过校验",
+    allowActionBlocked: false,
+  },
+  presence: {
+    label: "现场人物",
+    fallback: "人物建卡或现场出场未通过校验",
+    allowActionBlocked: false,
+  },
+  registration: {
+    label: "新物件",
+    fallback: "新物件定义、来源或实物归属未通过校验",
+    allowActionBlocked: true,
+  },
+  reinforcement: {
+    label: "增援",
+    fallback: "增援的来源、呼叫、抵达或取消未通过校验",
+    allowActionBlocked: true,
+  },
+} as const satisfies Record<
+  RequiredReceiptKind,
+  { readonly label: string; readonly fallback: string; readonly allowActionBlocked: boolean }
+>;
+
+export const BACKUP_RECEIPT_FIELDS = [
+  "backupCause",
+  "cancelBackupReason",
+  "backupArrived",
+  "triggerBackupInMinutes",
+] as const;
+
 export interface SemanticCommandBinding {
   readonly action: SemanticAction;
   readonly type: string;
@@ -51,6 +92,9 @@ export interface SemanticCommandBinding {
   readonly npc: boolean;
   readonly multiple: boolean;
   readonly detached: boolean;
+  /** 新结算与断点恢复共用的必需成功回执；不由指令顺序或 detached 猜测。 */
+  readonly requiredReceipt?: RequiredReceiptKind;
+  readonly requiredReceiptWhen?: "definition" | "backup";
   toKernel: PayloadAdapter;
   fromKernel: PayloadAdapter;
 }
@@ -59,6 +103,8 @@ interface BindingOptions {
   readonly npc?: boolean;
   readonly single?: boolean;
   readonly detached?: boolean;
+  readonly requiredReceipt?: RequiredReceiptKind;
+  readonly requiredReceiptWhen?: "definition" | "backup";
   readonly toKernel?: PayloadAdapter;
   readonly fromKernel?: PayloadAdapter;
 }
@@ -84,6 +130,10 @@ export function bindSemanticCommand(
     npc: options.npc === true,
     multiple: options.single !== true,
     detached: options.detached === true,
+    ...(options.requiredReceipt === undefined ? {} : { requiredReceipt: options.requiredReceipt }),
+    ...(options.requiredReceiptWhen === undefined
+      ? {}
+      : { requiredReceiptWhen: options.requiredReceiptWhen }),
     toKernel: options.toKernel ?? identityPayload,
     fromKernel: options.fromKernel ?? identityPayload,
   };
@@ -95,9 +145,19 @@ export const SEMANTIC_COMMAND_BINDINGS: readonly SemanticCommandBinding[] = [
   bindSemanticCommand("economy.loot", "loot"),
   bindSemanticCommand("world.advance", "world"),
   bindSemanticCommand("world.deadlines", "deadline"),
-  bindSemanticCommand("npc.create", "npc", { npc: true, single: true, detached: true }),
+  bindSemanticCommand("npc.create", "npc", {
+    npc: true,
+    single: true,
+    detached: true,
+    requiredReceipt: "presence",
+  }),
   bindSemanticCommand("npc.profile", "npcUpdate", { npc: true, single: true, detached: true }),
-  bindSemanticCommand("npc.met", "meet", { npc: true, single: true, detached: true }),
+  bindSemanticCommand("npc.met", "meet", {
+    npc: true,
+    single: true,
+    detached: true,
+    requiredReceipt: "presence",
+  }),
   bindSemanticCommand("npc.memories", "memory", { npc: true, detached: true }),
   bindSemanticCommand("npc.death", "npcDeath", { npc: true, single: true }),
   bindSemanticCommand("npc.doing", "doing", { npc: true, single: true, detached: true }),
@@ -116,12 +176,15 @@ export const SEMANTIC_COMMAND_BINDINGS: readonly SemanticCommandBinding[] = [
   bindSemanticCommand("npc.behavior", "npcBehavior", { npc: true }),
   bindSemanticCommand("npc.companion", "npcCompanion", { npc: true, single: true, detached: true }),
   bindSemanticCommand("factions.faction", "faction"),
-  bindSemanticCommand("commerce.offer", "commerce.offer"),
+  bindSemanticCommand("commerce.offer", "commerce.offer", { requiredReceipt: "offer" }),
   bindSemanticCommand("commerce.withdraw", "commerce.withdraw"),
   bindSemanticCommand("commerce.service", "commerce.service"),
   bindSemanticCommand("city.rumorHeard", "rumorHeard"),
   bindSemanticCommand("logistics.route", "logistics.route"),
-  bindSemanticCommand("inventory.items", "item"),
+  bindSemanticCommand("inventory.items", "item", {
+    requiredReceipt: "registration",
+    requiredReceiptWhen: "definition",
+  }),
   bindSemanticCommand("inventory.holding", "weaponHold"),
   bindSemanticCommand("inventory.transactions", "trade"),
   bindSemanticCommand("inventory.gunsmith", "gunsmith"),
@@ -150,7 +213,10 @@ export const SEMANTIC_COMMAND_BINDINGS: readonly SemanticCommandBinding[] = [
   bindSemanticCommand("heat.event", "event"),
   bindSemanticCommand("heat.heat", "heat"),
   bindSemanticCommand("heat.bounty", "bounty"),
-  bindSemanticCommand("tension.tension", "tension"),
+  bindSemanticCommand("tension.tension", "tension", {
+    requiredReceipt: "reinforcement",
+    requiredReceiptWhen: "backup",
+  }),
   bindSemanticCommand("phone.phoneContact", "phoneContact"),
   bindSemanticCommand("hacking.hack", "hack"),
   bindSemanticCommand("hacking.breach", "breach"),
@@ -160,7 +226,10 @@ export const SEMANTIC_COMMAND_BINDINGS: readonly SemanticCommandBinding[] = [
   bindSemanticCommand("ncpd.ncpd", "ncpd"),
   bindSemanticCommand("travel.vehicle", "vehicle"),
   bindSemanticCommand("trauma.trauma", "trauma"),
-  bindSemanticCommand("safehouse.itemPlace", "itemPlace"),
+  bindSemanticCommand("safehouse.itemPlace", "itemPlace", {
+    requiredReceipt: "registration",
+    requiredReceiptWhen: "definition",
+  }),
   bindSemanticCommand("safehouse.home", "home"),
   bindSemanticCommand("psychosis.suppressant", "suppressant"),
   bindSemanticCommand("psychosis.episode", "episode"),
@@ -177,3 +246,33 @@ export const SEMANTIC_COMMAND_BINDINGS: readonly SemanticCommandBinding[] = [
   bindSemanticCommand("shards.chip", "chip"),
   bindSemanticCommand("braindance.braindance", "braindance"),
 ];
+
+const requiredReceipts = new Map(
+  SEMANTIC_COMMAND_BINDINGS.flatMap(({ type, requiredReceipt }) =>
+    requiredReceipt === undefined ? [] : [[type, requiredReceipt] as const],
+  ),
+);
+const conditionalReceipts = new Map(
+  SEMANTIC_COMMAND_BINDINGS.flatMap(({ type, requiredReceiptWhen }) =>
+    requiredReceiptWhen === undefined ? [] : [[type, requiredReceiptWhen] as const],
+  ),
+);
+
+export function requiredReceiptKind(type: string): RequiredReceiptKind | undefined {
+  return requiredReceipts.get(type);
+}
+
+/** Type policy stays queryable without turning an omitted raw payload into a receipt claim. */
+export function commandRequiresReceipt(command: unknown, kind: RequiredReceiptKind): boolean {
+  if (typeof command !== "object" || command === null || Array.isArray(command)) return false;
+  const raw = command as Record<string, unknown>;
+  if (typeof raw.type !== "string" || requiredReceiptKind(raw.type) !== kind) return false;
+  switch (conditionalReceipts.get(raw.type)) {
+    case "definition":
+      return raw.definition != null;
+    case "backup":
+      return BACKUP_RECEIPT_FIELDS.some((field) => raw[field] != null);
+    default:
+      return true;
+  }
+}

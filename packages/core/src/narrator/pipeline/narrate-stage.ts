@@ -2,10 +2,10 @@ import type { LlmRequest, LlmUsage } from "../../kernel/ports";
 import { StateSplitter } from "../block";
 import { assertRequestBudget, DEFAULT_WINDOW, requestInputTokens } from "../budget";
 import type { NarratedCheckpointData, PreparedCheckpointData } from "../checkpoint";
-import { completeFinish, isLengthFinish } from "../completion";
+import { completeFinish, incompleteFinishDetail, isLengthFinish } from "../completion";
 import { applyPresetRegex, sanitizePresetNarrative } from "../preset";
 import { ThoughtStreamSplitter } from "../thought";
-import { generationInput, type TurnBuilder } from "./builder";
+import { generationError, generationInput, type TurnBuilder } from "./builder";
 import {
   addUsage,
   NarratorAbortedError,
@@ -115,8 +115,7 @@ export async function runNarrateStage(
                 : `上限 ${maxOutputTokens} tokens`;
             narrativeIssue = `正文未完整生成（输出达到上限：${stat}，${event.finishReason}），已保存草稿；本轮未推进世界，请调大最大输出上限或重新生成。`;
           } else {
-            const reasonTag = event.finishReason ? `（结束原因：${event.finishReason}）` : "";
-            narrativeIssue = `正文未完整生成${reasonTag}，已保存草稿；本轮未推进世界，请重新生成。`;
+            narrativeIssue = `正文未完整生成（${incompleteFinishDetail(event.finishReason, event)}），已保存草稿；本轮未推进世界，请检查模型连接后重新生成。`;
           }
         }
       }
@@ -160,7 +159,7 @@ export async function runNarrateStage(
   if (narrativeError) {
     narrativeComplete = false;
     const timedOut = narrativeError instanceof Error && narrativeError.name === "LlmTimeoutError";
-    narrativeIssue = `正文生成${timedOut ? "超时" : "中断"}，已保存收到的草稿；本轮未推进世界，请检查连接或输出配置后重新生成。`;
+    narrativeIssue = `正文生成${timedOut ? "超时" : "中断"}（${generationError(narrativeError)}），已保存收到的草稿；本轮未推进世界，请检查连接或输出配置后重新生成。`;
   }
   if (block !== null) b.notes.push("正文末尾带了指令块，已经去掉；状态按抽取结算");
 

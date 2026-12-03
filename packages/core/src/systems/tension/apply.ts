@@ -1,5 +1,49 @@
 import { EXPOSURE_LABELS, type ExposureStage, type TensionMode, type TensionSite } from "./schema";
 
+/** An arrival may reuse this site's known source, but cannot create an ungrounded one. */
+export function backupSourceIssue(
+  site: Pick<TensionSite, "backupCause">,
+  command: {
+    readonly backupArrived?: boolean | undefined;
+    readonly backupCause?: string | undefined;
+  },
+): string | undefined {
+  return command.backupArrived === true && !site.backupCause?.trim() && !command.backupCause?.trim()
+    ? "尚无增援来源，不能直接宣称抵达"
+    : undefined;
+}
+
+/** Advance only the existing reinforcement clock; a scene cut is not a cancellation. */
+export function advanceTensionClock(
+  state: TensionSite,
+  minutes: number,
+  isCurrentSite: boolean,
+): TensionSite {
+  if (state.backupEtaMinutes !== null && !state.backupArrived) {
+    const remaining = state.backupEtaMinutes - minutes;
+    if (remaining <= -120 || (remaining <= 0 && !isCurrentSite && minutes >= 120)) {
+      return {
+        ...state,
+        backupEtaMinutes: null,
+        backupCause: null,
+        backupArrived: false,
+        active: false,
+      };
+    }
+    return { ...state, backupEtaMinutes: Math.max(0, remaining) };
+  }
+  if (state.backupArrived && !isCurrentSite && minutes >= 120) {
+    return {
+      ...state,
+      backupEtaMinutes: null,
+      backupCause: null,
+      backupArrived: false,
+      active: false,
+    };
+  }
+  return state;
+}
+
 /**
  * 按客观现场变化更新物理危机记录（不再累加 0..4 进度条数字）
  */
@@ -21,12 +65,14 @@ export function advanceTension(
 ): TensionSite {
   const mode = update.mode ?? state.mode;
   const exposure = update.exposure ?? state.exposure;
+  const backupCause = update.backupCause?.trim();
+  const cancelBackupReason = update.cancelBackupReason?.trim();
 
   let backupEta = state.backupEtaMinutes;
-  if (update.triggerBackupInMinutes !== undefined && update.backupCause) {
+  if (update.triggerBackupInMinutes !== undefined && backupCause) {
     backupEta = update.triggerBackupInMinutes;
   }
-  if (update.cancelBackupReason) backupEta = null;
+  if (cancelBackupReason) backupEta = null;
   if (backupEta !== null && update.elapsedMinutes && update.elapsedMinutes > 0) {
     backupEta = Math.max(0, backupEta - update.elapsedMinutes);
   }
@@ -51,8 +97,8 @@ export function advanceTension(
     mode,
     exposure,
     backupEtaMinutes: backupEta,
-    backupCause: update.cancelBackupReason ? null : (update.backupCause ?? state.backupCause),
-    backupArrived: update.cancelBackupReason
+    backupCause: cancelBackupReason ? null : backupCause || state.backupCause,
+    backupArrived: cancelBackupReason
       ? false
       : (update.backupArrived ??
         (update.triggerBackupInMinutes !== undefined ? false : state.backupArrived)),

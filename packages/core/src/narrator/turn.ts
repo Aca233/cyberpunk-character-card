@@ -2,10 +2,17 @@ import { stateOf } from "../domains";
 import type { LogRecord } from "../kernel/turnlog";
 import type { WorldState } from "../kernel/world";
 import { CharacterStateSchema } from "../systems/character";
-import { withWorldObjects } from "../systems/inventory/apply";
+import { sameQuoteTerms } from "../systems/commerce/quotes";
+import {
+  CommerceStateSchema,
+  OfferCommandSchema,
+  quoteTermsIssue,
+} from "../systems/commerce/schema";
+import { cyberwareCatalog } from "../systems/cyberware/apply";
+import { itemCatalog, withWorldObjects } from "../systems/inventory/apply";
 import { InventoryStateSchema } from "../systems/inventory/schema";
 import { WorldClockStateSchema } from "../systems/world";
-import { cashSettlementIssue, withCashSettlementIssue } from "./cash-settlement";
+import { cashSettlementIssue } from "./cash-settlement";
 import {
   type ExtractedCheckpointData,
   type NarratedCheckpointData,
@@ -14,6 +21,8 @@ import {
   type TurnCheckpointStage,
   turnInputKey,
 } from "./checkpoint";
+import { readEventPlan } from "./event-plan";
+import { buildIdLookup, normalizeChangeIds } from "./normalize-ids";
 import { TurnBuilder } from "./pipeline/builder";
 import { runExtractAndSettleStage } from "./pipeline/extract-stage";
 import { runNarrateStage } from "./pipeline/narrate-stage";
@@ -33,7 +42,9 @@ import {
 } from "./pipeline/types";
 import { sanitizePresetNarrative } from "./preset";
 import type { NarratorPlan, PromptExtras } from "./prompts";
+import { restoredRegistrationIssue } from "./registration-receipts";
 import { sceneTitle } from "./scene";
+import { requiredReceiptKind } from "./semantic/bindings";
 
 export {
   type Dropped,
@@ -51,6 +62,96 @@ export {
 function withoutExtractProgress(narrated: NarratedCheckpointData): NarratedCheckpointData {
   const { extractProgress, ...saved } = narrated;
   return extractProgress === undefined ? narrated : saved;
+}
+
+/** 旧抽取快照也须满足现在的报价闭环，不能以同 id 的成功条目掩盖丢失实体或重复失败。 */
+function restoredOfferIssue(
+  extracted: ExtractedCheckpointData,
+  data: Readonly<Record<string, unknown>>,
+): string | undefined {
+  const plan = readEventPlan(extracted.shape.events);
+  if (!plan.ok) return `原记账断点的事件协议无效：${plan.error}`;
+  const accepted = extracted.accepted
+    .filter((command) => requiredReceiptKind(command.type) === "offer")
+    .map((command) => OfferCommandSchema.safeParse(command));
+  const quotes = CommerceStateSchema.parse(stateOf(extracted.settledWorld, "commerce")).quotes;
+  const inventory = InventoryStateSchema.parse(stateOf(extracted.settledWorld, "inventory"));
+  const catalog = itemCatalog(withWorldObjects(data, inventory.objects));
+  const chrome = cyberwareCatalog(data);
+  const consumed = new Set<number>();
+  for (const raw of plan.changes) {
+    if (
+      typeof raw !== "object" ||
+      raw === null ||
+      !("type" in raw) ||
+      typeof raw.type !== "string" ||
+      requiredReceiptKind(raw.type) !== "offer"
+    )
+      continue;
+    const index = accepted.findIndex(
+      (result, at) =>
+        !consumed.has(at) && result.success && "id" in raw && result.data.id === raw.id,
+    );
+    const result = accepted[index];
+    if (!result?.success) return "原记账断点中有报价未能完整登记";
+    consumed.add(index);
+    const offer = result.data;
+    const saved = quotes[offer.id];
+    if (
+      !saved ||
+      quoteTermsIssue(saved) ||
+      !sameQuoteTerms(saved, offer) ||
+      saved.price !== offer.price
+    )
+      return `原记账断点中报价 ${offer.id} 的保存条款不完整或不一致`;
+    if ((saved.kind === "item" || saved.kind === "gunsmith") && !catalog.has(saved.target))
+      return `原记账断点中报价 ${offer.id} 缺少实物登记`;
+    if (
+      saved.kind === "gunsmith" &&
+      (catalog.get(saved.weapon ?? "")?.kind !== "weapon" ||
+        (saved.action !== "convert" && catalog.get(saved.target)?.kind !== "mod"))
+    )
+      return `原记账断点中报价 ${offer.id} 的武器或配件引用无效`;
+    if (saved.kind === "cyberware" && !chrome.has(saved.target))
+      return `原记账断点中报价 ${offer.id} 的义体引用无效`;
+  }
+  return undefined;
+}
+
+/** 每条现场人物事实都须有独立成功回执，旧断点不能用一次成功抵消重复失败。 */
+function restoredPresenceIssue(
+  extracted: ExtractedCheckpointData,
+  data: Readonly<Record<string, unknown>>,
+): string | undefined {
+  const plan = readEventPlan(extracted.shape.events);
+  if (!plan.ok) return `原记账断点的事件协议无效：${plan.error}`;
+  const lookup = buildIdLookup(extracted.settledWorld, data, plan.changes);
+  const accepted = extracted.accepted.filter(
+    (command) => requiredReceiptKind(command.type) === "presence",
+  );
+  const consumed = new Set<number>();
+  for (const raw of plan.changes) {
+    if (
+      typeof raw !== "object" ||
+      raw === null ||
+      !("type" in raw) ||
+      typeof raw.type !== "string" ||
+      requiredReceiptKind(raw.type) !== "presence"
+    )
+      continue;
+    const command = normalizeChangeIds(raw, lookup).value as Record<string, unknown>;
+    const index = accepted.findIndex(
+      (success, at) =>
+        !consumed.has(at) &&
+        success.type === raw.type &&
+        typeof command.id === "string" &&
+        success.id === command.id,
+    );
+    if (index < 0)
+      return `原记账断点中有${raw.type === "npc" ? "人物建卡" : "现场出场"}未能完整登记`;
+    consumed.add(index);
+  }
+  return undefined;
 }
 
 /**
@@ -296,16 +397,21 @@ async function runNarratorSteps(
         extractedData.settledWorld,
         narrative,
       );
-      if (cashIssue && extractedData.unsettled !== undefined) {
-        extractedData = {
-          ...extractedData,
-          unsettled: withCashSettlementIssue(extractedData.unsettled, cashIssue),
-        };
-      } else if (cashIssue) {
+      const issue = cashIssue
+        ? `现金核对未通过：${cashIssue}`
+        : (restoredOfferIssue(extractedData, deps.data ?? {}) ??
+          restoredPresenceIssue(extractedData, deps.data ?? {}) ??
+          (await restoredRegistrationIssue(extractedData, world, preparedData, deps.data ?? {})));
+      if (issue) {
+        if (narratedData.extractProgress)
+          narratedData = {
+            ...narratedData,
+            extractProgress: { ...narratedData.extractProgress, settlementFailure: issue },
+          };
         await saveCheckpoint("narrated", preparedData, narratedData);
         throw new NarratorStageError(
           "extract",
-          `④ 现金核对未通过：${cashIssue}；本轮账目未提交，已保留判断与正文，点重试将重新记账`,
+          `④ ${issue}；本轮账目未提交，已保留判断与正文，点重试将重新记账`,
           true,
           "narrated",
         );

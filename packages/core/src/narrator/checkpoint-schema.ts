@@ -99,6 +99,7 @@ const NarratedPurchaseSchema = QuoteTermsSchema.pick({
   seller: true,
   kind: true,
   target: true,
+  service: true,
   replace: true,
   part: true,
   disposition: true,
@@ -139,7 +140,12 @@ const PurchaseQuoteSchema = z.discriminatedUnion("ok", [
       ...quote,
       ...(settlement !== undefined ? { settlement } : {}),
     })),
-  z.strictObject({ ok: z.literal(false), reason: z.string(), invalid: z.literal(true).optional() }),
+  z.strictObject({
+    ok: z.literal(false),
+    reason: z.string(),
+    invalid: z.literal(true).optional(),
+    recoverable: z.literal(true).optional(),
+  }),
 ]);
 const PreparedPurchaseSchema = z
   .strictObject({
@@ -263,7 +269,7 @@ const PreparedSchema: z.ZodType<PreparedCheckpointData> = z
   })
   .superRefine((prepared, ctx) => {
     prepared.purchases.forEach(({ quote }, index) => {
-      if (!quote.ok && quote.invalid)
+      if (!quote.ok && quote.invalid && !quote.recoverable)
         ctx.addIssue({
           code: "custom",
           path: ["purchases", index, "quote"],

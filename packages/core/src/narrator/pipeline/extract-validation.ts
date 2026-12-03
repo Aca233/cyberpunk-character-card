@@ -22,6 +22,11 @@ import {
   normalizeChoiceProposal,
 } from "../block";
 import { NarratorStageError } from "../checkpoint";
+import {
+  classifyEventDependencies,
+  type EventDependencyState,
+  isGainOrProgressCommand,
+} from "../event-blocking";
 import { readEventPlan } from "../event-plan";
 import {
   buildIdLookup,
@@ -29,7 +34,10 @@ import {
   normalizeChangeIds,
   normalizeMemoryNpcIds,
 } from "../normalize-ids";
-import type { ValidationEntry } from "../validation";
+import { preservesRepairFields, type RepairPath } from "../repair-preservation";
+import { commandRequiresReceipt } from "../semantic/bindings";
+import { TensionSourceContext } from "../tension-source-validation";
+import { MAX_STAGE_REPAIRS, type ValidationEntry } from "../validation";
 import type { TurnBuilder } from "./builder";
 import type { ExtractStageContext } from "./extract-context";
 import { KEY_ITEMS, noteOnce, type Proposal } from "./types";
@@ -78,6 +86,17 @@ function readConsidered(raw: readonly unknown[] | undefined): string[] {
     if (typeof item === "string" && item.trim() !== "") return [item.trim().slice(0, 200)];
     if (typeof item === "object" && item !== null) return [JSON.stringify(item).slice(0, 200)];
     return [];
+  });
+}
+
+function keepsRepairIds(value: unknown, paths: readonly RepairPath[]): boolean {
+  return paths.every((path) => {
+    let field = value;
+    for (const part of path) {
+      if (typeof field !== "object" || field === null || !Object.hasOwn(field, part)) return false;
+      field = (field as Record<string | number, unknown>)[part];
+    }
+    return typeof field === "string" && field.trim() !== "";
   });
 }
 
@@ -215,14 +234,16 @@ export async function validateExtractedShape(ctx: ExtractStageContext, rawShape:
     const issueMap = new Map(idPrecheck.issues.map((item) => [item.key, item]));
     const idRepairTask = [
       "下面几条记账指令引用了当前存档或目录中不存在的 id（例如把事件 slug 填成了人物 id）。",
-      "请只根据下面的候选清单把错误 id 改成对应的已有规范 id；保持其余字段与原意不变，确实没有对应实体时省略该条。",
+      "请只根据下面的候选清单替换 paths 标明的错误 id，改成对应的已有规范 id；不能删除错误字段，其余字段保持原样，确实没有对应实体时省略该条修复。",
       '只返回 {"fixes":[{"key":"原样的条目键","value":修正后的完整指令对象}]}。',
       idPrecheck.candidates,
     ].join("\n");
     const idFixed = await b.repair(
       "extract-rules",
       idRepairTask,
-      JSON.stringify(idPrecheck.issues.map(({ key, raw, error }) => ({ key, raw, error }))),
+      JSON.stringify(
+        idPrecheck.issues.map(({ key, raw, error, paths }) => ({ key, raw, error, paths })),
+      ),
     );
     const fixes =
       typeof idFixed === "object" && idFixed !== null && "fixes" in idFixed
@@ -258,6 +279,11 @@ export async function validateExtractedShape(ctx: ExtractStageContext, rawShape:
         ).value;
         const parsed = schema.safeParse(normalized);
         if (!parsed.success) continue;
+        if (
+          !keepsRepairIds(parsed.data, original.paths) ||
+          !preservesRepairFields(original.raw, parsed.data, original.paths)
+        )
+          continue;
         const singleCheck = findIdRuleIssues(
           new Map([[key, parsed.data]]),
           idLookup,
@@ -279,6 +305,70 @@ export async function validateExtractedShape(ctx: ExtractStageContext, rawShape:
       }),
       remaining.length < idPrecheck.issues.length,
     );
+  }
+
+  // Source-dependent fields cannot be made globally required in a static command schema.
+  // Validate canonical commands in their actual prefix, without executing world commands.
+  const actionFailure =
+    preparedData.rulingSpec?.kind === "blocked" ? preparedData.rulingSpec.reason : undefined;
+  const needsSourceValidation = eventPlan.changes.some((command) =>
+    commandRequiresReceipt(command, "reinforcement"),
+  );
+  const sourceEntries = (): ValidationEntry[] => {
+    let sources = new TensionSourceContext(world, deps.data ?? {}, preparedData);
+    const sourceEvents = new Map<string, EventDependencyState>();
+    const missing = new Map<string, ValidationEntry>();
+    for (const event of eventPlan.events) {
+      const values = event.entries.map((key) => extracted.get(key));
+      const complete = values.every((value) => value !== undefined);
+      const dependency = classifyEventDependencies(event.requires, sourceEvents, actionFailure);
+      const fallbackBlocked =
+        actionFailure !== undefined &&
+        values.some((value) => value !== undefined && isGainOrProgressCommand(value as Command));
+      if (!complete || dependency || fallbackBlocked) {
+        sourceEvents.set(
+          event.id,
+          !complete
+            ? { status: "failed", reason: "事件条目未通过格式校验" }
+            : (dependency ?? { status: "blocked", blockedByAction: true }),
+        );
+        continue;
+      }
+      const next = sources.fork();
+      let valid = true;
+      for (const key of event.entries) {
+        if (!key.startsWith("changes[")) continue;
+        const command = extracted.get(key) as Command;
+        const base = registry.commandSchema(command.type);
+        if (!base) continue;
+        const schema = next.schema(command, base);
+        if (!schema.safeParse(command).success) {
+          const source = next.sourceKey(command) ?? key;
+          if (!missing.has(source)) missing.set(source, { key, raw: command, schema });
+          valid = false;
+          continue;
+        }
+        next.advance(command);
+      }
+      sourceEvents.set(event.id, { status: valid ? "applied" : "failed" });
+      if (valid) sources = next;
+    }
+    return [...missing.values()];
+  };
+  for (let attempt = 0; needsSourceValidation && attempt < MAX_STAGE_REPAIRS; attempt += 1) {
+    const entries = sourceEntries();
+    if (entries.length === 0) break;
+    const repaired = await b.validateBatch("extract-rules", entries);
+    for (const entry of entries) {
+      const value = repaired.get(entry.key);
+      if (value === undefined) extracted.delete(entry.key);
+      else extracted.set(entry.key, value);
+    }
+    if (repaired.size === 0) break;
+  }
+  for (const entry of needsSourceValidation ? sourceEntries() : []) {
+    b.drop(entry.key, entry.raw, "backupCause：增援来源仍无法确认；有限修复已结束", "format");
+    extracted.delete(entry.key);
   }
 
   const parts = cyberwareCatalog(deps.data ?? {});

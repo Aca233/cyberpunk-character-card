@@ -17,7 +17,7 @@ import {
   requestInputTokens,
 } from "../budget";
 import { NarratorStageError } from "../checkpoint";
-import { completeFinish, isLengthFinish } from "../completion";
+import { completeFinish, incompleteFinishDetail, isLengthFinish } from "../completion";
 import { responseJsonSchema, schemaDoc } from "../doc";
 import { JudgeDocSchema, type JudgeShape, readJudgeShape } from "../stages";
 import {
@@ -27,7 +27,7 @@ import {
   type ValidationEntry,
   validateEntries,
 } from "../validation";
-import { planRootDomainRepair } from "./extract-repair";
+import { planRootDomainRepair, preservesExtractPatchValue } from "./extract-repair";
 import {
   addUsage,
   type Dropped,
@@ -145,14 +145,21 @@ function applyExtractPatches(
       if (patch.remove === true) {
         if (!emptyUnknownField(parent[leaf])) return undefined;
         parent.splice(leaf, 1);
-      } else parent[leaf] = patch.value;
+      } else {
+        if (!preservesExtractPatchValue(parent[leaf], patch.value)) return undefined;
+        parent[leaf] = patch.value;
+      }
     } else {
       if (typeof leaf !== "string") return undefined;
       if (patch.remove === true) {
         // 未知位置也可能装着真实交易；不能靠删除非空内容让账目假装通过。
         if (!emptyUnknownField((parent as Record<string, unknown>)[leaf])) return undefined;
         delete (parent as Record<string, unknown>)[leaf];
-      } else (parent as Record<string, unknown>)[leaf] = patch.value;
+      } else {
+        if (!preservesExtractPatchValue((parent as Record<string, unknown>)[leaf], patch.value))
+          return undefined;
+        (parent as Record<string, unknown>)[leaf] = patch.value;
+      }
     }
   }
   return root;
@@ -264,16 +271,33 @@ export class TurnBuilder {
     const index = this.generationSteps.findIndex((step) => step.id === id);
     const current = this.generationSteps[index];
     if (current?.status !== "running") return;
+    const completion =
+      event.type === "done" &&
+      (event.upstreamFinishReason !== undefined || event.termination !== undefined)
+        ? {
+            ...(event.upstreamFinishReason !== undefined
+              ? { upstreamFinishReason: event.upstreamFinishReason }
+              : {}),
+            ...(event.termination !== undefined ? { termination: event.termination } : {}),
+          }
+        : undefined;
     const hasContent = (event.type === "text" || event.type === "thought") && event.text !== "";
-    if (current.firstEventMs !== undefined && (!hasContent || current.firstContentMs !== undefined))
+    if (
+      current.firstEventMs !== undefined &&
+      (!hasContent || current.firstContentMs !== undefined) &&
+      completion === undefined
+    )
       return;
     const elapsed = Math.max(0, Date.now() - current.startedAt);
     const timing = {
       ...(current.firstEventMs === undefined ? { firstEventMs: elapsed } : {}),
       ...(current.firstContentMs === undefined && hasContent ? { firstContentMs: elapsed } : {}),
     };
-    this.generationSteps[index] = { ...current, ...timing };
-    this.deps.onGenerationDelta?.({ id, channel: "output", text: "", timing });
+    const step = { ...current, ...timing, ...completion };
+    this.generationSteps[index] = step;
+    if (completion !== undefined) this.deps.onGenerationStep?.({ ...step });
+    if (Object.keys(timing).length > 0)
+      this.deps.onGenerationDelta?.({ id, channel: "output", text: "", timing });
   }
 
   appendStep(id: string, channel: GenerationStepDelta["channel"], text: string): void {
@@ -435,6 +459,7 @@ export class TurnBuilder {
       let thoughtChars = 0;
       let usage: LlmUsage | undefined;
       let finishReason = "";
+      let completion: Extract<LlmEvent, { type: "done" }> | undefined;
       try {
         for await (const event of this.deps.llm.stream(request, this.deps.signal)) {
           this.checkAborted();
@@ -449,6 +474,7 @@ export class TurnBuilder {
             this.finishStep(stepId, "blocked", { error: event.reason });
             return { blocked: event.reason, generationStepId: stepId };
           } else if (event.type === "done") {
+            completion = event;
             usage = event.usage;
             finishReason = event.finishReason;
           }
@@ -470,7 +496,7 @@ export class TurnBuilder {
       if (!completeFinish(finishReason)) {
         const detail = isLengthFinish(finishReason)
           ? `上游返回输出截断（结束原因：${finishReason}；${usage ? `上游报告输出 ${usage.outputTokens} token；` : "上游未报告用量；"}本次请求上限 ${output} token），未采用不完整结果。思考可能占用输出额度，中转站也可能另设上限；请检查该连接的实际输出限制与思考预算后重试`
-          : `模型回复未正常结束（结束原因：${finishReason || "未提供"}），未采用不完整结果`;
+          : `模型回复未正常结束（${incompleteFinishDetail(finishReason, completion)}），未采用不完整结果`;
         this.finishStep(stepId, "error", {
           error: detail,
           finishReason,
@@ -495,7 +521,7 @@ export class TurnBuilder {
   async supplement(
     request: LlmRequest,
     trace?: { stage: TurnStage; label: string },
-  ): Promise<Reply | { failed: true }> {
+  ): Promise<Reply | { failed: true; error: string }> {
     try {
       return await this.call(request, trace);
     } catch (error) {
@@ -503,7 +529,7 @@ export class TurnBuilder {
       if (error instanceof NarratorAbortedError || error instanceof NarratorBlockedError)
         throw error;
       if (error instanceof NarratorContextError) noteOnce(this.notes, error.message);
-      return { failed: true };
+      return { failed: true, error: generationError(error) };
     }
   }
 
@@ -753,6 +779,15 @@ export class TurnBuilder {
         this.drop("抽取", text, `${reason}；局部格式修复未解决，这一轮只保留正文`, "format");
         return {};
       }
+    }
+    if (json.ok) {
+      this.drop(
+        "抽取",
+        text,
+        `${reason}；错误没有可安全修复的字段路径，不能重写或删减已声明账目，这一轮只保留正文`,
+        "format",
+      );
+      return {};
     }
     const fixed = await this.repair(
       "extract",

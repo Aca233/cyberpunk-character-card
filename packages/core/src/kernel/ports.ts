@@ -86,7 +86,15 @@ export type LlmEvent =
   | { readonly type: "text"; readonly text: string }
   | { readonly type: "thought"; readonly text: string }
   | { readonly type: "blocked"; readonly reason: string }
-  | { readonly type: "done"; readonly finishReason: string; readonly usage?: LlmUsage };
+  | {
+      readonly type: "done";
+      readonly finishReason: string;
+      /** 实际收到的上游结束原因；缺失时不以本地合成值冒充。 */
+      readonly upstreamFinishReason?: string;
+      /** provider 表示上游给出原因；否则区分仅收到结束哨兵与直接 EOF。 */
+      readonly termination?: "provider" | "sentinel" | "eof";
+      readonly usage?: LlmUsage;
+    };
 
 export interface LlmClient {
   stream(request: LlmRequest, signal?: AbortSignalLike): AsyncIterable<LlmEvent>;

@@ -1,3 +1,5 @@
+import { preservesRepairContainerValue } from "../repair-preservation";
+
 type JsonPath = readonly (string | number)[];
 type JsonRecord = Record<string, unknown>;
 
@@ -60,6 +62,14 @@ function atPath(value: unknown, path: JsonPath): unknown {
 
 function scalar(value: unknown): boolean {
   return value === null || typeof value !== "object";
+}
+
+/**
+ * Container repairs only change singleton wrapping and schema null placeholders;
+ * scalar error leaves remain locally repairable without opening sibling fields.
+ */
+export function preservesExtractPatchValue(before: unknown, after: unknown): boolean {
+  return scalar(before) || preservesRepairContainerValue(before, after);
 }
 
 function sameJson(

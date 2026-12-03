@@ -44,6 +44,8 @@ export const GenerationStepSchema = z.strictObject({
   result: z.string().optional(),
   error: z.string().optional(),
   finishReason: z.string().optional(),
+  upstreamFinishReason: z.string().optional(),
+  termination: z.enum(["provider", "sentinel", "eof"]).optional(),
 });
 export type GenerationStep = z.infer<typeof GenerationStepSchema>;
 

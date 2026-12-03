@@ -28,7 +28,7 @@ export const CashSettlementSchema = z
     "必填现金核对：独立阅读正文中的已发生收支与已确认定价后填写，不照抄拟发指令的结果；本轮没有新发生收支写 null。正文已写完成的收付即使对应事件被预检或规则拒绝，也须保留原金额和证据供代码核对，不因 dropped 或无法入账改成零。排除界面已提前结算操作的回述、计划、报价、许诺、历史账目和他人账户；有明确期末余额时一并核对。此字段不会发钱，差异会阻止完整结算并保留明确的未结清原因",
   );
 
-/** 与不可变的预结算结果核对；调用方阻止完整结算，或保留独立事件及明确的未结清原因。 */
+/** 与不可变的预结算结果核对；出现差异必须阻止本轮提交，保留正文重新抽取。 */
 export function cashSettlementIssue(
   raw: unknown,
   before: WorldState,
@@ -51,10 +51,4 @@ export function cashSettlementIssue(
   if (expected.balanceAfter !== undefined && expected.balanceAfter !== balanceAfter)
     return `正文期末余额应为 ${expected.balanceAfter} 欧元，实际结算为 ${balanceAfter} 欧元`;
   return undefined;
-}
-
-/** 已明确未结清的回合保留独立事件，同时留下现金差异；断点复核不重复追加同一诊断。 */
-export function withCashSettlementIssue(unsettled: string, issue: string): string {
-  const detail = `现金核对未通过：${issue}`;
-  return unsettled.includes(detail) ? unsettled : `${unsettled}；${detail}`;
 }

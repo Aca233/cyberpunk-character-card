@@ -105,14 +105,14 @@ export const SocietySemantics = {
             .array(z.string().min(1))
             .max(12)
             .describe(
-              "实际穿着的衣物（外套、内搭、裤鞋、头面饰件）、随身武器与日常/功能物品的稳定 id；按用途、财力和已定事实选型，来自已登记物品定义",
+              "建普通新人物时尽量给出实际衣着、随身日用品/工具或有依据的武器，不要只因可省略就留空；按用途、财力和已定事实选物品表稳定 id，和 outfit 对得上，不凭空塞重火力",
             )
             .optional(),
           cyberware: z
             .array(z.string().min(1))
             .max(14)
             .describe(
-              "按夜之城常态及人物身份、生计与财力推演的义体表 id：大多数新人物常配 1–3 件贴合身份的基础或常见义体并按用途错开部位；只有正文明确无植入、排斥义体或极端拮据者才留空",
+              "按夜之城常态及人物身份、生计与财力推演的义体表 id：多数新人物配 1–3 件贴合职业/生活、部位错开的常见义体；不要因不确定就默认空。只有正文确立纯肉身、排斥义体或极端拮据等情况才留空",
             )
             .optional(),
           symptoms: NpcCreateBodySymptomsSchema.optional(),
@@ -120,7 +120,7 @@ export const SocietySemantics = {
           cyberwareDefs: NpcCreateBodyCyberwareDefsSchema.optional(),
         })
         .describe(
-          "随身衣物、武装、物品与义体：gear（物品表 id，含服装、武器与药剂/工具/日常小物）、cyberware（义体表 id）；不写属性点或档位",
+          "新人物卡的建议细节：尽量填写 gear（物品表 id，含衣服、合身穿搭、日常小物/工具及有依据的武器）与 cyberware（义体表 id）；依身份、生计、财力和现场事实选型，不把可选字段理解成一律省略，也不虚构不合适的重装备",
         )
         .optional(),
       location: z.string().min(1).describe("地点 id，和 world 指令用的一致").optional(),
@@ -216,21 +216,23 @@ export const SocietySemantics = {
             .array(z.string().min(1))
             .max(12)
             .describe(
-              "实际穿着的衣物（外套、内搭、裤鞋、头面饰件）、随身武器与日常/功能物品的稳定 id；按用途、财力和已定事实选型，来自已登记物品定义",
+              "首次定型时尽量补上与身份、财力相符的衣着和日常/工作随身物；不用为了填栏硬塞武器。使用物品表稳定 id，并与 outfit 一致",
             )
             .optional(),
           cyberware: z
             .array(z.string().min(1))
             .max(14)
             .describe(
-              "按夜之城常态及人物身份、生计与财力推演的义体表 id：大多数新人物常配 1–3 件贴合身份的基础或常见义体并按用途错开部位；只有正文明确无植入、排斥义体或极端拮据者才留空",
+              "首次定型时按夜之城常态及人物身份、生计与财力配 1–3 件常见义体；仅正文确立纯肉身、排斥义体或极端拮据时留空，不因字段可选就默认省略",
             )
             .optional(),
           symptoms: NpcCreateBodySymptomsSchema.optional(),
           itemDefs: NpcCreateBodyItemDefsSchema.optional(),
           cyberwareDefs: NpcCreateBodyCyberwareDefsSchema.optional(),
         })
-        .describe("仅供还没定型的旧识首次初始化身体")
+        .describe(
+          "旧识首次定型时建议初始化与其身份相称的衣着、随身物与常见义体；已定型后不借此改配",
+        )
         .optional(),
     })
     .describe(

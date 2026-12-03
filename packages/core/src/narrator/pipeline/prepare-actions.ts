@@ -1,3 +1,5 @@
+import { stateOf } from "../../domains";
+import { CommerceStateSchema } from "../../systems/commerce/schema";
 import { sandevistanOf } from "../../systems/cyberware";
 import { type PlannedTrip, tripText } from "../../systems/travel";
 import { pendingUiActions } from "../../ui-actions";
@@ -258,7 +260,7 @@ export function prepareTurnFacts(
     travelFailure ? { blockedJourney: travelFailure } : {},
   );
   const invalid = prepared.purchases.flatMap(({ quote }) =>
-    !quote.ok && quote.invalid ? [quote.reason] : [],
+    !quote.ok && quote.invalid && !quote.recoverable ? [quote.reason] : [],
   );
   if (invalid.length > 0) {
     const error = new NarratorStageError(
@@ -278,6 +280,26 @@ export function prepareTurnFacts(
   );
   for (const { proposal, quote, journey } of prepared.purchases) {
     if (journey) decided.push(`【成交前出行】${journey}`);
+    if (!quote.ok && quote.recoverable) {
+      const target =
+        proposal.serviceTarget ??
+        proposal.service ??
+        proposal.mod ??
+        proposal.cyberware ??
+        proposal.item ??
+        proposal.weapon;
+      const quotes = Object.values(
+        CommerceStateSchema.parse(stateOf(quoteWorld, "commerce") ?? {}).quotes,
+      ).filter((offer) =>
+        proposal.offer
+          ? offer.id === proposal.offer
+          : offer.seller === proposal.with && offer.target === target,
+      );
+      decided.push(
+        `【本笔交易只补全原报价，暂不成交】${quote.reason}。这是既有报价的内部登记缺项，不能写成人物拒售、另收手续费用或付款通道故障。若原卖方在现场重新展示实物并确认缺失条款，本笔只沿原 id、原价、原有效期和全部已知条件补发 commerce.offer；目录外实物须同时登记完整 definition 与真实 origin，自由服务须补 service 执行类型，枪匠须确认实际 weapon/source/slot/lock 等条件。不得猜原来未知的条件、另创替代报价、先扣款或先安装；其他已核验的交易仍各按自己的授权办理。原购买请求：${JSON.stringify(proposal)}；原报价记录（包括历史承诺原文，不能据此冒充本轮证据）：${JSON.stringify(quotes)}。补全的 evidence 必须引用本轮重新展示并确认原价与条件的正文。`,
+      );
+      continue;
+    }
     decided.push(
       quote.ok
         ? `【本次交易报价】${proposal.destination ? `以实际到达 ${proposal.destination} 为前提；` : ""}${quote.detail}。这一条只对应一件或一次服务；玩家本轮已明确付款或同意交付时当轮爽快收款推进，不得另改交易对象、价钱或旧件处理，也不要编造额外转账通道故障拖延成交。`

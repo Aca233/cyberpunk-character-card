@@ -6,6 +6,7 @@
  * 地图形状、城区中心、服务点由 content 包放在 data.mapAreas、data.servicePoints。
  */
 import type { Draft } from "immer";
+import { normalizeDistrictId } from "../../district-laws";
 import { stateOf } from "../../domains";
 import type { ApplyOutcome, RuleModule, SystemSection } from "../../kernel/system";
 import type { WorldState } from "../../kernel/world";
@@ -582,7 +583,8 @@ export function createPlace(
   const areas = areasOf(data);
   if (!areas) return fail("没有地图数据，建不了地点");
   const rawDistrict = place.in.trim();
-  const district = districtNameById(areas, rawDistrict) ?? rawDistrict;
+  const normalizedDistrictId = normalizeDistrictId(rawDistrict);
+  const district = districtNameById(areas, normalizedDistrictId) ?? rawDistrict;
   if (!areas.centers.has(district)) {
     return fail(
       `in 要写城区的中文名或地图城区 id（${[...areas.centers.keys()].join("、")}），写的是「${rawDistrict}」`,

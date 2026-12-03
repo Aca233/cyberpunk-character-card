@@ -21,9 +21,9 @@ export async function runExtractAndSettleStage(
   });
   const noteCount = ctx.b.notes.length;
   const droppedCount = ctx.b.dropped.length;
-  const validated = await validateExtractedShape(ctx, shape);
-  const reconciled = reconcileExtractCommands(ctx, validated);
   try {
+    const validated = await validateExtractedShape(ctx, shape);
+    const reconciled = reconcileExtractCommands(ctx, validated);
     return settleExtractedEvents(ctx, validated, reconciled);
   } catch (error) {
     if (error instanceof NarratorStageError && progress) {

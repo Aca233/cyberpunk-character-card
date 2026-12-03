@@ -167,6 +167,26 @@ function hasUnresolvedNpcRole(text: string, present: readonly Npc[]): boolean {
   });
 }
 
+/** 已发生的定向注意可把无名现场人物变成行动目标；远程材料与打算不作建卡依据。 */
+function hasDirectedNpcAttention(narrative: string): boolean {
+  return narrative.split(/[。！？；\n]/u).some((sentence) => {
+    if (
+      /电话|通话|短信|视频|影像|照片|屏幕|回忆|回想|想起|记得|据说|听说|听闻|转述|告诉|讲述|提到|提起/u.test(
+        sentence,
+      )
+    )
+      return false;
+    const attention =
+      /你([^。！？；\n]{0,48}?)(?:观察|打量|端详|扫描|跟踪|尾随|盯梢|偷听|窃听|听)[^，,。！？；\n]{0,24}(?:年轻人|青年|少年|少女|男人|女人|男子|女子|老者|老人|家伙|人影|那人|此人|对方|他们|她们|他俩|她俩|两人|三人)/u.exec(
+        sentence,
+      );
+    return (
+      attention !== null &&
+      !/打算|准备|计划|想|试图|没能|未能|无法|没有|并未|尚未|不曾/u.test(attention[1] ?? "")
+    );
+  });
+}
+
 /** 陈设里的终端屏不产生电子战账目；实际终端操作与其他网络事实仍保守开放。 */
 function extractMentionsHacking(text: string): boolean {
   const referents = text.replace(/[^。！？；\n]+/gu, (sentence) =>
@@ -340,6 +360,7 @@ export function routeExtractDomains(
     options.newNpcLikely === true ||
     !npcs.success ||
     hasUndecidedPresent ||
+    hasDirectedNpcAttention(npcReferentText(world, narrative, options.data)) ||
     HINTS.newNpc.test(npcText) ||
     /物件的?(?:男人|女人|男子|女子|少年|少女|老者|青年|家伙|主人|人)/u.test(npcText) ||
     hasUnresolvedNpcRole(npcText, present) ||

@@ -550,7 +550,9 @@ export const NpcUpdateSchema = z
     bio: NpcCardSchema.shape.bio,
     secret: NpcCardSchema.shape.secret,
     home: NpcCardSchema.shape.home,
-    body: NpcBodyCardSchema.optional().describe("仅供还没定型的旧识首次初始化身体"),
+    body: NpcBodyCardSchema.optional().describe(
+      "旧识首次定型时建议补上与身份相称的衣着、随身物和常见义体；纯肉身或确实无力负担等明确例外可留空，已定型后不借此改配",
+    ),
   })
   .describe(
     "补全或定型非原作人物卡：用于「还没定」的旧识首次正式出场，或给先前建得简略的非原作人物补写人物资料；body 只用于首次定型。定型后有真实装备变化才用 npcGear / npcChrome。原作人物不用这条",

@@ -338,6 +338,21 @@ export function applyNpc(
   currentLocation: string | null = null,
   eddies?: number,
 ): ApplyOutcome {
+  if ((command.type === "npc" || command.type === "meet") && command.location !== undefined) {
+    const catalog = locationCatalog(data);
+    // 无目录的裸调用沿用既有行为；正常运行时 data 已含本次事务中新建的 world.places。
+    if (catalog.size > 0) {
+      const raw = command.location.trim();
+      const matches = [...catalog.values()].filter((place) => sameName(place.name, raw));
+      const id = catalog.has(raw) ? raw : matches.length === 1 ? matches[0]?.id : undefined;
+      if (id === undefined)
+        return {
+          ok: false,
+          reason: `人物出场地点未登记或名称不唯一：${command.location}；新地点先用 world.location 对象登记`,
+        };
+      command = { ...command, location: id };
+    }
+  }
   if (command.type === "npc") {
     const { type: _type, location, home, body, faction, ...card } = command;
     // 给已经有卡的人重新建卡：同一个人就按出场（meet）记，不让整场事件与收场一起回滚

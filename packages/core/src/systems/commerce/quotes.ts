@@ -1,29 +1,42 @@
 import { stateOf } from "../../domains";
 import type { WorldReadModel } from "../../kernel/query";
-import { type AgreedQuote, CommerceStateSchema } from "./schema";
+import { evidenceMatches } from "../../shared/evidence";
+import type { Service } from "../economy/schema";
+import {
+  type AgreedQuote,
+  CommerceStateSchema,
+  canonicalQuoteTerms,
+  type QuoteTermsInput,
+  quoteTermsConflict,
+  quoteTermsIssue,
+} from "./schema";
+
+export {
+  canonicalQuoteTerms,
+  type QuoteTermsInput,
+  quoteTermsConflict,
+  quoteTermsIssue,
+} from "./schema";
 
 /** 协议/登记错误留在生成流程处理，不能成为故事里的拒售或付款故障。 */
 export interface QuoteFailure {
   readonly ok: false;
   readonly reason: string;
   readonly invalid?: true | undefined;
+  readonly recoverable?: true | undefined;
 }
 
 export function invalidQuote(reason: string): QuoteFailure {
   return { ok: false, reason, invalid: true };
 }
 
+export function recoverableQuote(reason: string): QuoteFailure {
+  return { ok: false, reason, invalid: true, recoverable: true };
+}
+
 export type QuoteWorld = WorldReadModel;
-export interface QuoteSelector {
-  readonly seller: string;
-  readonly kind: AgreedQuote["kind"];
-  readonly action: AgreedQuote["action"];
-  readonly target: string;
+export interface QuoteSelector extends QuoteTermsInput {
   readonly offer?: string | undefined;
-  readonly replace?: string | undefined;
-  readonly tradeIn?: boolean | undefined;
-  readonly part?: string | undefined;
-  readonly disposition?: "keep" | "sell" | "scrap" | undefined;
 }
 
 export interface NarratedPurchase {
@@ -31,6 +44,7 @@ export interface NarratedPurchase {
   readonly kind: AgreedQuote["kind"];
   readonly action: string;
   readonly target: string;
+  readonly service?: Service | undefined;
   readonly price: number;
   readonly replace?: string | undefined;
   readonly tradeIn?: boolean | undefined;
@@ -70,6 +84,7 @@ export function checkNarratedPurchase(
     expected.kind !== actual.kind ||
     expected.action !== actual.action ||
     expected.target !== actual.target ||
+    canonicalQuoteTerms(expected).service !== canonicalQuoteTerms(actual).service ||
     expected.price !== actual.price ||
     expected.replace !== actual.replace ||
     (expected.tradeIn ?? false) !== (actual.tradeIn ?? false) ||
@@ -98,16 +113,24 @@ export function checkNarratedPurchase(
 }
 
 export function sameQuoteTerms(a: QuoteSelector, b: QuoteSelector): boolean {
+  a = canonicalQuoteTerms(a);
+  b = canonicalQuoteTerms(b);
   return (
     a.seller === b.seller &&
     a.kind === b.kind &&
     a.action === b.action &&
     a.target === b.target &&
+    a.service === b.service &&
     a.replace === b.replace &&
     (a.tradeIn ?? false) === (b.tradeIn ?? false) &&
     a.part === b.part &&
     (a.disposition ?? (a.tradeIn ? "sell" : undefined)) ===
-      (b.disposition ?? (b.tradeIn ? "sell" : undefined))
+      (b.disposition ?? (b.tradeIn ? "sell" : undefined)) &&
+    a.weapon === b.weapon &&
+    a.source === b.source &&
+    a.slot === b.slot &&
+    a.lock === b.lock &&
+    a.conversion === b.conversion
   );
 }
 
@@ -118,19 +141,42 @@ export function agreedQuote(
   const quotes = CommerceStateSchema.parse(stateOf(world, "commerce") ?? {}).quotes;
   if (selector.offer !== undefined) {
     const quote = quotes[selector.offer];
-    if (!quote || !sameQuoteTerms(quote, selector))
-      return invalidQuote("报价不存在或交易对象、物件、旧件条件不一致");
+    if (!quote) return invalidQuote("报价不存在或交易对象、物件、旧件条件不一致");
     if (quote.status === "used") return invalidQuote("报价已经结算，不能再次引用同一报价成交");
     if (quote.status !== "offered" || (quote.expiresAt !== null && quote.expiresAt <= world.time))
       return { ok: false, reason: "报价已使用、撤回或到期，需要重新确认条件" };
+    if (quoteTermsConflict(quote, selector))
+      return invalidQuote("报价不存在或交易对象、物件、旧件条件不一致");
+    const issue = quoteTermsIssue(quote);
+    if (issue) return recoverableQuote(`原报价 ${quote.id} 缺少可执行条件：${issue}`);
+    if (!sameQuoteTerms(quote, selector))
+      return invalidQuote("报价不存在或交易对象、物件、旧件条件不一致");
     return { ok: true, quote };
   }
-  const matching = Object.values(quotes).filter((q) => sameQuoteTerms(q, selector));
+  const matching = Object.values(quotes).filter(
+    (q) => quoteTermsIssue(q) === undefined && sameQuoteTerms(q, selector),
+  );
   // 旧的已消费报价不阻止下一次按货架买；仍在有效期内的谈妥条件优先。
   const quote =
     matching
       .filter((q) => q.status === "offered" && (q.expiresAt === null || q.expiresAt > world.time))
       .sort((a, b) => b.at - a.at)[0] ?? null;
+  if (quote) return { ok: true, quote };
+  const incomplete = Object.values(quotes).find(
+    (quote) =>
+      quote.status === "offered" &&
+      (quote.expiresAt === null || quote.expiresAt > world.time) &&
+      quote.seller === selector.seller &&
+      quote.kind === selector.kind &&
+      quote.action === selector.action &&
+      quote.target === selector.target &&
+      !quoteTermsConflict(quote, selector) &&
+      quoteTermsIssue(quote) !== undefined,
+  );
+  if (incomplete)
+    return recoverableQuote(
+      `原报价 ${incomplete.id} 缺少可执行条件：${quoteTermsIssue(incomplete)}`,
+    );
   return { ok: true, quote };
 }
 
@@ -138,17 +184,12 @@ export function registeredParty(world: QuoteWorld, id: string) {
   return CommerceStateSchema.parse(stateOf(world, "commerce") ?? {}).parties[id];
 }
 
-export function normalizeEvidenceText(text: string): string {
-  return text
-    .normalize("NFKC")
-    .replace(/[\s，。、；：！？""''「」『』（）()【】[\]—\-…·,.!?;:'"`]+/g, "");
-}
+export { normalizeEvidenceText } from "../../shared/evidence";
 
 export function tradeEvidence(facts: Readonly<Record<string, unknown>>, quote: string): boolean {
   const source = facts.tradeNarrative;
   if (typeof source !== "string") return false;
-  const needle = normalizeEvidenceText(quote);
-  return needle.length > 0 && normalizeEvidenceText(source).includes(needle);
+  return evidenceMatches(source, quote);
 }
 
 /** 只能核对引文包含所报金额；是否为对方认可的最终对价仍须由抽取按语义判断。 */

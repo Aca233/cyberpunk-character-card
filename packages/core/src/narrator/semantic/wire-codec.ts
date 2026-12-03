@@ -245,11 +245,12 @@ function buildWireCodec(source: JsonObject): WireCodec {
             if (!needed || nullable) out[key] = null;
           } else if (out[key] !== null) {
             const normalized = codec.normalize(out[key]);
-            // 弱模型常给未发生的可选域/子对象写 {} 或全空对象，归一为 null 避免触发内层必填校验失败
+            // 只清除缺少必填字段的空占位；met:{} 等合法零参数操作必须保留。
             out[key] =
               (!needed || nullable) &&
               objectOf(normalized) !== undefined &&
-              isEmptyWireValue(normalized)
+              isEmptyWireValue(normalized) &&
+              !codec.schema.safeParse(normalized).success
                 ? null
                 : normalized;
           }

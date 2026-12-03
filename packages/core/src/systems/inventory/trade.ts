@@ -10,6 +10,7 @@ import {
   checkNarratedPurchase,
   invalidQuote,
   type QuoteFailure,
+  recoverableQuote,
   registeredParty,
 } from "../commerce";
 import {
@@ -19,7 +20,7 @@ import {
   type Ripperdoc,
   ripperdocList,
 } from "../cyberware";
-import { type EconomyState, MONEY_CAP, type Rarity, SERVICES } from "../economy";
+import { type EconomyState, MONEY_CAP, type Rarity, SERVICES, type Service } from "../economy";
 import { LogisticsStateSchema } from "../logistics";
 // NPC 入口经 perceived 反向初始化 inventory，读取独立 schema 避免循环。
 import { NPC_GEAR_MAX, NPC_NOTE_CHARS, type NpcState } from "../npc/schema";
@@ -29,6 +30,7 @@ import {
   defaultInstanceStateFromDef,
   itemCatalog,
   shopList,
+  syncWeaponModCustody,
   validateWeaponState,
   withWorldObjects,
 } from "./apply";
@@ -82,7 +84,7 @@ export function itemReferencePrice(
 
 export type TradeRequest = Pick<
   TradeCommand,
-  "action" | "item" | "service" | "with" | "offer" | "amount"
+  "action" | "item" | "service" | "serviceTarget" | "with" | "offer" | "amount"
 >;
 
 /** 自由剧情服务（打点/破译/定金/尾款、买情报）：任何在场存活的 NPC、店铺或诊所都可承接，且支持按本轮约定 amount 结算。 */
@@ -102,6 +104,8 @@ export type TradeQuote =
       price: number;
       label: string;
       counterparty: string;
+      target: string;
+      service?: Service | undefined;
       party: Counterparty;
       shop?: Shop;
       item?: ItemDef;
@@ -290,11 +294,16 @@ export function registerOfferedItem(
   const def = command.definition;
   if (
     offer?.status !== "offered" ||
-    offer.kind !== "item" ||
-    offer.action !== "buy" ||
+    !(
+      (offer.kind === "item" && offer.action === "buy") ||
+      (offer.kind === "gunsmith" &&
+        offer.action === "install" &&
+        offer.source === "shelf" &&
+        def.kind === "mod")
+    ) ||
     offer.target !== def.id
   )
-    return invalidQuote("待售实物必须对应同一件有效购入报价");
+    return invalidQuote("待售实物必须对应同一件有效购入或货架直装报价");
   data = withMerchants(data, draft.merchants);
   const catalog = itemCatalog(withWorldObjects(data, draft.objects));
   if (catalog.has(def.id)) return invalidQuote("已有物件不可重新定义，报价直接引用原 id");
@@ -383,6 +392,8 @@ export function quoteTrade(
       : request.item === undefined || request.service !== undefined
   )
     return invalidQuote("普通买卖只指定物件，服务消费只指定服务类型");
+  if (request.serviceTarget !== undefined && request.action !== "service")
+    return invalidQuote("具体服务身份不能用于普通物品买卖");
   if (
     request.amount !== undefined &&
     (request.action !== "service" ||
@@ -395,6 +406,14 @@ export function quoteTrade(
       "amount 仅用于 favor/info 服务的有效正整数金额，不能改变商品或固定服务报价",
     );
   const inventory = InventoryStateSchema.parse(stateOf(world, "inventory"));
+  const referencedOffer = request.offer
+    ? CommerceStateSchema.parse(stateOf(world, "commerce") ?? {}).quotes[request.offer]
+    : undefined;
+  const serviceTarget =
+    request.serviceTarget ??
+    (referencedOffer?.kind === "service" ? referencedOffer.target : request.service);
+  if (request.action === "service" && serviceTarget === "neural-calibration")
+    return invalidQuote("神经校准须使用义体 calibrate 操作，不能以通用服务代付或重复结算");
   data = withMerchants(data, inventory.merchants);
   const party = counterparty(world, data, request.with, request.action === "service");
   if (typeof party === "string") return invalidQuote(party);
@@ -425,9 +444,8 @@ export function quoteTrade(
               sellerAliases.has(q.seller),
           )
         : undefined;
-    return invalidQuote(
-      `未登记物件 ${request.item ?? ""}${danglingOffer ? `：已有报价 ${danglingOffer.id} 但缺待售实物记录，请先让卖方在现场重新展示并确认原报价，补全待售实物记录后再付款` : ""}`,
-    );
+    const reason = `未登记物件 ${request.item ?? ""}${danglingOffer ? `：已有报价 ${danglingOffer.id} 但缺待售实物记录，请先让卖方在现场重新展示并确认原报价，补全待售实物记录后再付款` : ""}`;
+    return danglingOffer ? recoverableQuote(reason) : invalidQuote(reason);
   }
   const location = (stateOf(world, "world") as WorldClockState).location;
   if (
@@ -458,7 +476,8 @@ export function quoteTrade(
   const quoteSelector = {
     kind: request.action === "service" ? ("service" as const) : ("item" as const),
     action: request.action,
-    target: request.action === "service" ? (request.service as string) : (item?.id as string),
+    target: request.action === "service" ? (serviceTarget as string) : (item?.id as string),
+    ...(request.action === "service" ? { service: request.service } : {}),
     ...(request.offer ? { offer: request.offer } : {}),
   };
   let match = agreedQuote(world, { seller: party.id, ...quoteSelector });
@@ -479,6 +498,8 @@ export function quoteTrade(
     universalService && request.amount !== undefined ? request.amount : undefined;
   if (!match.ok) return match;
   const matchedOffer = match.quote;
+  if (request.action === "service" && serviceTarget !== request.service && !matchedOffer)
+    return invalidQuote("具体服务必须先有同对象、同类型的有效报价，不能按通用服务默认价结算");
   if (request.offer && customAmount !== undefined && matchedOffer?.price !== customAmount)
     return invalidQuote("指定服务金额与已引用报价不一致，不能以 amount 改写报价条件");
   if (request.action === "service" && request.service === "adult-service" && party.npc) {
@@ -633,6 +654,8 @@ export function quoteTrade(
     price,
     label: item?.name ?? (service?.label as string),
     counterparty: party.id,
+    target: item?.id ?? (serviceTarget as string),
+    ...(request.action === "service" ? { service: request.service } : {}),
     party,
     ...(shop ? { shop } : {}),
     ...(item ? { item } : {}),
@@ -672,7 +695,8 @@ export function applyTrade(
     seller: quoted.counterparty,
     kind: command.action === "service" ? "service" : "item",
     action: command.action,
-    target: quoted.item?.id ?? (command.service as string),
+    target: quoted.target,
+    ...(quoted.service ? { service: quoted.service } : {}),
     price: quoted.price,
   });
   if (changed) return invalidQuote(changed);
@@ -768,6 +792,7 @@ export function applyTrade(
         if (soldObj) {
           soldObj.holder = shopHolderTag as string;
           soldObj.location = null;
+          syncWeaponModCustody(draft, item.id, world.time, command.reason);
         }
       }
       emitted.push(...(result.emit ?? []));
@@ -862,7 +887,7 @@ export function applyTrade(
           emitted.push({
             type: "memory",
             id: quoted.party.npc.id,
-            text: `玩家花钱打点示好：${command.reason.trim()}`.slice(0, NPC_NOTE_CHARS),
+            text: `玩家支付服务费用：${command.reason.trim()}`.slice(0, NPC_NOTE_CHARS),
           });
         }
         break;
