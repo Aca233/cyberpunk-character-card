@@ -93,7 +93,7 @@ export function sceneMemoryContext(world: WorldState, input = ""): SceneMemoryCo
   if (!active && !pending && anchors.length === 0 && corrected.length === 0) return undefined;
   const lines = [
     "【场景记忆与未完事项】",
-    "这是已保存的记忆。承诺、计划和疑问保留原状态；没列出的锚点不代表消失。",
+    "这是已保存的记忆。承诺、计划和疑问保留原状态；同一事项的不同记载须结合【当前状态】和可见时间线理解，证据不足的冲突仍是争议；没列出的锚点不代表消失。",
   ];
   if (active) lines.push(`本场至今：${active.text}`);
   if (pending)

@@ -5,6 +5,8 @@
   "scripts": {
     "typecheck": "tsc -p tsconfig.json",
     "eval": "tsx narrator-eval.ts",
+    "memory-eval": "tsx memory-scenario-eval.ts && tsx memory-replay-eval.ts",
+    "memory-eval:live": "tsx memory-behavior-eval.ts",
     "pick-assets": "tsx assets/pick.ts",
     "check-assets": "tsx assets/check.ts",
     "terms": "tsx lore/terms.ts",
