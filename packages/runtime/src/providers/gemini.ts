@@ -34,6 +34,17 @@ function isMissingCachedContent(status: number, message: string): boolean {
   );
 }
 
+/**
+ * Gemini may reject an otherwise valid JSON Schema before generation when its
+ * serving grammar would need too many constraint states. This is a schema
+ * complexity limit, so retrying the same payload cannot succeed.
+ */
+function isSchemaStateLimitError(message: string): boolean {
+  return /(?:too many states for serving|schema[^\r\n]{0,180}too many states|constraint[^\r\n]{0,180}too many states)/i.test(
+    message,
+  );
+}
+
 const SAFETY_CATEGORIES = [
   "HARM_CATEGORY_HARASSMENT",
   "HARM_CATEGORY_HATE_SPEECH",
@@ -134,6 +145,11 @@ function hasOpenObject(raw: unknown, depth = 0): boolean {
     return true;
   }
   return Object.values(obj).some((v) => hasOpenObject(v, depth + 1));
+}
+
+function hasNativeGeminiSchema(request: LlmRequest): boolean {
+  const schema = request.responseFormat?.schema;
+  return request.responseFormat?.type === "json" && schema !== undefined && !hasOpenObject(schema);
 }
 
 const GEMINI_TYPES: Readonly<Record<string, string>> = {
@@ -416,11 +432,21 @@ type GeminiPart =
  * 原生 contents 无 system 角色；此转换保留文本与深度顺序，不保留历史 system 的协议级优先级。
  * 使用显式 cachedContent 时省略已缓存的 systemInstruction。
  */
-export function geminiBody(profile: Profile, request: LlmRequest, cachedContent?: string) {
+export function geminiBody(
+  profile: Profile,
+  request: LlmRequest,
+  cachedContent?: string,
+  includeNativeSchema = true,
+) {
   const issue = profileSamplingIssue(profile);
   if (issue) throw new UpstreamError(issue);
+  const messageRequest = (() => {
+    if (includeNativeSchema) return request;
+    const { responseFormat: _responseFormat, ...withoutResponseFormat } = request;
+    return withoutResponseFormat;
+  })();
   const { staticSystem, semiStaticSystem, canCacheSystem, conversation } =
-    splitGeminiMessages(request);
+    splitGeminiMessages(messageRequest);
   const fullSystem = [staticSystem, semiStaticSystem].filter(Boolean).join("\n\n");
   // 未获 contextSource 授权的半静态 system 保持原角色；缓存只替代完整指令前缀。
   const effectiveCachedContent = canCacheSystem ? cachedContent : undefined;
@@ -489,10 +515,8 @@ export function geminiBody(profile: Profile, request: LlmRequest, cachedContent?
     return { thinkingLevel: effectiveThinking, includeThoughts: false };
   })();
   const nativeSchema =
-    request.responseFormat?.type === "json" &&
-    request.responseFormat.schema &&
-    !hasOpenObject(request.responseFormat.schema)
-      ? request.responseFormat.schema
+    includeNativeSchema && hasNativeGeminiSchema(request)
+      ? request.responseFormat?.schema
       : undefined;
   const modernSchema = usesGeminiJsonSchema(profile);
   const responseSchema =
@@ -617,6 +641,28 @@ export function geminiClient(
             urlFor(profile, apiKey),
             headers,
             geminiBody(profile, request),
+            signal,
+          );
+          if (!res.ok) {
+            detail = await errorDetail(res);
+            if (signal?.aborted) throw new AbortedError();
+          }
+        }
+        // Google can reject a complex responseJsonSchema/responseSchema with
+        // "too many states for serving". Retry once without the native schema;
+        // the JSON MIME type, prompt fallback, and local Zod validation remain
+        // active, while unrelated 400s keep their original error behavior.
+        if (
+          !res.ok &&
+          res.status === 400 &&
+          hasNativeGeminiSchema(request) &&
+          isSchemaStateLimitError(detail.message)
+        ) {
+          res = await post(
+            provider,
+            urlFor(profile, apiKey),
+            headers,
+            geminiBody(profile, request, undefined, false),
             signal,
           );
           if (!res.ok) {
