@@ -3,7 +3,6 @@ import { validateDomainWorld } from "../domains";
 import type { LlmMessage } from "../kernel/ports";
 import { GenerationStepSchema } from "../schemas/generation";
 import { TurnInputSchema } from "../schemas/turn";
-import { priceMentioned } from "../systems/commerce/quotes";
 import { QuoteTermsSchema } from "../systems/commerce/schema";
 import { ImportanceSchema } from "../systems/memory/schema";
 import { registry } from "../systems/registry";
@@ -23,7 +22,10 @@ import {
 } from "./checkpoint";
 import { readEventPlan } from "./event-plan";
 import { evidenceMatches } from "./evidence";
-import { SaleReconfirmationSchema } from "./pipeline/sale-reconfirmation";
+import {
+  SaleReconfirmationSchema,
+  saleReconfirmationEvidenceIssue,
+} from "./pipeline/sale-reconfirmation";
 import { BuyProposalSchema, CounterHackRulingSchema, JudgeRulingSchema } from "./stages";
 
 const count = z.number().int().nonnegative();
@@ -468,11 +470,7 @@ export const TurnCheckpointSchema: z.ZodType<TurnCheckpoint> = z
           row.proposal.offer === sale.offerId,
       );
       if (
-        !evidenceMatches(checkpoint.input.text, sale.inputEvidence) ||
-        !priceMentioned(sale.inputEvidence, sale.price) ||
-        !evidenceMatches(narrative, sale.acceptanceEvidence) ||
-        !priceMentioned(sale.acceptanceEvidence, sale.price) ||
-        !evidenceMatches(narrative, sale.receiptEvidence) ||
+        saleReconfirmationEvidenceIssue(sale, checkpoint.input.text, narrative) !== undefined ||
         !purchase?.quote.ok ||
         purchase.quote.settlement?.price !== sale.price ||
         purchase.quote.settlement.seller !== sale.with ||

@@ -3,7 +3,7 @@ import { stateOf } from "../../domains";
 import type { WorldState } from "../../kernel/world";
 import { CharacterStateSchema } from "../../systems/character";
 import { priceMentioned } from "../../systems/commerce/quotes";
-import { CommerceStateSchema, type OfferCommandSchema } from "../../systems/commerce/schema";
+import { CommerceStateSchema, OfferCommandSchema } from "../../systems/commerce/schema";
 import { MONEY_CAP } from "../../systems/economy/schema";
 import { registry } from "../../systems/registry";
 import { parseModelJson } from "../block";
@@ -33,9 +33,11 @@ const SaleSelectionSchema = z.strictObject({
   inputEvidence: quote.describe("逐字引用玩家本轮明确选择出售及此金额的输入，保留条件与否定词"),
   acceptanceEvidence: quote
     .max(500)
-    .describe("逐字引用本轮定稿正文中对方接受同一金额及附带条件的原话"),
+    .describe(
+      "逐字引用本轮定稿正文中对方接受本笔出售及附带条件的原话；本句省略金额时，receiptEvidence 须逐字包含同笔实际到账金额。保留原文汉字或数字，不改写",
+    ),
   receiptEvidence: quote.describe(
-    "逐字引用本轮定稿正文中已经完成交付或收款的事实，未来计划与承诺不算",
+    "逐字引用本轮定稿正文中本笔出售已经完成交付或收款的事实；接受语省略金额时，此处须含同笔实际到账金额且不超过500字。未来计划与承诺不算，不改写原文金额",
   ),
   reason: z
     .string()
@@ -70,6 +72,36 @@ export const SaleReconfirmationSchema = z
   });
 export type SaleReconfirmation = z.infer<typeof SaleReconfirmationSchema>;
 type ReconfirmedSale = SaleReconfirmation["sales"][number];
+type SaleEvidence = Pick<
+  ReconfirmedSale,
+  "price" | "inputEvidence" | "acceptanceEvidence" | "receiptEvidence"
+>;
+
+/** 接受语可指代已谈妥的价格；实际到账原文仍须为新报价提供同笔金额依据。 */
+function reconfirmedSaleEvidence(sale: SaleEvidence): string {
+  return priceMentioned(sale.acceptanceEvidence, sale.price)
+    ? sale.acceptanceEvidence
+    : sale.receiptEvidence;
+}
+
+/** 实时复核与断点恢复共用证据边界，不能将非原文引述或未出现的金额写入报价。 */
+export function saleReconfirmationEvidenceIssue(
+  sale: SaleEvidence,
+  input: string,
+  narrative: string,
+): string | undefined {
+  if (!evidenceMatches(input, sale.inputEvidence)) return "玩家授权引文未逐字匹配本轮输入";
+  if (!priceMentioned(sale.inputEvidence, sale.price)) return "玩家授权引文没有所报金额";
+  if (!evidenceMatches(narrative, sale.acceptanceEvidence))
+    return "对方接受交易的引文未逐字匹配本轮正文，请保留原文金额写法";
+  if (!evidenceMatches(narrative, sale.receiptEvidence))
+    return "实际交付或收款引文未逐字匹配本轮正文";
+  const evidence = reconfirmedSaleEvidence(sale);
+  if (!priceMentioned(evidence, sale.price)) return "对方接受与实际收款引文均没有所报金额";
+  if (!OfferCommandSchema.shape.evidence.safeParse(evidence).success)
+    return "含成交金额的正文引文过长，无法完整登记复核报价";
+  return undefined;
+}
 
 /** 新报价仍须进入正式事件链；此处只构造命令，不支付、不交货。 */
 export function reconfirmedSaleOffer(sale: ReconfirmedSale): z.infer<typeof OfferCommandSchema> {
@@ -81,7 +113,7 @@ export function reconfirmedSaleOffer(sale: ReconfirmedSale): z.infer<typeof Offe
     action: "sell",
     target: sale.item,
     price: sale.price,
-    evidence: sale.acceptanceEvidence,
+    evidence: reconfirmedSaleEvidence(sale),
     tradeIn: false,
   };
 }
@@ -175,7 +207,7 @@ export async function reconfirmFailedSales(ctx: {
         {
           role: "system",
           content:
-            "你只复核一个未提交回合中已经完成的物品出售授权，不能修改原因果裁决、正文、物品身份、交易对象或其他行动。只从给定候选选择：玩家本轮输入必须明确选择同一整数金额，对方须在本轮定稿正文中接受该价格及附带条件，并有本轮已经完成交付或收款的原文证据。报价先后不表示玩家选择；旧账目和现金核对结果只是待查材料，不能据此补钱。未来承诺保持未完成。不符合全部条件则 sales 写 null，不猜测或补写事实。只输出符合格式的 JSON。",
+            "你只复核一个未提交回合中已经完成的物品出售授权，不能修改原因果裁决、正文、物品身份、交易对象或其他行动。只从给定候选选择：玩家本轮输入必须明确选择同一整数金额，对方须在本轮定稿正文中接受该价格及附带条件，并有本轮已经完成交付或收款的原文证据。接受语可以明确指代本笔已谈妥条件，金额须出现在接受或同笔实际到账引文中；不能借用其他交易金额。所有证据逐字复制，不能把八百欧改写成800欧。报价先后不表示玩家选择；旧账目和现金核对结果只是待查材料，不能据此补钱。未来承诺保持未完成。不符合全部条件则 sales 写 null，不猜测或补写事实。只输出符合格式的 JSON。",
         },
         {
           role: "user",
@@ -206,18 +238,12 @@ export async function reconfirmFailedSales(ctx: {
     const key = saleKey(selection.item, selection.with);
     if (!candidates.has(key) || seen.has(key)) failed("出售对象不在候选中或重复登记了同一笔出售");
     seen.add(key);
-    if (
-      !evidenceMatches(prepared.liveInput.text, selection.inputEvidence) ||
-      !priceMentioned(selection.inputEvidence, selection.price)
-    )
-      failed("玩家输入没有所报金额的逐字授权依据");
-    if (
-      !evidenceMatches(narrative, selection.acceptanceEvidence) ||
-      !priceMentioned(selection.acceptanceEvidence, selection.price)
-    )
-      failed("本轮正文没有对方接受所报金额的逐字依据");
-    if (!evidenceMatches(narrative, selection.receiptEvidence))
-      failed("实际交付或收款依据不在本轮正文中");
+    const evidenceIssue = saleReconfirmationEvidenceIssue(
+      selection,
+      prepared.liveInput.text,
+      narrative,
+    );
+    if (evidenceIssue) failed(evidenceIssue);
     const fingerprint = turnNarrativeFingerprint(
       JSON.stringify([
         deps.checkpoint?.baseVersion,
