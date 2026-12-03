@@ -131,7 +131,8 @@ const ITEM_ART: Readonly<Record<string, AssetId>> = {
   "saika-scope": "itemArt.saikaScope",
   // 芯片、超梦卷轴与神经读写硬件
   "chip-reader-writer": "cyberArt.exDisk",
-  "bd-portable-player": "cyberArt.kiroshiMk1",
+  // 便携超梦播放器没有独立专图，使用超梦视觉接口的头戴设备轮廓示意。
+  "bd-portable-player": "cyberArt.visualCortexSupport",
   "bd-editor-wreath": "cyberArt.visualCortexSupport",
   "blank-shard": "itemArt.shard",
   "shard-bd-nc-night-drift": "itemArt.shard",
