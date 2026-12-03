@@ -44,7 +44,7 @@ export async function requestExtractShape(ctx: ExtractStageContext): Promise<Ext
       detail: "识别事件、交易、物件与关系变化",
     });
     const extractNarrative = sanitizePresetNarrative(narrative);
-    const tradePlansText = preparedPurchases.length
+    const originalTradePlansText = preparedPurchases.length
       ? preparedPurchases
           .map(
             ({ proposal, quote }) =>
@@ -52,6 +52,9 @@ export async function requestExtractShape(ctx: ExtractStageContext): Promise<Ext
           )
           .join("\n")
       : "本轮没有确认交易意图；可以保存对方报价，不应执行购买、出售、义体服务或还款。";
+    const tradePlansText = preparedData.saleReconfirmation
+      ? `${originalTradePlansText}\n【失败断点的出售已重新核对】${JSON.stringify(preparedData.saleReconfirmation.sales)}\n这些出售已按玩家输入与本轮对方接受、交付证据重新确认，使用对应 offerId，旧降价报价不再是本轮授权。对应新报价由代码按上述证据加入同一轮正常事件链，勿重复新建；不得据此提前完成交易附带的未来承诺。`
+      : originalTradePlansText;
     const extractFacts = extractDecided ?? decided;
     const repairClock = WorldClockStateSchema.parse(stateOf(world, "world"));
     b.groundExtractRepair(

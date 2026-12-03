@@ -10,6 +10,7 @@ import type { Choice, ExtractMetadataBatch, ExtractShape } from "./block";
 import type { BudgetTrace } from "./budget";
 import type { LoreTrace } from "./lore";
 import type { PreparedPurchase } from "./merchant-settlement";
+import type { SaleReconfirmation } from "./pipeline/sale-reconfirmation";
 import type { PresetRegex } from "./preset";
 import type { Expansion } from "./retrieve";
 import type { BigSpend, CounterHackRuling, JudgeRuling, Memory } from "./stages";
@@ -40,6 +41,8 @@ export interface PreparedCheckpointData {
   readonly retrieval: Expansion | undefined;
   readonly trip: PlannedTrip | undefined;
   readonly purchases: readonly PreparedPurchase[];
+  /** 失败断点中重新核对的出售授权与当前正文报价；实际钱货仍由事件结算。 */
+  readonly saleReconfirmation?: SaleReconfirmation | undefined;
   readonly confirmation: BigSpend | undefined;
   readonly spend: BigSpend | undefined;
   readonly decided: readonly string[];

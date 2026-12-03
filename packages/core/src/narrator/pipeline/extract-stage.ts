@@ -4,6 +4,7 @@ import { reconcileExtractCommands } from "./extract-reconcile";
 import { requestExtractShape } from "./extract-request";
 import { settleExtractedEvents } from "./extract-settlement";
 import { validateExtractedShape } from "./extract-validation";
+import { applySaleReconfirmation } from "./sale-reconfirmation-events";
 
 export type { ExtractStageContext } from "./extract-context";
 
@@ -22,7 +23,7 @@ export async function runExtractAndSettleStage(
   const noteCount = ctx.b.notes.length;
   const droppedCount = ctx.b.dropped.length;
   try {
-    const validated = await validateExtractedShape(ctx, shape);
+    const validated = await validateExtractedShape(ctx, applySaleReconfirmation(ctx, shape));
     const reconciled = reconcileExtractCommands(ctx, validated);
     return settleExtractedEvents(ctx, validated, reconciled);
   } catch (error) {

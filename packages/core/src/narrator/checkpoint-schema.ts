@@ -3,6 +3,7 @@ import { validateDomainWorld } from "../domains";
 import type { LlmMessage } from "../kernel/ports";
 import { GenerationStepSchema } from "../schemas/generation";
 import { TurnInputSchema } from "../schemas/turn";
+import { priceMentioned } from "../systems/commerce/quotes";
 import { QuoteTermsSchema } from "../systems/commerce/schema";
 import { ImportanceSchema } from "../systems/memory/schema";
 import { registry } from "../systems/registry";
@@ -22,6 +23,7 @@ import {
 } from "./checkpoint";
 import { readEventPlan } from "./event-plan";
 import { evidenceMatches } from "./evidence";
+import { SaleReconfirmationSchema } from "./pipeline/sale-reconfirmation";
 import { BuyProposalSchema, CounterHackRulingSchema, JudgeRulingSchema } from "./stages";
 
 const count = z.number().int().nonnegative();
@@ -231,6 +233,7 @@ const PreparedSchema: z.ZodType<PreparedCheckpointData> = z
     retrieval: ExpansionSchema.optional(),
     trip: PlannedTripSchema.optional(),
     purchases: z.array(PreparedPurchaseSchema),
+    saleReconfirmation: SaleReconfirmationSchema.optional(),
     confirmation: BigSpendSchema.optional(),
     spend: BigSpendSchema.optional(),
     decided: strings,
@@ -454,6 +457,35 @@ export const TurnCheckpointSchema: z.ZodType<TurnCheckpoint> = z
     }),
   ])
   .superRefine((checkpoint, ctx) => {
+    const reconfirmed = checkpoint.prepared.saleReconfirmation;
+    for (const [index, sale] of (reconfirmed?.sales ?? []).entries()) {
+      const narrative = checkpoint.narrated?.narrative ?? "";
+      const purchase = checkpoint.prepared.purchases.find(
+        (row) =>
+          row.proposal.action === "sell" &&
+          row.proposal.item === sale.item &&
+          row.proposal.with === sale.with &&
+          row.proposal.offer === sale.offerId,
+      );
+      if (
+        !evidenceMatches(checkpoint.input.text, sale.inputEvidence) ||
+        !priceMentioned(sale.inputEvidence, sale.price) ||
+        !evidenceMatches(narrative, sale.acceptanceEvidence) ||
+        !priceMentioned(sale.acceptanceEvidence, sale.price) ||
+        !evidenceMatches(narrative, sale.receiptEvidence) ||
+        !purchase?.quote.ok ||
+        purchase.quote.settlement?.price !== sale.price ||
+        purchase.quote.settlement.seller !== sale.with ||
+        purchase.quote.settlement.kind !== "item" ||
+        purchase.quote.settlement.action !== "sell" ||
+        purchase.quote.settlement.target !== sale.item
+      )
+        ctx.addIssue({
+          code: "custom",
+          path: ["prepared", "saleReconfirmation", "sales", index],
+          message: "出售复核必须同时匹配玩家授权、正文成交及交付证据与保存报价",
+        });
+    }
     if (checkpoint.inputKey !== turnInputKey(checkpoint.input))
       ctx.addIssue({ code: "custom", path: ["inputKey"], message: "断点输入键与原始输入不一致" });
     const extractProgress = checkpoint.narrated?.extractProgress;

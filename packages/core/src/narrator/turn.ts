@@ -28,6 +28,7 @@ import { runExtractAndSettleStage } from "./pipeline/extract-stage";
 import { runNarrateStage } from "./pipeline/narrate-stage";
 import { runPostTurnStage } from "./pipeline/postturn-stage";
 import { refreshPreparedBudget, runPrepareStage } from "./pipeline/prepare-stage";
+import { reconfirmFailedSales } from "./pipeline/sale-reconfirmation";
 import {
   type Dropped,
   NarratorAbortedError,
@@ -282,6 +283,61 @@ async function runNarratorSteps(
   if (deps.checkpoint && !deps.checkpoint.narrated) {
     preparedData = refreshPreparedBudget(deps, preparedData);
     await saveCheckpoint("prepared", preparedData);
+  }
+
+  if (deps.checkpoint?.narrated && !deps.checkpoint.extracted) {
+    b.notes.splice(0, b.notes.length, ...deps.checkpoint.narrated.notes);
+    b.dropped.splice(0, b.dropped.length, ...deps.checkpoint.narrated.dropped);
+    const previous = deps.checkpoint.narrated.extractProgress;
+    if (previous) {
+      b.auxUsage = previous.usage;
+      b.repairs = previous.repairs;
+      b.repairUsage = previous.repairUsage;
+    }
+    let reconfirmed: PreparedCheckpointData | undefined;
+    try {
+      reconfirmed = await reconfirmFailedSales({
+        deps,
+        world,
+        prepared: preparedData,
+        narrative: sanitizePresetNarrative(deps.checkpoint.narrated.narrative),
+        b,
+      });
+    } catch (error) {
+      if (previous)
+        await saveCheckpoint("narrated", preparedData, {
+          ...deps.checkpoint.narrated,
+          extractProgress: {
+            ...previous,
+            usage: b.auxUsage,
+            repairs: b.repairs,
+            repairUsage: b.repairUsage,
+          },
+        });
+      throw error;
+    }
+    if (reconfirmed) {
+      preparedData = reconfirmed;
+      const narrated = {
+        ...deps.checkpoint.narrated,
+        notes: [...b.notes],
+        ...(previous
+          ? {
+              extractProgress: {
+                ...previous,
+                usage: b.auxUsage,
+                repairs: b.repairs,
+                repairUsage: b.repairUsage,
+              },
+            }
+          : {}),
+      };
+      await saveCheckpoint("narrated", preparedData, narrated);
+      deps = {
+        ...deps,
+        checkpoint: { ...deps.checkpoint, prepared: preparedData, narrated },
+      };
+    }
   }
 
   const {
