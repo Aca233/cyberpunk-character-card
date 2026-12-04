@@ -64,7 +64,7 @@
   height: 18px;
   background: var(--cp-cyan);
   border: 1px solid rgb(10 14 20 / 90%);
-  box-shadow: 0 0 8px rgb(94 246 255 / 60%);
+  box-shadow: 0 0 8px color-mix(in srgb, var(--cp-cyan) 60%, transparent);
   cursor: pointer;
 }
 
@@ -74,7 +74,7 @@
   background: var(--cp-cyan);
   border: 1px solid rgb(10 14 20 / 90%);
   border-radius: 0;
-  box-shadow: 0 0 8px rgb(94 246 255 / 60%);
+  box-shadow: 0 0 8px color-mix(in srgb, var(--cp-cyan) 60%, transparent);
   cursor: pointer;
 }
 
@@ -106,20 +106,20 @@
 }
 
 .trackBtn:hover:not(:disabled) {
-  border-color: rgb(94 246 255 / 60%);
-  background: rgb(94 246 255 / 9%);
+  border-color: color-mix(in srgb, var(--cp-cyan) 60%, transparent);
+  background: color-mix(in srgb, var(--cp-cyan) 9%, transparent);
   color: var(--cp-cyan);
 }
 
 .trackBtn[data-active="true"] {
   border-color: var(--cp-cyan);
-  background: rgb(94 246 255 / 14%);
+  background: color-mix(in srgb, var(--cp-cyan) 14%, transparent);
   color: var(--cp-cyan);
 }
 
 .trackBtn[data-preview="true"] {
   border-color: var(--cp-yellow);
-  background: rgb(252 238 10 / 12%);
+  background: color-mix(in srgb, var(--cp-yellow) 12%, transparent);
   color: var(--cp-yellow);
 }
 
@@ -176,8 +176,8 @@
 }
 
 .sfxBtn:hover:not(:disabled) {
-  border-color: rgb(94 246 255 / 58%);
-  background: rgb(94 246 255 / 9%);
+  border-color: color-mix(in srgb, var(--cp-cyan) 58%, transparent);
+  background: color-mix(in srgb, var(--cp-cyan) 9%, transparent);
   color: var(--cp-cyan);
 }
 

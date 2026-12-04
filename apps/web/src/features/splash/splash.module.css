@@ -43,7 +43,7 @@
 
 .base {
   display: block;
-  filter: drop-shadow(0 0 18px rgb(252 238 10 / 24%));
+  filter: drop-shadow(0 0 18px color-mix(in srgb, var(--cp-yellow) 24%, transparent));
 }
 
 .ghostA,
@@ -56,12 +56,14 @@
 
 .ghostA {
   animation: glitch-a 960ms steps(2, end) 90ms both;
-  filter: hue-rotate(160deg) drop-shadow(0 0 10px rgb(94 246 255 / 55%));
+  filter: hue-rotate(160deg)
+    drop-shadow(0 0 10px color-mix(in srgb, var(--cp-cyan) 55%, transparent));
 }
 
 .ghostB {
   animation: glitch-b 960ms steps(2, end) 90ms both;
-  filter: hue-rotate(-60deg) drop-shadow(0 0 10px rgb(255 0 60 / 55%));
+  filter: hue-rotate(-60deg)
+    drop-shadow(0 0 10px color-mix(in srgb, var(--cp-danger) 55%, transparent));
 }
 
 .footer {
@@ -146,11 +148,11 @@
   }
   33% {
     transform: translateX(-5px) skewX(-3deg);
-    filter: drop-shadow(4px 0 0 rgb(94 246 255 / 55%));
+    filter: drop-shadow(4px 0 0 color-mix(in srgb, var(--cp-cyan) 55%, transparent));
   }
   66% {
     transform: translateX(3px) skewX(2deg);
-    filter: drop-shadow(-3px 0 0 rgb(255 0 60 / 50%));
+    filter: drop-shadow(-3px 0 0 color-mix(in srgb, var(--cp-danger) 50%, transparent));
   }
   100% {
     transform: none;

@@ -120,14 +120,14 @@
 }
 
 .teleChip[data-tone="ok"] {
-  border-color: rgb(94 246 255 / 38%);
-  background: rgb(94 246 255 / 9%);
+  border-color: color-mix(in srgb, var(--cp-cyan) 38%, transparent);
+  background: color-mix(in srgb, var(--cp-cyan) 9%, transparent);
   color: var(--cp-cyan);
 }
 
 .teleChip[data-tone="warn"] {
-  border-color: rgb(252 238 10 / 42%);
-  background: rgb(252 238 10 / 10%);
+  border-color: color-mix(in srgb, var(--cp-yellow) 42%, transparent);
+  background: color-mix(in srgb, var(--cp-yellow) 10%, transparent);
   color: var(--cp-yellow);
 }
 
@@ -142,7 +142,7 @@
 .teleChipBtn:hover,
 .teleChipBtn:focus-visible {
   border-color: var(--cp-cyan);
-  background: rgb(94 246 255 / 14%);
+  background: color-mix(in srgb, var(--cp-cyan) 14%, transparent);
   color: var(--cp-cyan);
 }
 
@@ -195,12 +195,12 @@
 
 .tabStatus[data-tone="ok"] {
   background: var(--cp-cyan);
-  box-shadow: 0 0 6px rgb(94 246 255 / 70%);
+  box-shadow: 0 0 6px color-mix(in srgb, var(--cp-cyan) 70%, transparent);
 }
 
 .tabStatus[data-tone="warn"] {
   background: var(--cp-yellow);
-  box-shadow: 0 0 6px rgb(252 238 10 / 70%);
+  box-shadow: 0 0 6px color-mix(in srgb, var(--cp-yellow) 70%, transparent);
   animation: statusPulse 2.2s ease-in-out infinite;
 }
 
@@ -337,8 +337,8 @@
 }
 
 .statChip[data-tone="ok"] {
-  border-color: rgb(94 246 255 / 34%);
-  background: rgb(94 246 255 / 9%);
+  border-color: color-mix(in srgb, var(--cp-cyan) 34%, transparent);
+  background: color-mix(in srgb, var(--cp-cyan) 9%, transparent);
   color: var(--cp-cyan);
 }
 
@@ -549,8 +549,8 @@
 
 .modulePill {
   padding: 1px 8px;
-  border: 1px solid rgb(94 246 255 / 26%);
-  background: rgb(94 246 255 / 7%);
+  border: 1px solid color-mix(in srgb, var(--cp-cyan) 26%, transparent);
+  background: color-mix(in srgb, var(--cp-cyan) 7%, transparent);
   color: var(--cp-cyan);
   font-family: var(--font-mono);
   font-size: 11px;
@@ -668,8 +668,8 @@
 }
 
 .budgetRow[data-over] {
-  border-color: rgb(252 238 10 / 42%);
-  background: rgb(252 238 10 / 6%);
+  border-color: color-mix(in srgb, var(--cp-yellow) 42%, transparent);
+  background: color-mix(in srgb, var(--cp-yellow) 6%, transparent);
 }
 
 .budgetRowHead {
@@ -1082,7 +1082,7 @@
 }
 
 .fontPickBtn[aria-pressed="true"] {
-  --box-fill: rgb(94 246 255 / 12%);
+  --box-fill: color-mix(in srgb, var(--cp-cyan) 12%, transparent);
   --box-line: var(--cp-cyan);
 }
 
@@ -1117,8 +1117,8 @@
 .fontActiveTag {
   flex: none;
   padding: 2px 7px;
-  border: 1px solid rgb(94 246 255 / 55%);
-  background: rgb(94 246 255 / 12%);
+  border: 1px solid color-mix(in srgb, var(--cp-cyan) 55%, transparent);
+  background: color-mix(in srgb, var(--cp-cyan) 12%, transparent);
   color: var(--cp-cyan);
   font-family: var(--font-mono);
   font-size: 11px;
@@ -1129,7 +1129,7 @@
   margin: 0;
   padding: 8px 10px;
   border-left: 2px solid var(--cp-danger);
-  background: rgb(255 97 88 / 10%);
+  background: color-mix(in srgb, var(--cp-red) 10%, transparent);
   color: var(--cp-red);
   font-size: 12px;
 }
@@ -1138,7 +1138,7 @@
   margin: 0;
   padding: 7px 10px;
   border-left: 2px solid var(--cp-cyan);
-  background: rgb(94 246 255 / 10%);
+  background: color-mix(in srgb, var(--cp-cyan) 10%, transparent);
   color: var(--cp-cyan);
   font-size: 12px;
 }
@@ -1181,7 +1181,7 @@
   margin-top: 4px;
   padding: 8px 12px;
   border-left: 2px solid var(--cp-yellow);
-  background: rgb(252 238 10 / 7%);
+  background: color-mix(in srgb, var(--cp-yellow) 7%, transparent);
 }
 
 .promptGrid {
@@ -1263,7 +1263,7 @@
 
 .filterPill[aria-pressed="true"] {
   border-color: var(--cp-cyan);
-  background: rgb(94 246 255 / 12%);
+  background: color-mix(in srgb, var(--cp-cyan) 12%, transparent);
   color: var(--cp-cyan);
 }
 
@@ -1292,7 +1292,7 @@
 }
 
 .presetToggles label:hover {
-  background: rgb(94 246 255 / 7%);
+  background: color-mix(in srgb, var(--cp-cyan) 7%, transparent);
 }
 
 .toggleName {
@@ -1326,20 +1326,20 @@
 }
 
 .entryRole[data-role="system"] {
-  border-color: rgb(94 246 255 / 32%);
-  background: rgb(94 246 255 / 10%);
+  border-color: color-mix(in srgb, var(--cp-cyan) 32%, transparent);
+  background: color-mix(in srgb, var(--cp-cyan) 10%, transparent);
   color: var(--cp-cyan);
 }
 
 .entryRole[data-role="user"] {
-  border-color: rgb(252 238 10 / 32%);
-  background: rgb(252 238 10 / 10%);
+  border-color: color-mix(in srgb, var(--cp-yellow) 32%, transparent);
+  background: color-mix(in srgb, var(--cp-yellow) 10%, transparent);
   color: var(--cp-yellow);
 }
 
 .entryRole[data-role="assistant"] {
-  border-color: rgb(255 97 88 / 36%);
-  background: rgb(255 97 88 / 12%);
+  border-color: color-mix(in srgb, var(--cp-red) 36%, transparent);
+  background: color-mix(in srgb, var(--cp-red) 12%, transparent);
   color: var(--cp-red);
 }
 
@@ -1365,7 +1365,7 @@
 }
 
 .presetToggles[data-expandable] > li[data-open] {
-  background: rgb(94 246 255 / 7%);
+  background: color-mix(in srgb, var(--cp-cyan) 7%, transparent);
 }
 
 .toggleRow {
@@ -1453,8 +1453,8 @@
 
 .unsavedPill {
   padding: 1px 7px;
-  border: 1px solid rgb(252 238 10 / 40%);
-  background: rgb(252 238 10 / 12%);
+  border: 1px solid color-mix(in srgb, var(--cp-yellow) 40%, transparent);
+  background: color-mix(in srgb, var(--cp-yellow) 12%, transparent);
   color: var(--cp-yellow);
   font-size: 11px;
   font-weight: 600;
@@ -1462,8 +1462,8 @@
 
 .savedPill {
   padding: 1px 7px;
-  border: 1px solid rgb(63 242 160 / 35%);
-  background: rgb(63 242 160 / 12%);
+  border: 1px solid color-mix(in srgb, var(--cp-success) 35%, transparent);
+  background: color-mix(in srgb, var(--cp-success) 12%, transparent);
   color: var(--cp-success);
   font-size: 11px;
   font-weight: 600;
@@ -1505,7 +1505,7 @@
 
 .fileButton:hover {
   color: var(--cp-cyan);
-  text-shadow: 0 0 10px rgb(94 246 255 / 45%);
+  text-shadow: 0 0 10px color-mix(in srgb, var(--cp-cyan) 45%, transparent);
 }
 
 .fileButton:active {
@@ -1754,7 +1754,7 @@
 
 .feedbackChip[data-active] {
   border-color: var(--cp-yellow);
-  background: rgb(252 238 10 / 12%);
+  background: color-mix(in srgb, var(--cp-yellow) 12%, transparent);
   color: var(--cp-yellow);
   font-weight: 700;
 }
@@ -1836,7 +1836,7 @@
   margin: 0;
   padding: 8px 11px;
   border-left: 2px solid var(--cp-cyan);
-  background: rgb(94 246 255 / 8%);
+  background: color-mix(in srgb, var(--cp-cyan) 8%, transparent);
   color: var(--cp-cyan);
   font-size: 12.5px;
   line-height: 1.5;
@@ -1851,8 +1851,8 @@
 
 .feedbackMetaTag {
   padding: 2px 8px;
-  border: 1px solid rgb(94 246 255 / 45%);
-  background: rgb(94 246 255 / 10%);
+  border: 1px solid color-mix(in srgb, var(--cp-cyan) 45%, transparent);
+  background: color-mix(in srgb, var(--cp-cyan) 10%, transparent);
   color: var(--cp-cyan);
   font-family: var(--font-mono);
   font-size: 11.5px;
@@ -2019,7 +2019,7 @@
 
 .subTab[aria-pressed="true"] {
   border-color: var(--cp-cyan);
-  background: rgb(94 246 255 / 13%);
+  background: color-mix(in srgb, var(--cp-cyan) 13%, transparent);
   color: var(--cp-cyan);
 }
 
@@ -2071,14 +2071,14 @@
 }
 
 .wbLamp[data-kind="constant"] {
-  border-color: rgb(94 246 255 / 45%);
-  background: rgb(94 246 255 / 14%);
+  border-color: color-mix(in srgb, var(--cp-cyan) 45%, transparent);
+  background: color-mix(in srgb, var(--cp-cyan) 14%, transparent);
   color: var(--cp-cyan);
 }
 
 .wbLamp[data-kind="keyword"] {
-  border-color: rgb(63 242 160 / 42%);
-  background: rgb(63 242 160 / 12%);
+  border-color: color-mix(in srgb, var(--cp-success) 42%, transparent);
+  background: color-mix(in srgb, var(--cp-success) 12%, transparent);
   color: var(--cp-success);
 }
 
@@ -2107,8 +2107,8 @@
   max-width: 11rem;
   overflow: hidden;
   padding: 0 5px;
-  border: 1px solid rgb(63 242 160 / 26%);
-  background: rgb(63 242 160 / 7%);
+  border: 1px solid color-mix(in srgb, var(--cp-success) 26%, transparent);
+  background: color-mix(in srgb, var(--cp-success) 7%, transparent);
   color: var(--cp-text-dim);
   font-family: var(--font-mono);
   font-size: 10px;

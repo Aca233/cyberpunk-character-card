@@ -439,8 +439,8 @@
 
 .rosterBadge[data-sample] {
   color: var(--cp-yellow);
-  border-color: rgb(252 238 10 / 35%);
-  background: rgb(252 238 10 / 10%);
+  border-color: color-mix(in srgb, var(--cp-yellow) 35%, transparent);
+  background: color-mix(in srgb, var(--cp-yellow) 10%, transparent);
 }
 
 .rosterOrigin {
@@ -655,7 +655,7 @@
   gap: 0;
   min-width: 0;
   padding: 9px 14px 0;
-  border: 1px solid rgb(255 97 88 / 26%);
+  border: 1px solid color-mix(in srgb, var(--cp-red) 26%, transparent);
   border-bottom: 0;
   color: var(--cp-text-dim);
   background: rgb(16 10 18 / 82%);
@@ -671,7 +671,7 @@
 }
 
 .stepBtn:hover {
-  border-color: rgb(255 97 88 / 72%);
+  border-color: color-mix(in srgb, var(--cp-red) 72%, transparent);
   background: rgb(28 14 22 / 90%);
   color: var(--cp-text);
   transform: translateY(-1px);
@@ -687,7 +687,7 @@
 }
 
 .stepBtn[aria-current="step"] {
-  border-color: rgb(94 246 255 / 72%);
+  border-color: color-mix(in srgb, var(--cp-cyan) 72%, transparent);
   background: rgb(10 30 38 / 92%);
   color: var(--cp-cyan);
 }
@@ -752,7 +752,7 @@
   display: block;
   width: 100%;
   height: 3px;
-  background: rgb(255 97 88 / 32%);
+  background: color-mix(in srgb, var(--cp-red) 32%, transparent);
   mask-size: 100% 100%;
   -webkit-mask-size: 100% 100%;
   transform-origin: left center;
@@ -789,7 +789,7 @@
   min-width: 0;
   min-height: 0;
   overflow: hidden;
-  border: 1px solid rgb(255 97 88 / 30%);
+  border: 1px solid color-mix(in srgb, var(--cp-red) 30%, transparent);
   border-top: 2px solid var(--cp-red);
   background: rgb(12 9 16 / 86%);
   clip-path: polygon(0 0, 100% 0, 100% calc(100% - 14px), calc(100% - 14px) 100%, 0 100%);
@@ -805,7 +805,7 @@
   padding: 12px 18px 18px;
   overflow-y: auto;
   overscroll-behavior: contain;
-  scrollbar-color: rgb(255 97 88 / 48%) transparent;
+  scrollbar-color: color-mix(in srgb, var(--cp-red) 48%, transparent) transparent;
   scrollbar-width: thin;
 }
 
@@ -822,7 +822,7 @@
   justify-content: space-between;
   gap: 4px 14px;
   padding-bottom: 7px;
-  border-bottom: 1px solid rgb(255 97 88 / 22%);
+  border-bottom: 1px solid color-mix(in srgb, var(--cp-red) 22%, transparent);
 }
 
 .stageHeadRow {
@@ -834,7 +834,7 @@
 
 .stageCode {
   padding: 1px 7px;
-  background: rgb(255 97 88 / 18%);
+  background: color-mix(in srgb, var(--cp-red) 18%, transparent);
   color: var(--cp-red);
   font-family: var(--font-mono);
   font-size: 0.74rem;
@@ -889,7 +889,7 @@
   gap: 11px;
   min-width: 0;
   padding: 13px 16px 15px;
-  border: 1px solid rgb(255 97 88 / 18%);
+  border: 1px solid color-mix(in srgb, var(--cp-red) 18%, transparent);
   border-left: 3px solid var(--cp-red);
   background: rgb(18 12 20 / 78%);
   clip-path: polygon(0 0, 100% 0, 100% calc(100% - 10px), calc(100% - 10px) 100%, 0 100%);
@@ -901,7 +901,7 @@
   gap: 6px;
   min-width: 0;
   padding: 11px 16px;
-  border: 1px solid rgb(94 246 255 / 28%);
+  border: 1px solid color-mix(in srgb, var(--cp-cyan) 28%, transparent);
   border-left: 3px solid var(--cp-cyan);
   background: rgb(9 24 31 / 82%);
   clip-path: polygon(0 0, 100% 0, 100% calc(100% - 10px), calc(100% - 10px) 100%, 0 100%);
@@ -1061,7 +1061,7 @@
   align-items: center;
   gap: 11px;
   padding: 7px 12px 7px 8px;
-  border: 1px solid rgb(94 246 255 / 42%);
+  border: 1px solid color-mix(in srgb, var(--cp-cyan) 42%, transparent);
   border-left: 3px solid var(--cp-cyan);
   background: rgb(9 26 34 / 86%);
   clip-path: polygon(0 0, 100% 0, 100% calc(100% - 8px), calc(100% - 8px) 100%, 0 100%);
@@ -1110,7 +1110,7 @@
   display: grid;
   gap: 8px;
   padding: 10px 12px;
-  border: 1px solid rgb(94 246 255 / 38%);
+  border: 1px solid color-mix(in srgb, var(--cp-cyan) 38%, transparent);
   border-left: 3px solid var(--cp-cyan);
   background: rgb(9 20 28 / 86%);
   clip-path: polygon(0 0, 100% 0, 100% calc(100% - 8px), calc(100% - 8px) 100%, 0 100%);
@@ -1164,7 +1164,7 @@
 }
 
 .tarotCustomCard {
-  border-color: rgb(94 246 255 / 38%);
+  border-color: color-mix(in srgb, var(--cp-cyan) 38%, transparent);
   background: rgb(8 20 28 / 90%);
 }
 
@@ -1176,7 +1176,7 @@
   gap: 3px;
   width: 46px;
   height: 70px;
-  border: 1px dashed rgb(94 246 255 / 55%);
+  border: 1px dashed color-mix(in srgb, var(--cp-cyan) 55%, transparent);
   background: rgb(5 12 18);
   color: var(--cp-cyan);
   font-size: 1.2rem;
@@ -1202,7 +1202,7 @@
   overflow-y: auto;
   perspective: 900px;
   scrollbar-width: thin;
-  scrollbar-color: rgb(94 246 255 / 35%) transparent;
+  scrollbar-color: color-mix(in srgb, var(--cp-cyan) 35%, transparent) transparent;
 }
 
 .tarotGrid[data-expanded] {
@@ -1221,7 +1221,7 @@
   gap: 9px;
   min-width: 0;
   padding: 7px 9px 7px 7px;
-  border: 1px solid rgb(255 97 88 / 24%);
+  border: 1px solid color-mix(in srgb, var(--cp-red) 24%, transparent);
   background:
     linear-gradient(180deg, rgb(255 255 255 / 3.5%) 0%, transparent 32%, rgb(0 0 0 / 24%) 100%),
     rgb(11 9 18 / 92%);
@@ -1312,7 +1312,7 @@
   width: 46px;
   height: 70px;
   overflow: hidden;
-  border: 1px solid rgb(255 97 88 / 32%);
+  border: 1px solid color-mix(in srgb, var(--cp-red) 32%, transparent);
   background: rgb(5 6 12);
 }
 
@@ -1393,7 +1393,7 @@
   display: flex;
   flex-wrap: wrap;
   gap: 22px;
-  border-bottom: 1px solid rgb(255 97 88 / 22%);
+  border-bottom: 1px solid color-mix(in srgb, var(--cp-red) 22%, transparent);
 }
 
 .subTab {
@@ -1447,7 +1447,7 @@
   gap: 10px;
   min-width: 0;
   padding: 8px 12px;
-  border: 1px solid rgb(94 246 255 / 22%);
+  border: 1px solid color-mix(in srgb, var(--cp-cyan) 22%, transparent);
   border-left: 3px solid var(--cp-cyan);
   background: rgb(10 20 28 / 78%);
   clip-path: polygon(0 0, 100% 0, 100% calc(100% - 8px), calc(100% - 8px) 100%, 0 100%);
@@ -1473,8 +1473,8 @@
 .equippedChip {
   display: inline-flex;
   align-items: stretch;
-  border: 1px solid rgb(94 246 255 / 34%);
-  background: rgb(94 246 255 / 9%);
+  border: 1px solid color-mix(in srgb, var(--cp-cyan) 34%, transparent);
+  background: color-mix(in srgb, var(--cp-cyan) 9%, transparent);
   color: var(--cp-text);
   font-size: 0.74rem;
   line-height: 1.25;
@@ -1482,13 +1482,13 @@
 }
 
 .equippedChip[data-kind="past"] {
-  border-color: rgb(252 238 10 / 38%);
-  background: rgb(252 238 10 / 9%);
+  border-color: color-mix(in srgb, var(--cp-yellow) 38%, transparent);
+  background: color-mix(in srgb, var(--cp-yellow) 9%, transparent);
 }
 
 .equippedChip[data-kind="flaw"] {
-  border-color: rgb(255 97 88 / 46%);
-  background: rgb(255 97 88 / 11%);
+  border-color: color-mix(in srgb, var(--cp-red) 46%, transparent);
+  background: color-mix(in srgb, var(--cp-red) 11%, transparent);
 }
 
 .equippedChipMain {
@@ -1534,7 +1534,7 @@
 }
 
 .equippedChipRemove:hover {
-  background: rgb(255 97 88 / 22%);
+  background: color-mix(in srgb, var(--cp-red) 22%, transparent);
   color: var(--cp-text);
 }
 
@@ -1591,7 +1591,7 @@
   gap: 6px;
   padding: 10px 15px;
   min-width: 0;
-  border: 1px solid rgb(94 246 255 / 26%);
+  border: 1px solid color-mix(in srgb, var(--cp-cyan) 26%, transparent);
   border-left: 3px solid var(--cp-cyan);
   background: rgb(8 21 28 / 86%);
   clip-path: polygon(0 0, 100% 0, 100% calc(100% - 8px), calc(100% - 8px) 100%, 0 100%);
@@ -1606,7 +1606,7 @@
   justify-content: space-between;
   gap: 6px 10px;
   padding-bottom: 7px;
-  border-bottom: 1px solid rgb(255 97 88 / 18%);
+  border-bottom: 1px solid color-mix(in srgb, var(--cp-red) 18%, transparent);
 }
 
 /* 保持 container: pin / inline-size >= 370px，居中对称展开人体拓扑图，绝不坍缩裁切 */
@@ -1633,7 +1633,7 @@
   grid-template-columns: repeat(2, minmax(0, 1fr));
   gap: 8px;
   padding-top: 6px;
-  border-top: 1px solid rgb(255 97 88 / 18%);
+  border-top: 1px solid color-mix(in srgb, var(--cp-red) 18%, transparent);
 }
 
 .dollExtraBtn {
@@ -1658,18 +1658,18 @@
 }
 
 .dollExtraBtn:hover {
-  border-color: rgb(94 246 255 / 55%);
+  border-color: color-mix(in srgb, var(--cp-cyan) 55%, transparent);
   color: var(--cp-cyan);
 }
 
 .dollExtraBtn[data-active] {
   border-color: var(--cp-yellow);
-  background: rgb(252 238 10 / 13%);
+  background: color-mix(in srgb, var(--cp-yellow) 13%, transparent);
   color: var(--cp-yellow);
 }
 
 .dollExtraBtn[data-tone="warn"]:not([data-active]) {
-  border-color: rgb(252 238 10 / 35%);
+  border-color: color-mix(in srgb, var(--cp-yellow) 35%, transparent);
   color: var(--cp-yellow);
 }
 
@@ -1690,7 +1690,7 @@
   margin-left: auto;
   padding: 2px 9px;
   color: var(--cp-cyan);
-  background: rgb(94 246 255 / 16%);
+  background: color-mix(in srgb, var(--cp-cyan) 16%, transparent);
   font-size: 0.74rem;
   font-weight: 600;
   font-variant-numeric: tabular-nums;
@@ -1698,7 +1698,7 @@
 
 .stageBadge[data-tone="warn"] {
   color: var(--cp-yellow);
-  background: rgb(252 238 10 / 16%);
+  background: color-mix(in srgb, var(--cp-yellow) 16%, transparent);
 }
 
 .stageBadge[data-tone="danger"],
@@ -1780,7 +1780,7 @@
   min-width: 0;
   min-height: 0;
   overflow: hidden;
-  border: 1px solid rgb(94 246 255 / 32%);
+  border: 1px solid color-mix(in srgb, var(--cp-cyan) 32%, transparent);
   border-top: 2px solid var(--cp-cyan);
   background: rgb(9 13 21 / 92%);
   clip-path: polygon(0 0, 100% 0, 100% calc(100% - 14px), calc(100% - 14px) 100%, 0 100%);
@@ -1801,7 +1801,7 @@
   padding: 14px 16px;
   overflow-y: auto;
   overscroll-behavior: contain;
-  scrollbar-color: rgb(94 246 255 / 38%) transparent;
+  scrollbar-color: color-mix(in srgb, var(--cp-cyan) 38%, transparent) transparent;
   scrollbar-width: thin;
 }
 
@@ -1811,7 +1811,7 @@
   justify-content: space-between;
   gap: 8px;
   padding-bottom: 8px;
-  border-bottom: 1px solid rgb(94 246 255 / 20%);
+  border-bottom: 1px solid color-mix(in srgb, var(--cp-cyan) 20%, transparent);
 }
 
 .asideCode {
@@ -1861,7 +1861,7 @@
   width: 100%;
   height: 100%;
   padding: 8px;
-  border: 1px solid rgb(94 246 255 / 55%);
+  border: 1px solid color-mix(in srgb, var(--cp-cyan) 55%, transparent);
   background: rgb(8 16 24 / 92%);
   clip-path: polygon(0 0, 100% 0, 100% calc(100% - 12px), calc(100% - 12px) 100%, 0 100%);
   color: var(--cp-text-dim);
@@ -2029,7 +2029,7 @@
   flex-direction: column;
   gap: 8px;
   padding: 10px 12px;
-  border: 1px solid rgb(94 246 255 / 26%);
+  border: 1px solid color-mix(in srgb, var(--cp-cyan) 26%, transparent);
   border-left: 3px solid var(--cp-cyan);
   background: rgb(8 19 27 / 84%);
   clip-path: polygon(0 0, 100% 0, 100% calc(100% - 8px), calc(100% - 8px) 100%, 0 100%);
@@ -2103,7 +2103,7 @@
 .asideLookDropHint {
   width: 100%;
   padding: 9px 10px;
-  border: 1px dashed rgb(94 246 255 / 34%);
+  border: 1px dashed color-mix(in srgb, var(--cp-cyan) 34%, transparent);
   background: rgb(6 14 21 / 72%);
   color: var(--cp-text-dim);
   font: inherit;
@@ -2142,7 +2142,7 @@
   flex-direction: column;
   gap: 7px;
   padding: 8px 10px 9px;
-  border: 1px solid rgb(252 238 10 / 24%);
+  border: 1px solid color-mix(in srgb, var(--cp-yellow) 24%, transparent);
   border-left: 2px solid var(--cp-yellow);
   background: rgb(16 18 24 / 84%);
 }
@@ -2173,7 +2173,7 @@
   width: 96px;
   height: 26px;
   padding: 2px 7px;
-  border: 1px solid rgb(252 238 10 / 32%);
+  border: 1px solid color-mix(in srgb, var(--cp-yellow) 32%, transparent);
   background: rgb(8 10 16 / 90%);
   color: var(--cp-yellow);
   font-family: var(--font-mono);
@@ -2195,8 +2195,8 @@
 .asideCashReset {
   height: 26px;
   padding: 0 7px;
-  border: 1px solid rgb(94 246 255 / 35%);
-  background: rgb(94 246 255 / 12%);
+  border: 1px solid color-mix(in srgb, var(--cp-cyan) 35%, transparent);
+  background: color-mix(in srgb, var(--cp-cyan) 12%, transparent);
   color: var(--cp-cyan);
   font: inherit;
   font-size: 0.68rem;
@@ -2204,7 +2204,7 @@
 }
 
 .asideCashReset:hover {
-  background: rgb(94 246 255 / 22%);
+  background: color-mix(in srgb, var(--cp-cyan) 22%, transparent);
 }
 
 .asideCashTiers {
@@ -2231,13 +2231,13 @@
 }
 
 .asideCashTierBtn:hover {
-  border-color: rgb(252 238 10 / 48%);
+  border-color: color-mix(in srgb, var(--cp-yellow) 48%, transparent);
   color: var(--cp-text);
 }
 
 .asideCashTierBtn[aria-pressed="true"] {
   border-color: var(--cp-yellow);
-  background: rgb(252 238 10 / 16%);
+  background: color-mix(in srgb, var(--cp-yellow) 16%, transparent);
   color: var(--cp-yellow);
   font-weight: 600;
 }
@@ -2255,8 +2255,8 @@
   gap: 2px;
   min-width: 0;
   padding: 7px 10px;
-  border: 1px solid rgb(94 246 255 / 16%);
-  border-left: 2px solid rgb(94 246 255 / 55%);
+  border: 1px solid color-mix(in srgb, var(--cp-cyan) 16%, transparent);
+  border-left: 2px solid color-mix(in srgb, var(--cp-cyan) 55%, transparent);
   background: rgb(11 19 28 / 78%);
 }
 
@@ -2298,7 +2298,7 @@
   gap: 0;
   margin: 0;
   padding: 0;
-  border-top: 1px solid rgb(94 246 255 / 16%);
+  border-top: 1px solid color-mix(in srgb, var(--cp-cyan) 16%, transparent);
 }
 
 .asideList > div {
@@ -2329,9 +2329,9 @@
   flex-direction: column;
   gap: 5px;
   padding: 9px 11px;
-  border: 1px solid rgb(252 238 10 / 26%);
+  border: 1px solid color-mix(in srgb, var(--cp-yellow) 26%, transparent);
   border-left: 3px solid var(--cp-yellow);
-  background: rgb(252 238 10 / 8%);
+  background: color-mix(in srgb, var(--cp-yellow) 8%, transparent);
 }
 
 .asideCheckTitle {
@@ -2371,7 +2371,7 @@
   flex-direction: column;
   gap: 9px;
   padding: 12px 16px 14px;
-  border-top: 2px solid rgb(94 246 255 / 44%);
+  border-top: 2px solid color-mix(in srgb, var(--cp-cyan) 44%, transparent);
   background: rgb(7 18 26 / 96%);
 }
 
@@ -2401,7 +2401,7 @@
   justify-content: space-between;
   gap: 8px 16px;
   padding: 8px 16px;
-  border: 1px solid rgb(255 97 88 / 24%);
+  border: 1px solid color-mix(in srgb, var(--cp-red) 24%, transparent);
   border-left: 3px solid var(--cp-red);
   background: rgb(14 9 18 / 88%);
 }
@@ -2499,7 +2499,7 @@
     align-items: center;
     justify-content: space-between;
     padding: 7px 12px;
-    border: 1px solid rgb(94 246 255 / 26%);
+    border: 1px solid color-mix(in srgb, var(--cp-cyan) 26%, transparent);
     background: rgb(10 17 26 / 90%);
   }
 
@@ -2587,11 +2587,11 @@
   0%,
   100% {
     opacity: 0.78;
-    filter: drop-shadow(0 0 4px rgb(255 97 88 / 35%));
+    filter: drop-shadow(0 0 4px color-mix(in srgb, var(--cp-red) 35%, transparent));
   }
   50% {
     opacity: 1;
-    filter: drop-shadow(0 0 10px rgb(255 97 88 / 65%));
+    filter: drop-shadow(0 0 10px color-mix(in srgb, var(--cp-red) 65%, transparent));
   }
 }
 
@@ -2770,26 +2770,26 @@
 
 .catTab:hover {
   color: var(--cp-cyan);
-  background: rgb(94 246 255 / 6%);
+  background: color-mix(in srgb, var(--cp-cyan) 6%, transparent);
 }
 
 .catTab[aria-pressed="true"] {
   color: var(--cp-yellow);
   border-bottom-color: var(--cp-yellow);
-  background: rgb(252 238 10 / 8%);
+  background: color-mix(in srgb, var(--cp-yellow) 8%, transparent);
 }
 
 .catDot {
   width: 5px;
   height: 5px;
   background: var(--cp-cyan);
-  box-shadow: 0 0 6px rgb(94 246 255 / 70%);
+  box-shadow: 0 0 6px color-mix(in srgb, var(--cp-cyan) 70%, transparent);
   transform: rotate(45deg);
 }
 
 .catTab[aria-pressed="true"] .catDot {
   background: var(--cp-yellow);
-  box-shadow: 0 0 6px rgb(252 238 10 / 70%);
+  box-shadow: 0 0 6px color-mix(in srgb, var(--cp-yellow) 70%, transparent);
 }
 
 .catCount {
@@ -2809,9 +2809,9 @@
   display: grid;
   gap: 10px;
   padding: 12px 14px;
-  border: 1px solid rgb(252 238 10 / 42%);
+  border: 1px solid color-mix(in srgb, var(--cp-yellow) 42%, transparent);
   border-left: 3px solid var(--cp-yellow);
-  background: rgb(252 238 10 / 6%);
+  background: color-mix(in srgb, var(--cp-yellow) 6%, transparent);
 }
 
 .vPresetHead {
@@ -2911,7 +2911,7 @@
   flex-direction: column;
   gap: 10px;
   padding: 12px 14px;
-  border: 1px solid rgb(252 238 10 / 26%);
+  border: 1px solid color-mix(in srgb, var(--cp-yellow) 26%, transparent);
   border-left: 3px solid var(--cp-yellow);
   background: rgb(14 14 20 / 76%);
 }

@@ -187,7 +187,7 @@
 
 .card[data-active] {
   border-color: var(--cp-cyan);
-  box-shadow: 0 0 16px rgb(94 246 255 / 16%);
+  box-shadow: 0 0 16px color-mix(in srgb, var(--cp-cyan) 16%, transparent);
 }
 
 .preview {
@@ -240,7 +240,7 @@
 }
 
 .statusChip[data-tone="ready"] {
-  border-color: rgb(63 242 160 / 48%);
+  border-color: color-mix(in srgb, var(--cp-success) 48%, transparent);
   color: var(--cp-success);
 }
 
@@ -351,7 +351,7 @@
   margin: 0;
   padding: 8px 10px;
   border-left: 2px solid var(--cp-danger);
-  background: rgb(255 0 60 / 10%);
+  background: color-mix(in srgb, var(--cp-danger) 10%, transparent);
   color: var(--cp-danger);
   font-size: 12px;
 }
