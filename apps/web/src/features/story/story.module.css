@@ -2330,7 +2330,7 @@
   position: absolute;
   left: 50%;
   bottom: calc(100% + 6px);
-  z-index: 20;
+  z-index: var(--z-corner);
   min-width: max-content;
   max-width: 240px;
   padding: 0.35rem 0.6rem;
@@ -2398,7 +2398,7 @@
 /* 武器 / 义体悬浮详情卡片 */
 .gearCard {
   position: fixed;
-  z-index: 90;
+  z-index: var(--z-tooltip);
   padding: 0.72rem 0.85rem;
   font-family: var(--font-ui);
   color: var(--cp-text);
@@ -2540,7 +2540,7 @@
 .journalBackdrop {
   position: fixed;
   inset: 0;
-  z-index: 40;
+  z-index: var(--z-float);
   display: grid;
   place-items: center;
   background: rgb(0 0 0 / 70%);

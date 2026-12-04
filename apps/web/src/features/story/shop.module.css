@@ -3,7 +3,7 @@
 .backdrop {
   position: fixed;
   inset: 0;
-  z-index: 40;
+  z-index: var(--z-float);
   display: grid;
   place-items: center;
   padding: 14px;

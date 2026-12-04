@@ -1299,7 +1299,7 @@
 
 .cyberSide:has(.cyberTip),
 .cyberGroup:has(> .cyberTip) {
-  z-index: 20;
+  z-index: var(--z-corner);
 }
 
 .cyberSide[data-side="right"] .cyberGroup {
@@ -1482,7 +1482,7 @@
   --cp-panel: var(--cp-panel-strong);
   position: absolute;
   top: calc(100% + 6px);
-  z-index: 30;
+  z-index: var(--z-drawer);
   width: min(21rem, 34vw);
   pointer-events: none;
   animation: fadeIn 120ms ease-out both;
@@ -1955,7 +1955,7 @@
   right: var(--corner-edge, 32px);
   bottom: var(--corner-edge, 32px);
   left: calc(var(--corner-edge, 32px) + var(--corner-w, 360px) + var(--corner-gap, 32px));
-  z-index: 30;
+  z-index: var(--z-drawer);
   isolation: isolate;
   font-family: var(--font-ui);
   color: var(--cp-text);

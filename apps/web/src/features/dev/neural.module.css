@@ -569,7 +569,7 @@
 .menu {
   position: absolute;
   inset: 0;
-  z-index: 30;
+  z-index: var(--z-drawer);
   display: grid;
   grid-template-rows: auto auto auto 1fr auto;
   padding: 36px 80px 28px;
@@ -732,7 +732,7 @@
 .boot {
   position: absolute;
   inset: 0;
-  z-index: 40;
+  z-index: var(--z-float);
   display: grid;
   place-content: center;
   justify-items: center;

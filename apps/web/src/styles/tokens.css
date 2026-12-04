@@ -122,6 +122,40 @@
   --ease-cyber: cubic-bezier(0.2, 0.8, 0.2, 1);
   --ease-snap: cubic-bezier(0.16, 1, 0.3, 1);
   --ease-glitch: steps(2, end);
+
+  /*
+   * 间距、圆角、阴影、层级这四类原先完全没有 token，全靠各处写死。
+   * 间距按 4px 基准递进；圆角只给两档——这个界面大量用原作九宫格斜切边框，
+   * 真正的圆角只用在胶囊按钮和圆形指示点上
+   */
+  --space-1: 4px;
+  --space-2: 8px;
+  --space-3: 12px;
+  --space-4: 16px;
+  --space-5: 24px;
+  --space-6: 32px;
+
+  --radius-sm: 2px;
+  --radius-pill: 999px;
+
+  --shadow-panel: 0 6px 14px rgb(0 0 0 / 32%);
+  --shadow-float: 0 4px 10px rgb(0 0 0 / 28%);
+
+  /*
+   * 层级：原先散着 20 / 25 / 30 / 35 / 40 / 45 / 48 / 60 / 65 / 90 / 100 / 600 / 1000
+   * 各写各的。这些值目前没有实际打架（1000 是调试徽章故意最高，600 是全屏灯箱），
+   * 这里只把语义命名化，不重排既有顺序，避免改动引入新的遮挡
+   */
+  --z-hud: 3;
+  --z-hud-open: 5;
+  --z-corner: 20;
+  --z-drawer: 30;
+  --z-float: 40;
+  --z-popover: 60;
+  --z-tooltip: 90;
+  --z-alert: 100;
+  --z-lightbox: 600;
+  --z-debug: 1000;
 }
 
 @media (prefers-reduced-motion: reduce) {
