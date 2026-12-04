@@ -66,8 +66,14 @@
   animation: portraitShimmer 1.1s linear infinite;
 }
 
-.skeleton[data-static] {
-  animation: none;
+/*
+ * 系统开了「减少动态效果」时停掉闪烁：这是常驻在头像位置上的无限循环动画，
+ * 通讯录、人物面板这些地方会一直开着
+ */
+@media (prefers-reduced-motion: reduce) {
+  .skeleton {
+    animation: none;
+  }
 }
 
 @keyframes portraitShimmer {

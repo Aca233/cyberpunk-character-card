@@ -1160,7 +1160,11 @@
 }
 
 .subVal {
-  min-width: 0;
+  /*
+   * 值至少留够一行字的宽度：.subKey 是 flex: none 不压缩，窄屏下面板收到 360px 时
+   * 剩余空间把值挤到 11px，「未开通」「硬件在线」被逐字换行（实测 700px 与 560px）
+   */
+  min-width: 5.5em;
   text-align: right;
   color: var(--cp-text);
 }

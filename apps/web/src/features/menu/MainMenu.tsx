@@ -341,11 +341,12 @@ export function MainMenu() {
       id: c.id,
       name: c.name,
       pronoun: c.pronoun,
+      portraitId: c.portraitId,
       alias: c.alias,
       role: c.role,
       badge: "自建 NPC",
       isCustom: true,
-      hasPortrait: false,
+      hasPortrait: Boolean(portraitOf(c.id, c)),
     }));
     const canonList = (boardData.data?.npcs ?? []).map((n) => {
       const ov = overrideMap.get(n.id);
@@ -353,6 +354,7 @@ export function MainMenu() {
         id: n.id,
         name: ov?.name ?? n.name,
         pronoun: ov?.pronoun,
+        portraitId: ov?.portraitId,
         alias: ov ? ov.alias : n.alias,
         role: ov?.role ?? n.role,
         badge: ov ? "已改写" : "原作人物",
@@ -818,6 +820,7 @@ export function MainMenu() {
                                 id={npc.id}
                                 name={npc.name}
                                 pronoun={npc.pronoun}
+                                portraitId={npc.portraitId}
                                 alias={npc.alias}
                                 role={npc.role}
                                 badge={npc.badge}
@@ -944,6 +947,7 @@ function NpcPreviewCard({
   id,
   name,
   pronoun,
+  portraitId,
   alias,
   role,
   badge,
@@ -952,6 +956,7 @@ function NpcPreviewCard({
   readonly id: string;
   readonly name: string;
   readonly pronoun?: string | undefined;
+  readonly portraitId?: string | undefined;
   readonly alias?: string | undefined;
   readonly role: string;
   readonly badge: string;
@@ -976,7 +981,7 @@ function NpcPreviewCard({
         </div>
         {/* 自建 NPC 同样查立绘：模块内置的那几个自建 id 有独立发布的写实立绘 */}
         <Portrait
-          assetId={portraitOf(id, { name, pronoun })}
+          assetId={portraitOf(id, { name, pronoun, portraitId })}
           name={name}
           size="lg"
           line="var(--cp-red-dim)"
@@ -991,6 +996,22 @@ function NpcPreviewCard({
 function ChangelogPanel() {
   const [selectedIndex, setSelectedIndex] = useState(0);
   const current = CHANGELOG_ENTRIES[selectedIndex] ?? CHANGELOG_ENTRIES[0];
+  const tabsRef = useRef<HTMLDivElement>(null);
+  // 版本标签横向可滚，右侧渐隐提示还有内容；滚到最右端后去掉渐隐，免得右边缘一直蒙灰
+  const [tabsAtEnd, setTabsAtEnd] = useState(false);
+  useEffect(() => {
+    const el = tabsRef.current;
+    if (!el) return;
+    const sync = () => setTabsAtEnd(el.scrollLeft + el.clientWidth >= el.scrollWidth - 1);
+    sync();
+    el.addEventListener("scroll", sync, { passive: true });
+    const ro = new ResizeObserver(sync);
+    ro.observe(el);
+    return () => {
+      el.removeEventListener("scroll", sync);
+      ro.disconnect();
+    };
+  }, []);
   const tilt = useCardTilt<HTMLElement>({
     maxRotate: 2.2,
     shadowShift: 3,
@@ -1030,7 +1051,13 @@ function ChangelogPanel() {
             <span className={styles.changelogCode}>{"PATCH // LOG"}</span>
             <h2 className={styles.changelogTitle}>更新日志</h2>
           </div>
-          <div className={styles.changelogTabs} role="tablist" aria-label="版本切换">
+          <div
+            ref={tabsRef}
+            className={styles.changelogTabs}
+            data-at-end={tabsAtEnd || undefined}
+            role="tablist"
+            aria-label="版本切换"
+          >
             {CHANGELOG_ENTRIES.map((entry, idx) => (
               <button
                 key={entry.version}

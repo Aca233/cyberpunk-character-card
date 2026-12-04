@@ -38,11 +38,17 @@
   bottom: 4px;
   left: 50%;
   z-index: 1;
+  width: max-content;
+  max-width: calc(100vw - 24px);
   margin: 0;
   transform: translateX(-50%);
   color: var(--cp-text-faint);
   font-size: 11px;
-  white-space: nowrap;
+  text-align: center;
+  /*
+   * 窄屏放不下时换行：390px 下这行声明宽 528px，white-space: nowrap 会让它左右各溢出 69px
+   */
+  white-space: normal;
   pointer-events: none;
 }
 

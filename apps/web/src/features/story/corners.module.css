@@ -551,10 +551,13 @@ button.bioUrgent:focus-visible {
 }
 
 .bioDrawerMeta > kbd {
+  flex: none;
   font-family: var(--font-ui);
   font-size: 12px;
   font-weight: 700;
   color: var(--cp-text-dim);
+  /* 按键帽字样不换行：窄屏下 flex 收紧会把 ESC 拆成 E / SC 两行（实测 700px 与 560px） */
+  white-space: nowrap;
 }
 
 /* ———— S 在场的人（左中，高度跟人数走） ———— */
@@ -2717,6 +2720,8 @@ button.bioUrgent:focus-visible {
   color: var(--cp-cyan);
   padding: 0 3px;
   background: rgb(94 246 255 / 10%);
+  /* 按键帽里的字样不换行：窄屏下面板收窄会把 ESC 拆成 E / SC 两行 */
+  white-space: nowrap;
 }
 
 .personHeadBtn:hover,

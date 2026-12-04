@@ -484,9 +484,15 @@
   gap: 16px;
 }
 
+/*
+ * 底部的 FanNotice 是 position: fixed; bottom: 4px，会盖在正常流里的按键提示上
+ * （实测 1920/1280/700/390px 下「H 赏景」与声明文字交叠）。留出声明那一行的高度，
+ * 按键提示整体上移一行
+ */
 .keys {
   width: min(1440px, 100%);
   margin: 12px auto 0;
+  padding-bottom: 24px;
   text-shadow:
     0 0 3px rgb(5 5 10),
     0 0 8px rgb(5 5 10);
@@ -565,6 +571,10 @@
   letter-spacing: 0.18em;
 }
 
+/*
+ * 版本标签横向可滚（实测 1024px 下 scrollWidth 1532 vs clientWidth 526，后半段标签全在视口外）。
+ * 用右侧渐隐提示还有内容可滚——比加滚动条更贴合这个界面的风格；滚到头时渐隐自动消失
+ */
 .changelogTabs {
   display: flex;
   align-items: center;
@@ -573,6 +583,13 @@
   max-width: 100%;
   padding-bottom: 4px;
   overflow-x: auto;
+  scrollbar-width: none;
+  mask-image: linear-gradient(90deg, #000 calc(100% - 56px), transparent);
+}
+
+/* 滚到最右端后不再渐隐，避免右边缘一直蒙着一层灰 */
+.changelogTabs[data-at-end] {
+  mask-image: none;
 }
 
 .changelogTab {

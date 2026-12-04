@@ -1263,6 +1263,11 @@
 
 /* ———— 底部：选项 / 输入 ———— */
 
+/*
+ * 底部的 FanNotice 是 position: fixed; bottom: 4px，会盖在正常流里的按键提示上
+ * （实测 1920px 下「人物」「装备」「追踪」「地图」「消息」「扫描」六个提示全部压在声明文字上）。
+ * 留出声明那一行的高度，按键提示整体上移
+ */
 .dock {
   display: flex;
   flex: none;
@@ -1271,7 +1276,14 @@
   max-width: calc(var(--story-width) + 4rem);
   width: 100%;
   margin: 0 auto;
-  padding-bottom: 0.85rem;
+  padding-bottom: 1.9rem;
+}
+
+/* 窄屏下声明折成两行（实测 390px 占 805–840 共 35px），1.9rem 不够，再让出一点 */
+@media (width < 560px) {
+  .dock {
+    padding-bottom: 2.6rem;
+  }
 }
 
 /* 1280 档（计划第九节）：两侧各 24 + 280 + 24，中列 624，正文不再限宽；选项独立限高滚动，保证输入框常驻底部 */
