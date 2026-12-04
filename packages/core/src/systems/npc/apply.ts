@@ -4,6 +4,7 @@ import { memberDeathBlocked } from "../../shared/physical";
 import { applyBehaviorChip, cyberwareCatalog, isActiveBehaviorMode } from "../cyberware";
 import { locationCatalog } from "../world";
 import { applyNpcBody, bodyProblems, EMPTY_NPC_BODY, sanitizeNpcBody } from "./body";
+import { selectNpcPortraitId } from "./portraits";
 import {
   type Doing,
   KNOWN_KEPT,
@@ -406,8 +407,10 @@ export function applyNpc(
     const resolvedLocation =
       location === undefined ? currentLocation : resolvePlace(location, data);
     const resolvedBody = body ? sanitizeNpcBody(body, data, notes, card.id) : EMPTY_NPC_BODY;
+    const portraitId = card.portraitId ?? selectNpcPortraitId(card, Object.values(draft.npcs));
     draft.npcs[card.id] = {
       ...card,
+      ...(portraitId === undefined ? {} : { portraitId }),
       faction: resolvedFaction,
       ...(resolvedHome === undefined ? {} : { home: resolvedHome }),
       body: resolvedBody,
@@ -512,6 +515,10 @@ export function applyNpc(
         notes.push(`保留了 ${npc.name} 已确立的装备与义体；实际变化请用 npcGear / npcChrome`);
       }
       let updated = false;
+      if (command.portraitId !== undefined && command.portraitId !== npc.portraitId) {
+        npc.portraitId = command.portraitId;
+        updated = true;
+      }
       if (command.alias !== undefined && command.alias !== npc.alias) {
         const collide = Object.values(draft.npcs).find(
           (other) =>

@@ -16,6 +16,7 @@ import {
   ROOT,
   renderIdsModule,
 } from "./manifest";
+import { checkNpcPortraits } from "./npc-portraits";
 
 /**
  * pnpm check-assets：清单里的每张图都要在 index.json 里、文件存在且尺寸对得上；
@@ -38,7 +39,7 @@ async function sourceFiles(dir: string): Promise<string[]> {
 }
 
 async function main(): Promise<number> {
-  const problems: string[] = [];
+  const problems = await checkNpcPortraits();
   const specs = await loadManifest();
 
   let ids = "";

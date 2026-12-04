@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { NpcPortraitIdSchema } from "../../shared/npc-portraits";
 import { DamageTierSchema } from "../../shared/physical";
 import {
   BehaviorChipStateSchema,
@@ -164,6 +165,7 @@ export type NpcBodyCard = z.infer<typeof NpcBodyCardSchema>;
 /** 人物卡里写定以后不改的部分；canon 是原作人物，预先写在 content 包里 */
 export const NpcCardSchema = z.object({
   id: NpcIdSchema,
+  portraitId: NpcPortraitIdSchema.optional(),
   age: z.number().int().min(0).max(200).optional().describe("已经确立的年龄，不明时不猜"),
   adult: z.boolean().optional().describe("已经确认成年与否；成人服务前必须确立，不由职业推断"),
   entity: z
@@ -525,6 +527,7 @@ export const NpcUpdateSchema = z
   .object({
     type: z.literal("npcUpdate"),
     id: ExistingNpcIdSchema,
+    portraitId: NpcCardSchema.shape.portraitId,
     pronoun: NpcCardSchema.shape.pronoun.optional(),
     age: NpcCardSchema.shape.age,
     adult: NpcCardSchema.shape.adult,

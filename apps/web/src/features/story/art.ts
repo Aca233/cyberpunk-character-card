@@ -12,6 +12,7 @@ import {
   setCustomImageDataUrl,
 } from "../../assets/customArt";
 import { ASSET_IDS } from "../../assets/ids.gen";
+import { npcPortraitIdOf } from "../../assets/npcPortraits";
 
 /**
  * 物品和人物的原作图（第八节第 1 条：优先用原作素材）：
@@ -551,13 +552,23 @@ function generatedPortraitOf(key: string): AssetId | undefined {
  *
  * 只认独立发布的 portrait.generated.*（864×1152，3:4）；原作 avatars 图集是 450×450 的方形图形纹章，
  * 自带装饰边框、比例也对不上 3:4 头像格，一律不再当头像用（用户 2026-12-04 定的：头像都用写实立绘）。
- * 拿不到写实立绘时返回 undefined，由调用方落到玩家 AI 生图或首字占位。
+ * 优先读取人物卡保存的 portraitId；没有时使用原设专属立绘，最后由调用方显示首字占位。
+ * 玩家单独生成的肖像由 Portrait 优先显示。
  */
 export function portraitOf(
   npc: string | null | undefined,
-  context?: { readonly name?: string | undefined; readonly pronoun?: string | undefined },
+  context?: {
+    readonly name?: string | undefined;
+    readonly pronoun?: string | undefined;
+    readonly portraitId?: string | null | undefined;
+  },
 ): AssetId | undefined {
   if (!npc) return undefined;
+  const portraitId = context?.portraitId ?? npcPortraitIdOf(npc);
+  if (portraitId) {
+    const portrait = generatedPortraitOf(portraitId);
+    if (portrait) return portrait;
+  }
   const moduleName =
     npc === "board-custom-lo-garage-1"
       ? "老韩"

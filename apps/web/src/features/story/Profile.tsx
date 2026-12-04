@@ -187,7 +187,8 @@ export function NpcPortrait({
   tint = "var(--cp-surface)",
   onOpen,
 }: {
-  readonly npc: Pick<Npc, "id" | "name" | "met" | "alive"> & Partial<Pick<Npc, "pronoun">>;
+  readonly npc: Pick<Npc, "id" | "name" | "met" | "alive"> &
+    Partial<Pick<Npc, "pronoun" | "portraitId">>;
   readonly size?: PortraitSize | undefined;
   readonly line?: string;
   readonly tint?: string;

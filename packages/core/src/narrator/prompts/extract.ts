@@ -3,6 +3,7 @@ import type { RuleModule } from "../../kernel/system";
 import type { LogRecord } from "../../kernel/turnlog";
 import type { WorldState } from "../../kernel/world";
 import { memoryRecords } from "../../systems/memory";
+import { NPC_PORTRAIT_CATALOG } from "../../systems/npc/portrait-catalog";
 import { registry } from "../../systems/registry";
 import { COMMAND_DOC_LEGEND } from "../doc";
 import type { PreparedPurchase } from "../merchant-settlement";
@@ -226,7 +227,11 @@ export function buildExtractPrompt(
       ],
       reminder: delivery,
     });
-  const systemParts = [EXTRACT_REQUEST_STAGE, METADATA_GUIDE];
+  const systemParts = [
+    EXTRACT_REQUEST_STAGE,
+    METADATA_GUIDE,
+    ...(route.includeNpcCreate || route.includeNpcProfile ? [NPC_PORTRAIT_CATALOG] : []),
+  ];
   const renderSystem = (format?: string) =>
     systemMessage("extract", [...systemParts, ...(format ? [format] : [])]);
   const staticRules = renderSystem();

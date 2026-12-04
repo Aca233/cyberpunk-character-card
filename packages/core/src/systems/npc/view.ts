@@ -77,6 +77,8 @@ export function npcsView({ world, data }: ViewContext) {
       name: n.name,
       alias: n.alias ?? null,
       pronoun: n.pronoun,
+      /** 图片 id 随人物卡保存，只在见过面后公开头像。 */
+      portraitId: n.met ? (n.portraitId ?? null) : null,
       /** 见过面没有；没见过的只是听说过，身份和样子不给 */
       met: n.met,
       role: n.met ? n.role : "只听说过",

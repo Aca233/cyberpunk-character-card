@@ -1,5 +1,7 @@
 import { z } from "zod";
 import type { AbortSignalLike, LlmClient, LlmMessage } from "../kernel/ports";
+import { NPC_PORTRAIT_CATALOG } from "../systems/npc/portrait-catalog";
+import { NpcPortraitIdSchema, selectNpcPortraitId } from "../systems/npc/portraits";
 import {
   BIO_CHARS,
   INITIAL_DOING_CHARS,
@@ -34,6 +36,7 @@ export const NpcReplySchema = z.object({
   name: z.string(),
   alias: z.string(),
   pronoun: z.string(),
+  portraitId: NpcPortraitIdSchema.nullable(),
   role: z.string(),
   faction: z.string(),
   circle: z.string(),
@@ -75,6 +78,21 @@ const VALID_PRONOUNS = new Set<string>(["他", "她", "TA"]);
 const cut = (value: unknown, max: number) =>
   typeof value === "string" ? value.trim().slice(0, max) : "";
 
+/** 改写人物资料不自动换脸；只接受玩家对肖像本身的明确更换要求。 */
+function portraitChangeRequested(text: string): boolean {
+  return text
+    .split(/[，。！？；\n]/)
+    .some(
+      (part) =>
+        !/(?:不要|不必|不用|无需|别|勿|保留|保持|不(?:更换|换|修改|改|调整|重选)).{0,12}(?:头像|肖像|立绘|portrait|换|改|调整)/i.test(
+          part,
+        ) &&
+        /(?:(?:更换|换|重选|重新选|改|调整).{0,12}(?:头像|肖像|立绘|portrait)|(?:头像|肖像|立绘|portrait).{0,12}(?:更换|换|重选|重新选|改|调整))/i.test(
+          part,
+        ),
+    );
+}
+
 export function buildNpcPrompt(request: InterpretNpcRequest): LlmMessage[] {
   const factionList = (request.factions ?? []).map((f) => `${f.id}(${f.name})`).join("、");
   const locationList = (request.locations ?? [])
@@ -88,6 +106,7 @@ export function buildNpcPrompt(request: InterpretNpcRequest): LlmMessage[] {
     `- "name"：人物姓名，${NAME_CHARS} 字以内，自然接地气的赛博朋克人名`,
     `- "alias"：外号或简称，${NAME_CHARS} 字以内；没有就空字符串`,
     '- "pronoun"：只填 "他"、"她" 或 "TA"',
+    '- "portraitId"：按下方肖像目录选择图片 id；非真人、明确未成年者或原作人物没有池内肖像时填 null。已有卡面提供了肖像时，除非玩家明确要求换头像，否则原样返回已有 portraitId。',
     `- "role"：身份或行当，${ROLE_CHARS} 字以内，具体鲜明`,
     `- "faction"：所属势力 id，只能填 "${NO_FACTION}"（独立无势力）或以下之一：${factionList || NO_FACTION}`,
     `- "circle"：夜之城圈层，只能填以下之一：${circleList}`,
@@ -105,6 +124,7 @@ export function buildNpcPrompt(request: InterpretNpcRequest): LlmMessage[] {
       ? '- "bio" 与 "secret"：原作幕后设定已锁定防剧透，这两个字段必须原样返回空字符串 ""'
       : `- "bio"：生平背景与性格底色，${BIO_CHARS} 字以内\n- "secret"：暗中隐瞒的秘密或致命软肋，${SECRET_CHARS} 字以内`,
     "原则：扎根夜之城街头质感，避免龙傲天或浮夸设定；若提供了已有卡面，优先保留未要求改动的原有设定，仅按玩家要求补全或改写。",
+    NPC_PORTRAIT_CATALOG,
   ].join("\n");
 
   const existing = request.existing;
@@ -112,6 +132,7 @@ export function buildNpcPrompt(request: InterpretNpcRequest): LlmMessage[] {
     ? [
         existing.name ? `姓名：${existing.name}` : "",
         existing.alias ? `外号：${existing.alias}` : "",
+        existing.portraitId ? `已有肖像 portraitId：${existing.portraitId}` : "",
         existing.role ? `身份：${existing.role}` : "",
         existing.faction ? `势力：${existing.faction}` : "",
         existing.home ? `常驻：${existing.home}` : "",
@@ -205,6 +226,22 @@ export function parseNpcReply(
       ? raw.age
       : existing?.age;
 
+  const modelPortrait = NpcPortraitIdSchema.safeParse(raw.portraitId);
+  if (raw.portraitId !== undefined && raw.portraitId !== null && !modelPortrait.success) {
+    return { ok: false, error: "模型选择的 NPC 肖像不在可用图片目录中，请重试" };
+  }
+  const fallbackPortrait = existing?.canon
+    ? undefined
+    : selectNpcPortraitId({ id, pronoun, age, adult: existing?.adult, entity });
+  const portraitId =
+    existing?.portraitId && !portraitChangeRequested(request.text)
+      ? existing.portraitId
+      : fallbackPortrait === undefined
+        ? undefined
+        : modelPortrait.success
+          ? modelPortrait.data
+          : fallbackPortrait;
+
   const look =
     cut(raw.look, LOOK_CHARS) ||
     cut(existing?.look, LOOK_CHARS) ||
@@ -240,6 +277,7 @@ export function parseNpcReply(
     name,
     ...(alias ? { alias } : {}),
     pronoun,
+    ...(portraitId ? { portraitId } : {}),
     role,
     faction,
     circle,

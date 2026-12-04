@@ -143,6 +143,7 @@ export function NpcCreatorWorkbench({
   const [name, setName] = useState(initial?.name ?? "");
   const [alias, setAlias] = useState(initial?.alias ?? "");
   const [pronoun, setPronoun] = useState(initial?.pronoun ?? "TA");
+  const [portraitId, setPortraitId] = useState(initial?.portraitId);
   const [role, setRole] = useState(initial?.role ?? "");
   const [faction, setFaction] = useState(initial?.faction ?? NO_FACTION);
   const [circle, setCircle] = useState<"" | npcRules.NpcCircle>(initial?.circle ?? "");
@@ -178,6 +179,7 @@ export function NpcCreatorWorkbench({
               ...(name.trim() ? { name: name.trim() } : {}),
               ...(alias.trim() ? { alias: alias.trim() } : {}),
               pronoun,
+              ...(portraitId ? { portraitId } : {}),
               ...(role.trim() ? { role: role.trim() } : {}),
               faction,
               ...(circle ? { circle } : {}),
@@ -211,6 +213,7 @@ export function NpcCreatorWorkbench({
       setName(generated.name);
       setAlias(generated.alias ?? "");
       setPronoun(generated.pronoun);
+      setPortraitId(generated.portraitId);
       setRole(generated.role);
       setFaction(generated.faction);
       setCircle(generated.circle ?? "");
@@ -325,6 +328,7 @@ export function NpcCreatorWorkbench({
       name: trimmedName.slice(0, NAME_CHARS),
       ...(alias.trim() ? { alias: alias.trim().slice(0, NAME_CHARS) } : {}),
       pronoun: pronoun.trim() || "TA",
+      ...(portraitId ? { portraitId } : {}),
       role: trimmedRole.slice(0, ROLE_CHARS),
       faction: faction || NO_FACTION,
       ...(circle ? { circle } : {}),
@@ -372,7 +376,7 @@ export function NpcCreatorWorkbench({
   const currentStep = NPC_STEPS[currentStepIndex] ?? NPC_STEPS[0];
   const tabLineMask = cssUrl("tab.line");
   const gridUrl = cssUrl("fx.grid");
-  const face = initial?.id ? portraitOf(initial.id, { name, pronoun }) : undefined;
+  const face = portraitOf(initial?.id ?? "draft-npc", { name, pronoun, portraitId });
   const displayName = name.trim() || initial?.name || "未命名 NPC";
   const samplesCount = samplesText
     .split("\n")

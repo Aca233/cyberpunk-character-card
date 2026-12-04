@@ -23,6 +23,15 @@ export const SocietySemantics = {
         .describe("外号或简称（如老维、蝎子、小刀）；没有或还不知道可不写")
         .optional(),
       pronoun: z.string().min(1).max(4).describe("代词：他、她、TA"),
+      portraitId: z
+        .string()
+        .trim()
+        .min(1)
+        .max(120)
+        .nullable()
+        .describe(
+          "从【NPC 可用肖像目录】选择与正文已定性别、年龄、长相最接近的图片 id；非真人或明确未成年者填 null。图片不改变职业、装备、义体或真实年龄",
+        ),
       role: z
         .string()
         .min(1)
@@ -131,6 +140,15 @@ export const SocietySemantics = {
   "npc.profile": z
     .strictObject({
       pronoun: z.string().min(1).max(4).describe("代词：他、她、TA").optional(),
+      portraitId: z
+        .string()
+        .trim()
+        .min(1)
+        .max(120)
+        .describe(
+          "明确要求更换肖像，或首次定型且原卡尚无肖像时才选择目录中的图片 id；普通润色和换装不改原 portraitId",
+        )
+        .optional(),
       age: z.number().int().min(0).max(200).describe("已经确立的年龄，不明时不猜").optional(),
       adult: z.boolean().describe("已经确认成年与否；成人服务前必须确立，不由职业推断").optional(),
       entity: z

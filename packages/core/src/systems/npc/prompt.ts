@@ -229,6 +229,7 @@ function fullCard(npc: Npc, stage: Stage, npcs: NpcState["npcs"] = {}): string {
   } else if (isExtract) {
     const wearing = currentOutfit(npc);
     if (wearing !== undefined) lines.push(`  现在穿：${wearing}`);
+    if (npc.portraitId) lines.push(`  已选肖像：${npc.portraitId}（普通补全与换装保持不变）`);
   }
 
   // 诉求、底线、中间人做派供正文演戏与判断裁决/潜台词便笺使用；抽取只记已发生事实，不需要幕后动机

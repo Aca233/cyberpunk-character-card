@@ -8,6 +8,8 @@ export * from "./migration";
 
 export * from "./perceived";
 
+export * from "./portraits";
+
 export * from "./prompt";
 
 export * from "./schema";

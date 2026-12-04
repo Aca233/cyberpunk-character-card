@@ -115,6 +115,19 @@ function identityPayload(payload: unknown): unknown {
   return payload;
 }
 
+/** 模型协议用 null 表示没有合适肖像，领域卡面通过省略可选字段表达。 */
+function npcCreateToKernel(payload: unknown): unknown {
+  const value = identityPayload(payload) as Record<string, unknown>;
+  if (value.portraitId !== null) return value;
+  const { portraitId: _portraitId, ...rest } = value;
+  return rest;
+}
+
+function npcCreateFromKernel(payload: unknown): unknown {
+  const value = identityPayload(payload) as Record<string, unknown>;
+  return { ...value, portraitId: value.portraitId ?? null };
+}
+
 /** 模型字段身份与内核 type 分别声明；字段重命名由此处双向适配，不回写模型 schema。 */
 export function bindSemanticCommand(
   action: SemanticAction,
@@ -150,6 +163,8 @@ export const SEMANTIC_COMMAND_BINDINGS: readonly SemanticCommandBinding[] = [
     single: true,
     detached: true,
     requiredReceipt: "presence",
+    toKernel: npcCreateToKernel,
+    fromKernel: npcCreateFromKernel,
   }),
   bindSemanticCommand("npc.profile", "npcUpdate", { npc: true, single: true, detached: true }),
   bindSemanticCommand("npc.met", "meet", {

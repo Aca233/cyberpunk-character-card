@@ -1,0 +1,2033 @@
+{
+  "version": 1,
+  "revision": "npc-pool-20261204",
+  "style": "yusu-moss-original-npc-pool",
+  "total": 50,
+  "passes": 1,
+  "sampler": "MOSS",
+  "width": 864,
+  "height": 1152,
+  "format": "webp",
+  "roleUsage": "Original wardrobe references only; do not assign occupation or implants to a character from its avatar.",
+  "portraits": [
+    {
+      "id": "ai-street-courier-female-22",
+      "sourceId": "pool-001",
+      "assetId": "portrait.generated.ai-street-courier-female-22",
+      "file": "ai-street-courier-female-22.webp",
+      "name": "22岁女性·街头信使",
+      "pronoun": "她",
+      "gender": "female",
+      "age": 22,
+      "ageBand": "young-adult",
+      "entity": "human",
+      "roleReference": "街头信使",
+      "look": "22岁的成年女性，中等暖棕肤色；略窄的椭圆脸，鼻梁较低，清楚的雀斑和深棕眼睛，右眉自然高一点；黑色短卷发，一侧剃短，前额留一撮不规则卷发。",
+      "outfit": "褪色蓝绿色织物机能外套与浅灰圆领内搭，肩缝磨白，领口一小段反光布",
+      "hairColor": "黑色",
+      "hairStyle": "一侧剃短的短卷发",
+      "skinTone": "中等暖棕肤色",
+      "appearanceTags": ["短卷发", "雀斑", "椭圆脸", "蓝绿外套"],
+      "installedIds": ["kiroshi-mk1"],
+      "visibleDetails": ["虹膜边缘极细的低对比同心光学圈"],
+      "width": 864,
+      "height": 1152,
+      "sha256": "6e76d1f799612e1627aeb01d095d3e6e692f9c065786a9a6292ade95ae1d5fa8",
+      "thumbs": {
+        "sm": {
+          "file": "thumb/sm/ai-street-courier-female-22.webp",
+          "width": 192,
+          "height": 256,
+          "sha256": "663648baa6da01948cb3103506f47b2456fb45bb5bb788f1e4bb07f64cc6a979"
+        },
+        "lg": {
+          "file": "thumb/lg/ai-street-courier-female-22.webp",
+          "width": 384,
+          "height": 512,
+          "sha256": "f6e051f1555f3647000b714efcd4ad2a983426ab3c03fdbeae0c78fe1a454e27"
+        }
+      },
+      "variant": "moss"
+    },
+    {
+      "id": "ai-community-mechanic-male-31",
+      "sourceId": "pool-002",
+      "assetId": "portrait.generated.ai-community-mechanic-male-31",
+      "file": "ai-community-mechanic-male-31.webp",
+      "name": "31岁男性·社区维修工",
+      "pronoun": "他",
+      "gender": "male",
+      "age": 31,
+      "ageBand": "adult",
+      "entity": "human",
+      "roleReference": "社区维修工",
+      "look": "31岁的成年男性，深暖棕色皮肤；宽方下颌和宽鼻翼，眉骨厚，右脸颊一小块旧擦伤愈合痕，深褐色眼睛；贴头黑色细卷短发，鬓角整齐，短而粗的胡茬。",
+      "outfit": "橄榄色厚帆布维修外套，肩部缝补与暗色针脚清楚，内搭黑色汗衫",
+      "hairColor": "黑色",
+      "hairStyle": "贴头细卷短发",
+      "skinTone": "深暖棕色皮肤",
+      "appearanceTags": ["方脸", "短卷发", "胡茬", "帆布外套"],
+      "installedIds": ["kiroshi-mk1"],
+      "visibleDetails": ["虹膜边缘极细的低对比同心光学圈"],
+      "width": 864,
+      "height": 1152,
+      "sha256": "6f7f0ce15deddb8f532a6da3dd178f970bb4e0cea0a45b0ee5433801dd1c4d59",
+      "thumbs": {
+        "sm": {
+          "file": "thumb/sm/ai-community-mechanic-male-31.webp",
+          "width": 192,
+          "height": 256,
+          "sha256": "cd53535b8eeecd80b8404e4edec5cb6a5d13c593d1ff3a6f4a4775e7c15c7bae"
+        },
+        "lg": {
+          "file": "thumb/lg/ai-community-mechanic-male-31.webp",
+          "width": 384,
+          "height": 512,
+          "sha256": "fb63d47d54ac91b0fd9475a3cfc40c0ca03568b51d4265b8819fe2550b638516"
+        }
+      },
+      "variant": "moss"
+    },
+    {
+      "id": "ai-independent-reporter-female-45",
+      "sourceId": "pool-003",
+      "assetId": "portrait.generated.ai-independent-reporter-female-45",
+      "file": "ai-independent-reporter-female-45.webp",
+      "name": "45岁女性·独立记者",
+      "pronoun": "她",
+      "gender": "female",
+      "age": 45,
+      "ageBand": "adult",
+      "entity": "human",
+      "roleReference": "独立记者",
+      "look": "45岁的成年女性，偏浅的中性肤色；狭长脸，高颧骨，鼻梁挺直，细密眼尾纹与浅淡眼袋，薄唇微有不对称；深栗色齐下颌直发，左侧鬓角一束自然银发，偏分。",
+      "outfit": "石板灰旧野外夹克，领内系一小段低饱和酒红围巾",
+      "hairColor": "深栗色与银色鬓发",
+      "hairStyle": "偏分齐下颌直发",
+      "skinTone": "偏浅的中性肤色",
+      "appearanceTags": ["中年", "齐下颌发", "银色鬓发", "眼尾纹"],
+      "installedIds": ["audio-suite"],
+      "visibleDetails": [],
+      "width": 864,
+      "height": 1152,
+      "sha256": "2ebc4473862a5b70ab4fe75a9e24a0273cb2999c556535965111e440b0331d91",
+      "thumbs": {
+        "sm": {
+          "file": "thumb/sm/ai-independent-reporter-female-45.webp",
+          "width": 192,
+          "height": 256,
+          "sha256": "b3e6797c64c3d499d36d78b5a31fa296c98b6982c1e2d7eb0d8d0447f86287fd"
+        },
+        "lg": {
+          "file": "thumb/lg/ai-independent-reporter-female-45.webp",
+          "width": 384,
+          "height": 512,
+          "sha256": "fe4032a4ba8dadca9d950374c73bbe0ff84beaae8ccb51a7755a35d23f953c6c"
+        }
+      },
+      "variant": "moss"
+    },
+    {
+      "id": "ai-freight-dispatcher-male-58",
+      "sourceId": "pool-004",
+      "assetId": "portrait.generated.ai-freight-dispatcher-male-58",
+      "file": "ai-freight-dispatcher-male-58.webp",
+      "name": "58岁男性·货运调度员",
+      "pronoun": "他",
+      "gender": "male",
+      "age": 58,
+      "ageBand": "older-adult",
+      "entity": "human",
+      "roleReference": "货运调度员",
+      "look": "58岁的成年男性，中等暖黄色肤色；宽圆脸与略饱满颊部，眼皮略沉，额纹和鼻唇纹明显，窄而有神的深棕双眼；灰白的短平头，发际线较高，无胡须。",
+      "outfit": "石墨色厚工装背心配暗褐立领衬衫，衣领边缘轻微起球",
+      "hairColor": "灰白色",
+      "hairStyle": "短平头",
+      "skinTone": "中等暖黄色肤色",
+      "appearanceTags": ["年长", "宽圆脸", "灰白短发", "工装背心"],
+      "installedIds": ["kiroshi-mk2"],
+      "visibleDetails": ["虹膜边缘极细的低对比同心光学圈"],
+      "width": 864,
+      "height": 1152,
+      "sha256": "c0f553f8dd25aaba4a11c85a36243ff0dc00f2463e5b8675c590903d1c6c8db5",
+      "thumbs": {
+        "sm": {
+          "file": "thumb/sm/ai-freight-dispatcher-male-58.webp",
+          "width": 192,
+          "height": 256,
+          "sha256": "0c0ad9296fb9d97b9d8fd16ee4006e1335e7e51c1459ccbf51430620807376bb"
+        },
+        "lg": {
+          "file": "thumb/lg/ai-freight-dispatcher-male-58.webp",
+          "width": 384,
+          "height": 512,
+          "sha256": "0d65782e07dda7eb9c577cb1e13a97edcb68d301aaf6ba83eeb64fecac4fca1f"
+        }
+      },
+      "variant": "moss"
+    },
+    {
+      "id": "ai-underground-musician-female-26",
+      "sourceId": "pool-005",
+      "assetId": "portrait.generated.ai-underground-musician-female-26",
+      "file": "ai-underground-musician-female-26.webp",
+      "name": "26岁女性·地下乐手",
+      "pronoun": "她",
+      "gender": "female",
+      "age": 26,
+      "ageBand": "young-adult",
+      "entity": "human",
+      "roleReference": "地下乐手",
+      "look": "26岁的成年女性，深暖褐色皮肤；心形脸，前额宽、下巴较尖，嘴唇饱满，深色大眼睛，鼻尖圆润，轻微自然雀斑；两侧贴短的黑色短扭发，发梢只有少量暗紫染色。",
+      "outfit": "低饱和李紫色旧皮夹克，内搭炭黑无图案上衣，只戴一枚细小银色耳钉",
+      "hairColor": "黑色与暗紫发梢",
+      "hairStyle": "两侧贴短的短扭发",
+      "skinTone": "深暖褐色皮肤",
+      "appearanceTags": ["短扭发", "紫色发梢", "心形脸", "皮夹克"],
+      "installedIds": ["audio-suite"],
+      "visibleDetails": [],
+      "width": 864,
+      "height": 1152,
+      "sha256": "384dd6b5ee1cc628cda826c199f7adee240fbb9c697f9a1d55b527171f446b24",
+      "thumbs": {
+        "sm": {
+          "file": "thumb/sm/ai-underground-musician-female-26.webp",
+          "width": 192,
+          "height": 256,
+          "sha256": "4e2050b8a117602d3f2bf2fb8ebfccca2bdb145a21bef85629f363f9a2417df4"
+        },
+        "lg": {
+          "file": "thumb/lg/ai-underground-musician-female-26.webp",
+          "width": 384,
+          "height": 512,
+          "sha256": "6894e92ccc0bda534d0ee0730b9d7230785aa5d9f7d5f28f155525f288e99ca0"
+        }
+      },
+      "variant": "moss"
+    },
+    {
+      "id": "ai-corporate-auditor-male-37",
+      "sourceId": "pool-006",
+      "assetId": "portrait.generated.ai-corporate-auditor-male-37",
+      "file": "ai-corporate-auditor-male-37.webp",
+      "name": "37岁男性·公司审计员",
+      "pronoun": "他",
+      "gender": "male",
+      "age": 37,
+      "ageBand": "adult",
+      "entity": "human",
+      "roleReference": "公司审计员",
+      "look": "37岁的成年男性，中等暖棕肤色；偏长的窄脸，长而直的鼻梁，眉间轻微竖纹，黑褐色眼睛，嘴唇较薄；浓密黑发整齐偏分后梳，修剪干净的细八字胡。",
+      "outfit": "炭灰色极简合体公司夹克与浅灰无领衬衫，布料细密，无胸徽和文字",
+      "hairColor": "黑色",
+      "hairStyle": "整齐偏分后梳",
+      "skinTone": "中等暖棕肤色",
+      "appearanceTags": ["偏分后梳", "细胡须", "长脸", "公司夹克"],
+      "installedIds": ["kiroshi-mk2"],
+      "visibleDetails": ["虹膜边缘极细的低对比同心光学圈"],
+      "width": 864,
+      "height": 1152,
+      "sha256": "b39504f3232810eed62c3a1fe4f5c216f930cdd5653d53d59084ef0cb4f85271",
+      "thumbs": {
+        "sm": {
+          "file": "thumb/sm/ai-corporate-auditor-male-37.webp",
+          "width": 192,
+          "height": 256,
+          "sha256": "76c289786f1637800e4b98e63347134e908a38a72410e27f251453f70897e71c"
+        },
+        "lg": {
+          "file": "thumb/lg/ai-corporate-auditor-male-37.webp",
+          "width": 384,
+          "height": 512,
+          "sha256": "120e4261442195846211114a26302add7313224d459d47fd868aee932cb55d09"
+        }
+      },
+      "variant": "moss"
+    },
+    {
+      "id": "ai-chip-bookseller-female-67",
+      "sourceId": "pool-007",
+      "assetId": "portrait.generated.ai-chip-bookseller-female-67",
+      "file": "ai-chip-bookseller-female-67.webp",
+      "name": "67岁女性·旧书与芯片商",
+      "pronoun": "她",
+      "gender": "female",
+      "age": 67,
+      "ageBand": "older-adult",
+      "entity": "human",
+      "roleReference": "旧书与芯片商",
+      "look": "67岁的成年女性，偏浅橄榄肤色；瘦削而有棱角的脸，明显额头与眼周细纹，眼窝较深，灰绿色眼睛，鼻梁微弯；白色细发梳成低辫，辫子收于肩后，额前留自然碎发。",
+      "outfit": "暗栗红色羊毛开衫与米白衬衫领，针织物有真实绒毛和旧痕",
+      "hairColor": "白色",
+      "hairStyle": "低辫与自然碎发",
+      "skinTone": "偏浅橄榄肤色",
+      "appearanceTags": ["老年", "白发", "深眼窝", "羊毛开衫"],
+      "installedIds": [],
+      "visibleDetails": [],
+      "width": 864,
+      "height": 1152,
+      "sha256": "10a9d1c8782d976d9ac80a13edb51e16d644c9905994d6b4b00d2e5b1f3f3837",
+      "thumbs": {
+        "sm": {
+          "file": "thumb/sm/ai-chip-bookseller-female-67.webp",
+          "width": 192,
+          "height": 256,
+          "sha256": "8ad64eea77fc67b1f9b0ab2ed56b05e160a27b6b5f6958a08ea1e4405f19854e"
+        },
+        "lg": {
+          "file": "thumb/lg/ai-chip-bookseller-female-67.webp",
+          "width": 384,
+          "height": 512,
+          "sha256": "9a21046872d9d3d768ca49cf1c434f85dfd7b21c608191aabe309677a5ac6c8b"
+        }
+      },
+      "variant": "moss"
+    },
+    {
+      "id": "ai-emergency-nurse-male-40",
+      "sourceId": "pool-008",
+      "assetId": "portrait.generated.ai-emergency-nurse-male-40",
+      "file": "ai-emergency-nurse-male-40.webp",
+      "name": "40岁男性·急救护理员",
+      "pronoun": "他",
+      "gender": "male",
+      "age": 40,
+      "ageBand": "adult",
+      "entity": "human",
+      "roleReference": "急救护理员",
+      "look": "40岁的成年男性，中等金棕肤色；颧部宽、下颌收拢，眼睛略下垂，浓眉中有一条很浅的旧疤，鼻梁短而直；极短的黑色发茬，干净无胡须。",
+      "outfit": "暗海军蓝急救防风夹克，只有细小暗红接缝，领口灰色内搭，不出现徽标或医用文字",
+      "hairColor": "黑色",
+      "hairStyle": "极短发茬",
+      "skinTone": "中等金棕肤色",
+      "appearanceTags": ["极短发", "宽颧骨", "眉部旧疤", "急救夹克"],
+      "installedIds": ["kiroshi-mk1"],
+      "visibleDetails": ["虹膜边缘极细的低对比同心光学圈"],
+      "width": 864,
+      "height": 1152,
+      "sha256": "67e93b6891c926147368a7a4aa57ee72876d6badb25df25c28e7bf58ac3b59e5",
+      "thumbs": {
+        "sm": {
+          "file": "thumb/sm/ai-emergency-nurse-male-40.webp",
+          "width": 192,
+          "height": 256,
+          "sha256": "22f5c819f8d3b749710d6ae84ffd84333298fd325adc5a5751f9208ca5592dd9"
+        },
+        "lg": {
+          "file": "thumb/lg/ai-emergency-nurse-male-40.webp",
+          "width": 384,
+          "height": 512,
+          "sha256": "b48afdb9ceb7f2901cfdd614ee7174f15441a4f2c3fccaa8e5a08673ac5aff99"
+        }
+      },
+      "variant": "moss"
+    },
+    {
+      "id": "ai-drone-technician-female-29",
+      "sourceId": "pool-009",
+      "assetId": "portrait.generated.ai-drone-technician-female-29",
+      "file": "ai-drone-technician-female-29.webp",
+      "name": "29岁女性·无人机技师",
+      "pronoun": "她",
+      "gender": "female",
+      "age": 29,
+      "ageBand": "young-adult",
+      "entity": "human",
+      "roleReference": "无人机技师",
+      "look": "29岁的成年女性，深冷棕色皮肤；偏钻石形脸，颧骨突出，圆而明亮的深棕眼睛，鼻翼窄，丰满下唇；轮廓紧凑的黑色短自然蓬发，鬓角整齐，露出耳朵。",
+      "outfit": "锈蓝色织物技术背心与灰绿色高领内搭，肩部小块可拆卸软布护片，无设备道具",
+      "hairColor": "黑色",
+      "hairStyle": "紧凑短自然蓬发",
+      "skinTone": "深冷棕色皮肤",
+      "appearanceTags": ["短自然卷发", "钻石脸", "技术背心", "深色皮肤"],
+      "installedIds": ["kiroshi-mk2"],
+      "visibleDetails": ["虹膜边缘极细的低对比同心光学圈"],
+      "width": 864,
+      "height": 1152,
+      "sha256": "59605f4d215cc686e41dee3bcdd2799dc632de76bf6e8bfc2b9641429d92d4e0",
+      "thumbs": {
+        "sm": {
+          "file": "thumb/sm/ai-drone-technician-female-29.webp",
+          "width": 192,
+          "height": 256,
+          "sha256": "017ddb288b50f727ccbc69e693bac91f81e655667a68c669e80a4c8b7fa04cd8"
+        },
+        "lg": {
+          "file": "thumb/lg/ai-drone-technician-female-29.webp",
+          "width": 384,
+          "height": 512,
+          "sha256": "8fb960696d81e74fd6380f06bf7192eeb0308bb3701fb45f437adade34422798"
+        }
+      },
+      "variant": "moss"
+    },
+    {
+      "id": "ai-metro-maintainer-male-51",
+      "sourceId": "pool-010",
+      "assetId": "portrait.generated.ai-metro-maintainer-male-51",
+      "file": "ai-metro-maintainer-male-51.webp",
+      "name": "51岁男性·地铁检修员",
+      "pronoun": "他",
+      "gender": "male",
+      "age": 51,
+      "ageBand": "older-adult",
+      "entity": "human",
+      "roleReference": "地铁检修员",
+      "look": "51岁的成年男性，偏浅且带风吹泛红的肤色；厚实的长方脸，大鼻子，眼下纹理和明显抬头纹，浅棕眼睛，左脸一小颗痣；深灰棕短发，发际线后退，两鬓灰白，浓密灰色胡茬。",
+      "outfit": "石灰灰色厚织物检修服领口扣合，露出暗赭色内搭，衣服有清洗后的旧污渍",
+      "hairColor": "深灰棕与灰白两鬓",
+      "hairStyle": "后退发际线短发",
+      "skinTone": "偏浅且带风吹泛红的肤色",
+      "appearanceTags": ["中年", "退后发际线", "灰胡茬", "长方脸"],
+      "installedIds": [],
+      "visibleDetails": [],
+      "width": 864,
+      "height": 1152,
+      "sha256": "8a130da6495917f4acaf09b4b7ec66b2f14b8a184b8ffa64866f8976381e84b5",
+      "thumbs": {
+        "sm": {
+          "file": "thumb/sm/ai-metro-maintainer-male-51.webp",
+          "width": 192,
+          "height": 256,
+          "sha256": "400f09d5b5259b1db02b20be8480596b3f3754837c6f0d57764b5db024011085"
+        },
+        "lg": {
+          "file": "thumb/lg/ai-metro-maintainer-male-51.webp",
+          "width": 384,
+          "height": 512,
+          "sha256": "47e65347b4b97051292655c04d44919780c11d59626d9abdc34f6cdb73c03d49"
+        }
+      },
+      "variant": "moss"
+    },
+    {
+      "id": "ai-freelance-bodyguard-female-33",
+      "sourceId": "pool-011",
+      "assetId": "portrait.generated.ai-freelance-bodyguard-female-33",
+      "file": "ai-freelance-bodyguard-female-33.webp",
+      "name": "33岁女性·自由保镖",
+      "pronoun": "她",
+      "gender": "female",
+      "age": 33,
+      "ageBand": "adult",
+      "entity": "human",
+      "roleReference": "自由保镖",
+      "look": "33岁的成年女性，铜橄榄肤色；有力的方下颌，浓而平直的眉，鼻梁较宽，左眉尾一条淡旧疤，棕色细长眼睛；黑色齐下颌直发，一侧剃短，另一侧顺直掖于耳后。",
+      "outfit": "无标志的哑黑软质防护背心与深灰圆领衫，肩部结构简洁而合身",
+      "hairColor": "黑色",
+      "hairStyle": "一侧剃短齐下颌直发",
+      "skinTone": "铜橄榄肤色",
+      "appearanceTags": ["方下颌", "不对称短发", "眉尾旧疤", "软质防护背心"],
+      "installedIds": ["kiroshi-mk2"],
+      "visibleDetails": ["虹膜边缘极细的低对比同心光学圈"],
+      "width": 864,
+      "height": 1152,
+      "sha256": "489007f965fe358878e7123beaf6002761392cb6dcf41ad06dbaae9ec72b29ef",
+      "thumbs": {
+        "sm": {
+          "file": "thumb/sm/ai-freelance-bodyguard-female-33.webp",
+          "width": 192,
+          "height": 256,
+          "sha256": "f40c68d0397f69349fa43ccb8d7f62d603b07d53b9c08608d2bd167b10feb8a2"
+        },
+        "lg": {
+          "file": "thumb/lg/ai-freelance-bodyguard-female-33.webp",
+          "width": 384,
+          "height": 512,
+          "sha256": "c5032a89dcba0a1e38d16dc61f922f8f6288f3c74cea4491af8720dfc3d69124"
+        }
+      },
+      "variant": "moss"
+    },
+    {
+      "id": "ai-night-barista-male-24",
+      "sourceId": "pool-012",
+      "assetId": "portrait.generated.ai-night-barista-male-24",
+      "file": "ai-night-barista-male-24.webp",
+      "name": "24岁男性·夜班咖啡师",
+      "pronoun": "他",
+      "gender": "male",
+      "age": 24,
+      "ageBand": "young-adult",
+      "entity": "human",
+      "roleReference": "夜班咖啡师",
+      "look": "24岁的成年男性，浅麦色皮肤；柔和椭圆脸，眼距稍宽，浅榛色眼睛，鼻尖略翘，脸颊轻微痘印；浓密栗棕色短卷发，额前卷发自然凌乱，面部没有胡须。",
+      "outfit": "褪色靛蓝牛仔衬衫与炭黑围裙的上半部分，布料褶皱自然，无咖啡杯等道具",
+      "hairColor": "栗棕色",
+      "hairStyle": "自然凌乱短卷发",
+      "skinTone": "浅麦色皮肤",
+      "appearanceTags": ["年轻成年", "栗色卷发", "痘印", "牛仔衬衫"],
+      "installedIds": [],
+      "visibleDetails": [],
+      "width": 864,
+      "height": 1152,
+      "sha256": "21d4f3cc76a02e69a0c77dc80620042c2cdd851d873dfddc51722742d363043b",
+      "thumbs": {
+        "sm": {
+          "file": "thumb/sm/ai-night-barista-male-24.webp",
+          "width": 192,
+          "height": 256,
+          "sha256": "b1ecc43f39002835713b94c61d82414d07ba66cd8a08bb87982018b53ee11324"
+        },
+        "lg": {
+          "file": "thumb/lg/ai-night-barista-male-24.webp",
+          "width": 384,
+          "height": 512,
+          "sha256": "73815183a75087e0e04e8453c0c2ddbc37299b4c27587df0f2b8ed0a55c99d67"
+        }
+      },
+      "variant": "moss"
+    },
+    {
+      "id": "ai-retired-engineer-female-62",
+      "sourceId": "pool-013",
+      "assetId": "portrait.generated.ai-retired-engineer-female-62",
+      "file": "ai-retired-engineer-female-62.webp",
+      "name": "62岁女性·退休工程师",
+      "pronoun": "她",
+      "gender": "female",
+      "age": 62,
+      "ageBand": "older-adult",
+      "entity": "human",
+      "roleReference": "退休工程师",
+      "look": "62岁的成年女性，深暖黑棕色皮肤；宽额头，宽而扁平的鼻梁，圆润下巴，清楚笑纹和额纹，深褐眼睛；灰白短天然卷发，发量疏密自然，顶部稍高、两侧短。",
+      "outfit": "深靛蓝色菱格绗缝外套与铜棕色针织领，表面有轻微磨损",
+      "hairColor": "灰白色",
+      "hairStyle": "短天然卷发",
+      "skinTone": "深暖黑棕色皮肤",
+      "appearanceTags": ["年长", "灰白卷发", "宽额头", "绗缝外套"],
+      "installedIds": ["kiroshi-mk1"],
+      "visibleDetails": ["虹膜边缘极细的低对比同心光学圈"],
+      "width": 864,
+      "height": 1152,
+      "sha256": "caa684fcbe38652ab11157bb2a37f401dbec0dc32748b246a36d1e1959f17f49",
+      "thumbs": {
+        "sm": {
+          "file": "thumb/sm/ai-retired-engineer-female-62.webp",
+          "width": 192,
+          "height": 256,
+          "sha256": "72d4bba3a35ef601980d67ba236858f5558098c7e91cef254caba4bbe68c7882"
+        },
+        "lg": {
+          "file": "thumb/lg/ai-retired-engineer-female-62.webp",
+          "width": 384,
+          "height": 512,
+          "sha256": "1651cfabdc73d2e779561b299979bc4bbcd3ddd82260b52d06cde2f89a7186f2"
+        }
+      },
+      "variant": "moss"
+    },
+    {
+      "id": "ai-community-mediator-male-46",
+      "sourceId": "pool-014",
+      "assetId": "portrait.generated.ai-community-mediator-male-46",
+      "file": "ai-community-mediator-male-46.webp",
+      "name": "46岁男性·街区调解人",
+      "pronoun": "他",
+      "gender": "male",
+      "age": 46,
+      "ageBand": "adult",
+      "entity": "human",
+      "roleReference": "街区调解人",
+      "look": "46岁的成年男性，中等橄榄肤色；长方脸，鼻梁有旧伤造成的小凸起，眉毛浓，眼尾下垂，深棕眼睛，嘴角自然褶痕；黑色带盐霜色短波浪发，耳侧略长，稀疏而整齐的黑灰短胡须。",
+      "outfit": "沙褐色柔软旧夹克与深炭灰领口，剪裁朴素、没有装甲和品牌",
+      "hairColor": "黑灰色",
+      "hairStyle": "耳侧略长短波浪发",
+      "skinTone": "中等橄榄肤色",
+      "appearanceTags": ["中年", "黑灰短波发", "鼻梁凸起", "沙色夹克"],
+      "installedIds": ["audio-suite"],
+      "visibleDetails": [],
+      "width": 864,
+      "height": 1152,
+      "sha256": "14e81e324d5ff667507354f6b3c698cd3d9d175d44e10518b16f7b071035c514",
+      "thumbs": {
+        "sm": {
+          "file": "thumb/sm/ai-community-mediator-male-46.webp",
+          "width": 192,
+          "height": 256,
+          "sha256": "efb26303b3cacd20acc36b3f0d5085a5cf1036fa849c04d06d9b8bf077b6873a"
+        },
+        "lg": {
+          "file": "thumb/lg/ai-community-mediator-male-46.webp",
+          "width": 384,
+          "height": 512,
+          "sha256": "3b9315c4a1de30d860047402e40f95f08aead374e1be31ccf19af3d3afef3ca6"
+        }
+      },
+      "variant": "moss"
+    },
+    {
+      "id": "ai-implant-technician-female-36",
+      "sourceId": "pool-015",
+      "assetId": "portrait.generated.ai-implant-technician-female-36",
+      "file": "ai-implant-technician-female-36.webp",
+      "name": "36岁女性·植入体技师",
+      "pronoun": "她",
+      "gender": "female",
+      "age": 36,
+      "ageBand": "adult",
+      "entity": "human",
+      "roleReference": "植入体技师",
+      "look": "36岁的成年女性，中等偏浅暖黄色肤色；瘦长钻石形脸，细长深棕眼睛，眉形清楚，鼻梁直，右嘴角旁一颗小痣；黑色头发收成低小发髻，额边几缕细发，鬓角一小缕暗铜色挑染。",
+      "outfit": "灰白色厚斜纹技师外衣与烟草棕高领内搭，领边耐磨包条，干净但不崭新",
+      "hairColor": "黑色与暗铜挑染",
+      "hairStyle": "低小发髻",
+      "skinTone": "中等偏浅暖黄色肤色",
+      "appearanceTags": ["低发髻", "钻石脸", "嘴角痣", "灰白技师外衣"],
+      "installedIds": ["kiroshi-mk2"],
+      "visibleDetails": ["虹膜边缘极细的低对比同心光学圈"],
+      "width": 864,
+      "height": 1152,
+      "sha256": "9e4b8cb14ca5c1154dc4caf875f360341c6ed4170c36734b6c4b63b372cf0df0",
+      "thumbs": {
+        "sm": {
+          "file": "thumb/sm/ai-implant-technician-female-36.webp",
+          "width": 192,
+          "height": 256,
+          "sha256": "042de052d983688eb25e899cf7586f5e93aa53bbb4e88e85770a0e449a78d86c"
+        },
+        "lg": {
+          "file": "thumb/lg/ai-implant-technician-female-36.webp",
+          "width": 384,
+          "height": 512,
+          "sha256": "0462045687a70da04f5ea82f81ab7b38b15bbbc3b00744ba7386d0e827237599"
+        }
+      },
+      "variant": "moss"
+    },
+    {
+      "id": "ai-data-archivist-male-28",
+      "sourceId": "pool-016",
+      "assetId": "portrait.generated.ai-data-archivist-male-28",
+      "file": "ai-data-archivist-male-28.webp",
+      "name": "28岁男性·数据档案员",
+      "pronoun": "他",
+      "gender": "male",
+      "age": 28,
+      "ageBand": "young-adult",
+      "entity": "human",
+      "roleReference": "数据档案员",
+      "look": "28岁的成年男性，中深蜜棕肤色；偏窄椭圆脸，淡褐色瞳孔，鼻梁宽直，左颊一小簇雀斑，耳形略突出；光头，头皮自然细纹，极淡的下巴胡茬。",
+      "outfit": "深藏蓝色简洁合成纤维高领夹克，低调几何拼缝，内搭暗灰色",
+      "hairColor": "无发",
+      "hairStyle": "光头",
+      "skinTone": "中深蜜棕肤色",
+      "appearanceTags": ["光头", "雀斑", "椭圆脸", "高领夹克"],
+      "installedIds": ["kiroshi-mk1"],
+      "visibleDetails": ["虹膜边缘极细的低对比同心光学圈"],
+      "width": 864,
+      "height": 1152,
+      "sha256": "53dee2c0357b6f9dd51c001baf8cb959d574bb68789dce4e848dea063e7a787b",
+      "thumbs": {
+        "sm": {
+          "file": "thumb/sm/ai-data-archivist-male-28.webp",
+          "width": 192,
+          "height": 256,
+          "sha256": "c24f8dee9a5ac996dc14617c3b1c4354d7c40b563dd6e7457f939e8bca416892"
+        },
+        "lg": {
+          "file": "thumb/lg/ai-data-archivist-male-28.webp",
+          "width": 384,
+          "height": 512,
+          "sha256": "1477b92c75bd15a0c42607d0204404efb2ce0119d93d2ebcc96929f8d0580e75"
+        }
+      },
+      "variant": "moss"
+    },
+    {
+      "id": "ai-long-haul-driver-female-54",
+      "sourceId": "pool-017",
+      "assetId": "portrait.generated.ai-long-haul-driver-female-54",
+      "file": "ai-long-haul-driver-female-54.webp",
+      "name": "54岁女性·长途货车司机",
+      "pronoun": "她",
+      "gender": "female",
+      "age": 54,
+      "ageBand": "older-adult",
+      "entity": "human",
+      "roleReference": "长途货车司机",
+      "look": "54岁的成年女性，偏浅的风霜肤色，鼻尖与脸颊有自然红色和日晒斑；宽而有力的下颌，略重眼皮，眼尾细纹，灰蓝眼睛，鼻梁宽，唇边深纹；沙金混灰短发梳向脑后，耳边有松散细发。",
+      "outfit": "洗旧的海军蓝工装衬衫和砖棕色夹棉背心，厚衣领落在肩颈，褪色真实",
+      "hairColor": "沙金混灰",
+      "hairStyle": "向后梳短发",
+      "skinTone": "偏浅的风霜肤色，鼻尖与脸颊有自然红色和日晒斑",
+      "appearanceTags": ["年长", "沙金灰发", "风霜日晒斑", "夹棉背心"],
+      "installedIds": ["audio-suite"],
+      "visibleDetails": [],
+      "width": 864,
+      "height": 1152,
+      "sha256": "01780e7e311580abf0355f4d3c0642e6a1860676f16513e204ebca47f4a8bedc",
+      "thumbs": {
+        "sm": {
+          "file": "thumb/sm/ai-long-haul-driver-female-54.webp",
+          "width": 192,
+          "height": 256,
+          "sha256": "97b583a9fbe89fd3396385c185a20f88e64de3dacdc7a33811d9849bb46e5657"
+        },
+        "lg": {
+          "file": "thumb/lg/ai-long-haul-driver-female-54.webp",
+          "width": 384,
+          "height": 512,
+          "sha256": "226a95c1f094d5bd9c9a5977f8ce2bf7100f40530b24985edcb35165de655dc8"
+        }
+      },
+      "variant": "moss"
+    },
+    {
+      "id": "ai-legal-assistant-male-25",
+      "sourceId": "pool-018",
+      "assetId": "portrait.generated.ai-legal-assistant-male-25",
+      "file": "ai-legal-assistant-male-25.webp",
+      "name": "25岁男性·企业法务助理",
+      "pronoun": "他",
+      "gender": "male",
+      "age": 25,
+      "ageBand": "young-adult",
+      "entity": "human",
+      "roleReference": "企业法务助理",
+      "look": "25岁原创成年男性，浅暖肤色，栗色整齐短侧分发。瘦长的倒梯形脸，窄下颌，挺直鼻梁，浅棕眼，眉间有刚进入职场的拘谨，脸上保留细小痘印。",
+      "outfit": "剪裁合身但略显便宜的深灰企业短外套，雾白无领衬衣，细窄暗蓝领边",
+      "hairColor": "栗棕",
+      "hairStyle": "整齐短侧分",
+      "skinTone": "浅暖肤色",
+      "appearanceTags": ["浅肤色", "短发", "侧分", "瘦脸", "文职", "年轻成年"],
+      "installedIds": ["neural-translator"],
+      "visibleDetails": [],
+      "width": 864,
+      "height": 1152,
+      "sha256": "d9d571e76efe60218400adb6d78197d62304fd375ec86c5c0a9b41aae52a32c5",
+      "thumbs": {
+        "sm": {
+          "file": "thumb/sm/ai-legal-assistant-male-25.webp",
+          "width": 192,
+          "height": 256,
+          "sha256": "afe634a7c983059284bb4d4f6c805520859c15ceecdd4893b0b4caa8fb7d6fe1"
+        },
+        "lg": {
+          "file": "thumb/lg/ai-legal-assistant-male-25.webp",
+          "width": 384,
+          "height": 512,
+          "sha256": "1944dbd71565840149bb2a4ef693a2a307728a8d0660221d3f8e0a2a87c9f9e9"
+        }
+      },
+      "variant": "moss"
+    },
+    {
+      "id": "ai-dock-worker-female-43",
+      "sourceId": "pool-019",
+      "assetId": "portrait.generated.ai-dock-worker-female-43",
+      "file": "ai-dock-worker-female-43.webp",
+      "name": "43岁女性·临时码头工",
+      "pronoun": "她",
+      "gender": "female",
+      "age": 43,
+      "ageBand": "adult",
+      "entity": "human",
+      "roleReference": "临时码头工",
+      "look": "43岁原创成年女性，深棕肤色，贴头短黑卷发。方圆相接的宽脸与坚实下颌，宽鼻翼，深褐眼，眼角细纹清晰，左眉尾有很淡的旧疤，神态沉稳直接。",
+      "outfit": "洗褪的土黄重工帆布夹克，深海军蓝工作内衫，布料肩头有盐渍磨损",
+      "hairColor": "黑色",
+      "hairStyle": "贴头短卷",
+      "skinTone": "深棕肤色",
+      "appearanceTags": ["深肤色", "极短发", "宽脸", "工人", "中年"],
+      "installedIds": ["kiroshi-mk1"],
+      "visibleDetails": ["左眼虹膜内缘只有一圈极细暗银色光学结构，眼白与周围皮肤自然，无发光"],
+      "width": 864,
+      "height": 1152,
+      "sha256": "a3e56a3715fdc653689aa09f9f70c5106646ad6e0fe53531e6759d15edb7591a",
+      "thumbs": {
+        "sm": {
+          "file": "thumb/sm/ai-dock-worker-female-43.webp",
+          "width": 192,
+          "height": 256,
+          "sha256": "013d751415b8cc1af27487494142a7701f54dc8b8cd1b1c8be02cf9fbda8a1c6"
+        },
+        "lg": {
+          "file": "thumb/lg/ai-dock-worker-female-43.webp",
+          "width": 384,
+          "height": 512,
+          "sha256": "e00f82d2aadb2739d46e7df262a2437d7bf1968ea0983084192a57c6e33228d6"
+        }
+      },
+      "variant": "moss"
+    },
+    {
+      "id": "ai-braindance-editor-male-35",
+      "sourceId": "pool-020",
+      "assetId": "portrait.generated.ai-braindance-editor-male-35",
+      "file": "ai-braindance-editor-male-35.webp",
+      "name": "35岁男性·独立超梦剪辑师",
+      "pronoun": "他",
+      "gender": "male",
+      "age": 35,
+      "ageBand": "adult",
+      "entity": "human",
+      "roleReference": "独立超梦剪辑师",
+      "look": "35岁原创成年男性，中等橄榄肤色，耳上略卷的黑色短发。长椭圆脸，颧骨略高，细长深棕眼，鼻梁根部轻微不对称，嘴唇偏薄，清淡短胡茬，神态专注而疲惫。",
+      "outfit": "褪色炭黑针织开衫，暗紫灰圆领内衫，衣领边缘有细小磨耗",
+      "hairColor": "黑色",
+      "hairStyle": "耳上短卷",
+      "skinTone": "中等橄榄肤色",
+      "appearanceTags": ["橄榄肤色", "短卷发", "长脸", "胡茬", "创作", "成年"],
+      "installedIds": ["audio-suite"],
+      "visibleDetails": [],
+      "width": 864,
+      "height": 1152,
+      "sha256": "0b269f6c1d61cbda9eb51583ad608359707bcd1aa6dfcf7af6fd0d5d2f6831a4",
+      "thumbs": {
+        "sm": {
+          "file": "thumb/sm/ai-braindance-editor-male-35.webp",
+          "width": 192,
+          "height": 256,
+          "sha256": "9d64dba180179f023728ba9702a3b7240c9cb21a99db8cc378f08f5e1a9e78a0"
+        },
+        "lg": {
+          "file": "thumb/lg/ai-braindance-editor-male-35.webp",
+          "width": 384,
+          "height": 512,
+          "sha256": "ed7a676aeedac6341b773b30948cc4f6a40bde6c2a20ae04df0a363eb19817d5"
+        }
+      },
+      "variant": "moss"
+    },
+    {
+      "id": "ai-community-doctor-female-60",
+      "sourceId": "pool-021",
+      "assetId": "portrait.generated.ai-community-doctor-female-60",
+      "file": "ai-community-doctor-female-60.webp",
+      "name": "60岁女性·社区义诊医生",
+      "pronoun": "她",
+      "gender": "female",
+      "age": 60,
+      "ageBand": "older-adult",
+      "entity": "human",
+      "roleReference": "社区义诊医生",
+      "look": "60岁原创成年女性，浅橄榄肤色，松松挽起的银灰发髻与散落鬓发。六十岁成年女性的椭圆宽额脸，柔和下颌，宽而自然的鼻梁，深褐眼，眼袋与细密笑纹真实，耐心平静。",
+      "outfit": "清洁但已洗旧的灰米色医疗工作衫，暗青绿色针织外套上部，没有标识与名牌",
+      "hairColor": "银灰",
+      "hairStyle": "低发髻",
+      "skinTone": "浅橄榄肤色",
+      "appearanceTags": ["浅肤色", "银发", "发髻", "皱纹", "医疗", "老年"],
+      "installedIds": ["neural-translator"],
+      "visibleDetails": [],
+      "width": 864,
+      "height": 1152,
+      "sha256": "ab42e6f5dff53d200a001a0d21a8ec30753dcc1cf02170630f72d863cb364c9d",
+      "thumbs": {
+        "sm": {
+          "file": "thumb/sm/ai-community-doctor-female-60.webp",
+          "width": 192,
+          "height": 256,
+          "sha256": "3783e0d98cdad0c24c521d0a67d188dcd0664d7e9bc35f82887471b1910983f9"
+        },
+        "lg": {
+          "file": "thumb/lg/ai-community-doctor-female-60.webp",
+          "width": 384,
+          "height": 512,
+          "sha256": "8bc6023bf24245577386a39052c62432971584c8093be93cf2a302c0ac4180cf"
+        }
+      },
+      "variant": "moss"
+    },
+    {
+      "id": "ai-urban-gardener-male-27",
+      "sourceId": "pool-022",
+      "assetId": "portrait.generated.ai-urban-gardener-male-27",
+      "file": "ai-urban-gardener-male-27.webp",
+      "name": "27岁男性·城市园艺工",
+      "pronoun": "他",
+      "gender": "male",
+      "age": 27,
+      "ageBand": "young-adult",
+      "entity": "human",
+      "roleReference": "城市园艺工",
+      "look": "27岁原创成年男性，暖棕肤色，蓬松浓密的黑褐短卷发。宽而圆润的年轻成年男性脸，略短鼻梁，琥珀棕眼，饱满面颊有零星雀斑，眉毛浓且微弯，神态朴实开朗。",
+      "outfit": "暗苔绿厚帆布工作夹克，土米色汗衫，领口有少量植物纤维的自然质感",
+      "hairColor": "黑褐",
+      "hairStyle": "蓬松短卷",
+      "skinTone": "暖棕肤色",
+      "appearanceTags": ["棕肤色", "短卷发", "圆脸", "雀斑", "工人", "年轻成年"],
+      "installedIds": [],
+      "visibleDetails": [],
+      "width": 864,
+      "height": 1152,
+      "sha256": "b46c01a370a7c3dac2e50135b52c5b6594cc8a8afab04e7cce0cb39c33f69d0c",
+      "thumbs": {
+        "sm": {
+          "file": "thumb/sm/ai-urban-gardener-male-27.webp",
+          "width": 192,
+          "height": 256,
+          "sha256": "710123b0108830da4cd1699c06ad9cfacda73d3f6bc93cc95aa597ff9f2cffa8"
+        },
+        "lg": {
+          "file": "thumb/lg/ai-urban-gardener-male-27.webp",
+          "width": 384,
+          "height": 512,
+          "sha256": "e44e49b8934e48d33f8c0289e04589cc44afa6585f85ab4593c08ce9d8f33914"
+        }
+      },
+      "variant": "moss"
+    },
+    {
+      "id": "ai-intel-contact-female-48",
+      "sourceId": "pool-023",
+      "assetId": "portrait.generated.ai-intel-contact-female-48",
+      "file": "ai-intel-contact-female-48.webp",
+      "name": "48岁女性·情报联络员",
+      "pronoun": "她",
+      "gender": "female",
+      "age": 48,
+      "ageBand": "middle-aged",
+      "entity": "human",
+      "roleReference": "情报联络员",
+      "look": "48岁原创成年女性，深褐肤色，整洁细辫向后收成低髻。轮廓精瘦的菱形脸，高颧骨，深棕色眼睛，右眼外侧有浅细纹，唇线平直，视线警觉但不凶狠。",
+      "outfit": "低调暗酒红色短立领外套，炭灰内衫，材质柔软哑光且无徽章",
+      "hairColor": "黑色",
+      "hairStyle": "细辫低髻",
+      "skinTone": "深褐肤色",
+      "appearanceTags": ["深肤色", "细辫", "发髻", "菱形脸", "联络", "中年"],
+      "installedIds": ["audio-suite"],
+      "visibleDetails": [],
+      "width": 864,
+      "height": 1152,
+      "sha256": "8b44934f7419ff8c97b33b4993b17e961634617cb1a70860559e5a23a9e56f1a",
+      "thumbs": {
+        "sm": {
+          "file": "thumb/sm/ai-intel-contact-female-48.webp",
+          "width": 192,
+          "height": 256,
+          "sha256": "a307a1ca76e196756c7a5f9c35cacc9b581ccbad3c582571b4fc690192eb5722"
+        },
+        "lg": {
+          "file": "thumb/lg/ai-intel-contact-female-48.webp",
+          "width": 384,
+          "height": 512,
+          "sha256": "d6e98ddad52b08f42b25980c71c6a09149f6d785760f33c55c09ed1fc1b92adb"
+        }
+      },
+      "variant": "moss"
+    },
+    {
+      "id": "ai-arcade-manager-male-39",
+      "sourceId": "pool-024",
+      "assetId": "portrait.generated.ai-arcade-manager-male-39",
+      "file": "ai-arcade-manager-male-39.webp",
+      "name": "39岁男性·街机厅经理",
+      "pronoun": "他",
+      "gender": "male",
+      "age": 39,
+      "ageBand": "adult",
+      "entity": "human",
+      "roleReference": "街机厅经理",
+      "look": "39岁原创成年男性，浅冷肤色，剃短到接近光头的黑发。宽阔柔软的脸颊与小方下巴，黑色短八字胡，略重的眼睑，深灰棕眼，嘴角有机敏轻笑，真实毛孔。",
+      "outfit": "炭蓝色工作马甲叠穿暗琥珀色圆领衫，织物领边有反复洗涤的起毛",
+      "hairColor": "黑色",
+      "hairStyle": "剃短",
+      "skinTone": "浅冷肤色",
+      "appearanceTags": ["浅肤色", "剃短发", "宽脸", "短胡须", "服务业", "成年"],
+      "installedIds": ["kiroshi-mk1"],
+      "visibleDetails": ["右眼虹膜内只有低反差的细灰色光学环，不亮灯、不向脸颊延伸"],
+      "width": 864,
+      "height": 1152,
+      "sha256": "c67bee52d13ca701349090499afc842a49a7d4b38a2b69f2a3ea018d149ae5f9",
+      "thumbs": {
+        "sm": {
+          "file": "thumb/sm/ai-arcade-manager-male-39.webp",
+          "width": 192,
+          "height": 256,
+          "sha256": "2ed8dd836fa5d15a737901c07f15096db676f5c2b1b917e872e5a6b394e1a03d"
+        },
+        "lg": {
+          "file": "thumb/lg/ai-arcade-manager-male-39.webp",
+          "width": 384,
+          "height": 512,
+          "sha256": "952447a65b0417d9df05bad39fcabb4b36d7a608ba9617ca69ffad0f29ba0ac9"
+        }
+      },
+      "variant": "moss"
+    },
+    {
+      "id": "ai-food-vendor-female-56",
+      "sourceId": "pool-025",
+      "assetId": "portrait.generated.ai-food-vendor-female-56",
+      "file": "ai-food-vendor-female-56.webp",
+      "name": "56岁女性·食品摊主",
+      "pronoun": "她",
+      "gender": "female",
+      "age": 56,
+      "ageBand": "middle-aged",
+      "entity": "human",
+      "roleReference": "食品摊主",
+      "look": "56岁原创成年女性，中等麦色肤色，黑发掺灰的低丸子头。略宽圆脸，低颧骨，轻垂的眼角，深棕眼，鼻尖圆润，眼尾与唇边有明显笑纹，神情温和坚韧。",
+      "outfit": "褪色砖红色厨用短外套，深米色朴素内衫，领口边有很轻的使用折痕",
+      "hairColor": "黑灰",
+      "hairStyle": "低丸子头",
+      "skinTone": "中等麦色肤色",
+      "appearanceTags": ["麦色肤色", "灰黑发", "发髻", "笑纹", "餐饮", "中老年"],
+      "installedIds": [],
+      "visibleDetails": [],
+      "width": 864,
+      "height": 1152,
+      "sha256": "b6e576efa3dd3e3cf154fcff27babec1c3b177c18323cadb5ca53457508ef55c",
+      "thumbs": {
+        "sm": {
+          "file": "thumb/sm/ai-food-vendor-female-56.webp",
+          "width": 192,
+          "height": 256,
+          "sha256": "225a8b07534669eff6482af10fbf0e979ad026f7c3dacc9368bf492308f165f5"
+        },
+        "lg": {
+          "file": "thumb/lg/ai-food-vendor-female-56.webp",
+          "width": 384,
+          "height": 512,
+          "sha256": "e639d7f99f592878e53636e191ffc0d8c4023d7b09771ebfca0e735efefa755e"
+        }
+      },
+      "variant": "moss"
+    },
+    {
+      "id": "ai-cybersecurity-consultant-male-32",
+      "sourceId": "pool-026",
+      "assetId": "portrait.generated.ai-cybersecurity-consultant-male-32",
+      "file": "ai-cybersecurity-consultant-male-32.webp",
+      "name": "32岁男性·网络安全顾问",
+      "pronoun": "他",
+      "gender": "male",
+      "age": 32,
+      "ageBand": "adult",
+      "entity": "human",
+      "roleReference": "网络安全顾问",
+      "look": "32岁原创成年男性，深暖棕肤色，利落的短扭卷黑发。窄矩形脸，平直浓眉，鼻梁较宽，深褐眼，微翘的薄上唇，面颊干净无胡须，神态冷静审慎。",
+      "outfit": "深海军蓝技术织物立领外套，灰色内衫，领口有低调织物接缝而无可读标志",
+      "hairColor": "黑色",
+      "hairStyle": "短扭卷",
+      "skinTone": "深暖棕肤色",
+      "appearanceTags": ["深肤色", "短扭卷", "窄脸", "无胡须", "技术", "成年"],
+      "installedIds": ["kiroshi-mk2"],
+      "visibleDetails": ["双眼深褐虹膜的边缘可见极细同色光学刻圈，外观仍接近普通眼睛"],
+      "width": 864,
+      "height": 1152,
+      "sha256": "a0834774fd30a4ae28563defa42026668a83b9738f7e76b59176d5ac0a8b584a",
+      "thumbs": {
+        "sm": {
+          "file": "thumb/sm/ai-cybersecurity-consultant-male-32.webp",
+          "width": 192,
+          "height": 256,
+          "sha256": "e4ee6c50eea207457737a3e52a15ef0e3cea505a0acb4210ecbd78f3407f50ce"
+        },
+        "lg": {
+          "file": "thumb/lg/ai-cybersecurity-consultant-male-32.webp",
+          "width": 384,
+          "height": 512,
+          "sha256": "5c8b137873b105b63cc4b6e4dc568dee69f49850507513144666573c8c54cf24"
+        }
+      },
+      "variant": "moss"
+    },
+    {
+      "id": "ai-auto-mechanic-female-44",
+      "sourceId": "pool-027",
+      "assetId": "portrait.generated.ai-auto-mechanic-female-44",
+      "file": "ai-auto-mechanic-female-44.webp",
+      "name": "44岁女性·旧车机械师",
+      "pronoun": "她",
+      "gender": "female",
+      "age": 44,
+      "ageBand": "adult",
+      "entity": "human",
+      "roleReference": "旧车机械师",
+      "look": "44岁原创成年女性，浅色雀斑皮肤，铜红色短发，一侧鬓角稍剃短。方下颌与宽额头，绿褐色眼，眉弓清晰，鼻梁轻微弯折，面颊有晒斑与真实年龄纹路，神态坦率沉着。",
+      "outfit": "洗旧的石墨灰维修夹克，深赭色棉内衫，肩部有细小油污和磨白缝线",
+      "hairColor": "铜红",
+      "hairStyle": "不对称短发",
+      "skinTone": "浅色雀斑皮肤",
+      "appearanceTags": ["浅肤色", "雀斑", "铜红短发", "方脸", "维修", "中年"],
+      "installedIds": ["kiroshi-mk1"],
+      "visibleDetails": ["左眼的绿褐虹膜里仅一圈很细的暗色光学边缘，不增加面板或脸部插口"],
+      "width": 864,
+      "height": 1152,
+      "sha256": "0d93c17b6fc12cc03eec5b51ae9567ef29565cb96a75f1d37b1f73dc80a239e9",
+      "thumbs": {
+        "sm": {
+          "file": "thumb/sm/ai-auto-mechanic-female-44.webp",
+          "width": 192,
+          "height": 256,
+          "sha256": "4b7fce5d7e9d694086cb343a4fc97ff77db0996bab13d8ffc3313a959aa734ad"
+        },
+        "lg": {
+          "file": "thumb/lg/ai-auto-mechanic-female-44.webp",
+          "width": 384,
+          "height": 512,
+          "sha256": "5be05c089888b5d24b62f3b1354980d9f9be4284de77909eef4f0415efa163c0"
+        }
+      },
+      "variant": "moss"
+    },
+    {
+      "id": "ai-night-hotel-manager-male-34",
+      "sourceId": "pool-028",
+      "assetId": "portrait.generated.ai-night-hotel-manager-male-34",
+      "file": "ai-night-hotel-manager-male-34.webp",
+      "name": "34岁男性·酒店夜班经理",
+      "pronoun": "他",
+      "gender": "male",
+      "age": 34,
+      "ageBand": "adult",
+      "entity": "human",
+      "roleReference": "酒店夜班经理",
+      "look": "34岁原创成年男性，中等偏棕的暖肤色，顺向侧分的短黑发与一撮自然卷鬓发。匀称长椭圆脸，棕黑色眼睛，细长鼻梁，整洁窄短胡须，左嘴角有浅浅痣点，眼下有夜班疲惫纹。",
+      "outfit": "暗棕黑酒店制服短立领外套，浅灰整洁内衬，衣服没有胸牌、领带或品牌",
+      "hairColor": "黑色",
+      "hairStyle": "短侧分",
+      "skinTone": "中等偏棕的暖肤色",
+      "appearanceTags": ["棕肤色", "侧分短发", "长脸", "短胡须", "服务业", "成年"],
+      "installedIds": ["neural-translator"],
+      "visibleDetails": [],
+      "width": 864,
+      "height": 1152,
+      "sha256": "1669db734e76f358b661fcd6e89e10d8f2585127cea348c8731a0590ff507e8e",
+      "thumbs": {
+        "sm": {
+          "file": "thumb/sm/ai-night-hotel-manager-male-34.webp",
+          "width": 192,
+          "height": 256,
+          "sha256": "d93e037e7bfe254bdbf7d1edd70c8ae08489a70e19e58afd61c766bde8ef30b4"
+        },
+        "lg": {
+          "file": "thumb/lg/ai-night-hotel-manager-male-34.webp",
+          "width": 384,
+          "height": 512,
+          "sha256": "874b1ccdbe2032d58b4cd7fb68d67c241fccbccfea99c94f87bb9b6bfcc66873"
+        }
+      },
+      "variant": "moss"
+    },
+    {
+      "id": "ai-salvage-restorer-female-65",
+      "sourceId": "pool-029",
+      "assetId": "portrait.generated.ai-salvage-restorer-female-65",
+      "file": "ai-salvage-restorer-female-65.webp",
+      "name": "65岁女性·拾荒修复师",
+      "pronoun": "她",
+      "gender": "female",
+      "age": 65,
+      "ageBand": "older-adult",
+      "entity": "human",
+      "roleReference": "拾荒修复师",
+      "look": "65岁原创成年女性，深棕肤色，很短的灰白紧卷发。六十五岁女性的宽阔骨感脸，颧骨高，额纹与面颊细纹自然清楚，深棕眼，鼻翼有晒斑，嘴唇偏薄，神态敏锐顽强。",
+      "outfit": "修补多次的橄榄褐色耐磨外套，深灰粗棉内衫，织物补丁只在肩缘少量出现",
+      "hairColor": "灰白",
+      "hairStyle": "极短紧卷",
+      "skinTone": "深棕肤色",
+      "appearanceTags": ["深肤色", "灰白短卷", "宽脸", "皱纹", "修复", "老年"],
+      "installedIds": ["kiroshi-mk1"],
+      "visibleDetails": ["右眼深棕虹膜的外沿有一圈轻微磨旧感的暗银光学细环，仍保留自然眼白"],
+      "width": 864,
+      "height": 1152,
+      "sha256": "15b96b4d409b48fb42ec0dfe14f9fe79cf9adfdb1ec29fc70f071055e3d46c69",
+      "thumbs": {
+        "sm": {
+          "file": "thumb/sm/ai-salvage-restorer-female-65.webp",
+          "width": 192,
+          "height": 256,
+          "sha256": "f655ddda0e11ce7ffa6268eb1a2442b74b4df122d462ba754303c8cd5a935d49"
+        },
+        "lg": {
+          "file": "thumb/lg/ai-salvage-restorer-female-65.webp",
+          "width": 384,
+          "height": 512,
+          "sha256": "635ad4c0afff7b3a532f7c4a083e73b5f7fc15a481c4b8d218aaf3c4324cca39"
+        }
+      },
+      "variant": "moss"
+    },
+    {
+      "id": "ai-street-photographer-male-23",
+      "sourceId": "pool-030",
+      "assetId": "portrait.generated.ai-street-photographer-male-23",
+      "file": "ai-street-photographer-male-23.webp",
+      "name": "23岁男性·街头摄影师",
+      "pronoun": "他",
+      "gender": "male",
+      "age": 23,
+      "ageBand": "young-adult",
+      "entity": "human",
+      "roleReference": "街头摄影师",
+      "look": "23岁原创成年男性，浅橄榄肤色，略凌乱的黑色短卷发，前额只有一小束褪金色。偏瘦的菱形年轻成年男性脸，细眉，明亮褐色眼，微圆鼻尖，较窄下巴，面颊有不均匀淡红与小痘印，神态好奇。",
+      "outfit": "暗青绿色软壳短外套，炭灰色轻薄圆领内衫，肩领轮廓轻便，无相机入镜",
+      "hairColor": "黑色带一束褪金",
+      "hairStyle": "略乱短卷",
+      "skinTone": "浅橄榄肤色",
+      "appearanceTags": ["浅肤色", "黑色短卷", "单束浅发", "瘦脸", "创作", "年轻成年"],
+      "installedIds": ["kiroshi-mk1"],
+      "visibleDetails": ["左眼棕色虹膜带极不显眼的同色光学细环，细节尺度很小且不发光"],
+      "width": 864,
+      "height": 1152,
+      "sha256": "8c7e2c301ecf1c95e9caea53f95b7a61c40f56a0c38bad90652b97025f3e4c43",
+      "thumbs": {
+        "sm": {
+          "file": "thumb/sm/ai-street-photographer-male-23.webp",
+          "width": 192,
+          "height": 256,
+          "sha256": "c3ddd5d63c7a61b67f4f83096e12a3fd1f435006fdd26267dfdda62ff8247f1d"
+        },
+        "lg": {
+          "file": "thumb/lg/ai-street-photographer-male-23.webp",
+          "width": 384,
+          "height": 512,
+          "sha256": "736b2c4ab5435c7a0abd77eb9ab270013ef25bb14c9658a2c623b1ed8b902696"
+        }
+      },
+      "variant": "moss"
+    },
+    {
+      "id": "ai-transit-driver-female-52",
+      "sourceId": "pool-031",
+      "assetId": "portrait.generated.ai-transit-driver-female-52",
+      "file": "ai-transit-driver-female-52.webp",
+      "name": "52岁女性·公共运输司机",
+      "pronoun": "她",
+      "gender": "female",
+      "age": 52,
+      "ageBand": "middle-aged",
+      "entity": "human",
+      "roleReference": "公共运输司机",
+      "look": "52岁原创成年女性，暖中等橄榄肤色，齐下颌的黑色直发短波波头，鬓角自然泛灰。五十二岁女性方圆脸，下颌较宽，细长深棕眼，左眉略高，鼻翼饱满，眼下与颈部保留年龄细纹，神情警醒可靠。",
+      "outfit": "简洁深蓝公共运输工作夹克，灰绿色圆领打底，磨损领边，无帽子与可读标记",
+      "hairColor": "黑灰",
+      "hairStyle": "齐颌直发",
+      "skinTone": "暖中等橄榄肤色",
+      "appearanceTags": ["橄榄肤色", "黑灰短发", "方圆脸", "司机", "中年"],
+      "installedIds": ["audio-suite"],
+      "visibleDetails": [],
+      "width": 864,
+      "height": 1152,
+      "sha256": "836194e2f1551beee19c698a6381a3426f34bf072e18c8278fd7c8e49f35ce01",
+      "thumbs": {
+        "sm": {
+          "file": "thumb/sm/ai-transit-driver-female-52.webp",
+          "width": 192,
+          "height": 256,
+          "sha256": "2ccc25a3c6226ff395a2e551e1130afc62f01111cf4bc10001f8e7f05b3d6ed6"
+        },
+        "lg": {
+          "file": "thumb/lg/ai-transit-driver-female-52.webp",
+          "width": 384,
+          "height": 512,
+          "sha256": "00d8d85521d7e6ecbac4ee903f83472ab43a17907ee1f41be35b7e96fc6cfcfc"
+        }
+      },
+      "variant": "moss"
+    },
+    {
+      "id": "ai-night-school-teacher-male-41",
+      "sourceId": "pool-032",
+      "assetId": "portrait.generated.ai-night-school-teacher-male-41",
+      "file": "ai-night-school-teacher-male-41.webp",
+      "name": "41岁男性·夜校教师",
+      "pronoun": "他",
+      "gender": "male",
+      "age": 41,
+      "ageBand": "adult",
+      "entity": "human",
+      "roleReference": "夜校教师",
+      "look": "41岁原创成年男性，深暖棕肤色，发际线稍后移的黑色贴头短发，鬓发夹灰。宽额椭圆脸，深棕眼，较宽鼻梁，稀疏而整洁的黑灰短胡须，细框古铜色眼镜使双眼完整可见，神情耐心思索。",
+      "outfit": "棕灰色柔软旧针织外套，褪色海蓝圆领内衫，领口自然宽松",
+      "hairColor": "黑灰",
+      "hairStyle": "贴头短发",
+      "skinTone": "深暖棕肤色",
+      "appearanceTags": ["深肤色", "短发", "后移发际线", "眼镜", "胡须", "教育", "中年"],
+      "installedIds": ["neural-translator"],
+      "visibleDetails": [],
+      "width": 864,
+      "height": 1152,
+      "sha256": "216569f4a1f06cbd9b21f413ce85b54e8c7571a7a4faea7ce96a4a88eac009bb",
+      "thumbs": {
+        "sm": {
+          "file": "thumb/sm/ai-night-school-teacher-male-41.webp",
+          "width": 192,
+          "height": 256,
+          "sha256": "6b0b8c4cb8840b3de245217138761d3af13c07a14283813717c120001fe2283d"
+        },
+        "lg": {
+          "file": "thumb/lg/ai-night-school-teacher-male-41.webp",
+          "width": 384,
+          "height": 512,
+          "sha256": "776c142a0b42803e1887ef66ee769a6463b4e99ccdad06cec6d2abad941a023f"
+        }
+      },
+      "variant": "moss"
+    },
+    {
+      "id": "ai-cyberware-therapist-female-30",
+      "sourceId": "pool-033",
+      "assetId": "portrait.generated.ai-cyberware-therapist-female-30",
+      "file": "ai-cyberware-therapist-female-30.webp",
+      "name": "30岁女性·义体康复师",
+      "pronoun": "她",
+      "gender": "female",
+      "age": 30,
+      "ageBand": "adult",
+      "entity": "human",
+      "roleReference": "义体康复师",
+      "look": "30岁原创成年女性，中等蜂蜜棕肤色，浓密的深棕短波浪发，额前一束轻微偏侧。柔和心形成年女性脸，棕褐眼，眉形舒展，鼻梁末端轻微上翘，右下唇外有很小痣点，神态清醒亲和，保留真实皮肤。",
+      "outfit": "灰绿色康复工作夹克，暖灰圆领内衫，面料干净柔软，无医用标识或夸张配件",
+      "hairColor": "深棕",
+      "hairStyle": "短波浪发",
+      "skinTone": "中等蜂蜜棕肤色",
+      "appearanceTags": ["棕肤色", "短波浪发", "心形脸", "痣点", "医疗", "成年"],
+      "installedIds": ["kiroshi-mk1"],
+      "visibleDetails": ["右眼自然棕褐虹膜内有一条低反差光学细环，其余脸部与颈部是连续自然皮肤"],
+      "width": 864,
+      "height": 1152,
+      "sha256": "b23e7681affaec65461eb64b4559e8ae5174241a494d0c1ed32f7387ddc214e4",
+      "thumbs": {
+        "sm": {
+          "file": "thumb/sm/ai-cyberware-therapist-female-30.webp",
+          "width": 192,
+          "height": 256,
+          "sha256": "d2bbe0fea3680ae027555c64442aba08773bbc970a5f3f79f30e61a1b0f39eab"
+        },
+        "lg": {
+          "file": "thumb/lg/ai-cyberware-therapist-female-30.webp",
+          "width": 384,
+          "height": 512,
+          "sha256": "9c2265266cd5c88fb906cf6007f0ad9d09071539f474685f42b43c9d19bf1ac5"
+        }
+      },
+      "variant": "moss"
+    },
+    {
+      "id": "ai-private-detective-male-47",
+      "sourceId": "pool-034",
+      "assetId": "portrait.generated.ai-private-detective-male-47",
+      "file": "ai-private-detective-male-47.webp",
+      "name": "47岁男性·无牌侦探",
+      "pronoun": "他",
+      "gender": "male",
+      "age": 47,
+      "ageBand": "middle-aged",
+      "entity": "human",
+      "roleReference": "无牌侦探",
+      "look": "47岁原创成年男性，浅色偏红的粗糙肤色，黑灰色短寸头。四十七岁成年男性的长方形粗犷脸，宽鼻梁，深榛色眼，浓而平直的眉，灰黑胡茬，下眼睑疲惫，左上颊一道很淡旧切痕，神态克制戒备。",
+      "outfit": "磨旧的棕黑色高领短夹克，深灰棉内衫，衣领不遮下巴，无帽子或武器",
+      "hairColor": "黑灰",
+      "hairStyle": "短寸",
+      "skinTone": "浅色偏红的粗糙肤色",
+      "appearanceTags": ["浅肤色", "灰黑短寸", "长方脸", "胡茬", "旧疤", "侦查", "中年"],
+      "installedIds": ["kiroshi-mk2"],
+      "visibleDetails": ["左眼深榛色虹膜外圈仅有极细暗色光学结构，不发光，不延伸为脸颊电路"],
+      "width": 864,
+      "height": 1152,
+      "sha256": "4637bce37543a79666c1ebb3f6453ccbab9490e1563435faf4e066db58e1e555",
+      "thumbs": {
+        "sm": {
+          "file": "thumb/sm/ai-private-detective-male-47.webp",
+          "width": 192,
+          "height": 256,
+          "sha256": "43de6d849f3c01d1bd0160605b8dde746a877e12e01eb6fd84bf380cf61e75af"
+        },
+        "lg": {
+          "file": "thumb/lg/ai-private-detective-male-47.webp",
+          "width": 384,
+          "height": 512,
+          "sha256": "f82afd7cfd3dc34e1e81fbfd645635b5d12f90b7361e56da77d1b9f8a986763b"
+        }
+      },
+      "variant": "moss"
+    },
+    {
+      "id": "ai-corporate-guard-female-38",
+      "sourceId": "pool-035",
+      "assetId": "portrait.generated.ai-corporate-guard-female-38",
+      "file": "ai-corporate-guard-female-38.webp",
+      "name": "38岁女性·公司保全员",
+      "pronoun": "她",
+      "gender": "female",
+      "age": 38,
+      "ageBand": "adult",
+      "entity": "human",
+      "roleReference": "公司保全员",
+      "look": "38岁成年女性，中深棕肤色，黑色紧卷短发，两侧平整收短；宽阔方圆脸，厚眉，深棕眼，鼻梁略宽，左眉尾一条已愈细疤；脸颊有自然毛孔与轻微眼下疲态，神情沉稳警觉。",
+      "outfit": "暗酒红色耐磨保全夹克，低立领，内搭炭灰色圆领上衣，哑光织物和少量实用缝线，没有公司标志或文字",
+      "hairColor": "黑色",
+      "hairStyle": "紧卷短发",
+      "skinTone": "中深棕肤色",
+      "appearanceTags": [
+        "方圆脸",
+        "紧卷短发",
+        "沉稳",
+        "保全",
+        "细眉疤",
+        "短发",
+        "卷发",
+        "方脸",
+        "眉疤"
+      ],
+      "installedIds": ["kiroshi-mk1"],
+      "visibleDetails": ["虹膜边缘受光时极细、无自发光的光学镜片分层反射"],
+      "width": 864,
+      "height": 1152,
+      "sha256": "07787bac3ac88d6b94a21c96c4b26f2f9d8bda77c74eb617811f2a3aaa06cc24",
+      "thumbs": {
+        "sm": {
+          "file": "thumb/sm/ai-corporate-guard-female-38.webp",
+          "width": 192,
+          "height": 256,
+          "sha256": "dbe007986ff8b61def39a2492cd0f8289d6ae1f9de55f239b6e70f669f64d441"
+        },
+        "lg": {
+          "file": "thumb/lg/ai-corporate-guard-female-38.webp",
+          "width": 384,
+          "height": 512,
+          "sha256": "a1c9741da3a176171c1d6e27a97efeadb331b4f370afd6250d41db179f8035c5"
+        }
+      },
+      "variant": "moss"
+    },
+    {
+      "id": "ai-freelance-bartender-male-21",
+      "sourceId": "pool-036",
+      "assetId": "portrait.generated.ai-freelance-bartender-male-21",
+      "file": "ai-freelance-bartender-male-21.webp",
+      "name": "21岁男性·自由调酒师",
+      "pronoun": "他",
+      "gender": "male",
+      "age": 21,
+      "ageBand": "young-adult",
+      "entity": "human",
+      "roleReference": "自由调酒师",
+      "look": "21岁成年男性，偏浅的橄榄肤色，蓬松深棕卷发，额前两绺松散卷发；清瘦三角脸，纤长眉眼，浅褐眼，鼻尖圆润，下巴有稀疏初生短须，青年面部保留自然粉刺小痕迹，嘴角含蓄微笑。",
+      "outfit": "黑色柔软亨利领上衣，领口两枚暗扣，外穿旧蓝灰色无袖工作围衣的肩带上部，不出现酒杯或工具",
+      "hairColor": "深棕色",
+      "hairStyle": "蓬松短卷发",
+      "skinTone": "偏浅的橄榄肤色",
+      "appearanceTags": ["三角脸", "卷发", "青年", "短须", "随和", "短发"],
+      "installedIds": [],
+      "visibleDetails": [],
+      "width": 864,
+      "height": 1152,
+      "sha256": "02fb23d90372623c636edc439e8354e001fbc06bff33c487d4cc31c23c9f6612",
+      "thumbs": {
+        "sm": {
+          "file": "thumb/sm/ai-freelance-bartender-male-21.webp",
+          "width": 192,
+          "height": 256,
+          "sha256": "3a1d6891b602a408f8111e7ca118f40b89bf521a832e847569879be61b688ddb"
+        },
+        "lg": {
+          "file": "thumb/lg/ai-freelance-bartender-male-21.webp",
+          "width": 384,
+          "height": 512,
+          "sha256": "140cc1fca4b4492b34357b87a8ce045def3ccbe3d18d700f7ac7aa2822ecdbb1"
+        }
+      },
+      "variant": "moss"
+    },
+    {
+      "id": "ai-local-delivery-worker-female-28",
+      "sourceId": "pool-037",
+      "assetId": "portrait.generated.ai-local-delivery-worker-female-28",
+      "file": "ai-local-delivery-worker-female-28.webp",
+      "name": "28岁女性·社区配送员",
+      "pronoun": "她",
+      "gender": "female",
+      "age": 28,
+      "ageBand": "young-adult",
+      "entity": "human",
+      "roleReference": "社区配送员",
+      "look": "28岁成年女性，暖铜棕肤色，深栗色利落短波波头，平齐耳下，略偏分；偏圆脸，颧骨饱满，眼距稍宽，深棕眼，鼻梁和双颊散布浅雀斑，薄唇紧闭，精神敏捷而朴实。",
+      "outfit": "褪色青绿色防风配送外套，领口一小段灰色反光织带，内层沙色运动衣，衣服略有使用褶皱，无背包入镜",
+      "hairColor": "深栗色",
+      "hairStyle": "齐耳波波头",
+      "skinTone": "暖铜棕肤色",
+      "appearanceTags": ["圆脸", "短波波头", "雀斑", "配送", "干练", "短发", "直发"],
+      "installedIds": ["hidden-personal-link"],
+      "visibleDetails": [],
+      "width": 864,
+      "height": 1152,
+      "sha256": "ec511fef1446ae5e833dd24561d6e7d5ab9264ad6b98248fa8fd30654d592a82",
+      "thumbs": {
+        "sm": {
+          "file": "thumb/sm/ai-local-delivery-worker-female-28.webp",
+          "width": 192,
+          "height": 256,
+          "sha256": "cba385c2ae3c58e5454e0b45aa1176546052fffc7c0a6f78ca13d07752222d44"
+        },
+        "lg": {
+          "file": "thumb/lg/ai-local-delivery-worker-female-28.webp",
+          "width": 384,
+          "height": 512,
+          "sha256": "ae60797ef08deda4e7d161e33968873471bfb6f4ebc0185feab25abd86ee60e7"
+        }
+      },
+      "variant": "moss"
+    },
+    {
+      "id": "ai-lab-technician-male-53",
+      "sourceId": "pool-038",
+      "assetId": "portrait.generated.ai-lab-technician-male-53",
+      "file": "ai-lab-technician-male-53.webp",
+      "name": "53岁男性·实验室技术员",
+      "pronoun": "他",
+      "gender": "male",
+      "age": 53,
+      "ageBand": "older-adult",
+      "entity": "human",
+      "roleReference": "实验室技术员",
+      "look": "53岁成年男性，浅暖黄色调肤色，灰黑相间的短平头，发际线略高；修长矩形脸，细长深棕眼，左眼眉梢略高，直鼻，窄嘴，额头细纹与较深法令纹可见，面部干净无须，神情专注。",
+      "outfit": "浅灰色实验工作外套，内搭低饱和海蓝高领针织衫，外套只保留少量暗色固定扣，无实验器具、文字或护目镜遮脸",
+      "hairColor": "灰黑色",
+      "hairStyle": "短平头",
+      "skinTone": "浅暖黄色调肤色",
+      "appearanceTags": [
+        "长矩形脸",
+        "灰黑平头",
+        "中年",
+        "实验室",
+        "无须",
+        "短发",
+        "灰发",
+        "长脸",
+        "细纹"
+      ],
+      "installedIds": ["kiroshi-mk2"],
+      "visibleDetails": ["虹膜边缘受光时极细、无自发光的光学镜片分层反射"],
+      "width": 864,
+      "height": 1152,
+      "sha256": "8a14f5e10b3643c666c42d37d3550411e901b0e95ac3238b49e22dd096c49ad2",
+      "thumbs": {
+        "sm": {
+          "file": "thumb/sm/ai-lab-technician-male-53.webp",
+          "width": 192,
+          "height": 256,
+          "sha256": "6776b0f916b82092dd2ba7b338adc792c2f7b34b43c7dc3b1ec7ec142bd34cce"
+        },
+        "lg": {
+          "file": "thumb/lg/ai-lab-technician-male-53.webp",
+          "width": 384,
+          "height": 512,
+          "sha256": "b0caca40e94368c559d8e4560d22b117617fe4ba9651464c6c1ff36165e86fa0"
+        }
+      },
+      "variant": "moss"
+    },
+    {
+      "id": "ai-nomad-navigator-female-49",
+      "sourceId": "pool-039",
+      "assetId": "portrait.generated.ai-nomad-navigator-female-49",
+      "file": "ai-nomad-navigator-female-49.webp",
+      "name": "49岁女性·流浪者导航员",
+      "pronoun": "她",
+      "gender": "female",
+      "age": 49,
+      "ageBand": "adult",
+      "entity": "human",
+      "roleReference": "流浪者导航员",
+      "look": "49岁成年女性，被日光晒深的橄榄棕肤色，黑发夹银丝，偏分后束成一条宽松短辫，少量碎发；硬朗椭圆脸，高颧骨，突出的微弯鼻梁，暗绿色眼睛，眼角日晒细纹和不均匀晒斑，唇边有坚毅又平静的表情。",
+      "outfit": "沙灰色旧帆布机能外套，肩头深蓝补丁布，颈侧一圈低矮褪色棉围巾，不遮下颌，没有护目镜、头盔或武器",
+      "hairColor": "黑色夹银灰",
+      "hairStyle": "偏分短辫",
+      "skinTone": "被日光晒深的橄榄棕肤色",
+      "appearanceTags": ["高颧骨", "灰丝辫发", "晒斑", "导航", "坚毅", "辫发", "灰发"],
+      "installedIds": ["kiroshi-mk2"],
+      "visibleDetails": ["虹膜边缘受光时极细、无自发光的光学镜片分层反射"],
+      "width": 864,
+      "height": 1152,
+      "sha256": "8f570b9293e9f1124351c677ebc53ce4ea3550ff435b1e815f8de38617120a25",
+      "thumbs": {
+        "sm": {
+          "file": "thumb/sm/ai-nomad-navigator-female-49.webp",
+          "width": 192,
+          "height": 256,
+          "sha256": "50403eb4bd1efb1c1d4a8d9e4cc5b7a46a9515b72e37f13cc3fab0d102481355"
+        },
+        "lg": {
+          "file": "thumb/lg/ai-nomad-navigator-female-49.webp",
+          "width": 384,
+          "height": 512,
+          "sha256": "7a37d2fcb545fbb48f7d1406e6e817c5e3d04dc75c6d1ff53be9a1e09f1eb6a8"
+        }
+      },
+      "variant": "moss"
+    },
+    {
+      "id": "ai-clothing-tailor-male-26",
+      "sourceId": "pool-040",
+      "assetId": "portrait.generated.ai-clothing-tailor-male-26",
+      "file": "ai-clothing-tailor-male-26.webp",
+      "name": "26岁男性·服装改造师",
+      "pronoun": "他",
+      "gender": "male",
+      "age": 26,
+      "ageBand": "young-adult",
+      "entity": "human",
+      "roleReference": "服装改造师",
+      "look": "26岁成年男性，暖金棕肤色，黑色直发，长至下颌，右侧剃短，左前额一小束暗梅紫染发；偏窄鹅蛋脸，眉形柔和，细黑眼线仅贴近上睫毛根部，深褐眼，短直鼻，双唇饱满，面颊有一颗小痣，无胡须，神态从容。",
+      "outfit": "不对称领口的旧靛蓝拼接布外套，内搭浅灰色圆领衫，肩线有手工修补的双色细线，衣物无图案字样",
+      "hairColor": "黑色带暗梅紫发束",
+      "hairStyle": "不对称及下颌直发",
+      "skinTone": "暖金棕肤色",
+      "appearanceTags": [
+        "窄鹅蛋脸",
+        "不对称直发",
+        "梅紫发束",
+        "面痣",
+        "服装改造",
+        "直发",
+        "中长发",
+        "窄脸"
+      ],
+      "installedIds": [],
+      "visibleDetails": [],
+      "width": 864,
+      "height": 1152,
+      "sha256": "aecd1890dff3c6ed0f44c03a648ca04c17c592fc6ed058fa1bea58a743e46fdc",
+      "thumbs": {
+        "sm": {
+          "file": "thumb/sm/ai-clothing-tailor-male-26.webp",
+          "width": 192,
+          "height": 256,
+          "sha256": "40f4ee95dfd7dcfb10f95d79c841cd09f98d1695e7657e39d362ea9f3002c73e"
+        },
+        "lg": {
+          "file": "thumb/lg/ai-clothing-tailor-male-26.webp",
+          "width": 384,
+          "height": 512,
+          "sha256": "34f120e0aee19f7083957cf207da382e4146d95ed111673fb152c69b909338e8"
+        }
+      },
+      "variant": "moss"
+    },
+    {
+      "id": "ai-scrap-electronics-dealer-female-63",
+      "sourceId": "pool-041",
+      "assetId": "portrait.generated.ai-scrap-electronics-dealer-female-63",
+      "file": "ai-scrap-electronics-dealer-female-63.webp",
+      "name": "63岁女性·电子废料商",
+      "pronoun": "她",
+      "gender": "female",
+      "age": 63,
+      "ageBand": "older-adult",
+      "entity": "human",
+      "roleReference": "电子废料商",
+      "look": "63岁成年女性，深浓棕肤色，细密银灰小辫向后盘成低髻，额边有少量自然碎发；宽方脸，宽鼻翼，饱满下唇，深棕眼，眉间一道清楚的纵纹，眼角笑纹与面颊年龄松弛真实可见，神情精明而温和。",
+      "outfit": "锈棕色旧工装外套，内搭灰米色棉衬衫，领口略有磨损，材质厚实，肩头不挂电子零件或商品",
+      "hairColor": "银灰色",
+      "hairStyle": "细编发低髻",
+      "skinTone": "深浓棕肤色",
+      "appearanceTags": ["宽方脸", "银灰编发", "年长", "笑纹", "废料商", "辫发", "灰发", "方脸"],
+      "installedIds": ["kiroshi-mk1"],
+      "visibleDetails": ["虹膜边缘受光时极细、无自发光的光学镜片分层反射"],
+      "width": 864,
+      "height": 1152,
+      "sha256": "f1824f1673fe6326ca3073ce44f866a72a51e753349c4c9061546a8d619d5ce5",
+      "thumbs": {
+        "sm": {
+          "file": "thumb/sm/ai-scrap-electronics-dealer-female-63.webp",
+          "width": 192,
+          "height": 256,
+          "sha256": "0875066581b004d20d755b3abd2b66b571ad306345f28e2760922feceb75fb7a"
+        },
+        "lg": {
+          "file": "thumb/lg/ai-scrap-electronics-dealer-female-63.webp",
+          "width": 384,
+          "height": 512,
+          "sha256": "c39c9ddfeef491fe9919cc45a0eb9f813b4f15a13c93c88a9238f8bd3e01487e"
+        }
+      },
+      "variant": "moss"
+    },
+    {
+      "id": "ai-stagehand-male-36",
+      "sourceId": "pool-042",
+      "assetId": "portrait.generated.ai-stagehand-male-36",
+      "file": "ai-stagehand-male-36.webp",
+      "name": "36岁男性·演出场务",
+      "pronoun": "他",
+      "gender": "male",
+      "age": 36,
+      "ageBand": "adult",
+      "entity": "human",
+      "roleReference": "演出场务",
+      "look": "36岁成年男性，浅橄榄肤色，短而凌乱的赤褐色卷发，配修剪粗糙的短络腮胡；宽颧骨的菱形脸，棕色眼睛，浓眉，右眉中段一小块断眉，直鼻略有旧伤后的不对称，表情坦率稍显疲倦。",
+      "outfit": "炭黑色耐磨场务马甲覆盖深橙棉质上衣，低领口与朴素肩部加固缝片，无耳机、工具、胸牌或标语",
+      "hairColor": "赤褐色",
+      "hairStyle": "凌乱短卷发",
+      "skinTone": "浅橄榄肤色",
+      "appearanceTags": ["菱形脸", "赤褐卷发", "短络腮胡", "断眉", "场务", "短发", "卷发", "胡须"],
+      "installedIds": ["audio-suite"],
+      "visibleDetails": [],
+      "width": 864,
+      "height": 1152,
+      "sha256": "9c8328ff1aa2fe3fd782d39fb156bb3600d1473a343383c8f0614fd0d9da8d0a",
+      "thumbs": {
+        "sm": {
+          "file": "thumb/sm/ai-stagehand-male-36.webp",
+          "width": 192,
+          "height": 256,
+          "sha256": "cf524358f50ff85c752351e784efdad9ddc05b214815632c1f76e046be30fe3b"
+        },
+        "lg": {
+          "file": "thumb/lg/ai-stagehand-male-36.webp",
+          "width": 384,
+          "height": 512,
+          "sha256": "85f40806ee039165740e160f0dcb44bb2c2530986807d19f6141499f75675416"
+        }
+      },
+      "variant": "moss"
+    },
+    {
+      "id": "ai-radio-operator-female-42",
+      "sourceId": "pool-043",
+      "assetId": "portrait.generated.ai-radio-operator-female-42",
+      "file": "ai-radio-operator-female-42.webp",
+      "name": "42岁女性·远程通讯员",
+      "pronoun": "她",
+      "gender": "female",
+      "age": 42,
+      "ageBand": "adult",
+      "entity": "human",
+      "roleReference": "远程通讯员",
+      "look": "42岁成年女性，偏暖浅棕肤色，极短的铂金色寸头，原生深色发根轻微可见；修长椭圆脸，宽额头，细长灰棕色眼睛，平直眉，鼻梁细直，紧闭薄唇，双眼下方淡淡年龄纹理，神情安静机敏。",
+      "outfit": "低饱和蓝紫色通讯员织物夹克，内搭炭灰色窄圆领衫，衣领平整低矮，无头戴装置、麦克风或外露线缆",
+      "hairColor": "铂金色",
+      "hairStyle": "极短寸头",
+      "skinTone": "偏暖浅棕肤色",
+      "appearanceTags": ["长椭圆脸", "铂金寸头", "宽额头", "通讯", "安静", "短发", "寸头", "长脸"],
+      "installedIds": ["audio-suite"],
+      "visibleDetails": [],
+      "width": 864,
+      "height": 1152,
+      "sha256": "131661c4690dfe6f286832f22d79c1d3e5be5dc7d2b49143c7674d42ff52e597",
+      "thumbs": {
+        "sm": {
+          "file": "thumb/sm/ai-radio-operator-female-42.webp",
+          "width": 192,
+          "height": 256,
+          "sha256": "2bc5048f20f11813c5265c260769048e44381128ab16884965306e1d996d20e2"
+        },
+        "lg": {
+          "file": "thumb/lg/ai-radio-operator-female-42.webp",
+          "width": 384,
+          "height": 512,
+          "sha256": "1cce51d4f049ce7cf78af4c8f611783411f216400d0e2a93fd4e66c4d60478ff"
+        }
+      },
+      "variant": "moss"
+    },
+    {
+      "id": "ai-port-surveyor-male-55",
+      "sourceId": "pool-044",
+      "assetId": "portrait.generated.ai-port-surveyor-male-55",
+      "file": "ai-port-surveyor-male-55.webp",
+      "name": "55岁男性·港口测绘员",
+      "pronoun": "他",
+      "gender": "male",
+      "age": 55,
+      "ageBand": "older-adult",
+      "entity": "human",
+      "roleReference": "港口测绘员",
+      "look": "55岁成年男性，深巧克力棕肤色，深黑短脏辫向后束起，两鬓已灰白，发际线略向后退；棱角分明的长方脸，深眼窝，深褐眼，眉骨突出，宽直鼻，灰黑短山羊胡，额头与颈部有明确年龄纹理，神情笃定。",
+      "outfit": "褪色海军蓝测绘工作夹克，内搭石灰色薄针织衫，左肩仅有一块浅灰反光布片，无地图、测绘工具或帽子",
+      "hairColor": "黑色夹灰白",
+      "hairStyle": "后束短脏辫",
+      "skinTone": "深巧克力棕肤色",
+      "appearanceTags": [
+        "棱角长方脸",
+        "灰鬓短脏辫",
+        "山羊胡",
+        "测绘",
+        "成熟",
+        "辫发",
+        "灰发",
+        "方脸",
+        "胡须"
+      ],
+      "installedIds": ["kiroshi-mk2"],
+      "visibleDetails": ["虹膜边缘受光时极细、无自发光的光学镜片分层反射"],
+      "width": 864,
+      "height": 1152,
+      "sha256": "4514c5bde2057f86ebf19da4b2582e088bfa9912405bb6fdb878cf3ce65b34a1",
+      "thumbs": {
+        "sm": {
+          "file": "thumb/sm/ai-port-surveyor-male-55.webp",
+          "width": 192,
+          "height": 256,
+          "sha256": "71682b8bfcf024c3cc856d2c52588ad504e2d8fb6e80f3f02dcf1023f9eda259"
+        },
+        "lg": {
+          "file": "thumb/lg/ai-port-surveyor-male-55.webp",
+          "width": 384,
+          "height": 512,
+          "sha256": "e3c5175d72bf3a82238f65adfc8fb546513ae22f00fd7c2ecff994f14a5e0598"
+        }
+      },
+      "variant": "moss"
+    },
+    {
+      "id": "ai-prosthetic-assembler-female-57",
+      "sourceId": "pool-045",
+      "assetId": "portrait.generated.ai-prosthetic-assembler-female-57",
+      "file": "ai-prosthetic-assembler-female-57.webp",
+      "name": "57岁女性·义肢装配工",
+      "pronoun": "她",
+      "gender": "female",
+      "age": 57,
+      "ageBand": "older-adult",
+      "entity": "human",
+      "roleReference": "义肢装配工",
+      "look": "57岁成年女性，浅白偏粉肤色，自然银灰与浅褐混色的短波浪发，耳后收拢；下颌宽而扎实的倒梯形脸，浅蓝灰色眼，浓而浅色的眉毛，鼻梁略钝，双颊有浅雀斑与生活细纹，嘴角略微上扬，神情耐心。",
+      "outfit": "灰绿色义肢装配工作服上半部，领口敞开露出米白棉衫，布料有使用磨损和细小油渍，不露手臂、义肢、工具或医疗道具",
+      "hairColor": "银灰浅褐混色",
+      "hairStyle": "短波浪发",
+      "skinTone": "浅白偏粉肤色",
+      "appearanceTags": [
+        "宽下颌",
+        "银灰波浪短发",
+        "浅雀斑",
+        "装配",
+        "耐心",
+        "短发",
+        "卷发",
+        "灰发",
+        "雀斑"
+      ],
+      "installedIds": ["hidden-personal-link"],
+      "visibleDetails": [],
+      "width": 864,
+      "height": 1152,
+      "sha256": "b129dd99f25246e45116145aa74a2db97908ae137a1125ecfabd018e235a11d2",
+      "thumbs": {
+        "sm": {
+          "file": "thumb/sm/ai-prosthetic-assembler-female-57.webp",
+          "width": 192,
+          "height": 256,
+          "sha256": "df433f20662431fddadc6867131a0e8f0bf754b07939c5717c7ddb1561ad73f1"
+        },
+        "lg": {
+          "file": "thumb/lg/ai-prosthetic-assembler-female-57.webp",
+          "width": 384,
+          "height": 512,
+          "sha256": "d34eb83c31d18e7ef04032781fcfce7fd58f9652c034838bfaea27645339ce7d"
+        }
+      },
+      "variant": "moss"
+    },
+    {
+      "id": "ai-independent-interpreter-male-33",
+      "sourceId": "pool-046",
+      "assetId": "portrait.generated.ai-independent-interpreter-male-33",
+      "file": "ai-independent-interpreter-male-33.webp",
+      "name": "33岁男性·独立翻译",
+      "pronoun": "他",
+      "gender": "male",
+      "age": 33,
+      "ageBand": "adult",
+      "entity": "human",
+      "roleReference": "独立翻译",
+      "look": "33岁成年男性，中等橄榄肤色，栗棕色略长波浪发向一侧梳理，留细而整齐的短髭；瘦长鹅蛋脸，鼻梁微弯，细长深绿色眼，眉梢自然下垂，颧骨附近零星雀斑，面部年龄纹理轻微，表情细致而友善。",
+      "outfit": "烟灰色极简高领软质衬衫，外穿低饱和鼠尾草绿短外套，肩部干净无徽章或挂件，领口微有布料褶皱",
+      "hairColor": "栗棕色",
+      "hairStyle": "侧梳波浪中短发",
+      "skinTone": "中等橄榄肤色",
+      "appearanceTags": ["瘦长脸", "栗棕波浪发", "短髭", "雀斑", "翻译", "卷发", "中短发", "窄脸"],
+      "installedIds": ["audio-suite"],
+      "visibleDetails": [],
+      "width": 864,
+      "height": 1152,
+      "sha256": "edee8b3d64ce7faf4b4e24fe4b394fc1f2fa3593221cfe5f6dda1fe09d8697f3",
+      "thumbs": {
+        "sm": {
+          "file": "thumb/sm/ai-independent-interpreter-male-33.webp",
+          "width": 192,
+          "height": 256,
+          "sha256": "fb41474410f85e98eb9df1640f4f627e6f56cf8cb875c9d6864b50baad85180c"
+        },
+        "lg": {
+          "file": "thumb/lg/ai-independent-interpreter-male-33.webp",
+          "width": 384,
+          "height": 512,
+          "sha256": "59f92b1192131a4f18fbb858d1d5841a9360f560f8b3d0f63c29e7e0bd901e0d"
+        }
+      },
+      "variant": "moss"
+    },
+    {
+      "id": "ai-community-electrician-female-46",
+      "sourceId": "pool-047",
+      "assetId": "portrait.generated.ai-community-electrician-female-46",
+      "file": "ai-community-electrician-female-46.webp",
+      "name": "46岁女性·社区电工",
+      "pronoun": "她",
+      "gender": "female",
+      "age": 46,
+      "ageBand": "adult",
+      "entity": "human",
+      "roleReference": "社区电工",
+      "look": "46岁成年女性，中等暖棕肤色，深黑混灰的非对称短发，额前短刘海向左侧落下；结实的圆方脸，深棕眼，眉毛浓直，鼻梁宽而短，左脸颊靠近嘴角有一小片浅色旧烫痕，眼角明显细纹，神情坦然可靠。",
+      "outfit": "哑光墨绿色电工夹克，内搭褪色黑色T恤，肩部一小块橙色布料修补，拉链拉至上胸，不展示电线或工具",
+      "hairColor": "黑色混灰",
+      "hairStyle": "非对称短发",
+      "skinTone": "中等暖棕肤色",
+      "appearanceTags": [
+        "圆方脸",
+        "黑灰短发",
+        "旧烫痕",
+        "电工",
+        "可靠",
+        "短发",
+        "灰发",
+        "方脸",
+        "浅疤"
+      ],
+      "installedIds": ["kiroshi-mk1"],
+      "visibleDetails": ["虹膜边缘受光时极细、无自发光的光学镜片分层反射"],
+      "width": 864,
+      "height": 1152,
+      "sha256": "ae324451029a3b9a882068f55fe794f2684622f1ff9e8ca9d3ae92284b855a1e",
+      "thumbs": {
+        "sm": {
+          "file": "thumb/sm/ai-community-electrician-female-46.webp",
+          "width": 192,
+          "height": 256,
+          "sha256": "4641674d5e854af9e91cdb72e9260adb8c21565fbe7b4f97d7ad016da692f5b0"
+        },
+        "lg": {
+          "file": "thumb/lg/ai-community-electrician-female-46.webp",
+          "width": 384,
+          "height": 512,
+          "sha256": "3bb90c5f7fb891013ce44316e859f97aff5c8aefd0159b5e44624cd777de6900"
+        }
+      },
+      "variant": "moss"
+    },
+    {
+      "id": "ai-corporate-clerk-male-24",
+      "sourceId": "pool-048",
+      "assetId": "portrait.generated.ai-corporate-clerk-male-24",
+      "file": "ai-corporate-clerk-male-24.webp",
+      "name": "24岁男性·公司文员",
+      "pronoun": "他",
+      "gender": "male",
+      "age": 24,
+      "ageBand": "young-adult",
+      "entity": "human",
+      "roleReference": "公司文员",
+      "look": "24岁成年男性，非常深的冷棕肤色，黑色短扭辫自然向上，发际线整齐但不刻意雕刻；偏瘦椭圆脸，高额头，浓眉，温暖深褐眼，宽鼻梁，唇形清楚，下巴光洁无须，皮肤有自然毛孔和少量浅痘印，神情略显拘谨。",
+      "outfit": "柔软灰蓝色无领公司衬衫，领口一枚很小的哑光暗扣，外穿浅炭灰薄西装的上半部，无领带、公司标志或身份牌",
+      "hairColor": "黑色",
+      "hairStyle": "向上短扭辫",
+      "skinTone": "非常深的冷棕肤色",
+      "appearanceTags": ["瘦椭圆脸", "短扭辫", "高额头", "青年", "文员", "短发", "辫发", "窄脸"],
+      "installedIds": [],
+      "visibleDetails": [],
+      "width": 864,
+      "height": 1152,
+      "sha256": "82df9188aac4dddb3aa5fd335601de91da1125de0c002115d879fadc493588ed",
+      "thumbs": {
+        "sm": {
+          "file": "thumb/sm/ai-corporate-clerk-male-24.webp",
+          "width": 192,
+          "height": 256,
+          "sha256": "8a9f46cf7e3e6c74ec09d2abb3357609b0c5e549baaa486807885522d8e310c7"
+        },
+        "lg": {
+          "file": "thumb/lg/ai-corporate-clerk-male-24.webp",
+          "width": 384,
+          "height": 512,
+          "sha256": "fb1e29883db68c1dca8d13badc623a74c2b33a4d0c5889922c4768d699481b2d"
+        }
+      },
+      "variant": "moss"
+    },
+    {
+      "id": "ai-warehouse-manager-female-59",
+      "sourceId": "pool-049",
+      "assetId": "portrait.generated.ai-warehouse-manager-female-59",
+      "file": "ai-warehouse-manager-female-59.webp",
+      "name": "59岁女性·仓储管理员",
+      "pronoun": "她",
+      "gender": "female",
+      "age": 59,
+      "ageBand": "older-adult",
+      "entity": "human",
+      "roleReference": "仓储管理员",
+      "look": "59岁成年女性，中等偏浅的橄榄肤色，盐胡椒色齐耳短发，平整弧形刘海，耳后自然收拢；略丰满的圆脸，双颊饱满，棕色下垂眼，眉尾稀疏，圆钝鼻头，上唇较薄，法令纹和眼袋真实明显，神情谨慎又亲切。",
+      "outfit": "旧普鲁士蓝仓储制服外套，肩部一小段低饱和安全黄色拼布，内搭灰色圆领衫，无帽子、条码、文字或货箱",
+      "hairColor": "盐胡椒灰黑",
+      "hairStyle": "齐耳短发带弧形刘海",
+      "skinTone": "中等偏浅的橄榄肤色",
+      "appearanceTags": ["丰满圆脸", "盐胡椒短发", "年长", "眼袋", "仓储", "短发", "灰发", "圆脸"],
+      "installedIds": ["hidden-personal-link"],
+      "visibleDetails": [],
+      "width": 864,
+      "height": 1152,
+      "sha256": "aaf4bb37cfdf2021a31de52b9d3b95169cc460f1debfb4eb5672681907584b2b",
+      "thumbs": {
+        "sm": {
+          "file": "thumb/sm/ai-warehouse-manager-female-59.webp",
+          "width": 192,
+          "height": 256,
+          "sha256": "b0a5c5dd96b9aa78438f9dc20e3b2c4cca63884a8f1b834bc4a84d4db91c2e1e"
+        },
+        "lg": {
+          "file": "thumb/lg/ai-warehouse-manager-female-59.webp",
+          "width": 384,
+          "height": 512,
+          "sha256": "12ab6e0dc94fc63580350da0f28155e2dbef61742cf2a57f222ddc05c1c91e5b"
+        }
+      },
+      "variant": "moss"
+    },
+    {
+      "id": "ai-underground-radio-host-male-40",
+      "sourceId": "pool-050",
+      "assetId": "portrait.generated.ai-underground-radio-host-male-40",
+      "file": "ai-underground-radio-host-male-40.webp",
+      "name": "40岁男性·地下电台主持",
+      "pronoun": "他",
+      "gender": "male",
+      "age": 40,
+      "ageBand": "adult",
+      "entity": "human",
+      "roleReference": "地下电台主持",
+      "look": "40岁成年男性，浅暖棕肤色，暗红褐色中短碎发，耳上略蓬松，额前不规则短刘海；窄长脸，高颧骨，深榛色眼睛，眉毛略向上挑，尖直鼻，嘴周留短而不均匀的胡茬，右眼下有一颗小深痣，神情敏锐带轻微笑意。",
+      "outfit": "暗紫色旧拉链夹克，内搭无图案炭黑T恤，衣领自然翻开，布料微有磨损，不佩戴广播耳机或麦克风",
+      "hairColor": "暗红褐色",
+      "hairStyle": "中短碎发",
+      "skinTone": "浅暖棕肤色",
+      "appearanceTags": [
+        "窄长脸",
+        "暗红碎发",
+        "短胡茬",
+        "眼下痣",
+        "电台",
+        "中短发",
+        "碎发",
+        "窄脸",
+        "面痣"
+      ],
+      "installedIds": ["audio-suite"],
+      "visibleDetails": [],
+      "width": 864,
+      "height": 1152,
+      "sha256": "f9d667978cd298c1dfcdc26df61ecd7b66ce6e1361caa5b794143855bcce106d",
+      "thumbs": {
+        "sm": {
+          "file": "thumb/sm/ai-underground-radio-host-male-40.webp",
+          "width": 192,
+          "height": 256,
+          "sha256": "fc8790e8b013a21558c462de36fc95624b0477cc5786da916bf4c9b825ca4e93"
+        },
+        "lg": {
+          "file": "thumb/lg/ai-underground-radio-host-male-40.webp",
+          "width": 384,
+          "height": 512,
+          "sha256": "efcdcfbb517ae8fe10913299acd0a957fdf391cd608dac3a26eb5dcb1df95df2"
+        }
+      },
+      "variant": "moss"
+    }
+  ]
+}

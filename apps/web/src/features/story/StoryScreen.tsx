@@ -19,6 +19,7 @@ import {
   turnImagesOf,
 } from "../../api/client";
 import { followLocalBackground } from "../../api/transport";
+import { syncNpcPortraits } from "../../assets/npcPortraits";
 import { useStoryPreload } from "../../assets/usePreload";
 import { Button } from "../../ui/Button";
 import { Dialog } from "../../ui/Dialog";
@@ -303,6 +304,11 @@ export function StoryScreen() {
   const view = query.data;
   useMemo(() => {
     syncCustomGearArtFromView(view);
+    syncNpcPortraits(view?.npcs);
+  }, [view]);
+  useEffect(() => {
+    syncNpcPortraits(view?.npcs);
+    return () => syncNpcPortraits(undefined);
   }, [view]);
   useStoryPreload(view, bindings, client);
   const imageModalTarget = imageModal?.bind;

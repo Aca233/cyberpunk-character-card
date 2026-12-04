@@ -17,6 +17,7 @@ export interface NpcRosterItem {
   readonly id: string;
   readonly name: string;
   readonly pronoun?: string;
+  readonly portraitId?: string;
   readonly alias?: string;
   readonly role: string;
   readonly look: string;
@@ -79,6 +80,7 @@ export function NpcRosterPanel({
         id: c.id,
         name: c.name,
         pronoun: c.pronoun,
+        ...(c.portraitId ? { portraitId: c.portraitId } : {}),
         ...(c.alias ? { alias: c.alias } : {}),
         role: c.role,
         look: c.look,
@@ -107,6 +109,7 @@ export function NpcRosterPanel({
           id: n.id,
           name: ov?.name ?? n.name,
           ...(ov?.pronoun ? { pronoun: ov.pronoun } : {}),
+          ...(ov?.portraitId ? { portraitId: ov.portraitId } : {}),
           ...(ov?.alias || n.alias ? { alias: ov?.alias ?? n.alias } : {}),
           role: effRole,
           look: ov?.look ?? n.look,

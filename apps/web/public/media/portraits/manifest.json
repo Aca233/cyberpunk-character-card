@@ -2557,9 +2557,1159 @@
           "sha256": "a0e617e5d633dae613d04c6992487246079c379b7f85a96f71b35aab3a5cdbea"
         }
       }
+    },
+    "ai-street-courier-female-22": {
+      "name": "22岁女性·街头信使",
+      "file": "ai-street-courier-female-22.webp",
+      "width": 864,
+      "height": 1152,
+      "sha256": "6e76d1f799612e1627aeb01d095d3e6e692f9c065786a9a6292ade95ae1d5fa8",
+      "variant": "moss",
+      "kind": "original-avatar-pool",
+      "thumbs": {
+        "sm": {
+          "file": "thumb/sm/ai-street-courier-female-22.webp",
+          "width": 192,
+          "height": 256,
+          "sha256": "663648baa6da01948cb3103506f47b2456fb45bb5bb788f1e4bb07f64cc6a979"
+        },
+        "lg": {
+          "file": "thumb/lg/ai-street-courier-female-22.webp",
+          "width": 384,
+          "height": 512,
+          "sha256": "f6e051f1555f3647000b714efcd4ad2a983426ab3c03fdbeae0c78fe1a454e27"
+        }
+      }
+    },
+    "ai-community-mechanic-male-31": {
+      "name": "31岁男性·社区维修工",
+      "file": "ai-community-mechanic-male-31.webp",
+      "width": 864,
+      "height": 1152,
+      "sha256": "6f7f0ce15deddb8f532a6da3dd178f970bb4e0cea0a45b0ee5433801dd1c4d59",
+      "variant": "moss",
+      "kind": "original-avatar-pool",
+      "thumbs": {
+        "sm": {
+          "file": "thumb/sm/ai-community-mechanic-male-31.webp",
+          "width": 192,
+          "height": 256,
+          "sha256": "cd53535b8eeecd80b8404e4edec5cb6a5d13c593d1ff3a6f4a4775e7c15c7bae"
+        },
+        "lg": {
+          "file": "thumb/lg/ai-community-mechanic-male-31.webp",
+          "width": 384,
+          "height": 512,
+          "sha256": "fb63d47d54ac91b0fd9475a3cfc40c0ca03568b51d4265b8819fe2550b638516"
+        }
+      }
+    },
+    "ai-independent-reporter-female-45": {
+      "name": "45岁女性·独立记者",
+      "file": "ai-independent-reporter-female-45.webp",
+      "width": 864,
+      "height": 1152,
+      "sha256": "2ebc4473862a5b70ab4fe75a9e24a0273cb2999c556535965111e440b0331d91",
+      "variant": "moss",
+      "kind": "original-avatar-pool",
+      "thumbs": {
+        "sm": {
+          "file": "thumb/sm/ai-independent-reporter-female-45.webp",
+          "width": 192,
+          "height": 256,
+          "sha256": "b3e6797c64c3d499d36d78b5a31fa296c98b6982c1e2d7eb0d8d0447f86287fd"
+        },
+        "lg": {
+          "file": "thumb/lg/ai-independent-reporter-female-45.webp",
+          "width": 384,
+          "height": 512,
+          "sha256": "fe4032a4ba8dadca9d950374c73bbe0ff84beaae8ccb51a7755a35d23f953c6c"
+        }
+      }
+    },
+    "ai-freight-dispatcher-male-58": {
+      "name": "58岁男性·货运调度员",
+      "file": "ai-freight-dispatcher-male-58.webp",
+      "width": 864,
+      "height": 1152,
+      "sha256": "c0f553f8dd25aaba4a11c85a36243ff0dc00f2463e5b8675c590903d1c6c8db5",
+      "variant": "moss",
+      "kind": "original-avatar-pool",
+      "thumbs": {
+        "sm": {
+          "file": "thumb/sm/ai-freight-dispatcher-male-58.webp",
+          "width": 192,
+          "height": 256,
+          "sha256": "0c0ad9296fb9d97b9d8fd16ee4006e1335e7e51c1459ccbf51430620807376bb"
+        },
+        "lg": {
+          "file": "thumb/lg/ai-freight-dispatcher-male-58.webp",
+          "width": 384,
+          "height": 512,
+          "sha256": "0d65782e07dda7eb9c577cb1e13a97edcb68d301aaf6ba83eeb64fecac4fca1f"
+        }
+      }
+    },
+    "ai-underground-musician-female-26": {
+      "name": "26岁女性·地下乐手",
+      "file": "ai-underground-musician-female-26.webp",
+      "width": 864,
+      "height": 1152,
+      "sha256": "384dd6b5ee1cc628cda826c199f7adee240fbb9c697f9a1d55b527171f446b24",
+      "variant": "moss",
+      "kind": "original-avatar-pool",
+      "thumbs": {
+        "sm": {
+          "file": "thumb/sm/ai-underground-musician-female-26.webp",
+          "width": 192,
+          "height": 256,
+          "sha256": "4e2050b8a117602d3f2bf2fb8ebfccca2bdb145a21bef85629f363f9a2417df4"
+        },
+        "lg": {
+          "file": "thumb/lg/ai-underground-musician-female-26.webp",
+          "width": 384,
+          "height": 512,
+          "sha256": "6894e92ccc0bda534d0ee0730b9d7230785aa5d9f7d5f28f155525f288e99ca0"
+        }
+      }
+    },
+    "ai-corporate-auditor-male-37": {
+      "name": "37岁男性·公司审计员",
+      "file": "ai-corporate-auditor-male-37.webp",
+      "width": 864,
+      "height": 1152,
+      "sha256": "b39504f3232810eed62c3a1fe4f5c216f930cdd5653d53d59084ef0cb4f85271",
+      "variant": "moss",
+      "kind": "original-avatar-pool",
+      "thumbs": {
+        "sm": {
+          "file": "thumb/sm/ai-corporate-auditor-male-37.webp",
+          "width": 192,
+          "height": 256,
+          "sha256": "76c289786f1637800e4b98e63347134e908a38a72410e27f251453f70897e71c"
+        },
+        "lg": {
+          "file": "thumb/lg/ai-corporate-auditor-male-37.webp",
+          "width": 384,
+          "height": 512,
+          "sha256": "120e4261442195846211114a26302add7313224d459d47fd868aee932cb55d09"
+        }
+      }
+    },
+    "ai-chip-bookseller-female-67": {
+      "name": "67岁女性·旧书与芯片商",
+      "file": "ai-chip-bookseller-female-67.webp",
+      "width": 864,
+      "height": 1152,
+      "sha256": "10a9d1c8782d976d9ac80a13edb51e16d644c9905994d6b4b00d2e5b1f3f3837",
+      "variant": "moss",
+      "kind": "original-avatar-pool",
+      "thumbs": {
+        "sm": {
+          "file": "thumb/sm/ai-chip-bookseller-female-67.webp",
+          "width": 192,
+          "height": 256,
+          "sha256": "8ad64eea77fc67b1f9b0ab2ed56b05e160a27b6b5f6958a08ea1e4405f19854e"
+        },
+        "lg": {
+          "file": "thumb/lg/ai-chip-bookseller-female-67.webp",
+          "width": 384,
+          "height": 512,
+          "sha256": "9a21046872d9d3d768ca49cf1c434f85dfd7b21c608191aabe309677a5ac6c8b"
+        }
+      }
+    },
+    "ai-emergency-nurse-male-40": {
+      "name": "40岁男性·急救护理员",
+      "file": "ai-emergency-nurse-male-40.webp",
+      "width": 864,
+      "height": 1152,
+      "sha256": "67e93b6891c926147368a7a4aa57ee72876d6badb25df25c28e7bf58ac3b59e5",
+      "variant": "moss",
+      "kind": "original-avatar-pool",
+      "thumbs": {
+        "sm": {
+          "file": "thumb/sm/ai-emergency-nurse-male-40.webp",
+          "width": 192,
+          "height": 256,
+          "sha256": "22f5c819f8d3b749710d6ae84ffd84333298fd325adc5a5751f9208ca5592dd9"
+        },
+        "lg": {
+          "file": "thumb/lg/ai-emergency-nurse-male-40.webp",
+          "width": 384,
+          "height": 512,
+          "sha256": "b48afdb9ceb7f2901cfdd614ee7174f15441a4f2c3fccaa8e5a08673ac5aff99"
+        }
+      }
+    },
+    "ai-drone-technician-female-29": {
+      "name": "29岁女性·无人机技师",
+      "file": "ai-drone-technician-female-29.webp",
+      "width": 864,
+      "height": 1152,
+      "sha256": "59605f4d215cc686e41dee3bcdd2799dc632de76bf6e8bfc2b9641429d92d4e0",
+      "variant": "moss",
+      "kind": "original-avatar-pool",
+      "thumbs": {
+        "sm": {
+          "file": "thumb/sm/ai-drone-technician-female-29.webp",
+          "width": 192,
+          "height": 256,
+          "sha256": "017ddb288b50f727ccbc69e693bac91f81e655667a68c669e80a4c8b7fa04cd8"
+        },
+        "lg": {
+          "file": "thumb/lg/ai-drone-technician-female-29.webp",
+          "width": 384,
+          "height": 512,
+          "sha256": "8fb960696d81e74fd6380f06bf7192eeb0308bb3701fb45f437adade34422798"
+        }
+      }
+    },
+    "ai-metro-maintainer-male-51": {
+      "name": "51岁男性·地铁检修员",
+      "file": "ai-metro-maintainer-male-51.webp",
+      "width": 864,
+      "height": 1152,
+      "sha256": "8a130da6495917f4acaf09b4b7ec66b2f14b8a184b8ffa64866f8976381e84b5",
+      "variant": "moss",
+      "kind": "original-avatar-pool",
+      "thumbs": {
+        "sm": {
+          "file": "thumb/sm/ai-metro-maintainer-male-51.webp",
+          "width": 192,
+          "height": 256,
+          "sha256": "400f09d5b5259b1db02b20be8480596b3f3754837c6f0d57764b5db024011085"
+        },
+        "lg": {
+          "file": "thumb/lg/ai-metro-maintainer-male-51.webp",
+          "width": 384,
+          "height": 512,
+          "sha256": "47e65347b4b97051292655c04d44919780c11d59626d9abdc34f6cdb73c03d49"
+        }
+      }
+    },
+    "ai-freelance-bodyguard-female-33": {
+      "name": "33岁女性·自由保镖",
+      "file": "ai-freelance-bodyguard-female-33.webp",
+      "width": 864,
+      "height": 1152,
+      "sha256": "489007f965fe358878e7123beaf6002761392cb6dcf41ad06dbaae9ec72b29ef",
+      "variant": "moss",
+      "kind": "original-avatar-pool",
+      "thumbs": {
+        "sm": {
+          "file": "thumb/sm/ai-freelance-bodyguard-female-33.webp",
+          "width": 192,
+          "height": 256,
+          "sha256": "f40c68d0397f69349fa43ccb8d7f62d603b07d53b9c08608d2bd167b10feb8a2"
+        },
+        "lg": {
+          "file": "thumb/lg/ai-freelance-bodyguard-female-33.webp",
+          "width": 384,
+          "height": 512,
+          "sha256": "c5032a89dcba0a1e38d16dc61f922f8f6288f3c74cea4491af8720dfc3d69124"
+        }
+      }
+    },
+    "ai-night-barista-male-24": {
+      "name": "24岁男性·夜班咖啡师",
+      "file": "ai-night-barista-male-24.webp",
+      "width": 864,
+      "height": 1152,
+      "sha256": "21d4f3cc76a02e69a0c77dc80620042c2cdd851d873dfddc51722742d363043b",
+      "variant": "moss",
+      "kind": "original-avatar-pool",
+      "thumbs": {
+        "sm": {
+          "file": "thumb/sm/ai-night-barista-male-24.webp",
+          "width": 192,
+          "height": 256,
+          "sha256": "b1ecc43f39002835713b94c61d82414d07ba66cd8a08bb87982018b53ee11324"
+        },
+        "lg": {
+          "file": "thumb/lg/ai-night-barista-male-24.webp",
+          "width": 384,
+          "height": 512,
+          "sha256": "73815183a75087e0e04e8453c0c2ddbc37299b4c27587df0f2b8ed0a55c99d67"
+        }
+      }
+    },
+    "ai-retired-engineer-female-62": {
+      "name": "62岁女性·退休工程师",
+      "file": "ai-retired-engineer-female-62.webp",
+      "width": 864,
+      "height": 1152,
+      "sha256": "caa684fcbe38652ab11157bb2a37f401dbec0dc32748b246a36d1e1959f17f49",
+      "variant": "moss",
+      "kind": "original-avatar-pool",
+      "thumbs": {
+        "sm": {
+          "file": "thumb/sm/ai-retired-engineer-female-62.webp",
+          "width": 192,
+          "height": 256,
+          "sha256": "72d4bba3a35ef601980d67ba236858f5558098c7e91cef254caba4bbe68c7882"
+        },
+        "lg": {
+          "file": "thumb/lg/ai-retired-engineer-female-62.webp",
+          "width": 384,
+          "height": 512,
+          "sha256": "1651cfabdc73d2e779561b299979bc4bbcd3ddd82260b52d06cde2f89a7186f2"
+        }
+      }
+    },
+    "ai-community-mediator-male-46": {
+      "name": "46岁男性·街区调解人",
+      "file": "ai-community-mediator-male-46.webp",
+      "width": 864,
+      "height": 1152,
+      "sha256": "14e81e324d5ff667507354f6b3c698cd3d9d175d44e10518b16f7b071035c514",
+      "variant": "moss",
+      "kind": "original-avatar-pool",
+      "thumbs": {
+        "sm": {
+          "file": "thumb/sm/ai-community-mediator-male-46.webp",
+          "width": 192,
+          "height": 256,
+          "sha256": "efb26303b3cacd20acc36b3f0d5085a5cf1036fa849c04d06d9b8bf077b6873a"
+        },
+        "lg": {
+          "file": "thumb/lg/ai-community-mediator-male-46.webp",
+          "width": 384,
+          "height": 512,
+          "sha256": "3b9315c4a1de30d860047402e40f95f08aead374e1be31ccf19af3d3afef3ca6"
+        }
+      }
+    },
+    "ai-implant-technician-female-36": {
+      "name": "36岁女性·植入体技师",
+      "file": "ai-implant-technician-female-36.webp",
+      "width": 864,
+      "height": 1152,
+      "sha256": "9e4b8cb14ca5c1154dc4caf875f360341c6ed4170c36734b6c4b63b372cf0df0",
+      "variant": "moss",
+      "kind": "original-avatar-pool",
+      "thumbs": {
+        "sm": {
+          "file": "thumb/sm/ai-implant-technician-female-36.webp",
+          "width": 192,
+          "height": 256,
+          "sha256": "042de052d983688eb25e899cf7586f5e93aa53bbb4e88e85770a0e449a78d86c"
+        },
+        "lg": {
+          "file": "thumb/lg/ai-implant-technician-female-36.webp",
+          "width": 384,
+          "height": 512,
+          "sha256": "0462045687a70da04f5ea82f81ab7b38b15bbbc3b00744ba7386d0e827237599"
+        }
+      }
+    },
+    "ai-data-archivist-male-28": {
+      "name": "28岁男性·数据档案员",
+      "file": "ai-data-archivist-male-28.webp",
+      "width": 864,
+      "height": 1152,
+      "sha256": "53dee2c0357b6f9dd51c001baf8cb959d574bb68789dce4e848dea063e7a787b",
+      "variant": "moss",
+      "kind": "original-avatar-pool",
+      "thumbs": {
+        "sm": {
+          "file": "thumb/sm/ai-data-archivist-male-28.webp",
+          "width": 192,
+          "height": 256,
+          "sha256": "c24f8dee9a5ac996dc14617c3b1c4354d7c40b563dd6e7457f939e8bca416892"
+        },
+        "lg": {
+          "file": "thumb/lg/ai-data-archivist-male-28.webp",
+          "width": 384,
+          "height": 512,
+          "sha256": "1477b92c75bd15a0c42607d0204404efb2ce0119d93d2ebcc96929f8d0580e75"
+        }
+      }
+    },
+    "ai-long-haul-driver-female-54": {
+      "name": "54岁女性·长途货车司机",
+      "file": "ai-long-haul-driver-female-54.webp",
+      "width": 864,
+      "height": 1152,
+      "sha256": "01780e7e311580abf0355f4d3c0642e6a1860676f16513e204ebca47f4a8bedc",
+      "variant": "moss",
+      "kind": "original-avatar-pool",
+      "thumbs": {
+        "sm": {
+          "file": "thumb/sm/ai-long-haul-driver-female-54.webp",
+          "width": 192,
+          "height": 256,
+          "sha256": "97b583a9fbe89fd3396385c185a20f88e64de3dacdc7a33811d9849bb46e5657"
+        },
+        "lg": {
+          "file": "thumb/lg/ai-long-haul-driver-female-54.webp",
+          "width": 384,
+          "height": 512,
+          "sha256": "226a95c1f094d5bd9c9a5977f8ce2bf7100f40530b24985edcb35165de655dc8"
+        }
+      }
+    },
+    "ai-legal-assistant-male-25": {
+      "name": "25岁男性·企业法务助理",
+      "file": "ai-legal-assistant-male-25.webp",
+      "width": 864,
+      "height": 1152,
+      "sha256": "d9d571e76efe60218400adb6d78197d62304fd375ec86c5c0a9b41aae52a32c5",
+      "variant": "moss",
+      "kind": "original-avatar-pool",
+      "thumbs": {
+        "sm": {
+          "file": "thumb/sm/ai-legal-assistant-male-25.webp",
+          "width": 192,
+          "height": 256,
+          "sha256": "afe634a7c983059284bb4d4f6c805520859c15ceecdd4893b0b4caa8fb7d6fe1"
+        },
+        "lg": {
+          "file": "thumb/lg/ai-legal-assistant-male-25.webp",
+          "width": 384,
+          "height": 512,
+          "sha256": "1944dbd71565840149bb2a4ef693a2a307728a8d0660221d3f8e0a2a87c9f9e9"
+        }
+      }
+    },
+    "ai-dock-worker-female-43": {
+      "name": "43岁女性·临时码头工",
+      "file": "ai-dock-worker-female-43.webp",
+      "width": 864,
+      "height": 1152,
+      "sha256": "a3e56a3715fdc653689aa09f9f70c5106646ad6e0fe53531e6759d15edb7591a",
+      "variant": "moss",
+      "kind": "original-avatar-pool",
+      "thumbs": {
+        "sm": {
+          "file": "thumb/sm/ai-dock-worker-female-43.webp",
+          "width": 192,
+          "height": 256,
+          "sha256": "013d751415b8cc1af27487494142a7701f54dc8b8cd1b1c8be02cf9fbda8a1c6"
+        },
+        "lg": {
+          "file": "thumb/lg/ai-dock-worker-female-43.webp",
+          "width": 384,
+          "height": 512,
+          "sha256": "e00f82d2aadb2739d46e7df262a2437d7bf1968ea0983084192a57c6e33228d6"
+        }
+      }
+    },
+    "ai-braindance-editor-male-35": {
+      "name": "35岁男性·独立超梦剪辑师",
+      "file": "ai-braindance-editor-male-35.webp",
+      "width": 864,
+      "height": 1152,
+      "sha256": "0b269f6c1d61cbda9eb51583ad608359707bcd1aa6dfcf7af6fd0d5d2f6831a4",
+      "variant": "moss",
+      "kind": "original-avatar-pool",
+      "thumbs": {
+        "sm": {
+          "file": "thumb/sm/ai-braindance-editor-male-35.webp",
+          "width": 192,
+          "height": 256,
+          "sha256": "9d64dba180179f023728ba9702a3b7240c9cb21a99db8cc378f08f5e1a9e78a0"
+        },
+        "lg": {
+          "file": "thumb/lg/ai-braindance-editor-male-35.webp",
+          "width": 384,
+          "height": 512,
+          "sha256": "ed7a676aeedac6341b773b30948cc4f6a40bde6c2a20ae04df0a363eb19817d5"
+        }
+      }
+    },
+    "ai-community-doctor-female-60": {
+      "name": "60岁女性·社区义诊医生",
+      "file": "ai-community-doctor-female-60.webp",
+      "width": 864,
+      "height": 1152,
+      "sha256": "ab42e6f5dff53d200a001a0d21a8ec30753dcc1cf02170630f72d863cb364c9d",
+      "variant": "moss",
+      "kind": "original-avatar-pool",
+      "thumbs": {
+        "sm": {
+          "file": "thumb/sm/ai-community-doctor-female-60.webp",
+          "width": 192,
+          "height": 256,
+          "sha256": "3783e0d98cdad0c24c521d0a67d188dcd0664d7e9bc35f82887471b1910983f9"
+        },
+        "lg": {
+          "file": "thumb/lg/ai-community-doctor-female-60.webp",
+          "width": 384,
+          "height": 512,
+          "sha256": "8bc6023bf24245577386a39052c62432971584c8093be93cf2a302c0ac4180cf"
+        }
+      }
+    },
+    "ai-urban-gardener-male-27": {
+      "name": "27岁男性·城市园艺工",
+      "file": "ai-urban-gardener-male-27.webp",
+      "width": 864,
+      "height": 1152,
+      "sha256": "b46c01a370a7c3dac2e50135b52c5b6594cc8a8afab04e7cce0cb39c33f69d0c",
+      "variant": "moss",
+      "kind": "original-avatar-pool",
+      "thumbs": {
+        "sm": {
+          "file": "thumb/sm/ai-urban-gardener-male-27.webp",
+          "width": 192,
+          "height": 256,
+          "sha256": "710123b0108830da4cd1699c06ad9cfacda73d3f6bc93cc95aa597ff9f2cffa8"
+        },
+        "lg": {
+          "file": "thumb/lg/ai-urban-gardener-male-27.webp",
+          "width": 384,
+          "height": 512,
+          "sha256": "e44e49b8934e48d33f8c0289e04589cc44afa6585f85ab4593c08ce9d8f33914"
+        }
+      }
+    },
+    "ai-intel-contact-female-48": {
+      "name": "48岁女性·情报联络员",
+      "file": "ai-intel-contact-female-48.webp",
+      "width": 864,
+      "height": 1152,
+      "sha256": "8b44934f7419ff8c97b33b4993b17e961634617cb1a70860559e5a23a9e56f1a",
+      "variant": "moss",
+      "kind": "original-avatar-pool",
+      "thumbs": {
+        "sm": {
+          "file": "thumb/sm/ai-intel-contact-female-48.webp",
+          "width": 192,
+          "height": 256,
+          "sha256": "a307a1ca76e196756c7a5f9c35cacc9b581ccbad3c582571b4fc690192eb5722"
+        },
+        "lg": {
+          "file": "thumb/lg/ai-intel-contact-female-48.webp",
+          "width": 384,
+          "height": 512,
+          "sha256": "d6e98ddad52b08f42b25980c71c6a09149f6d785760f33c55c09ed1fc1b92adb"
+        }
+      }
+    },
+    "ai-arcade-manager-male-39": {
+      "name": "39岁男性·街机厅经理",
+      "file": "ai-arcade-manager-male-39.webp",
+      "width": 864,
+      "height": 1152,
+      "sha256": "c67bee52d13ca701349090499afc842a49a7d4b38a2b69f2a3ea018d149ae5f9",
+      "variant": "moss",
+      "kind": "original-avatar-pool",
+      "thumbs": {
+        "sm": {
+          "file": "thumb/sm/ai-arcade-manager-male-39.webp",
+          "width": 192,
+          "height": 256,
+          "sha256": "2ed8dd836fa5d15a737901c07f15096db676f5c2b1b917e872e5a6b394e1a03d"
+        },
+        "lg": {
+          "file": "thumb/lg/ai-arcade-manager-male-39.webp",
+          "width": 384,
+          "height": 512,
+          "sha256": "952447a65b0417d9df05bad39fcabb4b36d7a608ba9617ca69ffad0f29ba0ac9"
+        }
+      }
+    },
+    "ai-food-vendor-female-56": {
+      "name": "56岁女性·食品摊主",
+      "file": "ai-food-vendor-female-56.webp",
+      "width": 864,
+      "height": 1152,
+      "sha256": "b6e576efa3dd3e3cf154fcff27babec1c3b177c18323cadb5ca53457508ef55c",
+      "variant": "moss",
+      "kind": "original-avatar-pool",
+      "thumbs": {
+        "sm": {
+          "file": "thumb/sm/ai-food-vendor-female-56.webp",
+          "width": 192,
+          "height": 256,
+          "sha256": "225a8b07534669eff6482af10fbf0e979ad026f7c3dacc9368bf492308f165f5"
+        },
+        "lg": {
+          "file": "thumb/lg/ai-food-vendor-female-56.webp",
+          "width": 384,
+          "height": 512,
+          "sha256": "e639d7f99f592878e53636e191ffc0d8c4023d7b09771ebfca0e735efefa755e"
+        }
+      }
+    },
+    "ai-cybersecurity-consultant-male-32": {
+      "name": "32岁男性·网络安全顾问",
+      "file": "ai-cybersecurity-consultant-male-32.webp",
+      "width": 864,
+      "height": 1152,
+      "sha256": "a0834774fd30a4ae28563defa42026668a83b9738f7e76b59176d5ac0a8b584a",
+      "variant": "moss",
+      "kind": "original-avatar-pool",
+      "thumbs": {
+        "sm": {
+          "file": "thumb/sm/ai-cybersecurity-consultant-male-32.webp",
+          "width": 192,
+          "height": 256,
+          "sha256": "e4ee6c50eea207457737a3e52a15ef0e3cea505a0acb4210ecbd78f3407f50ce"
+        },
+        "lg": {
+          "file": "thumb/lg/ai-cybersecurity-consultant-male-32.webp",
+          "width": 384,
+          "height": 512,
+          "sha256": "5c8b137873b105b63cc4b6e4dc568dee69f49850507513144666573c8c54cf24"
+        }
+      }
+    },
+    "ai-auto-mechanic-female-44": {
+      "name": "44岁女性·旧车机械师",
+      "file": "ai-auto-mechanic-female-44.webp",
+      "width": 864,
+      "height": 1152,
+      "sha256": "0d93c17b6fc12cc03eec5b51ae9567ef29565cb96a75f1d37b1f73dc80a239e9",
+      "variant": "moss",
+      "kind": "original-avatar-pool",
+      "thumbs": {
+        "sm": {
+          "file": "thumb/sm/ai-auto-mechanic-female-44.webp",
+          "width": 192,
+          "height": 256,
+          "sha256": "4b7fce5d7e9d694086cb343a4fc97ff77db0996bab13d8ffc3313a959aa734ad"
+        },
+        "lg": {
+          "file": "thumb/lg/ai-auto-mechanic-female-44.webp",
+          "width": 384,
+          "height": 512,
+          "sha256": "5be05c089888b5d24b62f3b1354980d9f9be4284de77909eef4f0415efa163c0"
+        }
+      }
+    },
+    "ai-night-hotel-manager-male-34": {
+      "name": "34岁男性·酒店夜班经理",
+      "file": "ai-night-hotel-manager-male-34.webp",
+      "width": 864,
+      "height": 1152,
+      "sha256": "1669db734e76f358b661fcd6e89e10d8f2585127cea348c8731a0590ff507e8e",
+      "variant": "moss",
+      "kind": "original-avatar-pool",
+      "thumbs": {
+        "sm": {
+          "file": "thumb/sm/ai-night-hotel-manager-male-34.webp",
+          "width": 192,
+          "height": 256,
+          "sha256": "d93e037e7bfe254bdbf7d1edd70c8ae08489a70e19e58afd61c766bde8ef30b4"
+        },
+        "lg": {
+          "file": "thumb/lg/ai-night-hotel-manager-male-34.webp",
+          "width": 384,
+          "height": 512,
+          "sha256": "874b1ccdbe2032d58b4cd7fb68d67c241fccbccfea99c94f87bb9b6bfcc66873"
+        }
+      }
+    },
+    "ai-salvage-restorer-female-65": {
+      "name": "65岁女性·拾荒修复师",
+      "file": "ai-salvage-restorer-female-65.webp",
+      "width": 864,
+      "height": 1152,
+      "sha256": "15b96b4d409b48fb42ec0dfe14f9fe79cf9adfdb1ec29fc70f071055e3d46c69",
+      "variant": "moss",
+      "kind": "original-avatar-pool",
+      "thumbs": {
+        "sm": {
+          "file": "thumb/sm/ai-salvage-restorer-female-65.webp",
+          "width": 192,
+          "height": 256,
+          "sha256": "f655ddda0e11ce7ffa6268eb1a2442b74b4df122d462ba754303c8cd5a935d49"
+        },
+        "lg": {
+          "file": "thumb/lg/ai-salvage-restorer-female-65.webp",
+          "width": 384,
+          "height": 512,
+          "sha256": "635ad4c0afff7b3a532f7c4a083e73b5f7fc15a481c4b8d218aaf3c4324cca39"
+        }
+      }
+    },
+    "ai-street-photographer-male-23": {
+      "name": "23岁男性·街头摄影师",
+      "file": "ai-street-photographer-male-23.webp",
+      "width": 864,
+      "height": 1152,
+      "sha256": "8c7e2c301ecf1c95e9caea53f95b7a61c40f56a0c38bad90652b97025f3e4c43",
+      "variant": "moss",
+      "kind": "original-avatar-pool",
+      "thumbs": {
+        "sm": {
+          "file": "thumb/sm/ai-street-photographer-male-23.webp",
+          "width": 192,
+          "height": 256,
+          "sha256": "c3ddd5d63c7a61b67f4f83096e12a3fd1f435006fdd26267dfdda62ff8247f1d"
+        },
+        "lg": {
+          "file": "thumb/lg/ai-street-photographer-male-23.webp",
+          "width": 384,
+          "height": 512,
+          "sha256": "736b2c4ab5435c7a0abd77eb9ab270013ef25bb14c9658a2c623b1ed8b902696"
+        }
+      }
+    },
+    "ai-transit-driver-female-52": {
+      "name": "52岁女性·公共运输司机",
+      "file": "ai-transit-driver-female-52.webp",
+      "width": 864,
+      "height": 1152,
+      "sha256": "836194e2f1551beee19c698a6381a3426f34bf072e18c8278fd7c8e49f35ce01",
+      "variant": "moss",
+      "kind": "original-avatar-pool",
+      "thumbs": {
+        "sm": {
+          "file": "thumb/sm/ai-transit-driver-female-52.webp",
+          "width": 192,
+          "height": 256,
+          "sha256": "2ccc25a3c6226ff395a2e551e1130afc62f01111cf4bc10001f8e7f05b3d6ed6"
+        },
+        "lg": {
+          "file": "thumb/lg/ai-transit-driver-female-52.webp",
+          "width": 384,
+          "height": 512,
+          "sha256": "00d8d85521d7e6ecbac4ee903f83472ab43a17907ee1f41be35b7e96fc6cfcfc"
+        }
+      }
+    },
+    "ai-night-school-teacher-male-41": {
+      "name": "41岁男性·夜校教师",
+      "file": "ai-night-school-teacher-male-41.webp",
+      "width": 864,
+      "height": 1152,
+      "sha256": "216569f4a1f06cbd9b21f413ce85b54e8c7571a7a4faea7ce96a4a88eac009bb",
+      "variant": "moss",
+      "kind": "original-avatar-pool",
+      "thumbs": {
+        "sm": {
+          "file": "thumb/sm/ai-night-school-teacher-male-41.webp",
+          "width": 192,
+          "height": 256,
+          "sha256": "6b0b8c4cb8840b3de245217138761d3af13c07a14283813717c120001fe2283d"
+        },
+        "lg": {
+          "file": "thumb/lg/ai-night-school-teacher-male-41.webp",
+          "width": 384,
+          "height": 512,
+          "sha256": "776c142a0b42803e1887ef66ee769a6463b4e99ccdad06cec6d2abad941a023f"
+        }
+      }
+    },
+    "ai-cyberware-therapist-female-30": {
+      "name": "30岁女性·义体康复师",
+      "file": "ai-cyberware-therapist-female-30.webp",
+      "width": 864,
+      "height": 1152,
+      "sha256": "b23e7681affaec65461eb64b4559e8ae5174241a494d0c1ed32f7387ddc214e4",
+      "variant": "moss",
+      "kind": "original-avatar-pool",
+      "thumbs": {
+        "sm": {
+          "file": "thumb/sm/ai-cyberware-therapist-female-30.webp",
+          "width": 192,
+          "height": 256,
+          "sha256": "d2bbe0fea3680ae027555c64442aba08773bbc970a5f3f79f30e61a1b0f39eab"
+        },
+        "lg": {
+          "file": "thumb/lg/ai-cyberware-therapist-female-30.webp",
+          "width": 384,
+          "height": 512,
+          "sha256": "9c2265266cd5c88fb906cf6007f0ad9d09071539f474685f42b43c9d19bf1ac5"
+        }
+      }
+    },
+    "ai-private-detective-male-47": {
+      "name": "47岁男性·无牌侦探",
+      "file": "ai-private-detective-male-47.webp",
+      "width": 864,
+      "height": 1152,
+      "sha256": "4637bce37543a79666c1ebb3f6453ccbab9490e1563435faf4e066db58e1e555",
+      "variant": "moss",
+      "kind": "original-avatar-pool",
+      "thumbs": {
+        "sm": {
+          "file": "thumb/sm/ai-private-detective-male-47.webp",
+          "width": 192,
+          "height": 256,
+          "sha256": "43de6d849f3c01d1bd0160605b8dde746a877e12e01eb6fd84bf380cf61e75af"
+        },
+        "lg": {
+          "file": "thumb/lg/ai-private-detective-male-47.webp",
+          "width": 384,
+          "height": 512,
+          "sha256": "f82afd7cfd3dc34e1e81fbfd645635b5d12f90b7361e56da77d1b9f8a986763b"
+        }
+      }
+    },
+    "ai-corporate-guard-female-38": {
+      "name": "38岁女性·公司保全员",
+      "file": "ai-corporate-guard-female-38.webp",
+      "width": 864,
+      "height": 1152,
+      "sha256": "07787bac3ac88d6b94a21c96c4b26f2f9d8bda77c74eb617811f2a3aaa06cc24",
+      "variant": "moss",
+      "kind": "original-avatar-pool",
+      "thumbs": {
+        "sm": {
+          "file": "thumb/sm/ai-corporate-guard-female-38.webp",
+          "width": 192,
+          "height": 256,
+          "sha256": "dbe007986ff8b61def39a2492cd0f8289d6ae1f9de55f239b6e70f669f64d441"
+        },
+        "lg": {
+          "file": "thumb/lg/ai-corporate-guard-female-38.webp",
+          "width": 384,
+          "height": 512,
+          "sha256": "a1c9741da3a176171c1d6e27a97efeadb331b4f370afd6250d41db179f8035c5"
+        }
+      }
+    },
+    "ai-freelance-bartender-male-21": {
+      "name": "21岁男性·自由调酒师",
+      "file": "ai-freelance-bartender-male-21.webp",
+      "width": 864,
+      "height": 1152,
+      "sha256": "02fb23d90372623c636edc439e8354e001fbc06bff33c487d4cc31c23c9f6612",
+      "variant": "moss",
+      "kind": "original-avatar-pool",
+      "thumbs": {
+        "sm": {
+          "file": "thumb/sm/ai-freelance-bartender-male-21.webp",
+          "width": 192,
+          "height": 256,
+          "sha256": "3a1d6891b602a408f8111e7ca118f40b89bf521a832e847569879be61b688ddb"
+        },
+        "lg": {
+          "file": "thumb/lg/ai-freelance-bartender-male-21.webp",
+          "width": 384,
+          "height": 512,
+          "sha256": "140cc1fca4b4492b34357b87a8ce045def3ccbe3d18d700f7ac7aa2822ecdbb1"
+        }
+      }
+    },
+    "ai-local-delivery-worker-female-28": {
+      "name": "28岁女性·社区配送员",
+      "file": "ai-local-delivery-worker-female-28.webp",
+      "width": 864,
+      "height": 1152,
+      "sha256": "ec511fef1446ae5e833dd24561d6e7d5ab9264ad6b98248fa8fd30654d592a82",
+      "variant": "moss",
+      "kind": "original-avatar-pool",
+      "thumbs": {
+        "sm": {
+          "file": "thumb/sm/ai-local-delivery-worker-female-28.webp",
+          "width": 192,
+          "height": 256,
+          "sha256": "cba385c2ae3c58e5454e0b45aa1176546052fffc7c0a6f78ca13d07752222d44"
+        },
+        "lg": {
+          "file": "thumb/lg/ai-local-delivery-worker-female-28.webp",
+          "width": 384,
+          "height": 512,
+          "sha256": "ae60797ef08deda4e7d161e33968873471bfb6f4ebc0185feab25abd86ee60e7"
+        }
+      }
+    },
+    "ai-lab-technician-male-53": {
+      "name": "53岁男性·实验室技术员",
+      "file": "ai-lab-technician-male-53.webp",
+      "width": 864,
+      "height": 1152,
+      "sha256": "8a14f5e10b3643c666c42d37d3550411e901b0e95ac3238b49e22dd096c49ad2",
+      "variant": "moss",
+      "kind": "original-avatar-pool",
+      "thumbs": {
+        "sm": {
+          "file": "thumb/sm/ai-lab-technician-male-53.webp",
+          "width": 192,
+          "height": 256,
+          "sha256": "6776b0f916b82092dd2ba7b338adc792c2f7b34b43c7dc3b1ec7ec142bd34cce"
+        },
+        "lg": {
+          "file": "thumb/lg/ai-lab-technician-male-53.webp",
+          "width": 384,
+          "height": 512,
+          "sha256": "b0caca40e94368c559d8e4560d22b117617fe4ba9651464c6c1ff36165e86fa0"
+        }
+      }
+    },
+    "ai-nomad-navigator-female-49": {
+      "name": "49岁女性·流浪者导航员",
+      "file": "ai-nomad-navigator-female-49.webp",
+      "width": 864,
+      "height": 1152,
+      "sha256": "8f570b9293e9f1124351c677ebc53ce4ea3550ff435b1e815f8de38617120a25",
+      "variant": "moss",
+      "kind": "original-avatar-pool",
+      "thumbs": {
+        "sm": {
+          "file": "thumb/sm/ai-nomad-navigator-female-49.webp",
+          "width": 192,
+          "height": 256,
+          "sha256": "50403eb4bd1efb1c1d4a8d9e4cc5b7a46a9515b72e37f13cc3fab0d102481355"
+        },
+        "lg": {
+          "file": "thumb/lg/ai-nomad-navigator-female-49.webp",
+          "width": 384,
+          "height": 512,
+          "sha256": "7a37d2fcb545fbb48f7d1406e6e817c5e3d04dc75c6d1ff53be9a1e09f1eb6a8"
+        }
+      }
+    },
+    "ai-clothing-tailor-male-26": {
+      "name": "26岁男性·服装改造师",
+      "file": "ai-clothing-tailor-male-26.webp",
+      "width": 864,
+      "height": 1152,
+      "sha256": "aecd1890dff3c6ed0f44c03a648ca04c17c592fc6ed058fa1bea58a743e46fdc",
+      "variant": "moss",
+      "kind": "original-avatar-pool",
+      "thumbs": {
+        "sm": {
+          "file": "thumb/sm/ai-clothing-tailor-male-26.webp",
+          "width": 192,
+          "height": 256,
+          "sha256": "40f4ee95dfd7dcfb10f95d79c841cd09f98d1695e7657e39d362ea9f3002c73e"
+        },
+        "lg": {
+          "file": "thumb/lg/ai-clothing-tailor-male-26.webp",
+          "width": 384,
+          "height": 512,
+          "sha256": "34f120e0aee19f7083957cf207da382e4146d95ed111673fb152c69b909338e8"
+        }
+      }
+    },
+    "ai-scrap-electronics-dealer-female-63": {
+      "name": "63岁女性·电子废料商",
+      "file": "ai-scrap-electronics-dealer-female-63.webp",
+      "width": 864,
+      "height": 1152,
+      "sha256": "f1824f1673fe6326ca3073ce44f866a72a51e753349c4c9061546a8d619d5ce5",
+      "variant": "moss",
+      "kind": "original-avatar-pool",
+      "thumbs": {
+        "sm": {
+          "file": "thumb/sm/ai-scrap-electronics-dealer-female-63.webp",
+          "width": 192,
+          "height": 256,
+          "sha256": "0875066581b004d20d755b3abd2b66b571ad306345f28e2760922feceb75fb7a"
+        },
+        "lg": {
+          "file": "thumb/lg/ai-scrap-electronics-dealer-female-63.webp",
+          "width": 384,
+          "height": 512,
+          "sha256": "c39c9ddfeef491fe9919cc45a0eb9f813b4f15a13c93c88a9238f8bd3e01487e"
+        }
+      }
+    },
+    "ai-stagehand-male-36": {
+      "name": "36岁男性·演出场务",
+      "file": "ai-stagehand-male-36.webp",
+      "width": 864,
+      "height": 1152,
+      "sha256": "9c8328ff1aa2fe3fd782d39fb156bb3600d1473a343383c8f0614fd0d9da8d0a",
+      "variant": "moss",
+      "kind": "original-avatar-pool",
+      "thumbs": {
+        "sm": {
+          "file": "thumb/sm/ai-stagehand-male-36.webp",
+          "width": 192,
+          "height": 256,
+          "sha256": "cf524358f50ff85c752351e784efdad9ddc05b214815632c1f76e046be30fe3b"
+        },
+        "lg": {
+          "file": "thumb/lg/ai-stagehand-male-36.webp",
+          "width": 384,
+          "height": 512,
+          "sha256": "85f40806ee039165740e160f0dcb44bb2c2530986807d19f6141499f75675416"
+        }
+      }
+    },
+    "ai-radio-operator-female-42": {
+      "name": "42岁女性·远程通讯员",
+      "file": "ai-radio-operator-female-42.webp",
+      "width": 864,
+      "height": 1152,
+      "sha256": "131661c4690dfe6f286832f22d79c1d3e5be5dc7d2b49143c7674d42ff52e597",
+      "variant": "moss",
+      "kind": "original-avatar-pool",
+      "thumbs": {
+        "sm": {
+          "file": "thumb/sm/ai-radio-operator-female-42.webp",
+          "width": 192,
+          "height": 256,
+          "sha256": "2bc5048f20f11813c5265c260769048e44381128ab16884965306e1d996d20e2"
+        },
+        "lg": {
+          "file": "thumb/lg/ai-radio-operator-female-42.webp",
+          "width": 384,
+          "height": 512,
+          "sha256": "1cce51d4f049ce7cf78af4c8f611783411f216400d0e2a93fd4e66c4d60478ff"
+        }
+      }
+    },
+    "ai-port-surveyor-male-55": {
+      "name": "55岁男性·港口测绘员",
+      "file": "ai-port-surveyor-male-55.webp",
+      "width": 864,
+      "height": 1152,
+      "sha256": "4514c5bde2057f86ebf19da4b2582e088bfa9912405bb6fdb878cf3ce65b34a1",
+      "variant": "moss",
+      "kind": "original-avatar-pool",
+      "thumbs": {
+        "sm": {
+          "file": "thumb/sm/ai-port-surveyor-male-55.webp",
+          "width": 192,
+          "height": 256,
+          "sha256": "71682b8bfcf024c3cc856d2c52588ad504e2d8fb6e80f3f02dcf1023f9eda259"
+        },
+        "lg": {
+          "file": "thumb/lg/ai-port-surveyor-male-55.webp",
+          "width": 384,
+          "height": 512,
+          "sha256": "e3c5175d72bf3a82238f65adfc8fb546513ae22f00fd7c2ecff994f14a5e0598"
+        }
+      }
+    },
+    "ai-prosthetic-assembler-female-57": {
+      "name": "57岁女性·义肢装配工",
+      "file": "ai-prosthetic-assembler-female-57.webp",
+      "width": 864,
+      "height": 1152,
+      "sha256": "b129dd99f25246e45116145aa74a2db97908ae137a1125ecfabd018e235a11d2",
+      "variant": "moss",
+      "kind": "original-avatar-pool",
+      "thumbs": {
+        "sm": {
+          "file": "thumb/sm/ai-prosthetic-assembler-female-57.webp",
+          "width": 192,
+          "height": 256,
+          "sha256": "df433f20662431fddadc6867131a0e8f0bf754b07939c5717c7ddb1561ad73f1"
+        },
+        "lg": {
+          "file": "thumb/lg/ai-prosthetic-assembler-female-57.webp",
+          "width": 384,
+          "height": 512,
+          "sha256": "d34eb83c31d18e7ef04032781fcfce7fd58f9652c034838bfaea27645339ce7d"
+        }
+      }
+    },
+    "ai-independent-interpreter-male-33": {
+      "name": "33岁男性·独立翻译",
+      "file": "ai-independent-interpreter-male-33.webp",
+      "width": 864,
+      "height": 1152,
+      "sha256": "edee8b3d64ce7faf4b4e24fe4b394fc1f2fa3593221cfe5f6dda1fe09d8697f3",
+      "variant": "moss",
+      "kind": "original-avatar-pool",
+      "thumbs": {
+        "sm": {
+          "file": "thumb/sm/ai-independent-interpreter-male-33.webp",
+          "width": 192,
+          "height": 256,
+          "sha256": "fb41474410f85e98eb9df1640f4f627e6f56cf8cb875c9d6864b50baad85180c"
+        },
+        "lg": {
+          "file": "thumb/lg/ai-independent-interpreter-male-33.webp",
+          "width": 384,
+          "height": 512,
+          "sha256": "59f92b1192131a4f18fbb858d1d5841a9360f560f8b3d0f63c29e7e0bd901e0d"
+        }
+      }
+    },
+    "ai-community-electrician-female-46": {
+      "name": "46岁女性·社区电工",
+      "file": "ai-community-electrician-female-46.webp",
+      "width": 864,
+      "height": 1152,
+      "sha256": "ae324451029a3b9a882068f55fe794f2684622f1ff9e8ca9d3ae92284b855a1e",
+      "variant": "moss",
+      "kind": "original-avatar-pool",
+      "thumbs": {
+        "sm": {
+          "file": "thumb/sm/ai-community-electrician-female-46.webp",
+          "width": 192,
+          "height": 256,
+          "sha256": "4641674d5e854af9e91cdb72e9260adb8c21565fbe7b4f97d7ad016da692f5b0"
+        },
+        "lg": {
+          "file": "thumb/lg/ai-community-electrician-female-46.webp",
+          "width": 384,
+          "height": 512,
+          "sha256": "3bb90c5f7fb891013ce44316e859f97aff5c8aefd0159b5e44624cd777de6900"
+        }
+      }
+    },
+    "ai-corporate-clerk-male-24": {
+      "name": "24岁男性·公司文员",
+      "file": "ai-corporate-clerk-male-24.webp",
+      "width": 864,
+      "height": 1152,
+      "sha256": "82df9188aac4dddb3aa5fd335601de91da1125de0c002115d879fadc493588ed",
+      "variant": "moss",
+      "kind": "original-avatar-pool",
+      "thumbs": {
+        "sm": {
+          "file": "thumb/sm/ai-corporate-clerk-male-24.webp",
+          "width": 192,
+          "height": 256,
+          "sha256": "8a9f46cf7e3e6c74ec09d2abb3357609b0c5e549baaa486807885522d8e310c7"
+        },
+        "lg": {
+          "file": "thumb/lg/ai-corporate-clerk-male-24.webp",
+          "width": 384,
+          "height": 512,
+          "sha256": "fb1e29883db68c1dca8d13badc623a74c2b33a4d0c5889922c4768d699481b2d"
+        }
+      }
+    },
+    "ai-warehouse-manager-female-59": {
+      "name": "59岁女性·仓储管理员",
+      "file": "ai-warehouse-manager-female-59.webp",
+      "width": 864,
+      "height": 1152,
+      "sha256": "aaf4bb37cfdf2021a31de52b9d3b95169cc460f1debfb4eb5672681907584b2b",
+      "variant": "moss",
+      "kind": "original-avatar-pool",
+      "thumbs": {
+        "sm": {
+          "file": "thumb/sm/ai-warehouse-manager-female-59.webp",
+          "width": 192,
+          "height": 256,
+          "sha256": "b0a5c5dd96b9aa78438f9dc20e3b2c4cca63884a8f1b834bc4a84d4db91c2e1e"
+        },
+        "lg": {
+          "file": "thumb/lg/ai-warehouse-manager-female-59.webp",
+          "width": 384,
+          "height": 512,
+          "sha256": "12ab6e0dc94fc63580350da0f28155e2dbef61742cf2a57f222ddc05c1c91e5b"
+        }
+      }
+    },
+    "ai-underground-radio-host-male-40": {
+      "name": "40岁男性·地下电台主持",
+      "file": "ai-underground-radio-host-male-40.webp",
+      "width": 864,
+      "height": 1152,
+      "sha256": "f9d667978cd298c1dfcdc26df61ecd7b66ce6e1361caa5b794143855bcce106d",
+      "variant": "moss",
+      "kind": "original-avatar-pool",
+      "thumbs": {
+        "sm": {
+          "file": "thumb/sm/ai-underground-radio-host-male-40.webp",
+          "width": 192,
+          "height": 256,
+          "sha256": "fc8790e8b013a21558c462de36fc95624b0477cc5786da916bf4c9b825ca4e93"
+        },
+        "lg": {
+          "file": "thumb/lg/ai-underground-radio-host-male-40.webp",
+          "width": 384,
+          "height": 512,
+          "sha256": "efcdcfbb517ae8fe10913299acd0a957fdf391cd608dac3a26eb5dcb1df95df2"
+        }
+      }
     }
   },
-  "updatedAt": "2026-12-04T01:08:17.366Z",
+  "updatedAt": "2026-12-04T02:41:47.536Z",
   "revision": "cyberware-20261204",
   "userSelectionUpdatedAt": "2026-12-04T01:08:17.366Z"
 }

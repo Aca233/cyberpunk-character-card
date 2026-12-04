@@ -145,6 +145,7 @@ interface Person {
   /** 列表与卡片标题展示名 */
   readonly name: string;
   readonly pronoun?: string;
+  readonly portraitId?: string;
   readonly role: string;
   readonly look?: string;
   readonly faction?: string;
@@ -296,12 +297,15 @@ export function PeoplePicker({
       list.push({
         id: card.id,
         rawName: card.name,
+        pronoun: card.pronoun,
+        ...(card.portraitId ? { portraitId: card.portraitId } : {}),
         name: card.alias ? `${card.name}（${card.alias}）` : card.name,
         role: card.role,
         look: card.look,
         ...(faction ? { faction } : {}),
         circle: resolveCircle(card),
-        hasPortrait: false,
+        npc: card.id,
+        hasPortrait: Boolean(portraitOf(card.id, card)),
         fromModule: false,
         isCustom: true,
         hasFullCard: true,
@@ -351,6 +355,7 @@ export function PeoplePicker({
           rawName: effectiveName,
           name: effectiveAlias ? `${effectiveName}（${effectiveAlias}）` : effectiveName,
           ...(ov?.pronoun ? { pronoun: ov.pronoun } : {}),
+          ...(ov?.portraitId ? { portraitId: ov.portraitId } : {}),
           role: effectiveRole,
           ...(effectiveLook ? { look: effectiveLook } : {}),
           ...(effectiveFaction ? { faction: effectiveFaction } : {}),
@@ -663,7 +668,11 @@ export function PeoplePicker({
 
   const contact = (p: Person) => {
     const a = byId.get(p.id);
-    const face = portraitOf(p.npc, { name: p.rawName, pronoun: p.pronoun });
+    const face = portraitOf(p.npc, {
+      name: p.rawName,
+      pronoun: p.pronoun,
+      portraitId: p.portraitId,
+    });
     const fromWorkshop = isWorkshopSource(p.packId);
     return (
       <li key={p.id}>
@@ -705,7 +714,11 @@ export function PeoplePicker({
   };
 
   const a = current ? byId.get(current.id) : undefined;
-  const face = portraitOf(current?.npc, { name: current?.rawName, pronoun: current?.pronoun });
+  const face = portraitOf(current?.npc, {
+    name: current?.rawName,
+    pronoun: current?.pronoun,
+    portraitId: current?.portraitId,
+  });
   const isOwn = Boolean(current?.isCustom);
   const canEditCard = Boolean(current && (current.isCustom || current.npc));
   const customInBoardCount = (board.customNpcs ?? []).length;

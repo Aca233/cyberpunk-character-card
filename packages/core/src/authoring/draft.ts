@@ -2,6 +2,8 @@ import { z } from "zod";
 import type { AbortSignalLike, LlmClient, LlmMessage } from "../kernel/ports";
 import { completeFinish, isLengthFinish } from "../narrator/completion";
 import { responseJsonSchema, schemaDoc } from "../narrator/doc";
+import { NPC_PORTRAIT_CATALOG } from "../systems/npc/portrait-catalog";
+import { selectNpcPortraitId } from "../systems/npc/portraits";
 import { CHROME_PRICES, type PriceBand, WEAPON_PRICES } from "./prices";
 import {
   AUTHORING_LABELS,
@@ -63,6 +65,9 @@ export function buildAuthoringPrompt(
     priceRule(request.kind),
     request.kind === "npc" &&
       `原作人物按 2076 年（《边缘行者》时间点）的处境写；以下几项会由人工逐条核对，拿不准的写进 doubts：${NPC_REVIEW_ITEMS.map((i) => i.label).join("；")}`,
+    request.kind === "npc" &&
+      "原创成年真人须选填目录中的 portraitId；非真人、明确未成年者填 null，原作人物沿用原设肖像而省略此字段。不得根据图片改写人物职业、装备或义体。",
+    request.kind === "npc" && NPC_PORTRAIT_CATALOG,
     "来源和审核状态由人工填写，不要写进 content。",
   ]
     .filter((line): line is string => typeof line === "string")
@@ -96,7 +101,21 @@ export function parseAuthoringReply(
     return { ok: false, error: "模型的回复不是 JSON 对象，可以重新起草" };
   }
   const wrapper = raw as Record<string, unknown>;
-  const content = "content" in wrapper ? wrapper.content : wrapper;
+  let content = "content" in wrapper ? wrapper.content : wrapper;
+  if (kind === "npc") {
+    if (typeof content === "object" && content !== null && !Array.isArray(content)) {
+      const rawNpc = content as Record<string, unknown>;
+      if (rawNpc.portraitId === null) {
+        const { portraitId: _portraitId, ...rest } = rawNpc;
+        content = rest;
+      }
+    }
+    const npc = AUTHORING_SCHEMAS.npc.safeParse(content);
+    if (npc.success && !npc.data.canon && !npc.data.portraitId) {
+      const portraitId = selectNpcPortraitId(npc.data);
+      if (portraitId) content = { ...npc.data, portraitId };
+    }
+  }
   const doubts = Array.isArray(wrapper.doubts)
     ? wrapper.doubts
         .filter((d): d is string => typeof d === "string")

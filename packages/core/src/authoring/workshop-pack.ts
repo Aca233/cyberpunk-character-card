@@ -3,6 +3,13 @@ import type { AbortSignalLike, LlmClient, LlmMessage } from "../kernel/ports";
 import { completeFinish, isLengthFinish } from "../narrator/completion";
 import { type WorkshopPack, WorkshopPackSchema } from "../schemas/workshop";
 import { cyberwareExclusiveGroup } from "../systems/cyberware/schema";
+import { NPC_PORTRAIT_CATALOG } from "../systems/npc/portrait-catalog";
+import {
+  type NpcPortraitId,
+  NpcPortraitIdSchema,
+  selectNpcPortraitId,
+} from "../systems/npc/portraits";
+import { NpcCardSchema } from "../systems/npc/schema";
 
 export const WORKSHOP_GENERATE_FOCUSES = [
   "auto",
@@ -97,6 +104,11 @@ const FOCUS_HINT: Readonly<Record<WorkshopGenerateFocus, string>> = {
 };
 
 function buildPrompt(req: WorkshopGenerateRequest): LlmMessage[] {
+  const includeNpcPortraits =
+    req.focus === "auto" ||
+    req.focus === "npcs" ||
+    req.focus === "mixed" ||
+    /npc|人物|角色|配角|店主|医生|联系人|中间人/i.test(req.prompt);
   const system = [
     "你是《赛博朋克 2091》创意工坊的内容设计师。根据玩家的想法，一次性生成一个可直接导入游戏的合法 v2 内容包 JSON。",
     "只输出单个纯 JSON 对象，不要 Markdown 代码块，不要任何前后解释文字。",
@@ -108,9 +120,11 @@ function buildPrompt(req: WorkshopGenerateRequest): LlmMessage[] {
     "- items 每项必填：id, name, kind（weapon/healing/grenade/consumable/clothing/mod/misc）, rarity, price（整数）, iconic（布尔）, ability；weapon 必填 category（pistol/revolver/smg/assaultRifle/shotgun/precisionRifle/sniperRifle/lmg/blade/blunt），远程武器填 weaponType（power/tech/smart），近战(blade/blunt)绝不填 weaponType；clothing 必填 clothingSlot（head/face/outer/inner/legs/feet）；healing 必填 charges 与 healPercent；grenade 必填 charges。",
     "- modules 每项必填：id, slot（origin/past/skill/flaw）, label（≤24字）, tags（1–4个短中文标签）, ability（≤200字）, hook（≤200字）, people（[]）, custom（true）。",
     "- npcs 每项必填：id, name, pronoun（他/她/TA）, role, faction（none 或 maelstrom/tyger-claws/valentinos/sixth-street/animals/voodoo-boys/mox/aldecaldos/arasaka/militech/netwatch/ncpd/barghest）, look, outfit, voice, samples（1–2句台词）, want, limit, secret, canon（false）, hangouts（[]）。希望开局在城内出场则把该 npc 的 id 加入 seedNpcs。",
+    "- npcs 的 portraitId 从【NPC 可用肖像目录】选与已定性别、年龄和外貌相符的图片 id；非真人、明确未成年者或未提供肖像目录时填 null。entity 可填 human/synthetic/robot，age 写已确立的 0–200 整数年龄，adult 写已确立的成年与否；未知身份事实省略，不根据图片推断。",
     "- shopListings 每项：{shop, item, stock}，shop 只能从 wilson / kabuki-arms / japantown-arcade / vik-pharmacy / sleeve-corner 选，item 必须是本包 items 的 id。",
     "- ripperdocListings 每项：{ripperdoc, cyberware, stock}，ripperdoc 只能从 viktor / charles-bucks 选，cyberware 必须是本包 cyberware 的 id。",
     `创作重点：${FOCUS_HINT[req.focus]}`,
+    ...(includeNpcPortraits ? [NPC_PORTRAIT_CATALOG] : []),
   ].join("\n");
 
   const user = [`玩家需求：${req.prompt}`, req.author ? `创作者署名：${req.author}` : ""]
@@ -195,11 +209,28 @@ function num(v: unknown, fallback: number, min: number, max: number): number {
   return Math.max(min, Math.min(max, n));
 }
 
+/** 图片 id 属于用户可复用的资源引用，未知值必须报错，不能换图后假装成功。 */
+function generatedNpcPortraitProblem(raw: Record<string, unknown>): string | undefined {
+  for (const entry of asArr(raw.npcs)) {
+    const npc = asObj(entry);
+    if (
+      npc &&
+      npc.portraitId !== undefined &&
+      npc.portraitId !== null &&
+      !NpcPortraitIdSchema.safeParse(npc.portraitId).success
+    ) {
+      return `生成的人物「${str(npc.name, "未命名人物", 20)}」选择的肖像不在可用图片目录中，请重试`;
+    }
+  }
+  return undefined;
+}
+
 /** 将模型产出的原始对象做安全归一化，修正常见字段小瑕疵后交给 WorkshopPackSchema 严格校验 */
 export function normalizeGeneratedWorkshopPack(
   raw: Record<string, unknown>,
   fallbackAuthor: string,
 ): WorkshopPack | null {
+  if (generatedNpcPortraitProblem(raw)) return null;
   const usedIds = new Set<string>();
   const idMap = new Map<string, string>();
   const packIdSet = new Set<string>();
@@ -331,6 +362,7 @@ export function normalizeGeneratedWorkshopPack(
   }
 
   const npcs: unknown[] = [];
+  const assignedPortraits: { readonly portraitId: NpcPortraitId }[] = [];
   const npcIdSet = new Set<string>();
   for (const entry of asArr(raw.npcs)) {
     const o = asObj(entry);
@@ -342,6 +374,25 @@ export function normalizeGeneratedWorkshopPack(
     const id = slugifyId(origId || name, "npc", 30, usedIds);
     if (origId) idMap.set(origId, id);
     npcIdSet.add(id);
+    const identity = NpcCardSchema.pick({ age: true, adult: true, entity: true }).safeParse({
+      ...(o.age != null ? { age: o.age } : {}),
+      ...(o.adult != null ? { adult: o.adult } : {}),
+      ...(o.entity != null ? { entity: o.entity } : {}),
+    });
+    if (!identity.success) return null;
+    const pronoun = str(o.pronoun, "TA", 4);
+    const modelPortrait = NpcPortraitIdSchema.safeParse(o.portraitId);
+    const fallbackPortrait = selectNpcPortraitId(
+      { id, pronoun, ...identity.data },
+      assignedPortraits,
+    );
+    const portraitId =
+      fallbackPortrait === undefined
+        ? undefined
+        : modelPortrait.success
+          ? modelPortrait.data
+          : fallbackPortrait;
+    if (portraitId) assignedPortraits.push({ portraitId });
     const samples = asArr(o.samples)
       .filter((s): s is string => typeof s === "string" && s.trim().length > 0)
       .map((s) => s.trim().slice(0, 150))
@@ -350,7 +401,9 @@ export function normalizeGeneratedWorkshopPack(
       id,
       name,
       ...(str(o.alias, "", 20) ? { alias: str(o.alias, "", 20) } : {}),
-      pronoun: str(o.pronoun, "TA", 4),
+      pronoun,
+      ...identity.data,
+      ...(portraitId ? { portraitId } : {}),
       role,
       faction: str(o.faction, "none", 30),
       look: str(o.look, `${role}体态，带有鲜明夜之城街区特征与义体印记。`, 260),
@@ -495,6 +548,8 @@ export async function generateWorkshopPack(
     return { ok: false, error: "模型返回的顶层结构不是内容包对象" };
   }
 
+  const portraitProblem = generatedNpcPortraitProblem(obj);
+  if (portraitProblem) return { ok: false, error: portraitProblem };
   const normalized = normalizeGeneratedWorkshopPack(obj, request.author);
   if (!normalized) {
     return { ok: false, error: "生成的内容包未包含有效条目，请补充更具体的需求再试" };
