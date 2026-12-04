@@ -2,9 +2,9 @@ import { npcRules } from "@cp/core";
 import { useMemo, useState } from "react";
 import type { BoardData, CanonNpcBrief } from "../../api/client";
 import { ActionButton } from "../../ui/ActionButton";
-import { Asset } from "../../ui/Asset";
 import { Button } from "../../ui/Button";
 import { CellFrame } from "../../ui/FrameBox";
+import { Portrait } from "../../ui/Portrait";
 import { useCardTilt } from "../../ui/useCardTilt";
 import { portraitOf } from "../story/art";
 import wb from "./workbench.module.css";
@@ -297,8 +297,6 @@ function NpcRosterCard({
   readonly onReset?: (() => void) | undefined;
   readonly onDelete?: (() => void) | undefined;
 }) {
-  const face = !item.isCustom ? portraitOf(item.id, item) : undefined;
-  const monogram = ([...item.name][0] ?? "?").toUpperCase();
   const tilt = useCardTilt<HTMLLIElement>({
     maxRotate: 4.8,
     shadowShift: 4,
@@ -314,15 +312,14 @@ function NpcRosterCard({
         disabled={busy || loading}
         onClick={onOpen}
       >
-        <span className={wb.rosterThumb}>
-          {face ? (
-            <Asset id={face} className={wb.portraitImg} />
-          ) : (
-            <span className={wb.rosterMonogram} aria-hidden>
-              {monogram}
-            </span>
-          )}
-        </span>
+        {/* 自建 NPC 同样查立绘：模块内置的那几个自建 id 有独立发布的写实立绘 */}
+        <Portrait
+          assetId={portraitOf(item.id, item)}
+          name={item.name}
+          size="xl"
+          line="var(--cp-line-subtle)"
+          tint="var(--cp-surface-deep)"
+        />
         <div className={wb.rosterMeta}>
           <div className={wb.rosterTopRow}>
             <span

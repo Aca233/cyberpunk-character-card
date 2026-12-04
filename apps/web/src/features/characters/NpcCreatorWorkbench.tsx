@@ -3,9 +3,10 @@ import { useMutation } from "@tanstack/react-query";
 import { useMemo, useRef, useState } from "react";
 import { api, type BoardData } from "../../api/client";
 import { ActionButton } from "../../ui/ActionButton";
-import { Asset, cssUrl } from "../../ui/Asset";
+import { cssUrl } from "../../ui/Asset";
 import { Button } from "../../ui/Button";
 import { FrameBox } from "../../ui/FrameBox";
+import { Portrait } from "../../ui/Portrait";
 import { portraitOf } from "../story/art";
 import { embedNpcBodyDefs } from "./creator";
 import { NpcGearPanel, type NpcLoadoutTab } from "./NpcGearPanel";
@@ -920,15 +921,13 @@ export function NpcCreatorWorkbench({
             </div>
 
             <div className={wb.dossierHero}>
-              <div className={wb.dossierPortraitFrame}>
-                {face ? (
-                  <Asset id={face} className={wb.portraitImg} />
-                ) : (
-                  <div className={wb.npcPortraitFallback} aria-hidden="true">
-                    <span>{displayName.slice(0, 1)}</span>
-                  </div>
-                )}
-              </div>
+              <Portrait
+                assetId={face}
+                name={displayName}
+                size="hero"
+                line="var(--cp-cyan)"
+                tint="var(--cp-surface-deep)"
+              />
 
               <div className={wb.dossierHeroMeta}>
                 <div className={wb.asideIdentity}>

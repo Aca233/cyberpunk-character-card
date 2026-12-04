@@ -25,8 +25,9 @@ import { ActionButton } from "../../ui/ActionButton";
 import { Asset, cssUrl } from "../../ui/Asset";
 import { Button } from "../../ui/Button";
 import { CellFrame, FrameBox } from "../../ui/FrameBox";
+import { Portrait } from "../../ui/Portrait";
 import { useCardTilt } from "../../ui/useCardTilt";
-import { GeneratedImage, ImageLightbox } from "../images/GeneratedImage";
+import { ImageLightbox } from "../images/GeneratedImage";
 import { ImageGenModal } from "../images/ImageGenModal";
 import { characterPortraitOf } from "../story/art";
 import {
@@ -1416,28 +1417,17 @@ export function CharacterCreator({
             <div className={wb.dossierHero}>
               <div className={wb.dossierPortraitFrame}>
                 {card.portrait || defaultPortrait ? (
-                  <button
-                    type="button"
-                    className={wb.portraitBtn}
-                    onClick={() =>
+                  <Portrait
+                    imageId={card.portrait}
+                    assetId={defaultPortrait}
+                    name={card.name.trim() || "角色立绘"}
+                    size="hero"
+                    line="var(--cp-cyan)"
+                    tint="var(--cp-surface-deep)"
+                    onOpen={() =>
                       card.portrait ? setLightboxOpen(true) : setPortraitModalOpen(true)
                     }
-                  >
-                    <GeneratedImage
-                      imageId={card.portrait}
-                      alt={card.name.trim() || "角色立绘"}
-                      className={wb.portraitImg}
-                      fallback={
-                        defaultPortrait ? (
-                          <Asset
-                            id={defaultPortrait}
-                            alt={card.name.trim() || "角色立绘"}
-                            className={wb.portraitImg}
-                          />
-                        ) : null
-                      }
-                    />
-                  </button>
+                  />
                 ) : (
                   <button
                     type="button"

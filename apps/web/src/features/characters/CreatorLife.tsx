@@ -14,10 +14,11 @@ import { useEffect, useMemo, useState } from "react";
 import { createPortal } from "react-dom";
 import { api, type BoardData } from "../../api/client";
 import { ActionButton } from "../../ui/ActionButton";
-import { Asset, cssUrl } from "../../ui/Asset";
+import { cssUrl } from "../../ui/Asset";
 import { Button } from "../../ui/Button";
 import { CellFrame, FrameBox } from "../../ui/FrameBox";
 import { useLayer } from "../../ui/layers";
+import { Portrait } from "../../ui/Portrait";
 import { portraitOf } from "../story/art";
 import styles from "./characters.module.css";
 import {
@@ -676,13 +677,13 @@ export function PeoplePicker({
             setPicked(p.id);
           }}
         >
-          <span className={styles.peopleFace} aria-hidden="true">
-            {face ? (
-              <Asset id={face} className={styles.peopleFaceArt} />
-            ) : (
-              ([...p.rawName][0] ?? "?")
-            )}
-          </span>
+          <Portrait
+            assetId={face}
+            name={p.rawName}
+            size="sm"
+            line="var(--cp-cyan-dim)"
+            tint="var(--cp-surface-deep)"
+          />
           <span className={styles.peopleName}>
             <span className={styles.peopleTitleRow}>
               <b className={styles.peopleTitle}>{p.name}</b>
@@ -941,13 +942,13 @@ export function PeoplePicker({
           <section className={styles.peopleCard} aria-label={current.name}>
             <CellFrame />
             <header className={styles.peopleHead}>
-              <span className={styles.peopleFace} data-big="" aria-hidden="true">
-                {face ? (
-                  <Asset id={face} className={styles.peopleFaceArt} />
-                ) : (
-                  ([...current.rawName][0] ?? "?")
-                )}
-              </span>
+              <Portrait
+                assetId={face}
+                name={current.rawName}
+                size="lg"
+                line="var(--cp-cyan-dim)"
+                tint="var(--cp-surface-deep)"
+              />
               <span className={styles.peopleName}>
                 <span className={styles.peopleTitleRow}>
                   <b className={styles.peopleTitle}>{current.name}</b>

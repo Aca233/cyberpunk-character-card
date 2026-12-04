@@ -2,14 +2,12 @@ import {
   type CharacterCard,
   CharacterCardSchema,
   type npcRules,
-  TAROT_INFO,
   WorkshopCharacterExportSchema,
 } from "@cp/core";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { type ChangeEvent, useEffect, useMemo, useRef, useState } from "react";
 import { useNavigate, useSearchParams } from "react-router";
 import { api, type CanonNpcBrief, type CharacterEntry } from "../../api/client";
-import type { AssetId } from "../../assets";
 import { useCharactersPreload } from "../../assets/usePreload";
 import { ActionButton } from "../../ui/ActionButton";
 import { Asset, cssUrl, NineSlice } from "../../ui/Asset";
@@ -17,8 +15,8 @@ import { Button } from "../../ui/Button";
 import { Dialog } from "../../ui/Dialog";
 import { CellFrame, FrameBox } from "../../ui/FrameBox";
 import { useLayer } from "../../ui/layers";
+import { Portrait } from "../../ui/Portrait";
 import { useCardTilt } from "../../ui/useCardTilt";
-import { GeneratedImage } from "../images/GeneratedImage";
 import { characterPortraitOf } from "../story/art";
 import { ShellBackdrop } from "../theme";
 import { CharacterCreator } from "./CharacterCreator";
@@ -549,15 +547,6 @@ export function CharactersScreen() {
     const defaultPortrait = characterPortraitOf(entry.card);
     const traitCount = (b?.skills.length ?? 0) + (b?.pasts.length ?? 0);
     const cyberCount = b?.cyberware.length ?? 0;
-    const fallbackVisual = defaultPortrait ? (
-      <Asset id={defaultPortrait} alt={entry.card.name} className={wb.portraitImg} />
-    ) : b?.tarot ? (
-      <Asset
-        id={`tarot.${b.tarot}` as AssetId}
-        alt={TAROT_INFO[b.tarot].label}
-        className={wb.portraitImg}
-      />
-    ) : null;
     return (
       <li key={entry.id}>
         <button
@@ -569,20 +558,14 @@ export function CharactersScreen() {
         >
           <CellFrame />
           <div className={wb.cardRow}>
-            {(entry.card.portrait || defaultPortrait || b?.tarot) && (
-              <span className={wb.cardThumb}>
-                {entry.card.portrait ? (
-                  <GeneratedImage
-                    imageId={entry.card.portrait}
-                    alt={entry.card.name}
-                    className={wb.portraitImg}
-                    fallback={fallbackVisual}
-                  />
-                ) : (
-                  fallbackVisual
-                )}
-              </span>
-            )}
+            <Portrait
+              imageId={entry.card.portrait}
+              assetId={defaultPortrait}
+              name={entry.card.name}
+              size="sm"
+              line="var(--cp-cyan-dim)"
+              tint="var(--cp-surface-deep)"
+            />
             <div className={wb.cardMetaCol}>
               <span className={wb.cardKind}>
                 {entry.sample ? "官方预设 · 可直接开局或另存" : "自建角色"}
@@ -1330,22 +1313,7 @@ function RosterCard({
   const cyberCount = b?.cyberware.length ?? 0;
   const originText = entry.card.origin || b?.origin?.label || "未知出身";
   const summaryText = entry.card.personality || entry.card.past || entry.card.look || "";
-  const tarot = b?.tarot;
   const defaultPortrait = characterPortraitOf(entry.card);
-  const monogram = (entry.card.name.trim()[0] ?? "V").toUpperCase();
-  const fallbackVisual = defaultPortrait ? (
-    <Asset id={defaultPortrait} alt={entry.card.name} className={wb.portraitImg} />
-  ) : tarot ? (
-    <Asset
-      id={`tarot.${tarot}` as AssetId}
-      alt={TAROT_INFO[tarot].label}
-      className={wb.portraitImg}
-    />
-  ) : (
-    <span className={wb.rosterMonogram} aria-hidden>
-      {monogram}
-    </span>
-  );
   const tilt = useCardTilt<HTMLLIElement>({
     maxRotate: 4.8,
     shadowShift: 4,
@@ -1356,18 +1324,14 @@ function RosterCard({
     <li className={wb.rosterCard} {...tilt}>
       <CellFrame />
       <button type="button" className={wb.rosterCardMain} disabled={busy} onClick={onOpen}>
-        <span className={wb.rosterThumb}>
-          {entry.card.portrait ? (
-            <GeneratedImage
-              imageId={entry.card.portrait}
-              alt={entry.card.name}
-              className={wb.portraitImg}
-              fallback={fallbackVisual}
-            />
-          ) : (
-            fallbackVisual
-          )}
-        </span>
+        <Portrait
+          imageId={entry.card.portrait}
+          assetId={defaultPortrait}
+          name={entry.card.name}
+          size="xl"
+          line="var(--cp-line-subtle)"
+          tint="var(--cp-surface-deep)"
+        />
         <div className={wb.rosterMeta}>
           <div className={wb.rosterTopRow}>
             <span className={wb.rosterBadge} data-sample={entry.sample || undefined}>
