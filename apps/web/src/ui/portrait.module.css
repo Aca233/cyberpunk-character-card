@@ -89,11 +89,15 @@
   text-transform: uppercase;
 }
 
+/* 原作扫描线贴图 fx.scanlines 是不透明的白色横纹，必须压暗并用 screen 混合，
+   否则会以 100% 白色盖住整张头像（手机通讯录里 scan 是常开的） */
 .scan {
   position: absolute;
   inset: 2px;
   z-index: 2;
   background-repeat: repeat;
+  opacity: 0.22;
+  mix-blend-mode: screen;
   pointer-events: none;
 }
 
