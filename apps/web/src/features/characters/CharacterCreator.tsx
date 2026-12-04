@@ -28,6 +28,7 @@ import { CellFrame, FrameBox } from "../../ui/FrameBox";
 import { useCardTilt } from "../../ui/useCardTilt";
 import { GeneratedImage, ImageLightbox } from "../images/GeneratedImage";
 import { ImageGenModal } from "../images/ImageGenModal";
+import { characterPortraitOf } from "../story/art";
 import {
   type BodyFocusKey,
   CyberBodySilhouette,
@@ -173,6 +174,7 @@ export function CharacterCreator({
   readonly onLaunch: (saveId: string) => void;
 }) {
   const board = card.board ?? emptyBoard();
+  const defaultPortrait = characterPortraitOf(card);
   const [activeStep, setActiveStep] = useState<CreatorStepId>("identity");
   const [traitsTab, setTraitsTab] = useState<TraitsTab>("past");
   const [cyberTab, setCyberTab] = useState<CyberTab>("topology");
@@ -1413,16 +1415,27 @@ export function CharacterCreator({
             {/* 顶部视觉焦点：3:4 切角立绘展示窗 + 右侧身份铭牌、人性条与操作 */}
             <div className={wb.dossierHero}>
               <div className={wb.dossierPortraitFrame}>
-                {card.portrait ? (
+                {card.portrait || defaultPortrait ? (
                   <button
                     type="button"
                     className={wb.portraitBtn}
-                    onClick={() => setLightboxOpen(true)}
+                    onClick={() =>
+                      card.portrait ? setLightboxOpen(true) : setPortraitModalOpen(true)
+                    }
                   >
                     <GeneratedImage
                       imageId={card.portrait}
                       alt={card.name.trim() || "角色立绘"}
                       className={wb.portraitImg}
+                      fallback={
+                        defaultPortrait ? (
+                          <Asset
+                            id={defaultPortrait}
+                            alt={card.name.trim() || "角色立绘"}
+                            className={wb.portraitImg}
+                          />
+                        ) : null
+                      }
                     />
                   </button>
                 ) : (

@@ -20,6 +20,7 @@ tools/evals/drafts/
 
 # 本地宣传图与生成预览
 promo-images/
+output/
 
 # Playwright
 test-results/

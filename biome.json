@@ -10,6 +10,7 @@
       "!apps/web/public/assets/local",
       "!reference",
       "!data",
+      "!output",
       "!tools/evals/results",
       "!tools/evals/drafts",
       "!.playwright-mcp",

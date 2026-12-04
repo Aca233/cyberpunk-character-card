@@ -1,6 +1,6 @@
 import { useSyncExternalStore } from "react";
 import type { AudioAssetId, BgmId, SfxAssetId } from "./audio-ids.gen";
-import type { AssetId } from "./ids.gen";
+import type { AssetId as BaseAssetId } from "./ids.gen";
 
 export {
   AUDIO_ASSET_IDS,
@@ -11,7 +11,8 @@ export {
   SFX_ASSET_IDS,
   type SfxAssetId,
 } from "./audio-ids.gen";
-export type { AssetId } from "./ids.gen";
+export type GeneratedPortraitAssetId = `portrait.generated.${string}`;
+export type AssetId = BaseAssetId | GeneratedPortraitAssetId;
 
 /**
  * 素材索引：pick.ts 生成的 index.json。网页只通过这里拿素材地址（check-assets 会检查别处有没有直接写路径）。
@@ -26,6 +27,7 @@ const BASE = import.meta.env.BASE_URL.replace(/\/$/, "");
 
 const INDEX_URL = `${BASE}/assets/local/ui/index.json`;
 const AUDIO_INDEX_URL = `${BASE}/assets/local/audio/index.json`;
+const PORTRAIT_INDEX_URL = `${BASE}/media/portraits/manifest.json`;
 
 interface AudioEntry {
   readonly path: string;
@@ -47,7 +49,7 @@ interface Entry {
   readonly width: number;
   readonly height: number;
   readonly scale: number;
-  readonly source: "demo" | "release";
+  readonly source: "demo" | "release" | "generated";
 }
 
 export interface AssetInfo {
@@ -70,7 +72,58 @@ let missingList: readonly string[] = [];
 const listeners = new Set<() => void>();
 const audioListeners = new Set<() => void>();
 
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === "object" && value !== null && !Array.isArray(value);
+}
+
+/** 独立发布的默认肖像为可选资源；尚未生成的人物继续使用已有头像与占位。 */
+async function loadPortraitEntries(): Promise<Readonly<Record<string, Entry>>> {
+  try {
+    const response = await fetch(PORTRAIT_INDEX_URL, { cache: "no-cache" });
+    if (!response.ok) return {};
+    const data: unknown = await response.json();
+    if (
+      !isRecord(data) ||
+      data.version !== 1 ||
+      typeof data.style !== "string" ||
+      !data.style ||
+      !isRecord(data.portraits)
+    ) {
+      return {};
+    }
+    const portraits: Record<string, Entry> = {};
+    for (const [key, value] of Object.entries(data.portraits)) {
+      if (
+        !/^[a-z0-9][a-z0-9-]*$/.test(key) ||
+        !isRecord(value) ||
+        value.file !== `${key}.webp` ||
+        typeof value.width !== "number" ||
+        !Number.isInteger(value.width) ||
+        value.width <= 0 ||
+        typeof value.height !== "number" ||
+        !Number.isInteger(value.height) ||
+        value.height <= 0 ||
+        (value.sha256 !== undefined &&
+          (typeof value.sha256 !== "string" || !/^[a-f0-9]{64}$/i.test(value.sha256)))
+      ) {
+        continue;
+      }
+      portraits[`portrait.generated.${key}`] = {
+        path: `/media/portraits/${value.file}`,
+        width: value.width,
+        height: value.height,
+        scale: 1,
+        source: "generated",
+      };
+    }
+    return portraits;
+  } catch {
+    return {};
+  }
+}
+
 export async function loadAssetIndex(): Promise<{ ok: true } | { ok: false; error: string }> {
+  const portraitEntries = loadPortraitEntries();
   let response: Response;
   try {
     response = await fetch(INDEX_URL, { cache: "no-cache" });
@@ -85,7 +138,7 @@ export async function loadAssetIndex(): Promise<{ ok: true } | { ok: false; erro
       tier: "demo" | "release";
       assets: Record<string, Entry>;
     };
-    entries = data.assets;
+    entries = { ...data.assets, ...(await portraitEntries) };
     tier = data.tier;
   } catch {
     return { ok: false, error: "素材索引 index.json 格式不对：重新运行 pnpm pick-assets" };

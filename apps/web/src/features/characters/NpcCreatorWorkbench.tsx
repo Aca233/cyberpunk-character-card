@@ -367,7 +367,7 @@ export function NpcCreatorWorkbench({
   const currentStep = NPC_STEPS[currentStepIndex] ?? NPC_STEPS[0];
   const tabLineMask = cssUrl("tab.line");
   const gridUrl = cssUrl("fx.grid");
-  const face = initial?.id ? portraitOf(initial.id) : undefined;
+  const face = initial?.id ? portraitOf(initial.id, { name, pronoun }) : undefined;
   const displayName = name.trim() || initial?.name || "未命名 NPC";
   const samplesCount = samplesText
     .split("\n")

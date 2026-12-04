@@ -188,7 +188,7 @@ export function NpcPortrait({
   line = "var(--cp-cyan)",
   tint = "var(--cp-surface)",
 }: {
-  readonly npc: Pick<Npc, "id" | "name" | "met" | "alive">;
+  readonly npc: Pick<Npc, "id" | "name" | "met" | "alive"> & Partial<Pick<Npc, "pronoun">>;
   readonly className?: string | undefined;
   readonly artClassName?: string | undefined;
   readonly line?: string;
@@ -196,7 +196,7 @@ export function NpcPortrait({
 }) {
   const saveImages = useSaveImages();
   const customId = saveImages?.bindings.npcs[npc.id] ?? null;
-  const portrait = portraitOf(npc.id);
+  const portrait = portraitOf(npc.id, npc);
   return (
     <span className={className} data-dead={!npc.alive || undefined} aria-hidden>
       <NineSlice id="map.filterCellBg" tint={tint} slice={CELL_SLICE} />
@@ -322,7 +322,7 @@ export function ProfileHead({
   const hasAppearance = npc.met && Boolean(npc.look || showOutfitText);
   const saveImages = useSaveImages();
   const customPortraitId = saveImages?.bindings.npcs[npc.id] ?? null;
-  const hasBuiltinPortrait = Boolean(portraitOf(npc.id));
+  const hasBuiltinPortrait = Boolean(portraitOf(npc.id, npc));
 
   return (
     <header

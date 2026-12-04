@@ -1,4 +1,4 @@
-import type { AssetId } from "./ids.gen";
+import type { AssetId } from "./index";
 
 /** 物品 / 武器 / 义体统一图标 ID：内置官方 2077 图标或本机上传缩略图键 */
 export type CustomImageAssetId = `custom-img:${string}`;

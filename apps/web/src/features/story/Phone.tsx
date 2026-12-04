@@ -39,6 +39,7 @@ const FILTER_OPTIONS: readonly {
 /** 头像：有原作头像（avatars 图集）或自定义生图的人物用肖像图，没有的用名字首字；框用原作 map.filterCell* */
 export function Avatar({
   name,
+  pronoun,
   dead,
   npc,
   size,
@@ -46,6 +47,7 @@ export function Avatar({
   scan,
 }: {
   readonly name: string;
+  readonly pronoun?: string | undefined;
   readonly dead: boolean;
   /** 人物 id；不传或没有原作头像时退回名字的第一个字 */
   readonly npc?: string | undefined;
@@ -55,7 +57,7 @@ export function Avatar({
 }) {
   const saveImages = useSaveImages();
   const customId = npc ? (saveImages?.bindings.npcs[npc] ?? null) : null;
-  const portrait = portraitOf(npc);
+  const portrait = portraitOf(npc, { name, pronoun });
   return (
     <span className={styles.avatarWrap} aria-hidden="true">
       <span className={styles.avatar} data-dead={dead || undefined} data-size={size}>
@@ -199,10 +201,12 @@ function starterPromptsOf(contact: ContactSummary): readonly string[] {
 
 function IncomingCallBanner({
   incoming,
+  pronoun,
   busy,
   onAnswerCall,
 }: {
   readonly incoming: NonNullable<View["calls"]>["incoming"];
+  readonly pronoun?: string | undefined;
   readonly busy?: boolean | undefined;
   readonly onAnswerCall?: ((id: number, answer: boolean) => void) | undefined;
 }) {
@@ -211,7 +215,14 @@ function IncomingCallBanner({
   return (
     <section className={styles.incomingCall} aria-label="正在响铃的全息来电">
       <div className={styles.incomingLead}>
-        <Avatar npc={incoming.from} name={incoming.name} dead={false} size="sm" scan />
+        <Avatar
+          npc={incoming.from}
+          name={incoming.name}
+          pronoun={pronoun}
+          dead={false}
+          size="sm"
+          scan
+        />
         <span className={styles.incomingMeta}>
           <span className={styles.incomingKicker}>
             <span>{"HOLOCALL // 响铃中"}</span>
@@ -405,6 +416,7 @@ function ContactRow({
         <Avatar
           npc={contact.npc?.id ?? contact.key}
           name={contact.name}
+          pronoun={contact.npc?.pronoun}
           dead={dead}
           present={contact.isPresent}
           scan={active}
@@ -620,6 +632,7 @@ function ThreadHead({
               <Avatar
                 npc={npc.id}
                 name={contact.name}
+                pronoun={npc.pronoun}
                 dead={!npc.alive}
                 present={contact.isPresent}
                 scan
@@ -892,6 +905,7 @@ export function PhoneBody({
       <div className={styles.noContacts}>
         <IncomingCallBanner
           incoming={view.calls?.incoming ?? null}
+          pronoun={view.npcs.find((npc) => npc.id === view.calls?.incoming?.from)?.pronoun}
           busy={busy}
           onAnswerCall={onAnswerCall}
         />
@@ -1083,6 +1097,7 @@ export function PhoneBody({
       <section className={styles.threadPane} aria-label={`和${current.name}的消息`}>
         <IncomingCallBanner
           incoming={view.calls?.incoming ?? null}
+          pronoun={view.npcs.find((npc) => npc.id === view.calls?.incoming?.from)?.pronoun}
           busy={busy}
           onAnswerCall={onAnswerCall}
         />

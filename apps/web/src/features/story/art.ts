@@ -1,6 +1,11 @@
-import { cyberware as CONTENT_CYBERWARE, items as CONTENT_ITEMS } from "@cp/content";
+import {
+  buildVCharacterCard,
+  cyberware as CONTENT_CYBERWARE,
+  items as CONTENT_ITEMS,
+  sampleCharacters,
+} from "@cp/content";
 import type { cyberwareRules, inventoryRules, PlayerView } from "@cp/core";
-import type { AssetId } from "../../assets";
+import { type AssetId, assetUrlIfExists } from "../../assets";
 import {
   deleteCustomImageDataUrl,
   type GearArtId,
@@ -609,8 +614,69 @@ export function shopPoiIconOf(kind: string | null | undefined): AssetId {
   return (kind ? SHOP_POI_ICONS[kind] : undefined) ?? "interaction.vendor";
 }
 
-export function portraitOf(npc: string | null | undefined): AssetId | undefined {
-  return npc ? PORTRAITS[npc] : undefined;
+function generatedPortraitOf(key: string): AssetId | undefined {
+  const id: AssetId = `portrait.generated.${key}`;
+  return assetUrlIfExists(id) ? id : undefined;
+}
+
+export function portraitOf(
+  npc: string | null | undefined,
+  context?: { readonly name?: string | undefined; readonly pronoun?: string | undefined },
+): AssetId | undefined {
+  if (!npc) return undefined;
+  const moduleName =
+    npc === "board-custom-lo-garage-1"
+      ? "老韩"
+      : npc === "board-custom-lo-debt-1"
+        ? "铁钳"
+        : undefined;
+  if (moduleName && context?.name && context.name !== moduleName) return PORTRAITS[npc];
+  const key =
+    npc === "v" && (context?.pronoun === "他" || context?.name === "文森特") ? "v-male" : npc;
+  return generatedPortraitOf(key) ?? PORTRAITS[npc];
+}
+
+const ORIGINAL_CHARACTER_PORTRAIT_KEYS = [
+  "sample-lo",
+  "sample-qingyi",
+  "sample-linling",
+  "sample-alexei",
+  "sample-carmen",
+  "sample-mingyuan",
+] as const;
+
+const DEFAULT_CHARACTER_PORTRAITS = [
+  ...(["female", "male"] as const).flatMap((gender) =>
+    (["street-kid", "nomad", "corpo"] as const).map((origin) => ({
+      key: gender === "male" ? "v-male" : "v",
+      card: buildVCharacterCard(gender, origin),
+    })),
+  ),
+  ...sampleCharacters.slice(1).flatMap((card, index) => {
+    const key = ORIGINAL_CHARACTER_PORTRAIT_KEYS[index];
+    return key ? [{ key, card }] : [];
+  }),
+];
+
+/** 默认角色须保持原设姓名、外貌与代词；同名改造角色不会继承原设肖像。 */
+export function characterPortraitOf(character: {
+  readonly name: string | null;
+  readonly look?: string | undefined;
+  readonly pronoun?: string | undefined;
+  readonly visual?: {
+    readonly look?: string | undefined;
+    readonly pronoun?: string | undefined;
+  } | null;
+}): AssetId | undefined {
+  const look = character.look ?? character.visual?.look;
+  const pronoun = character.pronoun ?? character.visual?.pronoun;
+  const match = DEFAULT_CHARACTER_PORTRAITS.find(
+    ({ card }) =>
+      card.name === character.name &&
+      card.look === look &&
+      (pronoun === undefined || card.pronoun === pronoun),
+  );
+  return match ? generatedPortraitOf(match.key) : undefined;
 }
 
 /** 从物化实例 ID（wpn:<baseId>:<seq> 或 chip:<baseId>:<seq>）提取基础模板 ID */

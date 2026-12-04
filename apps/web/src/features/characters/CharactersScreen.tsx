@@ -19,6 +19,7 @@ import { CellFrame, FrameBox } from "../../ui/FrameBox";
 import { useLayer } from "../../ui/layers";
 import { useCardTilt } from "../../ui/useCardTilt";
 import { GeneratedImage } from "../images/GeneratedImage";
+import { characterPortraitOf } from "../story/art";
 import { ShellBackdrop } from "../theme";
 import { CharacterCreator } from "./CharacterCreator";
 import {
@@ -545,8 +546,18 @@ export function CharactersScreen() {
 
   const renderEntryCard = (entry: CharacterEntry) => {
     const b = entry.card.board;
+    const defaultPortrait = characterPortraitOf(entry.card);
     const traitCount = (b?.skills.length ?? 0) + (b?.pasts.length ?? 0);
     const cyberCount = b?.cyberware.length ?? 0;
+    const fallbackVisual = defaultPortrait ? (
+      <Asset id={defaultPortrait} alt={entry.card.name} className={wb.portraitImg} />
+    ) : b?.tarot ? (
+      <Asset
+        id={`tarot.${b.tarot}` as AssetId}
+        alt={TAROT_INFO[b.tarot].label}
+        className={wb.portraitImg}
+      />
+    ) : null;
     return (
       <li key={entry.id}>
         <button
@@ -558,30 +569,18 @@ export function CharactersScreen() {
         >
           <CellFrame />
           <div className={wb.cardRow}>
-            {(entry.card.portrait || b?.tarot) && (
+            {(entry.card.portrait || defaultPortrait || b?.tarot) && (
               <span className={wb.cardThumb}>
                 {entry.card.portrait ? (
                   <GeneratedImage
                     imageId={entry.card.portrait}
                     alt={entry.card.name}
                     className={wb.portraitImg}
-                    fallback={
-                      b?.tarot ? (
-                        <Asset
-                          id={`tarot.${b.tarot}` as AssetId}
-                          alt={TAROT_INFO[b.tarot].label}
-                          className={wb.portraitImg}
-                        />
-                      ) : null
-                    }
+                    fallback={fallbackVisual}
                   />
-                ) : b?.tarot ? (
-                  <Asset
-                    id={`tarot.${b.tarot}` as AssetId}
-                    alt={TAROT_INFO[b.tarot].label}
-                    className={wb.portraitImg}
-                  />
-                ) : null}
+                ) : (
+                  fallbackVisual
+                )}
               </span>
             )}
             <div className={wb.cardMetaCol}>
@@ -1332,8 +1331,11 @@ function RosterCard({
   const originText = entry.card.origin || b?.origin?.label || "未知出身";
   const summaryText = entry.card.personality || entry.card.past || entry.card.look || "";
   const tarot = b?.tarot;
+  const defaultPortrait = characterPortraitOf(entry.card);
   const monogram = (entry.card.name.trim()[0] ?? "V").toUpperCase();
-  const fallbackVisual = tarot ? (
+  const fallbackVisual = defaultPortrait ? (
+    <Asset id={defaultPortrait} alt={entry.card.name} className={wb.portraitImg} />
+  ) : tarot ? (
     <Asset
       id={`tarot.${tarot}` as AssetId}
       alt={TAROT_INFO[tarot].label}

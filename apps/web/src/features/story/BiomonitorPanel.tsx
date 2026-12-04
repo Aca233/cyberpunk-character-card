@@ -4,6 +4,7 @@ import { Button } from "../../ui/Button";
 import { CellFrame } from "../../ui/FrameBox";
 import { GeneratedImage } from "../images/GeneratedImage";
 import { useSaveImages } from "../images/SaveImagesContext";
+import { characterPortraitOf } from "./art";
 import styles from "./biomonitor.module.css";
 import { type TraumaAction, TraumaMembership } from "./TraumaMembership";
 import {
@@ -271,6 +272,7 @@ export function BiomonitorPanel({
   const dossier = parseHostDossier(character.brief);
   const saveImages = useSaveImages();
   const portraitId = saveImages?.bindings.playerPortrait ?? character.portrait ?? null;
+  const defaultPortrait = characterPortraitOf(character);
   const origins = character.traits.filter((t) => t.slot === "origin");
   const modules = character.traits.filter((t) => t.slot !== "origin");
   const openPortraitModal = () => {
@@ -347,7 +349,7 @@ export function BiomonitorPanel({
       <header className={styles.banner} data-tone={wound.tone}>
         <CellFrame />
         <div className={styles.bannerBrand}>
-          {portraitId || saveImages ? (
+          {portraitId || defaultPortrait || saveImages ? (
             <button
               type="button"
               className={styles.bannerAvatar}
@@ -376,10 +378,18 @@ export function BiomonitorPanel({
                   imageId={portraitId}
                   alt={`${character.name}立绘`}
                   className={styles.bannerAvatarImg}
-                  fallback={<Asset id="portrait.unknown" className={styles.bannerAvatarImg} />}
+                  fallback={
+                    <Asset
+                      id={defaultPortrait ?? "portrait.unknown"}
+                      className={styles.bannerAvatarImg}
+                    />
+                  }
                 />
               ) : (
-                <Asset id="portrait.unknown" className={styles.bannerAvatarImg} />
+                <Asset
+                  id={defaultPortrait ?? "portrait.unknown"}
+                  className={styles.bannerAvatarImg}
+                />
               )}
               <NineSlice id="map.filterCellFg" tint="var(--cp-red-dim)" slice={CELL_SLICE} />
             </button>

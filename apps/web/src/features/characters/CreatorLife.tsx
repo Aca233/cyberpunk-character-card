@@ -143,6 +143,7 @@ interface Person {
   readonly rawName: string;
   /** 列表与卡片标题展示名 */
   readonly name: string;
+  readonly pronoun?: string;
   readonly role: string;
   readonly look?: string;
   readonly faction?: string;
@@ -331,7 +332,9 @@ export function PeoplePicker({
       .map((n) => {
         const ov = overrideMap.get(n.id);
         const preset = data.acquaintances?.find((entry) => entry.id === n.id);
-        const hasPortrait = Boolean(portraitOf(n.id));
+        const hasPortrait = Boolean(
+          portraitOf(n.id, { name: ov?.name ?? n.name, pronoun: ov?.pronoun }),
+        );
         const effectiveName = ov?.name ?? n.name;
         const effectiveAlias = ov ? ov.alias : n.alias;
         const effectiveRole = ov?.role ?? n.role;
@@ -346,6 +349,7 @@ export function PeoplePicker({
           id: n.id,
           rawName: effectiveName,
           name: effectiveAlias ? `${effectiveName}（${effectiveAlias}）` : effectiveName,
+          ...(ov?.pronoun ? { pronoun: ov.pronoun } : {}),
           role: effectiveRole,
           ...(effectiveLook ? { look: effectiveLook } : {}),
           ...(effectiveFaction ? { faction: effectiveFaction } : {}),
@@ -658,7 +662,7 @@ export function PeoplePicker({
 
   const contact = (p: Person) => {
     const a = byId.get(p.id);
-    const face = portraitOf(p.npc);
+    const face = portraitOf(p.npc, { name: p.rawName, pronoun: p.pronoun });
     const fromWorkshop = isWorkshopSource(p.packId);
     return (
       <li key={p.id}>
@@ -700,7 +704,7 @@ export function PeoplePicker({
   };
 
   const a = current ? byId.get(current.id) : undefined;
-  const face = portraitOf(current?.npc);
+  const face = portraitOf(current?.npc, { name: current?.rawName, pronoun: current?.pronoun });
   const isOwn = Boolean(current?.isCustom);
   const canEditCard = Boolean(current && (current.isCustom || current.npc));
   const customInBoardCount = (board.customNpcs ?? []).length;

@@ -13,7 +13,7 @@ import { ITEM_CELL_SLICE, Panel } from "../../ui/Panel";
 import { useCardTilt } from "../../ui/useCardTilt";
 import { GeneratedImage } from "../images/GeneratedImage";
 import { useSaveImages } from "../images/SaveImagesContext";
-import { shopPoiIconOf, weaponHudIconOf } from "./art";
+import { characterPortraitOf, shopPoiIconOf, weaponHudIconOf } from "./art";
 import styles from "./corners.module.css";
 import neural from "./neural.module.css";
 import {
@@ -378,6 +378,7 @@ export function BioMonitor({
   const neuro = neuroTelemetry(humanity, psychosis);
   const saveImages = useSaveImages();
   const portraitId = saveImages?.bindings.playerPortrait ?? character.portrait ?? null;
+  const defaultPortrait = characterPortraitOf(character);
   const p = usePeek("bio", peek.expand, peek.setExpand);
   const tilt = useCardTilt<HTMLDivElement>({
     disabled: p.open,
@@ -659,7 +660,7 @@ export function BioMonitor({
             <div className={styles.bioTopRow}>
               <span
                 className={styles.bioEmblem}
-                data-portrait={portraitId ? true : undefined}
+                data-portrait={portraitId || defaultPortrait ? true : undefined}
                 title={`${character.name ?? "宿主"} · 外界风声 ${character.reputationLabel}：${character.reputationSummary}`}
               >
                 <NineSlice
@@ -673,10 +674,18 @@ export function BioMonitor({
                     imageId={portraitId}
                     alt={character.name ?? "主角头像"}
                     className={styles.bioEmblemArt}
-                    fallback={<Asset id="portrait.unknown" className={styles.bioEmblemArt} />}
+                    fallback={
+                      <Asset
+                        id={defaultPortrait ?? "portrait.unknown"}
+                        className={styles.bioEmblemArt}
+                      />
+                    }
                   />
                 ) : (
-                  <Asset id="portrait.unknown" className={styles.bioEmblemArt} />
+                  <Asset
+                    id={defaultPortrait ?? "portrait.unknown"}
+                    className={styles.bioEmblemArt}
+                  />
                 )}
                 <NineSlice
                   id="map.filterCellFg"

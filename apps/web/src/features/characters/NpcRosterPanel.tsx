@@ -16,6 +16,7 @@ export type NpcRosterCircleFilter = "all" | "custom" | "overridden" | npcRules.N
 export interface NpcRosterItem {
   readonly id: string;
   readonly name: string;
+  readonly pronoun?: string;
   readonly alias?: string;
   readonly role: string;
   readonly look: string;
@@ -77,6 +78,7 @@ export function NpcRosterPanel({
       localCustomNpcs.map((c) => ({
         id: c.id,
         name: c.name,
+        pronoun: c.pronoun,
         ...(c.alias ? { alias: c.alias } : {}),
         role: c.role,
         look: c.look,
@@ -104,6 +106,7 @@ export function NpcRosterPanel({
         return {
           id: n.id,
           name: ov?.name ?? n.name,
+          ...(ov?.pronoun ? { pronoun: ov.pronoun } : {}),
           ...(ov?.alias || n.alias ? { alias: ov?.alias ?? n.alias } : {}),
           role: effRole,
           look: ov?.look ?? n.look,
@@ -294,7 +297,7 @@ function NpcRosterCard({
   readonly onReset?: (() => void) | undefined;
   readonly onDelete?: (() => void) | undefined;
 }) {
-  const face = !item.isCustom ? portraitOf(item.id) : undefined;
+  const face = !item.isCustom ? portraitOf(item.id, item) : undefined;
   const monogram = ([...item.name][0] ?? "?").toUpperCase();
   const tilt = useCardTilt<HTMLLIElement>({
     maxRotate: 4.8,

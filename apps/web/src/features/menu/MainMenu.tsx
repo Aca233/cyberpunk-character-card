@@ -341,6 +341,7 @@ export function MainMenu() {
     const customList = localCustomNpcs.map((c) => ({
       id: c.id,
       name: c.name,
+      pronoun: c.pronoun,
       alias: c.alias,
       role: c.role,
       badge: "自建 NPC",
@@ -352,11 +353,12 @@ export function MainMenu() {
       return {
         id: n.id,
         name: ov?.name ?? n.name,
+        pronoun: ov?.pronoun,
         alias: ov ? ov.alias : n.alias,
         role: ov?.role ?? n.role,
         badge: ov ? "已改写" : "原作人物",
         isCustom: false,
-        hasPortrait: Boolean(portraitOf(n.id)),
+        hasPortrait: Boolean(portraitOf(n.id, { name: ov?.name ?? n.name, pronoun: ov?.pronoun })),
       };
     });
     canonList.sort((a, b) => Number(b.hasPortrait) - Number(a.hasPortrait));
@@ -816,6 +818,7 @@ export function MainMenu() {
                               <NpcPreviewCard
                                 id={npc.id}
                                 name={npc.name}
+                                pronoun={npc.pronoun}
                                 alias={npc.alias}
                                 role={npc.role}
                                 badge={npc.badge}
@@ -962,6 +965,7 @@ function CharPreviewCard({
 function NpcPreviewCard({
   id,
   name,
+  pronoun,
   alias,
   role,
   badge,
@@ -970,6 +974,7 @@ function NpcPreviewCard({
 }: {
   readonly id: string;
   readonly name: string;
+  readonly pronoun?: string | undefined;
   readonly alias?: string | undefined;
   readonly role: string;
   readonly badge: string;
@@ -980,7 +985,7 @@ function NpcPreviewCard({
     maxRotate: 5.5,
     shadowShift: 4.5,
   });
-  const face = !isCustom ? portraitOf(id) : undefined;
+  const face = !isCustom ? portraitOf(id, { name, pronoun }) : undefined;
   const monogram = ([...name.trim()][0] ?? "N").toUpperCase();
 
   return (

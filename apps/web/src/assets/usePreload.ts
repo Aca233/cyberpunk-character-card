@@ -3,7 +3,13 @@ import type { QueryClient } from "@tanstack/react-query";
 import { useEffect } from "react";
 import { useLocation } from "react-router";
 import { api, type CharacterEntry, type SaveImageBindings, turnImagesOf } from "../api/client";
-import { backdropOf, itemArtOf, portraitOf, shopPoiIconOf } from "../features/story/art";
+import {
+  backdropOf,
+  characterPortraitOf,
+  itemArtOf,
+  portraitOf,
+  shopPoiIconOf,
+} from "../features/story/art";
 import { vehicleArtOf } from "../features/story/vehicle-art";
 import type { View } from "../features/story/view";
 import { isCustomImageAssetId } from "./customArt";
@@ -133,6 +139,8 @@ export function useStoryPreload(
 
     const highAssets = new Set<AssetId>();
     const normalAssets = new Set<AssetId>();
+    const playerPortrait = characterPortraitOf(view.character);
+    if (playerPortrait) highAssets.add(playerPortrait);
 
     // 1. 当前地点背景最高优先解码；同城区与临近可前往目的地作为次优预载
     const activeBackdrop = backdropOf({
@@ -162,7 +170,7 @@ export function useStoryPreload(
 
     // 2. 在场 NPC 与通讯录联系人的原作头像
     for (const npc of view.npcs) {
-      const portrait = portraitOf(npc.id);
+      const portrait = portraitOf(npc.id, npc);
       if (!portrait) continue;
       if (npc.here) highAssets.add(portrait);
       else if (npc.met) normalAssets.add(portrait);
@@ -240,6 +248,8 @@ export function useCharactersPreload(
 ): void {
   useEffect(() => {
     const ids = new Set<AssetId>();
+    const portrait = characterPortraitOf(card);
+    if (portrait) ids.add(portrait);
     const board = card.board;
     if (board) {
       if (board.tarot) {
@@ -264,8 +274,12 @@ export function useCharactersPreload(
 
   useEffect(() => {
     if (!characters) return;
+    const portraits = new Set<AssetId>();
     for (const entry of characters.slice(0, 12)) {
+      const portrait = characterPortraitOf(entry.card);
+      if (portrait) portraits.add(portrait);
       prefetchStoredImage(queryClient, entry.card.portrait);
     }
+    if (portraits.size > 0) void preloadAssets([...portraits], "high", { decode: false });
   }, [characters, queryClient]);
 }
