@@ -1451,6 +1451,13 @@
 
 /* ———— 剧情神经输入终端（一体化布局 + 原作 notify.itemCell 九宫格壳体 + 光学玻璃材质 + 正式 Button） ———— */
 
+/*
+ * 角块展开时输入栏不能被盖住，也不能反过来盖住面板——两种都试过：
+ * 面板在上（z-index 5）会压住发送按钮，1920px 下装备面板开着就发不出消息；
+ * 输入栏在上（z-index 6）会盖住消息面板底部那行操作提示。
+ * 现在改成让展开的角块列避开输入栏所在的那条横带（见 corners.module.css 的
+ * .side:has(> [data-open])），输入栏不需要抬层级
+ */
 .inputBar {
   position: relative;
   --composer-fill: var(--cp-panel);
@@ -1459,18 +1466,6 @@
   --composer-divider: rgb(255 97 88 / 22%);
   --glare-tint: 255 212 206;
   display: block;
-}
-
-/*
- * 角块展开时把输入栏抬到展开面板之上：装备和消息面板会伸到屏幕底部（实测 1920px 下装备面板
- * 压住发送按钮，700px 下盖住输入栏右半边），面板开着就发不出消息。
- * 展开的角块列是 z-index 5，这里给 6。
- * 不用嵌套 :has(:has())——实测 CSS.supports('selector(:has(a:has(> b)))') 为 false，
- * LightningCSS 会把整条规则静默丢掉；改成在 .screen 上直接 :has([data-open])，
- * 展开的角块都在 .screen 里，够用。用属性选择器而非 corners 的作用域类名，跨模块才选得中
- */
-.screen:has([data-open]) .inputBar {
-  z-index: 6;
 }
 
 .inputBar:hover {
