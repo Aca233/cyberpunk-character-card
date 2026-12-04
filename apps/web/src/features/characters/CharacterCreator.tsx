@@ -20,7 +20,7 @@ import {
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { api, type BoardData } from "../../api/client";
-import type { AssetId } from "../../assets";
+import { type AssetId, assetUrl } from "../../assets";
 import { ActionButton } from "../../ui/ActionButton";
 import { Asset, cssUrl } from "../../ui/Asset";
 import { Button } from "../../ui/Button";
@@ -1424,9 +1424,7 @@ export function CharacterCreator({
                     size="hero"
                     line="var(--cp-cyan)"
                     tint="var(--cp-surface-deep)"
-                    onOpen={() =>
-                      card.portrait ? setLightboxOpen(true) : setPortraitModalOpen(true)
-                    }
+                    onOpen={() => setLightboxOpen(true)}
                   />
                 ) : (
                   <button
@@ -1477,9 +1475,7 @@ export function CharacterCreator({
                   <Button small primary onClick={() => setPortraitModalOpen(true)}>
                     {card.portrait ? "✦ AI 重绘" : "✦ AI 生成立绘"}
                   </Button>
-                  {card.portrait && (
-                    <ActionButton onClick={() => setLightboxOpen(true)}>大图</ActionButton>
-                  )}
+                  <ActionButton onClick={() => setLightboxOpen(true)}>大图</ActionButton>
                   {card.portrait && <ActionButton onClick={clearPortrait}>清除</ActionButton>}
                 </div>
               </div>
@@ -1812,12 +1808,14 @@ export function CharacterCreator({
         onApplied={(image) => change({ portrait: image.id })}
       />
 
-      {lightboxOpen && card.portrait && (
+      {/* 点头像或「大图」都进灯箱；有 AI 图看 AI 图，没有就看默认立绘，灯箱里再给「重绘 / 更换」 */}
+      {lightboxOpen && (card.portrait || defaultPortrait) && (
         <ImageLightbox
-          imageId={card.portrait}
+          imageId={card.portrait ?? null}
+          src={defaultPortrait ? assetUrl(defaultPortrait) : null}
           title={card.name.trim() || "角色立绘"}
           onReplace={() => setPortraitModalOpen(true)}
-          replaceLabel="重绘 / 更换立绘"
+          replaceLabel="✦ AI 重绘 / 更换立绘"
           onClose={() => setLightboxOpen(false)}
         />
       )}

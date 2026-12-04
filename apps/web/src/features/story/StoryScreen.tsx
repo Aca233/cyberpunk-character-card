@@ -211,6 +211,8 @@ export function StoryScreen() {
   } | null>(null);
   const [lightbox, setLightbox] = useState<{
     readonly id: string;
+    /** 默认写实立绘的地址：没有 AI 生图时用这条看大图 */
+    readonly src?: string;
     readonly title: string;
     readonly onReplace?: () => void;
     readonly replaceLabel?: string;
@@ -848,6 +850,7 @@ export function StoryScreen() {
         setLightbox({
           id,
           title,
+          ...(options?.src ? { src: options.src } : {}),
           ...(options?.onReplace ? { onReplace: options.onReplace } : {}),
           ...(options?.replaceLabel ? { replaceLabel: options.replaceLabel } : {}),
         }),
@@ -2596,6 +2599,7 @@ export function StoryScreen() {
         />
         <ImageLightbox
           imageId={lightbox?.id ?? null}
+          src={lightbox?.src ?? null}
           title={lightbox?.title ?? "图片预览"}
           onReplace={lightbox?.onReplace}
           replaceLabel={lightbox?.replaceLabel}

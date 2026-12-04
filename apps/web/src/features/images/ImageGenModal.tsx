@@ -229,6 +229,8 @@ export function ImageGenModal({
   const [applying, setApplying] = useState(false);
   const [uploading, setUploading] = useState(false);
   const [notice, setNotice] = useState<string | null>(null);
+  /** 顶部提示条关掉后本次会话不再显示；换目标时随 sessionKey 重置 */
+  const [noticeDismissed, setNoticeDismissed] = useState(false);
   const [localError, setError] = useState<string | null>(null);
   const fileInputRef = useRef<HTMLInputElement | null>(null);
   const job = useImageJob(key);
@@ -318,6 +320,7 @@ export function ImageGenModal({
       sessionKey,
     });
     setError(null);
+    setNoticeDismissed(false);
     setNotice(
       defaultCount > 1
         ? `当前将按正文切分为 ${defaultCount} 幕分镜插图穿插展示；点击「提炼全部分镜」即可一次性生成各幕提示词。`
@@ -748,13 +751,27 @@ export function ImageGenModal({
             onChange={(e) => void handleLocalFileChange(e)}
           />
           <div className={styles.modalBody}>
+            {displayNotice && !noticeDismissed && (
+              <div className={styles.noticeBar} role="status">
+                <span>{displayNotice}</span>
+                <button
+                  type="button"
+                  className={styles.noticeDismiss}
+                  aria-label="关闭提示"
+                  onClick={() => setNoticeDismissed(true)}
+                >
+                  ×
+                </button>
+              </div>
+            )}
+
             {!imageModelReady && (
-              <div className={styles.notice} role="status">
+              <div className={styles.noticeBar} data-tone="warn" role="status">
                 <span>
                   {imageModelError ?? "尚未设置文生图模型"}
                   （仍可直接点击下方「上传本地图片」选用本机图片）
                 </span>
-                <Link to="/settings?tab=profiles">前往配置文生图模型 →</Link>
+                <Link to="/settings?tab=profiles">前往配置 →</Link>
               </div>
             )}
 
@@ -783,12 +800,6 @@ export function ImageGenModal({
                 </div>
               )}
 
-            {displayNotice && (
-              <div className={styles.notice} role="status">
-                <span>{displayNotice}</span>
-              </div>
-            )}
-
             {error && (
               <div className={styles.errorBox} role="alert">
                 {error}
@@ -809,6 +820,25 @@ export function ImageGenModal({
                       onClick={() => setImagePromptLanguage(lang.id)}
                     >
                       {lang.label}
+                    </button>
+                  ))}
+                </fieldset>
+              </div>
+
+              <div className={styles.quickGroup}>
+                <span className={styles.quickLabel}>画幅比例</span>
+                <fieldset className={styles.pillBar} aria-label="画幅比例">
+                  {RATIOS.map((r) => (
+                    <button
+                      key={r.id}
+                      type="button"
+                      disabled={busy}
+                      aria-pressed={aspectRatio === r.id}
+                      title={r.label}
+                      className={styles.pillBtn}
+                      onClick={() => updateDraft({ aspectRatio: r.id })}
+                    >
+                      {r.id}
                     </button>
                   ))}
                 </fieldset>
@@ -913,57 +943,41 @@ export function ImageGenModal({
               </div>
             )}
 
-            <div className={styles.rowSplit}>
-              <label className={styles.field}>
-                <span className={styles.fieldHead}>
-                  <span>
-                    {isMultiMode
-                      ? `分镜 ${activeSegment + 1}/${segmentCount} 提示词（${langHint}）`
-                      : `生图提示词（${langHint}，可直接手写或修改）`}
-                  </span>
-                  <Link to="/settings?tab=narrative">更多默认画风设置</Link>
+            {/* 提示词独占整行：画幅比例已挪到上方药丸组，不再挤掉输入宽度 */}
+            <label className={`${styles.field} ${styles.promptField}`}>
+              <span className={styles.fieldHead}>
+                <span>
+                  {isMultiMode
+                    ? `分镜 ${activeSegment + 1}/${segmentCount} 提示词（${langHint}）`
+                    : `生图提示词（${langHint}，可直接手写或修改）`}
                 </span>
-                <FrameBox>
-                  <textarea
-                    rows={4}
-                    maxLength={IMAGE_PROMPT_MAX_LENGTH}
-                    disabled={busy}
-                    value={prompt}
-                    placeholder={
-                      prefs.imagePromptLanguage === "zh"
-                        ? "赛博朋克 2077 夜之城电影感场景，霓虹雨夜…"
-                        : prefs.imagePromptLanguage === "en-tags"
-                          ? "1girl, cyberpunk, neon rain, night city, masterpiece..."
-                          : "Cyberpunk 2077 cinematic scene in Night City..."
-                    }
-                    onChange={(e) => updateCurrentPrompt(e.target.value)}
-                  />
-                </FrameBox>
-              </label>
-
-              <label className={styles.field}>
-                <span className={styles.fieldHead}>
-                  <span>画幅比例</span>
-                </span>
-                <FrameBox>
-                  <select
-                    disabled={busy}
-                    value={aspectRatio}
-                    onChange={(e) => updateDraft({ aspectRatio: e.target.value as AspectRatio })}
-                  >
-                    {RATIOS.map((r) => (
-                      <option key={r.id} value={r.id}>
-                        {r.label}
-                      </option>
-                    ))}
-                  </select>
-                </FrameBox>
-              </label>
-            </div>
+              </span>
+              <FrameBox>
+                <textarea
+                  rows={6}
+                  maxLength={IMAGE_PROMPT_MAX_LENGTH}
+                  disabled={busy}
+                  value={prompt}
+                  placeholder={
+                    prefs.imagePromptLanguage === "zh"
+                      ? "赛博朋克 2077 夜之城电影感场景，霓虹雨夜…"
+                      : prefs.imagePromptLanguage === "en-tags"
+                        ? "1girl, cyberpunk, neon rain, night city, masterpiece..."
+                        : "Cyberpunk 2077 cinematic scene in Night City..."
+                  }
+                  onChange={(e) => updateCurrentPrompt(e.target.value)}
+                />
+              </FrameBox>
+            </label>
 
             <details className={styles.negFold}>
               <summary>自定义前缀提示词 & 辅助模型提炼主提示词（同步保存到全局设置）</summary>
               <div className={styles.customPromptStack}>
+                <p className={styles.foldHint}>
+                  画风相关的全局默认值（自定义前缀、辅助模型 System
+                  Prompt、负面提示词、提示词语言）都在
+                  <Link to="/settings?tab=narrative">设置 › 叙事</Link>里改。
+                </p>
                 <label className={styles.field}>
                   <span className={styles.fieldHead}>
                     <span>通用自定义提示词（前缀 / 画质词 / 画师串 / LoRA 触发词）</span>
@@ -1104,12 +1118,13 @@ export function ImageGenModal({
             </div>
             {busy ? (
               <>
-                <Button onClick={closeModal}>{generating ? "关闭面板，后台继续" : "关闭"}</Button>
+                {/* 生成中关面板任务继续在后台跑，这条不能省 */}
+                {generating && <Button onClick={closeModal}>关闭面板，后台继续</Button>}
                 <Button onClick={handleCancel}>{generating ? "取消任务" : "取消"}</Button>
               </>
             ) : (
               <>
-                <Button onClick={closeModal}>关闭</Button>
+                {/* 右上角已有「关闭」，底栏只留主动作 */}
                 <Button
                   primary={!preview}
                   disabled={!allSegmentsReady || !imageModelReady || model.isFetching}

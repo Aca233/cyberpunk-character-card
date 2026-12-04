@@ -20,10 +20,18 @@ export interface SaveImagesController {
     readonly bind: ImageTarget;
   }) => void;
   readonly unbindImage: (target: SaveImageUnbindTarget) => Promise<void>;
+  /**
+   * 开大图预览。imageId 是 AI 生图（走 IndexedDB）；没有 AI 生图时传 src（默认写实立绘的地址）
+   * 也能看大图。onReplace 用来在灯箱里放「AI 重绘 / 更换」按钮。
+   */
   readonly openLightbox: (
     imageId: string,
     title: string,
-    options?: { readonly onReplace?: () => void; readonly replaceLabel?: string },
+    options?: {
+      readonly src?: string;
+      readonly onReplace?: () => void;
+      readonly replaceLabel?: string;
+    },
   ) => void;
   readonly cancelTurnAutoImage: (seq: number) => void;
 }

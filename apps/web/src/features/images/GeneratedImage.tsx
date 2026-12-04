@@ -59,22 +59,48 @@ export function GeneratedImage({
   );
 }
 
+/** 把任意图片地址（data URL 或 http(s) 路径）存成本地文件 */
+export function downloadImageUrl(url: string, filenameBase = "cyberpunk-art"): void {
+  const ext = /^data:image\/(\w+)/.exec(url)?.[1] ?? "png";
+  const link = document.createElement("a");
+  link.href = url;
+  link.download = `${filenameBase.replace(/[\\/:*?"<>|]/g, "_") || "image"}.${ext === "jpeg" ? "jpg" : ext}`;
+  link.click();
+}
+
+/**
+ * 大图预览。两种来源都支持：
+ * - imageId：玩家 AI 生图，从 IndexedDB 读，能显示生成提示词并下载
+ * - src：默认写实立绘的地址，直接当 <img> 用，没有提示词
+ * 任一都没给时不渲染。
+ */
 export function ImageLightbox({
   imageId,
+  src,
   title,
   onReplace,
   replaceLabel = "重新生成 / 更换图片",
   onClose,
 }: {
-  readonly imageId: string | null;
+  readonly imageId?: string | null | undefined;
+  readonly src?: string | null | undefined;
   readonly title: string;
   readonly onReplace?: (() => void) | undefined;
   readonly replaceLabel?: string | undefined;
   readonly onClose: () => void;
 }) {
-  useLayer(onClose, imageId !== null);
-  const query = useGeneratedImage(imageId);
-  if (!imageId) return null;
+  const id = imageId?.trim() || "";
+  const directSrc = src?.trim() || "";
+  const open = id !== "" || directSrc !== "";
+  useLayer(onClose, open);
+  // 走 IndexedDB 的那条才需要查；给了 src 就别查
+  const query = useGeneratedImage(id === "" ? null : id);
+  if (!open) return null;
+
+  const pending = id !== "" && query.isPending;
+  const stored = id !== "" ? query.data : undefined;
+  const imgSrc = stored?.dataUrl ?? directSrc;
+  const promptText = stored?.revisedPrompt ?? stored?.prompt;
 
   return (
     <div className={styles.backdrop} role="dialog" aria-modal="true" aria-label={title}>
@@ -94,23 +120,30 @@ export function ImageLightbox({
           </div>
           <div className={styles.lightboxBody}>
             <div className={styles.lightboxImgWrap}>
-              {query.isPending ? (
+              {pending ? (
                 <span className={styles.previewStatus}>正在读取图片…</span>
-              ) : query.data ? (
-                <img src={query.data.dataUrl} alt={title} className={styles.lightboxImg} />
+              ) : imgSrc ? (
+                <img src={imgSrc} alt={title} className={styles.lightboxImg} />
               ) : (
                 <span className={styles.previewStatus}>找不到这张图片（可能已清除）</span>
               )}
             </div>
-            {query.data && (
+            {imgSrc && !pending && (
               <>
-                <p className={styles.lightboxPrompt} title="生成提示词">
-                  {query.data.revisedPrompt ?? query.data.prompt}
-                </p>
+                {promptText ? (
+                  <p className={styles.lightboxPrompt} title="生成提示词">
+                    {promptText}
+                  </p>
+                ) : (
+                  <p className={styles.lightboxPrompt} data-muted>
+                    默认立绘，没有生成提示词。点「{replaceLabel}」可用 AI 另画一张。
+                  </p>
+                )}
                 <div className={styles.actions}>
                   {onReplace && (
                     <Button
                       small
+                      primary
                       onClick={() => {
                         onClose();
                         onReplace();
@@ -119,10 +152,15 @@ export function ImageLightbox({
                       {replaceLabel}
                     </Button>
                   )}
-                  <Button small onClick={() => downloadStoredImage(query.data, title)}>
+                  <Button
+                    small
+                    onClick={() =>
+                      stored ? downloadStoredImage(stored, title) : downloadImageUrl(imgSrc, title)
+                    }
+                  >
                     下载图片
                   </Button>
-                  <Button small primary onClick={onClose}>
+                  <Button small onClick={onClose}>
                     关闭
                   </Button>
                 </div>

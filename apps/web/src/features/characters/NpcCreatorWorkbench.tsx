@@ -2,11 +2,13 @@ import { npcRules } from "@cp/core";
 import { useMutation } from "@tanstack/react-query";
 import { useMemo, useRef, useState } from "react";
 import { api, type BoardData } from "../../api/client";
+import { assetUrl } from "../../assets";
 import { ActionButton } from "../../ui/ActionButton";
 import { cssUrl } from "../../ui/Asset";
 import { Button } from "../../ui/Button";
 import { FrameBox } from "../../ui/FrameBox";
 import { Portrait } from "../../ui/Portrait";
+import { ImageLightbox } from "../images/GeneratedImage";
 import { portraitOf } from "../story/art";
 import { embedNpcBodyDefs } from "./creator";
 import { NpcGearPanel, type NpcLoadoutTab } from "./NpcGearPanel";
@@ -131,6 +133,8 @@ export function NpcCreatorWorkbench({
   const [activeStep, setActiveStep] = useState<NpcStepId>("identity");
   const [gearTab, setGearTab] = useState<NpcLoadoutTab>("topology");
   const [sidebarOpen, setSidebarOpen] = useState(false);
+  /** 右侧立绘点开看大图 */
+  const [portraitOpen, setPortraitOpen] = useState(false);
   const stageRef = useRef<HTMLElement | null>(null);
 
   const [aiPrompt, setAiPrompt] = useState("");
@@ -927,6 +931,7 @@ export function NpcCreatorWorkbench({
                 size="hero"
                 line="var(--cp-cyan)"
                 tint="var(--cp-surface-deep)"
+                onOpen={face ? () => setPortraitOpen(true) : undefined}
               />
 
               <div className={wb.dossierHeroMeta}>
@@ -1088,6 +1093,14 @@ export function NpcCreatorWorkbench({
           )}
         </div>
       </footer>
+
+      {portraitOpen && face && (
+        <ImageLightbox
+          src={assetUrl(face)}
+          title={`${displayName} · 肖像`}
+          onClose={() => setPortraitOpen(false)}
+        />
+      )}
     </div>
   );
 }

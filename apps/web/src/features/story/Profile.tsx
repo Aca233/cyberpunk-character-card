@@ -1,6 +1,6 @@
 import { npcRules, worldRules } from "@cp/core";
 import { type ReactNode, useState } from "react";
-import type { AssetId } from "../../assets";
+import { type AssetId, assetUrl } from "../../assets";
 import type { GearArtId } from "../../assets/customArt";
 import { ActionButton } from "../../ui/ActionButton";
 import { Asset, cssUrl, NineSlice } from "../../ui/Asset";
@@ -303,7 +303,9 @@ export function ProfileHead({
   const hasAppearance = npc.met && Boolean(npc.look || showOutfitText);
   const saveImages = useSaveImages();
   const customPortraitId = saveImages?.bindings.npcs[npc.id] ?? null;
-  const hasBuiltinPortrait = Boolean(portraitOf(npc.id, npc));
+  const defaultPortrait = portraitOf(npc.id, npc);
+  const hasBuiltinPortrait = Boolean(defaultPortrait);
+  const lightboxSrc = defaultPortrait ? assetUrl(defaultPortrait) : undefined;
 
   return (
     <header
@@ -336,17 +338,19 @@ export function ProfileHead({
 
       <div className={styles.headTop}>
         <div className={styles.portraitCol}>
+          {/* 点头像一律先开大图：有 AI 图看 AI 图，没有就看默认立绘；灯箱里再给「重绘 / 更换」 */}
           <NpcPortrait
             npc={npc}
             size="lg"
             line="var(--portrait-line, var(--cp-cyan))"
             onOpen={
-              customPortraitId && saveImages
+              saveImages && (customPortraitId || defaultPortrait)
                 ? () =>
-                    saveImages.openLightbox(customPortraitId, `${npc.name} · 肖像`, {
+                    saveImages.openLightbox(customPortraitId ?? "", `${npc.name} · 肖像`, {
+                      ...(lightboxSrc ? { src: lightboxSrc } : {}),
                       onReplace: () =>
                         openPortraitGenerator(saveImages, npc, wound.detail, customPortraitId),
-                      replaceLabel: "重绘 / 更换肖像",
+                      replaceLabel: "✦ AI 重绘 / 更换肖像",
                     })
                 : undefined
             }
@@ -500,6 +504,8 @@ function ProfileBanner({
   const scan = npc.body?.scan ?? null;
   const saveImages = useSaveImages();
   const customPortraitId = saveImages?.bindings.npcs[npc.id] ?? null;
+  const defaultPortrait = portraitOf(npc.id, npc);
+  const lightboxSrc = defaultPortrait ? assetUrl(defaultPortrait) : undefined;
 
   const hasFaction = Boolean(npc.faction && npc.faction !== "无");
   const subtitleBits = npc.met
@@ -579,12 +585,13 @@ function ProfileBanner({
             size="md"
             line="var(--banner-line)"
             onOpen={
-              customPortraitId && saveImages
+              saveImages && (customPortraitId || defaultPortrait)
                 ? () =>
-                    saveImages.openLightbox(customPortraitId, `${npc.name} · 肖像`, {
+                    saveImages.openLightbox(customPortraitId ?? "", `${npc.name} · 肖像`, {
+                      ...(lightboxSrc ? { src: lightboxSrc } : {}),
                       onReplace: () =>
                         openPortraitGenerator(saveImages, npc, wound.detail, customPortraitId),
-                      replaceLabel: "重绘 / 更换肖像",
+                      replaceLabel: "✦ AI 重绘 / 更换肖像",
                     })
                 : undefined
             }

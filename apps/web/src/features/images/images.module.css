@@ -103,6 +103,51 @@
   line-height: 1.5;
 }
 
+/* 顶部提示条：单行紧凑、可关闭，不再占掉大半个首屏 */
+.noticeBar {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  padding: 7px 10px;
+  background: rgb(252 238 10 / 8%);
+  border-left: 3px solid var(--cp-yellow);
+  color: var(--cp-yellow);
+  font-size: var(--fs-label);
+  line-height: 1.45;
+}
+
+.noticeBar > span {
+  flex: 1 1 auto;
+  min-width: 0;
+}
+
+.noticeBar[data-tone="info"] {
+  background: rgb(94 246 255 / 8%);
+  border-left-color: var(--cp-cyan);
+  color: var(--cp-cyan);
+}
+
+.noticeBar a {
+  flex: none;
+  white-space: nowrap;
+}
+
+.noticeDismiss {
+  flex: none;
+  padding: 0 2px;
+  border: 0;
+  background: transparent;
+  color: inherit;
+  font-size: 1rem;
+  line-height: 1;
+  opacity: 0.7;
+  cursor: var(--cp-cursor-hand);
+}
+
+.noticeDismiss:hover {
+  opacity: 1;
+}
+
 .errorBox {
   padding: 9px 12px;
   background: rgb(255 97 88 / 12%);
@@ -117,6 +162,12 @@
   grid-template-columns: minmax(0, 1fr) auto;
   gap: 10px;
   align-items: end;
+}
+
+/* 提示词独占整行：右侧不再被画幅下拉挤掉宽度 */
+.promptField textarea {
+  min-height: 7.5rem;
+  resize: vertical;
 }
 
 .field {
@@ -354,6 +405,18 @@
   margin-top: 8px;
 }
 
+.foldHint {
+  margin: 0;
+  color: var(--cp-text-dim);
+  font-size: var(--fs-label);
+  line-height: 1.5;
+}
+
+.foldHint a {
+  margin-left: 4px;
+  white-space: nowrap;
+}
+
 .previewGrid {
   display: grid;
   grid-template-columns: repeat(auto-fit, minmax(150px, 1fr));
@@ -423,6 +486,11 @@
   line-height: 1.5;
   max-height: 7.5rem;
   overflow-y: auto;
+}
+
+/* 默认立绘没有生成提示词：这行是说明文字，不用等宽字体 */
+.lightboxPrompt[data-muted] {
+  font-family: var(--font-ui);
 }
 
 /* ———— 通用内嵌展示图 ———— */

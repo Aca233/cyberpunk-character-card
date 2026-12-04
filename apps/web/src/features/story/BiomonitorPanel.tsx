@@ -1,4 +1,5 @@
 import { useRef, useState } from "react";
+import { assetUrl } from "../../assets";
 import { Asset, cssUrl, NineSlice } from "../../ui/Asset";
 import { Button } from "../../ui/Button";
 import { CellFrame } from "../../ui/FrameBox";
@@ -272,6 +273,7 @@ export function BiomonitorPanel({
   const saveImages = useSaveImages();
   const portraitId = saveImages?.bindings.playerPortrait ?? character.portrait ?? null;
   const defaultPortrait = characterPortraitOf(character);
+  const lightboxSrc = defaultPortrait ? assetUrl(defaultPortrait) : undefined;
   const origins = character.traits.filter((t) => t.slot === "origin");
   const modules = character.traits.filter((t) => t.slot !== "origin");
   const openPortraitModal = () => {
@@ -352,20 +354,26 @@ export function BiomonitorPanel({
             <button
               type="button"
               className={styles.bannerAvatar}
-              disabled={!portraitId && !saveImages}
+              disabled={!portraitId && !defaultPortrait && !saveImages}
               title={
-                portraitId
-                  ? "点击查看大图 / 重新生成或上传立绘"
+                portraitId || defaultPortrait
+                  ? "点击查看大图；大图里可 AI 重绘 / 更换立绘"
                   : saveImages
                     ? "点击生成或上传角色立绘"
                     : `外界风声 · ${character.reputationLabel}：${character.reputationSummary}`
               }
               onClick={() => {
-                if (portraitId) {
-                  saveImages?.openLightbox(portraitId, `${character.name ?? "主角"} · 人物立绘`, {
-                    onReplace: openPortraitModal,
-                    replaceLabel: "重绘 / 更换立绘",
-                  });
+                // 点头像先看大图（有 AI 图看 AI 图，没有就看默认立绘）；灯箱里再给「重绘 / 更换」
+                if (portraitId || defaultPortrait) {
+                  saveImages?.openLightbox(
+                    portraitId ?? "",
+                    `${character.name ?? "主角"} · 人物立绘`,
+                    {
+                      ...(lightboxSrc ? { src: lightboxSrc } : {}),
+                      onReplace: openPortraitModal,
+                      replaceLabel: "✦ AI 重绘 / 更换立绘",
+                    },
+                  );
                 } else {
                   openPortraitModal();
                 }
