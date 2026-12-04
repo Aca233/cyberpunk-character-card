@@ -1,10 +1,9 @@
-import { type CharacterCard, TAROT_INFO } from "@cp/core";
+import type { CharacterCard } from "@cp/core";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { type FormEvent, type ReactNode, useEffect, useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { useNavigate } from "react-router";
 import { api, type CharacterEntry, type SaveSummary } from "../../api/client";
-import type { AssetId } from "../../assets";
 import { playSfx, toggleMute, useAudioPrefs, useAudioState } from "../../audio";
 import { formatDate } from "../../labels";
 import { Asset, cssUrl, NineSlice } from "../../ui/Asset";
@@ -15,6 +14,7 @@ import { KeyBar, KeyHint } from "../../ui/KeyHint";
 import { layerOpen, useLayer } from "../../ui/layers";
 import { MenuItem } from "../../ui/MenuItem";
 import { ITEM_CELL_SLICE, Panel } from "../../ui/Panel";
+import { Portrait } from "../../ui/Portrait";
 import { useCardTilt } from "../../ui/useCardTilt";
 import {
   backfillLocalNpcCards,
@@ -32,9 +32,8 @@ import {
   StartMapPicker,
   startAnchor,
 } from "../characters/StartMapPicker";
-import { GeneratedImage } from "../images/GeneratedImage";
 import { EmptyState } from "../status/StatusParts";
-import { portraitOf } from "../story/art";
+import { characterPortraitOf, portraitOf } from "../story/art";
 import {
   SHELL_THEMES,
   ShellBackdrop,
@@ -822,7 +821,6 @@ export function MainMenu() {
                                 alias={npc.alias}
                                 role={npc.role}
                                 badge={npc.badge}
-                                isCustom={npc.isCustom}
                                 onOpen={() =>
                                   navigate(`/characters?npc=${encodeURIComponent(npc.id)}`)
                                 }
@@ -913,19 +911,6 @@ function CharPreviewCard({
     maxRotate: 5.5,
     shadowShift: 4.5,
   });
-  const tarot = entry.card.board?.tarot;
-  const monogram = (entry.card.name.trim()[0] ?? "V").toUpperCase();
-  const fallbackArt = tarot ? (
-    <Asset
-      id={`tarot.${tarot}` as AssetId}
-      alt={TAROT_INFO[tarot].label}
-      className={styles.charPreviewImg}
-    />
-  ) : (
-    <span className={styles.charPreviewMonogram} aria-hidden>
-      {monogram}
-    </span>
-  );
 
   return (
     <div className={styles.charPreviewCard} {...tilt}>
@@ -941,21 +926,14 @@ function CharPreviewCard({
             {entry.card.origin || entry.card.board?.origin?.label || "未知出身"}
           </span>
         </div>
-        <span
-          className={styles.charPreviewMedia}
-          data-kind={entry.card.portrait ? "portrait" : tarot ? "tarot" : "monogram"}
-        >
-          {entry.card.portrait ? (
-            <GeneratedImage
-              imageId={entry.card.portrait}
-              alt={entry.card.name}
-              className={styles.charPreviewImg}
-              fallback={fallbackArt}
-            />
-          ) : (
-            fallbackArt
-          )}
-        </span>
+        <Portrait
+          imageId={entry.card.portrait}
+          assetId={characterPortraitOf(entry.card)}
+          name={entry.card.name}
+          size="lg"
+          line="var(--cp-red-dim)"
+          tint="var(--cp-surface-deep)"
+        />
       </button>
       {footer && <div className={styles.charPreviewFoot}>{footer}</div>}
     </div>
@@ -969,7 +947,6 @@ function NpcPreviewCard({
   alias,
   role,
   badge,
-  isCustom,
   onOpen,
 }: {
   readonly id: string;
@@ -978,15 +955,12 @@ function NpcPreviewCard({
   readonly alias?: string | undefined;
   readonly role: string;
   readonly badge: string;
-  readonly isCustom: boolean;
   readonly onOpen: () => void;
 }) {
   const tilt = useCardTilt<HTMLDivElement>({
     maxRotate: 5.5,
     shadowShift: 4.5,
   });
-  const face = !isCustom ? portraitOf(id, { name, pronoun }) : undefined;
-  const monogram = ([...name.trim()][0] ?? "N").toUpperCase();
 
   return (
     <div className={styles.charPreviewCard} {...tilt}>
@@ -1000,15 +974,14 @@ function NpcPreviewCard({
           </strong>
           <span className={styles.charPreviewMeta}>{role}</span>
         </div>
-        <span className={styles.charPreviewMedia} data-kind={face ? "portrait" : "monogram"}>
-          {face ? (
-            <Asset id={face} alt={name} className={styles.charPreviewImg} />
-          ) : (
-            <span className={styles.charPreviewMonogram} aria-hidden>
-              {monogram}
-            </span>
-          )}
-        </span>
+        {/* 自建 NPC 同样查立绘：模块内置的那几个自建 id 有独立发布的写实立绘 */}
+        <Portrait
+          assetId={portraitOf(id, { name, pronoun })}
+          name={name}
+          size="lg"
+          line="var(--cp-red-dim)"
+          tint="var(--cp-surface-deep)"
+        />
       </button>
     </div>
   );
@@ -1761,40 +1734,23 @@ function NewSave({ onCreated }: { onCreated: (id: string) => void }) {
 /** 切法照地图浮层 map.panel* */
 const MAP_PANEL_SLICE = [20, 20, 30, 30] as const;
 
-/** 迷你角色头像：优先立绘 → 命牌塔罗 → 首字徽记 */
+/** 迷你角色头像：AI 生图 → 默认写实立绘 → 首字；尺寸档位由调用处传 */
 function CharacterMiniAvatar({
   entry,
-  className,
+  size,
 }: {
   readonly entry: CharacterEntry;
-  readonly className?: string | undefined;
+  readonly size: "xs" | "sm";
 }) {
-  const tarot = entry.card.board?.tarot;
-  const monogram = (entry.card.name.trim()[0] ?? "V").toUpperCase();
-  const fallback = tarot ? (
-    <Asset
-      id={`tarot.${tarot}` as AssetId}
-      alt={TAROT_INFO[tarot].label}
-      className={styles.charSelectAvatarImg}
-    />
-  ) : (
-    <span className={styles.charSelectAvatarMono} aria-hidden>
-      {monogram}
-    </span>
-  );
   return (
-    <span className={className} aria-hidden>
-      {entry.card.portrait ? (
-        <GeneratedImage
-          imageId={entry.card.portrait}
-          alt={entry.card.name}
-          className={styles.charSelectAvatarImg}
-          fallback={fallback}
-        />
-      ) : (
-        fallback
-      )}
-    </span>
+    <Portrait
+      imageId={entry.card.portrait}
+      assetId={characterPortraitOf(entry.card)}
+      name={entry.card.name}
+      size={size}
+      line="var(--cp-red-dim)"
+      tint="var(--cp-surface-deep)"
+    />
   );
 }
 
@@ -1842,7 +1798,7 @@ function CharacterSelect({
         >
           {selected ? (
             <>
-              <CharacterMiniAvatar entry={selected} className={styles.charSelectAvatar} />
+              <CharacterMiniAvatar entry={selected} size="xs" />
               <span className={styles.charSelectValue}>
                 <span className={styles.charSelectValueName}>{selected.card.name}</span>
                 <span className={styles.charSelectValueOrigin}>
@@ -1960,7 +1916,7 @@ function CharacterSelectPopover({
           onSelect(entry.id);
         }}
       >
-        <CharacterMiniAvatar entry={entry} className={styles.charSelectOptAvatar} />
+        <CharacterMiniAvatar entry={entry} size="sm" />
         <span className={styles.charSelectOptBody}>
           <span className={styles.charSelectOptTitle}>
             <span className={styles.charSelectOptName}>{entry.card.name}</span>
