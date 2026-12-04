@@ -1285,22 +1285,20 @@
   .column {
     --story-width: 100%;
   }
-
-  .choices {
-    max-height: 132px;
-  }
 }
 
+/*
+ * 选项不自己限高滚动：外层 .log 已经在滚，InputBar 是 .log 的兄弟节点、常驻底部不受影响。
+ * 之前这里写死 max-height: 178px + overflow-y: auto，选项在窄屏换成两行后第三项被裁在内层
+ * 滚动盒里（1024px 与手机宽度实测 clientHeight 178 < scrollHeight 261），而 .log 自身
+ * scrollHeight === clientHeight 滚不动，玩家看不到第三个选项
+ */
 .choices {
   list-style: none;
   margin: 0;
   padding: 0 4px 2px 0;
   display: grid;
   gap: 0.34rem;
-  max-height: 178px;
-  overflow-y: auto;
-  scrollbar-width: thin;
-  scrollbar-color: var(--cp-cyan-dim) transparent;
   perspective: 900px;
 }
 
@@ -1449,6 +1447,18 @@
   --composer-divider: rgb(255 97 88 / 22%);
   --glare-tint: 255 212 206;
   display: block;
+}
+
+/*
+ * 角块展开时把输入栏抬到展开面板之上：装备和消息面板会伸到屏幕底部（实测 1920px 下装备面板
+ * 压住发送按钮，700px 下盖住输入栏右半边），面板开着就发不出消息。
+ * 展开的角块列是 z-index 5，这里给 6。
+ * 不用嵌套 :has(:has())——实测 CSS.supports('selector(:has(a:has(> b)))') 为 false，
+ * LightningCSS 会把整条规则静默丢掉；改成在 .screen 上直接 :has([data-open])，
+ * 展开的角块都在 .screen 里，够用。用属性选择器而非 corners 的作用域类名，跨模块才选得中
+ */
+.screen:has([data-open]) .inputBar {
+  z-index: 6;
 }
 
 .inputBar:hover {

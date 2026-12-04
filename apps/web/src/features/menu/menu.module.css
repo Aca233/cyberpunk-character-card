@@ -1161,9 +1161,14 @@
   gap: 16px;
 }
 
+/*
+ * 存档名和扮演的角色各占一整行：右栏在 1260–1700px 只有 155–280px 宽，两列并排时
+ * 「扮演的角色」那列要再减去「管理角色」按钮，角色名被压到 0px，只剩头像和箭头。
+ * 单列后两栏都能拿到整行宽度
+ */
 .fields {
   display: grid;
-  grid-template-columns: minmax(0, 1fr) minmax(0, 1.35fr);
+  grid-template-columns: minmax(0, 1fr);
   gap: 16px;
 }
 
@@ -1241,6 +1246,11 @@
 }
 
 .charSelectValueName {
+  /*
+   * 名字优先于出身标签：出身是补充信息，空间不够先让出身省略。
+   * flex: 0 0 auto 让名字按内容宽占位，不被出身挤成 0
+   */
+  flex: 0 0 auto;
   overflow: hidden;
   color: var(--cp-text);
   font-weight: 600;
@@ -1248,6 +1258,8 @@
 }
 
 .charSelectValueOrigin {
+  flex: 1 1 0;
+  min-width: 0;
   overflow: hidden;
   color: var(--cp-text-dim);
   font-size: var(--fs-label);
@@ -1733,10 +1745,6 @@
 
   .saveGrid,
   .changelogItems {
-    grid-template-columns: minmax(0, 1fr);
-  }
-
-  .fields {
     grid-template-columns: minmax(0, 1fr);
   }
 }
