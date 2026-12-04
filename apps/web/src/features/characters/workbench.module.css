@@ -95,7 +95,7 @@
 .head h1 {
   margin: 0;
   color: var(--cp-text);
-  font-size: 24px;
+  font-size: var(--fs-h2);
   font-weight: 700;
   letter-spacing: 0.2em;
   text-shadow:
@@ -356,7 +356,7 @@
 
 .rosterSectionHint {
   color: var(--cp-text-dim);
-  font-size: 12px;
+  font-size: var(--fs-label);
 }
 
 .rosterGrid {
@@ -432,7 +432,7 @@
   border: 1px solid var(--cp-accent-border);
   background: var(--cp-accent-tint);
   color: var(--cp-cyan);
-  font-size: 11px;
+  font-size: var(--fs-caption);
   font-weight: 700;
   letter-spacing: 0.06em;
 }
@@ -445,7 +445,7 @@
 
 .rosterOrigin {
   color: var(--cp-text-dim);
-  font-size: 12px;
+  font-size: var(--fs-label);
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
@@ -467,7 +467,7 @@
 
 .rosterStats {
   color: var(--cp-text-dim);
-  font-size: 12px;
+  font-size: var(--fs-label);
   letter-spacing: 0.04em;
 }
 
@@ -2732,7 +2732,7 @@
   min-width: 64px;
   color: var(--cp-text-faint);
   font-family: var(--font-ui);
-  font-size: 11px;
+  font-size: var(--fs-caption);
   font-weight: 700;
   letter-spacing: 0.08em;
 }
@@ -2794,7 +2794,7 @@
 
 .catCount {
   font-family: var(--font-mono);
-  font-size: 11px;
+  font-size: var(--fs-caption);
   font-weight: 700;
   color: var(--cp-cyan);
   font-variant-numeric: tabular-nums;
@@ -2960,7 +2960,7 @@
 .npcOverlayHead h2 {
   margin: 0;
   color: var(--cp-text);
-  font-size: 20px;
+  font-size: var(--fs-h3);
   font-weight: 700;
   letter-spacing: 0.14em;
 }

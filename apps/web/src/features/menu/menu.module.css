@@ -293,7 +293,7 @@
 
 .statusMode {
   color: var(--cp-text-dim);
-  font-size: 11px;
+  font-size: var(--fs-caption);
   letter-spacing: 0.12em;
 }
 
@@ -438,7 +438,7 @@
 .stageTitle {
   margin: 0;
   color: var(--cp-text);
-  font-size: 24px;
+  font-size: var(--fs-h2);
   font-weight: 700;
   letter-spacing: 0.2em;
   text-shadow:
@@ -605,7 +605,7 @@
   background: var(--cp-accent-tint);
   color: var(--cp-text-dim);
   font-family: var(--font-mono);
-  font-size: 12px;
+  font-size: var(--fs-label);
   font-weight: 600;
   letter-spacing: 0.06em;
   transition:
@@ -630,7 +630,7 @@
   padding: 0 4px;
   background: var(--cp-yellow);
   color: #100c08;
-  font-size: 10px;
+  font-size: var(--fs-micro);
   font-weight: 800;
   letter-spacing: 0.06em;
   line-height: 1.35;
@@ -677,7 +677,7 @@
   background: color-mix(in srgb, var(--cp-cyan) 14%, transparent);
   color: var(--cp-cyan);
   font-family: var(--font-mono);
-  font-size: 12px;
+  font-size: var(--fs-label);
   font-weight: 700;
   letter-spacing: 0.08em;
 }
@@ -686,7 +686,7 @@
   margin: 0;
   overflow: hidden;
   color: var(--cp-text);
-  font-size: 15px;
+  font-size: var(--fs-ui);
   font-weight: 700;
   letter-spacing: 0.04em;
   text-overflow: ellipsis;
@@ -740,7 +740,7 @@
   padding: 0 6px;
   background: var(--cp-accent-tint-strong);
   color: var(--cp-red);
-  font-size: 11px;
+  font-size: var(--fs-caption);
   font-weight: 700;
   letter-spacing: 0.06em;
   white-space: nowrap;
@@ -885,7 +885,7 @@
   padding: 1px 4px;
   color: var(--cp-text-dim);
   font-family: var(--font-ui);
-  font-size: 11px;
+  font-size: var(--fs-caption);
   font-weight: 600;
   letter-spacing: 0.06em;
   cursor: var(--cp-cursor-hand);
@@ -934,7 +934,7 @@
 
 .charPreviewBadge {
   color: var(--cp-cyan);
-  font-size: 11px;
+  font-size: var(--fs-caption);
   font-weight: 700;
   letter-spacing: 0.08em;
 }
@@ -949,7 +949,7 @@
 
 .charPreviewMeta {
   color: var(--cp-text-dim);
-  font-size: 12px;
+  font-size: var(--fs-label);
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
@@ -1042,7 +1042,7 @@
 .featuredTag {
   justify-self: start;
   color: var(--cp-yellow);
-  font-size: 11px;
+  font-size: var(--fs-caption);
   font-weight: 700;
   letter-spacing: 0.16em;
 }
@@ -1050,7 +1050,7 @@
 .saveTitle {
   overflow: hidden;
   color: var(--cp-text);
-  font-size: 24px;
+  font-size: var(--fs-h2);
   font-weight: 700;
   text-overflow: ellipsis;
   white-space: nowrap;
@@ -1078,7 +1078,7 @@
   padding: 1px 8px;
   background: color-mix(in srgb, var(--cp-cyan) 16%, transparent);
   color: var(--cp-cyan);
-  font-size: 11px;
+  font-size: var(--fs-caption);
   font-weight: 700;
 }
 
@@ -1126,7 +1126,7 @@
 
 .saveFootSep {
   color: var(--cp-text-faint);
-  font-size: 11px;
+  font-size: var(--fs-caption);
   user-select: none;
 }
 
@@ -1134,7 +1134,7 @@
   padding: 1px 4px;
   color: var(--cp-text-dim);
   font-family: var(--font-ui);
-  font-size: 11px;
+  font-size: var(--fs-caption);
   font-weight: 600;
   letter-spacing: 0.06em;
   cursor: var(--cp-cursor-hand);
@@ -1385,7 +1385,7 @@
   flex: none;
   color: var(--cp-text-dim);
   font-family: var(--font-mono);
-  font-size: 11px;
+  font-size: var(--fs-caption);
 }
 
 .charSelectList {
@@ -1409,7 +1409,7 @@
   gap: 8px;
   padding: 2px 6px 3px;
   color: var(--cp-text-dim);
-  font-size: 11px;
+  font-size: var(--fs-caption);
   font-weight: 700;
   letter-spacing: 0.14em;
 }
@@ -1495,7 +1495,7 @@
 .charSelectOptAlias {
   overflow: hidden;
   color: var(--cp-yellow);
-  font-size: 11px;
+  font-size: var(--fs-caption);
   font-weight: 600;
   text-overflow: ellipsis;
   white-space: nowrap;
@@ -1504,7 +1504,7 @@
 .charSelectOptOrigin {
   overflow: hidden;
   color: var(--cp-text-dim);
-  font-size: 12px;
+  font-size: var(--fs-label);
   text-overflow: ellipsis;
   white-space: nowrap;
 }
@@ -1515,7 +1515,7 @@
   border: 1px solid color-mix(in srgb, var(--cp-cyan) 45%, transparent);
   background: color-mix(in srgb, var(--cp-cyan) 14%, transparent);
   color: var(--cp-cyan);
-  font-size: 10px;
+  font-size: var(--fs-micro);
   font-weight: 700;
   letter-spacing: 0.1em;
 }
@@ -1568,7 +1568,7 @@
   padding: 1px 8px;
   background: color-mix(in srgb, var(--cp-red) 14%, transparent);
   color: var(--cp-text-dim);
-  font-size: 11px;
+  font-size: var(--fs-caption);
   font-weight: 600;
   letter-spacing: 0.08em;
 }
@@ -1650,7 +1650,7 @@
 .mapModalTitle {
   margin: 0;
   color: var(--cp-text);
-  font-size: 20px;
+  font-size: var(--fs-h3);
   font-weight: 700;
   letter-spacing: 0.12em;
 }
@@ -1717,7 +1717,7 @@
   padding: 1px 8px;
   background: color-mix(in srgb, var(--cp-red) 14%, transparent);
   color: var(--cp-red);
-  font-size: 11px;
+  font-size: var(--fs-caption);
   font-weight: 600;
 }
 

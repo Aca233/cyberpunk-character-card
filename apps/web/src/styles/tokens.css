@@ -91,12 +91,23 @@
   --font-body: "Noto Sans SC Variable", "Rajdhani", sans-serif;
   --font-mono: "Rajdhani", ui-monospace, "Cascadia Mono", Consolas, monospace;
 
-  /* 字号分级 */
-  --fs-title: 44px;
-  --fs-menu: 26px;
-  --fs-body: 17px;
-  --fs-ui: 15px;
+  /*
+   * 字号分级。原先只有 5 档（title/menu/body/ui/label），实际代码里却散着 9.5 / 10 /
+   * 10.5 / 11 / 11.5 / 12 / 12.5 / 13 / 13.5 / 14 / 15 / 16 / 18 / 20 / 24px 十几种字面量，
+   * 其中 --fs-title 定义了从没被引用过，--fs-body 只用了 4 次。同一类语义（角标、代码字样、
+   * 标签）分成 9.5–12px 六档，肉眼几乎看不出差别却各自为政。
+   * 这里补上 micro / caption / h3 / h2 四档，把角标与标题两侧补齐。
+   * --fs-menu 与 --fs-body 名字不能改：settings/prefs.ts 会在运行时按用户偏好写这两个变量
+   */
+  --fs-micro: 10px;
+  --fs-caption: 11px;
   --fs-label: 12px;
+  --fs-ui: 15px;
+  --fs-body: 17px;
+  --fs-menu: 26px;
+  --fs-h3: 20px;
+  --fs-h2: 24px;
+  --fs-h1: 44px;
   /* 剧情正文单独一档，设置里可调 */
   --story-size: 18px;
   --story-leading: 1.85;

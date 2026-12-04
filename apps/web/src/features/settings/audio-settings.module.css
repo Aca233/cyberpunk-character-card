@@ -144,7 +144,7 @@
 .trackMeta {
   flex: none;
   font-family: var(--font-mono);
-  font-size: 11px;
+  font-size: var(--fs-caption);
   letter-spacing: 0.08em;
   opacity: 0.85;
 }
@@ -188,7 +188,7 @@
 
 .sfxTag {
   font-family: var(--font-mono);
-  font-size: 10px;
+  font-size: var(--fs-micro);
   letter-spacing: 0.08em;
   opacity: 0.68;
 }

@@ -67,7 +67,7 @@
 .head h1 {
   margin: 0;
   color: var(--cp-text);
-  font-size: 24px;
+  font-size: var(--fs-h2);
   font-weight: 700;
   letter-spacing: 0.2em;
   text-shadow:
@@ -272,7 +272,7 @@
   border: 1px solid var(--cp-accent-border);
   color: var(--cp-cyan);
   font-family: var(--font-mono);
-  font-size: 10px;
+  font-size: var(--fs-micro);
   letter-spacing: 0.12em;
 }
 
@@ -290,7 +290,7 @@
 .coverFallbackMeta {
   color: var(--cp-text-dim);
   font-family: var(--font-mono);
-  font-size: 11px;
+  font-size: var(--fs-caption);
 }
 
 .coverBadges {
@@ -459,7 +459,7 @@
   padding: 1px 7px;
   background: var(--cp-accent-tint-strong);
   color: var(--cp-text);
-  font-size: 11px;
+  font-size: var(--fs-caption);
   font-variant-numeric: tabular-nums;
 }
 
@@ -467,7 +467,7 @@
   padding: 1px 7px;
   background: rgb(0 0 0 / 55%);
   color: var(--cp-text-dim);
-  font-size: 11px;
+  font-size: var(--fs-caption);
   font-weight: 600;
   white-space: nowrap;
 }
@@ -483,14 +483,14 @@
   border: 1px solid rgb(255 255 255 / 18%);
   color: var(--cp-text-dim);
   font-family: var(--font-mono);
-  font-size: 11px;
+  font-size: var(--fs-caption);
 }
 
 .ownerBadge {
   padding: 1px 7px;
   background: rgb(42 36 6 / 90%);
   color: var(--cp-yellow);
-  font-size: 11px;
+  font-size: var(--fs-caption);
   font-weight: 600;
 }
 
@@ -566,7 +566,7 @@
   padding: 0 6px;
   background: color-mix(in srgb, var(--cp-cyan) 12%, transparent);
   color: var(--cp-cyan);
-  font-size: 11px;
+  font-size: var(--fs-caption);
   font-weight: 600;
 }
 
@@ -580,7 +580,7 @@
   margin-left: auto;
   color: var(--cp-text-dim);
   font-family: var(--font-mono);
-  font-size: 11px;
+  font-size: var(--fs-caption);
 }
 
 .entryDetail {
@@ -717,7 +717,7 @@
 
 .pickItemText span {
   color: var(--cp-text-dim);
-  font-size: 11px;
+  font-size: var(--fs-caption);
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
@@ -865,7 +865,7 @@
   border: 1px solid var(--cp-cyan-dim);
   color: var(--cp-cyan);
   font-family: var(--font-mono);
-  font-size: 11px;
+  font-size: var(--fs-caption);
 }
 
 .modeSwitchRow {
