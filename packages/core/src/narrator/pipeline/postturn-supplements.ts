@@ -53,6 +53,7 @@ export async function requestPostTurnSupplements(
         ? b.supplement({
             purpose: "aux",
             temperature: OFFSCREEN_TEMPERATURE,
+            reasoningEffort: "minimal",
             maxOutputTokens: macroBatch.maxOutputTokens,
             messages: macroBatch.messages,
             responseFormat: responseJsonSchema("offscreen_macro", MacroOffscreenDocSchema),
@@ -63,6 +64,7 @@ export async function requestPostTurnSupplements(
         ? b.supplement({
             purpose: "aux",
             temperature: OFFSCREEN_TEMPERATURE,
+            reasoningEffort: "minimal",
             maxOutputTokens: socialBatch.maxOutputTokens,
             messages: socialBatch.messages,
             responseFormat: responseJsonSchema("offscreen_social", SocialOffscreenDocSchema),
@@ -73,6 +75,7 @@ export async function requestPostTurnSupplements(
         ? b.supplement({
             purpose: "aux",
             temperature: SUMMARY_TEMPERATURE,
+            reasoningEffort: "minimal",
             messages: fallbackSummaryMessages,
             responseFormat: responseJsonSchema("summary", SummaryDocSchema),
             ...(deps.saveId ? { cacheKey: `cp:${deps.saveId}:summary` } : {}),

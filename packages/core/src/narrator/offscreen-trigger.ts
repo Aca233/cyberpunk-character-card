@@ -263,7 +263,7 @@ export function fitOffscreenBatch(
   const window = Math.max(1, Math.floor(capacity.contextWindow));
   const maxOutputTokens = Math.max(
     1,
-    Math.floor(capacity.maxOutputTokens ?? Math.min(4096, window / 4)),
+    Math.floor(capacity.maxOutputTokens ?? Math.min(16_384, window / 4)),
   );
   const inputLimit = Math.max(
     0,

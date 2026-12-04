@@ -113,6 +113,8 @@ function isOpenRouter(profile: Profile): boolean {
 function modelReasoningEffort(profile: Profile, request: LlmRequest): string | undefined {
   if (profile.type !== "openai") return undefined;
   const raw = request.reasoningEffort ?? profile.thinkingLevel;
+  // OpenAI-compatible relays commonly prefix the upstream model with a provider/route name.
+  const model = profile.model.split("/").at(-1) ?? profile.model;
   const deepseekV4 =
     /(?:^|\/)(?:deepseek-v4|dsv4)(?:\.\d+)?(?:-|$)/i.test(profile.model) ||
     /(?:^|\/)deepseek-flash(?:-|$)/i.test(profile.model);
@@ -122,13 +124,13 @@ function modelReasoningEffort(profile: Profile, request: LlmRequest): string | u
     if (raw === "medium") return "high";
     return raw;
   }
-  if (/^(?:models\/)?gemini-(?:3(?:\.\d+)?|4(?:\.\d+)?)(?:-|$)/i.test(profile.model)) {
-    if (raw === "off") return /flash/i.test(profile.model) ? "minimal" : "low";
-    if (raw === "minimal" && !/flash/i.test(profile.model)) return "low";
+  if (/^(?:models\/)?gemini-(?:3(?:\.\d+)?|4(?:\.\d+)?)(?:-|$)/i.test(model)) {
+    if (raw === "off") return /flash/i.test(model) ? "minimal" : "low";
+    if (raw === "minimal" && !/flash/i.test(model)) return "low";
     return raw;
   }
-  if (/^(?:models\/)?gemini-2\.5(?:-|$)/i.test(profile.model)) {
-    const isFlash = /flash/i.test(profile.model);
+  if (/^(?:models\/)?gemini-2\.5(?:-|$)/i.test(model)) {
+    const isFlash = /flash/i.test(model);
     if (profile.thinkingLevel === "off") return isFlash ? "none" : "low";
     if (profile.thinkingLevel === "minimal") return isFlash ? "minimal" : "low";
     if (profile.thinkingLevel === undefined && request.reasoningEffort === "minimal") {
@@ -136,10 +138,10 @@ function modelReasoningEffort(profile: Profile, request: LlmRequest): string | u
     }
     return profile.thinkingLevel;
   }
-  if (/(?:^|\/)gpt-5(?:[-.]|$)/i.test(profile.model) && raw !== undefined) {
+  if (/^gpt-5(?:[-.]|$)/i.test(model) && raw !== undefined) {
     return raw === "off" ? "minimal" : raw;
   }
-  if (/(?:^|\/)(?:o1|o3|o4)(?:[-.]|$)/i.test(profile.model) && raw !== undefined) {
+  if (/^(?:o1|o3|o4)(?:[-.]|$)/i.test(model) && raw !== undefined) {
     return raw === "off" || raw === "minimal" ? "low" : raw;
   }
   return undefined;
