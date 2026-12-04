@@ -502,44 +502,6 @@ export function StoryScreen() {
   const [expand, setExpand] = useState<Expand | null>(null);
   const peek = useMemo(() => ({ expand, setExpand }), [expand]);
 
-  /*
-   * 把输入栏所在横带的高度实测出来写到 .screen 的 --dock-clear，
-   * 展开的角块列据此让出底部空间（corners.module.css 的 .side:has(> [data-open])）。
-   * 输入栏高度随宽度在 96–126px 之间变，下面还垫着按键提示和声明，
-   * 固定档位要么留白要么仍会遮挡，所以实时量。
-   * 依赖 view：存档数据没到之前 .dock 还没渲染，ref 是 null
-   */
-  const screenRef = useRef<HTMLDivElement>(null);
-  const dockRef = useRef<HTMLDivElement>(null);
-  useEffect(() => {
-    let raf = 0;
-    let ro: ResizeObserver | null = null;
-    let onResize: (() => void) | null = null;
-    const attach = () => {
-      const screen = screenRef.current;
-      const dock = dockRef.current;
-      // 存档数据没到之前 .dock 还没渲染，ref 是 null；下一帧再试
-      if (!screen || !dock) {
-        raf = requestAnimationFrame(attach);
-        return;
-      }
-      const sync = () => {
-        const fromBottom = window.innerHeight - dock.getBoundingClientRect().top;
-        screen.style.setProperty("--dock-clear", `${Math.ceil(fromBottom)}px`);
-      };
-      sync();
-      ro = new ResizeObserver(sync);
-      ro.observe(dock);
-      onResize = sync;
-      window.addEventListener("resize", sync);
-    };
-    attach();
-    return () => {
-      cancelAnimationFrame(raf);
-      ro?.disconnect();
-      if (onResize) window.removeEventListener("resize", onResize);
-    };
-  }, []);
   useEffect(() => {
     if (expand !== "weapon") {
       if (inventoryView !== "carried") setInventoryView("carried");
@@ -1924,7 +1886,6 @@ export function StoryScreen() {
   return (
     <SaveImagesProvider value={saveImagesController}>
       <div
-        ref={screenRef}
         className={styles.screen}
         data-stage={view.humanity.stage}
         data-glitch={glitch || undefined}
@@ -2156,7 +2117,7 @@ export function StoryScreen() {
             </div>
           )}
 
-          <div className={styles.dock} ref={dockRef}>
+          <div className={styles.dock}>
             {view.offers.choices.length > 0 && !busy && !view.death && !view.ended && (
               <ChoiceList choices={view.offers.choices} locked={false} onChoose={choose} />
             )}
