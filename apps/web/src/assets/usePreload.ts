@@ -21,6 +21,8 @@ import {
   preloadBootAssets,
   preloadCharacterWorkbenchAssets,
   preloadMapAssets,
+  preloadPortrait,
+  preloadPortraits,
   preloadStoryShellAssets,
   setPreloadBusy,
 } from "./preload";
@@ -139,8 +141,12 @@ export function useStoryPreload(
 
     const highAssets = new Set<AssetId>();
     const normalAssets = new Set<AssetId>();
+    // 肖像单独走缩略图档位，不混进普通素材桶
+    const highPortraits = new Set<AssetId>();
+    const normalPortraits = new Set<AssetId>();
     const playerPortrait = characterPortraitOf(view.character);
-    if (playerPortrait) highAssets.add(playerPortrait);
+    // 生物监测面板横幅用 xl 档，取 lg 缩略图
+    if (playerPortrait) highPortraits.add(playerPortrait);
 
     // 1. 当前地点背景最高优先解码；同城区与临近可前往目的地作为次优预载
     const activeBackdrop = backdropOf({
@@ -168,12 +174,12 @@ export function useStoryPreload(
       }
     }
 
-    // 2. 在场 NPC 与通讯录联系人的原作头像
+    // 2. 在场 NPC 与通讯录联系人的立绘（列表头像用 sm 档缩略图）
     for (const npc of view.npcs) {
       const portrait = portraitOf(npc.id, npc);
       if (!portrait) continue;
-      if (npc.here) highAssets.add(portrait);
-      else if (npc.met) normalAssets.add(portrait);
+      if (npc.here) highPortraits.add(portrait);
+      else if (npc.met) normalPortraits.add(portrait);
     }
 
     const addGearArt = (bucket: Set<AssetId>, art: ReturnType<typeof itemArtOf>) => {
@@ -220,6 +226,12 @@ export function useStoryPreload(
 
     void preloadAssets([...highAssets], "high", { decode: false });
     void preloadAssets([...normalAssets], "normal", { decode: false });
+    // 主角立绘在生物监测横幅是 xl 档，用 lg 缩略图；NPC 头像最大 md 档，用 sm 缩略图
+    if (playerPortrait) void preloadPortrait(playerPortrait, "lg", "high", { decode: false });
+    if (highPortraits.size > 0)
+      void preloadPortraits([...highPortraits], "sm", "high", { decode: false });
+    if (normalPortraits.size > 0)
+      void preloadPortraits([...normalPortraits], "sm", "normal", { decode: false });
   }, [view]);
 
   // 5. 预热当前存档绑定的 AI 生成立绘与近期回合插图（从本地 IndexedDB 提前读入 Query 缓存）
@@ -280,6 +292,7 @@ export function useCharactersPreload(
       if (portrait) portraits.add(portrait);
       prefetchStoredImage(queryClient, entry.card.portrait);
     }
-    if (portraits.size > 0) void preloadAssets([...portraits], "high", { decode: false });
+    // 角色库列表用 sm 档头像（最大 30×40），预载缩略图而不是 864×1152 原图
+    if (portraits.size > 0) void preloadPortraits([...portraits], "sm", "high", { decode: false });
   }, [characters, queryClient]);
 }

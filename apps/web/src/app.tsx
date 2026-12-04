@@ -14,7 +14,6 @@ import {
 import { CharactersScreen } from "./features/characters/CharactersScreen";
 import { Calibrate } from "./features/dev/Calibrate";
 import { NeuralMock } from "./features/dev/NeuralMock";
-import { PortraitGallery } from "./features/dev/PortraitGallery";
 import { MainMenu } from "./features/menu/MainMenu";
 import { useNarrativePrefs } from "./features/settings/prefs";
 import { SettingsScreen } from "./features/settings/SettingsScreen";
@@ -131,7 +130,6 @@ const routes = [
         ? [
             { path: "/dev/calibrate", element: <Calibrate /> },
             { path: "/dev/neural", element: <NeuralMock /> },
-            { path: "/dev/portraits", element: <PortraitGallery /> },
           ]
         : []),
     ],

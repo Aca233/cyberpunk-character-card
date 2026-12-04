@@ -1,4 +1,11 @@
-import { type AssetId, assetUrlIfExists, loadedAssetIds, loadMapTiles } from "./index";
+import {
+  type AssetId,
+  assetUrlIfExists,
+  loadedAssetIds,
+  loadMapTiles,
+  type PortraitThumbTier,
+  portraitUrlIfExists,
+} from "./index";
 
 /**
  * 前端图片与地图瓦片分层预载调度器：
@@ -267,6 +274,39 @@ export function preloadAsset(
   return preloadUrl(url, priority, options);
 }
 
+/**
+ * 按头像档位预载肖像：列表里预载缩略图而不是 864×1152 原图，省解码显存。
+ * 没有缩略图的肖像（原作 avatars 图集、尚未生成 thumbs 的 manifest）自动回落原图。
+ */
+export function preloadPortrait(
+  id: AssetId,
+  tier: PortraitThumbTier,
+  priority: PreloadPriority = "normal",
+  options?: PreloadOptions,
+): Promise<void> {
+  const url = portraitUrlIfExists(id, tier);
+  if (!url) return Promise.resolve();
+  return preloadUrl(url, priority, options);
+}
+
+/** 批量预载肖像缩略图（失败不抛异常） */
+export function preloadPortraits(
+  ids: readonly AssetId[],
+  tier: PortraitThumbTier,
+  priority: PreloadPriority = "normal",
+  options?: PreloadOptions,
+): Promise<void> {
+  const seen = new Set<string>();
+  const tasks: Promise<void>[] = [];
+  for (const id of ids) {
+    const url = portraitUrlIfExists(id, tier);
+    if (!url || seen.has(url)) continue;
+    seen.add(url);
+    tasks.push(preloadUrl(url, priority, options));
+  }
+  return Promise.all(tasks).then(() => undefined);
+}
+
 /** 批量预载素材并等待全部结束（失败不抛异常） */
 export function preloadAssets(
   ids: readonly AssetId[],
@@ -386,9 +426,12 @@ const MAP_STATIC_ASSETS: readonly AssetId[] = [
   "fx.grid",
 ];
 
-/** P2/P3 后台实际引用的全量图鉴分组（刻意排除未使用的 check.hold.* / breach.* / skillcheck.* / attr.*） */
+/**
+ * P2/P3 后台实际引用的全量图鉴分组（刻意排除未使用的 check.hold.* / breach.* / skillcheck.* / attr.*）。
+ * 不含 portrait.：头像一律走 preloadPortraits 的缩略图档位，这里再按前缀拉一遍会把
+ * 112 张 864×1152 原图全量预载，把缩略图省下的解码显存又吃回去。
+ */
 const SOCIAL_CATALOG_PREFIXES: readonly string[] = [
-  "portrait.",
   "gang.",
   "brand.",
   "vehicleArt.",
@@ -462,4 +505,7 @@ export function preloadBackgroundCatalog(): void {
   backgroundCatalogStarted = true;
   preloadByPrefixes(SOCIAL_CATALOG_PREFIXES, "normal", { decode: false });
   preloadByPrefixes(LONG_TAIL_CATALOG_PREFIXES, "low", { decode: false });
+  // 全部人物立绘按 sm 档预热；放大看大图时才拉 864×1152 原图
+  const portraits = loadedAssetIds().filter((id) => id.startsWith("portrait.generated."));
+  if (portraits.length > 0) void preloadPortraits(portraits, "sm", "normal", { decode: false });
 }

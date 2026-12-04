@@ -3250,56 +3250,6 @@
   z-index: -1;
 }
 
-/* 头像格：一律用原作 map.filterCell* 切角小格 + 下角斜切裁边 */
-.avatar {
-  position: relative;
-  isolation: isolate;
-  display: grid;
-  flex: none;
-  place-items: center;
-  width: 2.35rem;
-  height: 2.35rem;
-  overflow: hidden;
-  color: var(--cp-cyan);
-  font-family: var(--font-ui);
-  clip-path: polygon(0 0, 100% 0, 100% calc(100% - 7px), calc(100% - 7px) 100%, 0 100%);
-}
-
-.avatar[data-dead] {
-  opacity: 0.42;
-}
-
-.avatar[data-portrait] {
-  width: 2.45rem;
-  height: 2.45rem;
-}
-
-.avatar > :first-child {
-  z-index: 0;
-}
-
-.avatarArt {
-  position: relative;
-  z-index: 1;
-  width: 100%;
-  height: 100%;
-  object-fit: cover;
-}
-
-.avatarGlyph {
-  position: relative;
-  z-index: 1;
-  font-size: 0.95rem;
-  font-weight: 700;
-  letter-spacing: 0.04em;
-  line-height: 1;
-  color: var(--cp-cyan);
-}
-
-.avatar > :last-child {
-  z-index: 2;
-}
-
 .phoneLayout > .threadPane {
   display: flex;
   flex-direction: column;
@@ -3333,26 +3283,6 @@
 .threadPeek {
   display: flex;
   align-items: center;
-}
-
-/* 头像按钮：去掉按钮自带的底和框，键盘聚焦时给一圈轮廓；顶栏头像略收紧凑 */
-.threadAvatar {
-  display: grid;
-  padding: 0;
-  color: inherit;
-  background: transparent;
-  border: 0;
-  cursor: var(--cp-cursor);
-}
-
-.threadAvatar:focus-visible {
-  outline: 1px solid var(--cp-cyan);
-  outline-offset: 2px;
-}
-
-.threadAvatar > .avatar {
-  width: 2.05rem;
-  height: 2.05rem;
 }
 
 .threadIdentity {
