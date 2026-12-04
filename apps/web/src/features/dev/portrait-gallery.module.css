@@ -1,0 +1,58 @@
+/* 临时验收页样式，迁移完成后随 PortraitGallery.tsx 一起删掉 */
+.page {
+  min-height: 100vh;
+  padding: 24px 32px 48px;
+  background: var(--cp-bg);
+  color: var(--cp-text);
+  font-family: var(--font-ui);
+}
+
+.page h1 {
+  margin: 0 0 20px;
+  font-size: 20px;
+}
+
+.page h2 {
+  margin: 0 0 12px;
+  color: var(--cp-cyan);
+  font-size: 14px;
+  letter-spacing: 0.08em;
+}
+
+.page section {
+  margin-bottom: 28px;
+  padding: 16px;
+  border: 1px solid var(--cp-line-subtle);
+  background: var(--cp-surface);
+}
+
+.row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  gap: 20px;
+}
+
+.row[data-bg="deep"] {
+  padding: 16px;
+  background: var(--cp-surface-deep);
+}
+
+.row figure {
+  display: grid;
+  justify-items: center;
+  gap: 8px;
+  margin: 0;
+}
+
+.row figcaption {
+  color: var(--cp-text-dim);
+  font-size: 11px;
+  text-align: center;
+  line-height: 1.4;
+}
+
+.note {
+  padding: 24px;
+  color: var(--cp-text-dim);
+}

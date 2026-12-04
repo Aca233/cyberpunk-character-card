@@ -10,10 +10,10 @@ import type { AssetId } from "../../assets";
 import { Asset, cssUrl, NineSlice } from "../../ui/Asset";
 import { CellFrame } from "../../ui/FrameBox";
 import { ITEM_CELL_SLICE, Panel } from "../../ui/Panel";
+import { Portrait } from "../../ui/Portrait";
 import { useCardTilt } from "../../ui/useCardTilt";
-import { GeneratedImage } from "../images/GeneratedImage";
 import { useSaveImages } from "../images/SaveImagesContext";
-import { characterPortraitOf, shopPoiIconOf, weaponHudIconOf } from "./art";
+import { characterPortraitOf, portraitOf, shopPoiIconOf, weaponHudIconOf } from "./art";
 import styles from "./corners.module.css";
 import neural from "./neural.module.css";
 import {
@@ -659,39 +659,16 @@ export function BioMonitor({
 
             <div className={styles.bioTopRow}>
               <span
-                className={styles.bioEmblem}
-                data-portrait={portraitId || defaultPortrait ? true : undefined}
+                className={styles.bioEmblemWrap}
                 title={`${character.name ?? "宿主"} · 外界风声 ${character.reputationLabel}：${character.reputationSummary}`}
               >
-                <NineSlice
-                  id="map.filterCellBg"
+                <Portrait
+                  imageId={portraitId}
+                  assetId={defaultPortrait}
+                  name={character.name ?? "宿主"}
+                  size="lg"
+                  line={low ? "var(--cp-danger)" : "rgb(255 97 88 / 72%)"}
                   tint="var(--cp-surface-strong)"
-                  slice={CELL_SLICE}
-                  className={styles.bioEmblemBg}
-                />
-                {portraitId ? (
-                  <GeneratedImage
-                    imageId={portraitId}
-                    alt={character.name ?? "主角头像"}
-                    className={styles.bioEmblemArt}
-                    fallback={
-                      <Asset
-                        id={defaultPortrait ?? "portrait.unknown"}
-                        className={styles.bioEmblemArt}
-                      />
-                    }
-                  />
-                ) : (
-                  <Asset
-                    id={defaultPortrait ?? "portrait.unknown"}
-                    className={styles.bioEmblemArt}
-                  />
-                )}
-                <NineSlice
-                  id="map.filterCellFg"
-                  tint={low ? "var(--cp-danger)" : "rgb(255 97 88 / 72%)"}
-                  slice={CELL_SLICE}
-                  className={styles.bioEmblemFg}
                 />
               </span>
 
@@ -1040,12 +1017,7 @@ function PresentPerson({
       <div className={styles.personSummary}>
         <div className={`${styles.inner} ${styles.personRow}`}>
           <span className={styles.personFaceWrap}>
-            <NpcPortrait
-              npc={person}
-              className={styles.personFace}
-              artClassName={styles.personFaceArt}
-              line="var(--face-line, var(--person-line))"
-            />
+            <NpcPortrait npc={person} size="md" line="var(--face-line, var(--person-line))" />
             {s && <i className={styles.personScanDot} title="已通过义眼扫描" aria-hidden />}
           </span>
           <span className={styles.personText}>
@@ -1295,6 +1267,7 @@ function PresentFoe({
   readonly scan: boolean;
   readonly onDraftAction?: ((text: string) => void) | undefined;
 }) {
+  const saveImages = useSaveImages();
   const dead = foe.state === "dead" || foe.state === "fled";
   const sub = [
     foe.gang ?? "敌对目标",
@@ -1349,11 +1322,16 @@ function PresentFoe({
       <div className={styles.personSummary}>
         <div className={`${styles.inner} ${styles.personRow}`}>
           <span className={styles.personFaceWrap}>
-            <span className={styles.personFace} data-dead={dead || undefined} aria-hidden>
-              <NineSlice id="map.filterCellBg" tint="rgb(24 10 14 / 86%)" slice={CELL_SLICE} />
-              <Asset id="portrait.unknown" className={styles.personFaceArt} />
-              <NineSlice id="map.filterCellFg" tint="var(--cp-danger)" slice={CELL_SLICE} />
-            </span>
+            {/* 有卡的敌手用本人立绘（foe.npc 是人物卡 id）；杂兵没有卡，退回首字 */}
+            <Portrait
+              imageId={foe.npc ? (saveImages?.bindings.npcs[foe.npc] ?? null) : null}
+              assetId={portraitOf(foe.npc)}
+              name={foe.name}
+              size="md"
+              dead={dead}
+              line="var(--cp-danger)"
+              tint="rgb(24 10 14 / 86%)"
+            />
           </span>
           <span className={styles.personText}>
             <span className={styles.personHead}>
@@ -2669,12 +2647,7 @@ export function HoloCall({
           aria-label={`全息来电：${incoming.name}，打开通讯终端`}
         >
           <span className={styles.holoFaceWrap}>
-            <NpcPortrait
-              npc={caller}
-              className={styles.personFace}
-              artClassName={styles.personFaceArt}
-              line="var(--cp-cyan)"
-            />
+            <NpcPortrait npc={caller} size="md" line="var(--cp-cyan)" />
             {scanlineImg && (
               <span
                 className={styles.holoScan}

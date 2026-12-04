@@ -2,7 +2,7 @@ import { useRef, useState } from "react";
 import { Asset, cssUrl, NineSlice } from "../../ui/Asset";
 import { Button } from "../../ui/Button";
 import { CellFrame } from "../../ui/FrameBox";
-import { GeneratedImage } from "../images/GeneratedImage";
+import { Portrait } from "../../ui/Portrait";
 import { useSaveImages } from "../images/SaveImagesContext";
 import { characterPortraitOf } from "./art";
 import styles from "./biomonitor.module.css";
@@ -17,7 +17,6 @@ import {
   woundTelemetry,
 } from "./view";
 
-const CELL_SLICE = [20, 30, 30, 20] as const;
 const NEURO_CELL_COUNT = 20;
 
 const BODY_ZONES: Readonly<
@@ -372,26 +371,14 @@ export function BiomonitorPanel({
                 }
               }}
             >
-              <NineSlice id="map.filterCellBg" tint="var(--cp-surface-strong)" slice={CELL_SLICE} />
-              {portraitId ? (
-                <GeneratedImage
-                  imageId={portraitId}
-                  alt={`${character.name}立绘`}
-                  className={styles.bannerAvatarImg}
-                  fallback={
-                    <Asset
-                      id={defaultPortrait ?? "portrait.unknown"}
-                      className={styles.bannerAvatarImg}
-                    />
-                  }
-                />
-              ) : (
-                <Asset
-                  id={defaultPortrait ?? "portrait.unknown"}
-                  className={styles.bannerAvatarImg}
-                />
-              )}
-              <NineSlice id="map.filterCellFg" tint="var(--cp-red-dim)" slice={CELL_SLICE} />
+              <Portrait
+                imageId={portraitId}
+                assetId={defaultPortrait}
+                name={character.name ?? "宿主"}
+                size="xl"
+                line="var(--cp-red-dim)"
+                tint="var(--cp-surface-strong)"
+              />
             </button>
           ) : (
             <span

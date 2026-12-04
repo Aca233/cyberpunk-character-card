@@ -3,7 +3,7 @@ import { ActionButton } from "../../ui/ActionButton";
 import { Asset, cssUrl, NineSlice } from "../../ui/Asset";
 import { CellFrame } from "../../ui/FrameBox";
 import { useLayer } from "../../ui/layers";
-import { GeneratedImage } from "../images/GeneratedImage";
+import { Portrait } from "../../ui/Portrait";
 import { useSaveImages } from "../images/SaveImagesContext";
 import { portraitOf } from "./art";
 import { npcRelationTag, ProfileHead } from "./Profile";
@@ -20,7 +20,6 @@ import {
 type PhoneMessage = View["phone"]["messages"][number];
 type CallHistoryItem = NonNullable<View["calls"]>["history"][number];
 
-const CELL_SLICE = [20, 30, 30, 20] as const;
 const MAX_MESSAGE_LEN = 300;
 const SEARCH_THRESHOLD = 4;
 
@@ -36,7 +35,7 @@ const FILTER_OPTIONS: readonly {
   { id: "present", label: "在场", match: (c) => c.isPresent },
 ];
 
-/** 头像：有原作头像（avatars 图集）或自定义生图的人物用肖像图，没有的用名字首字；框用原作 map.filterCell* */
+/** 头像：全站统一走 <Portrait>；这里只把 npc id 解析成立绘并补上手机界面要的状态 */
 export function Avatar({
   name,
   pronoun,
@@ -49,52 +48,25 @@ export function Avatar({
   readonly name: string;
   readonly pronoun?: string | undefined;
   readonly dead: boolean;
-  /** 人物 id；不传或没有原作头像时退回名字的第一个字 */
+  /** 人物 id；不传或没有立绘时退回名字的第一个字 */
   readonly npc?: string | undefined;
   readonly size?: "sm" | "lg" | undefined;
   readonly present?: boolean | undefined;
   readonly scan?: boolean | undefined;
 }) {
   const saveImages = useSaveImages();
-  const customId = npc ? (saveImages?.bindings.npcs[npc] ?? null) : null;
-  const portrait = portraitOf(npc, { name, pronoun });
   return (
-    <span className={styles.avatarWrap} aria-hidden="true">
-      <span className={styles.avatar} data-dead={dead || undefined} data-size={size}>
-        <NineSlice
-          id="map.filterCellBg"
-          tint="var(--box-fill, var(--cp-surface))"
-          slice={CELL_SLICE}
-        />
-        {customId ? (
-          <GeneratedImage
-            imageId={customId}
-            alt={name}
-            className={styles.avatarArt}
-            fallback={
-              portrait ? (
-                <Asset id={portrait} className={styles.avatarArt} />
-              ) : (
-                <b className={styles.avatarGlyph}>{[...name][0] ?? "?"}</b>
-              )
-            }
-          />
-        ) : portrait ? (
-          <Asset id={portrait} className={styles.avatarArt} />
-        ) : (
-          <b className={styles.avatarGlyph}>{[...name][0] ?? "?"}</b>
-        )}
-        {scan && (
-          <span className={styles.avatarScan} style={{ backgroundImage: cssUrl("fx.scanlines") }} />
-        )}
-        <NineSlice
-          id="map.filterCellFg"
-          tint="var(--box-line, var(--cp-cyan-dim))"
-          slice={CELL_SLICE}
-        />
-      </span>
-      {present && !dead && <i className={styles.presentBeacon} title="就在现场" />}
-    </span>
+    <Portrait
+      imageId={npc ? (saveImages?.bindings.npcs[npc] ?? null) : null}
+      assetId={portraitOf(npc, { name, pronoun })}
+      name={name}
+      size={size === "sm" ? "sm" : "md"}
+      dead={dead}
+      present={present}
+      scan={scan}
+      line="var(--cp-cyan-dim)"
+      tint="var(--cp-surface)"
+    />
   );
 }
 

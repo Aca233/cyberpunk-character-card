@@ -1,0 +1,181 @@
+/*
+ * 全站统一的人物头像格（Portrait.tsx）。
+ *
+ * 尺寸一律 3:4，与独立发布肖像的 864×1152 完全对齐，列表里不裁头；切角按档位线性放大。
+ * 框线沿用原作 map.filterCell* 九宫格，颜色靠调用方传的 line / tint。
+ */
+
+/* 外层只负责给在场标记定位，头像本身尺寸由 .frame 的档位决定 */
+.wrap {
+  position: relative;
+  display: inline-flex;
+  flex: none;
+}
+
+.frame {
+  position: relative;
+  isolation: isolate;
+  display: grid;
+  flex: none;
+  place-items: center;
+  overflow: hidden;
+  color: var(--portrait-line, var(--cp-cyan-dim));
+  font-family: var(--font-display);
+  font-weight: 700;
+  line-height: 1;
+  /* 切角边会被裁掉一点，加内描边让轮廓在深色底上也读得出来 */
+  clip-path: polygon(
+    0 0,
+    100% 0,
+    100% calc(100% - var(--cut)),
+    calc(100% - var(--cut)) 100%,
+    0 100%
+  );
+  transition: filter var(--dur-flash, 120ms) ease-out;
+}
+
+/* 底板与框线两层九宫格：底在内容下、框在内容上 */
+.bg {
+  z-index: 0;
+}
+
+.fg {
+  z-index: 3;
+}
+
+.art {
+  position: relative;
+  z-index: 1;
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  /* 立绘的头在图上沿，统一从顶部对齐，别处不要再单独写 object-position */
+  object-position: top center;
+}
+
+/* 加载中与读图失败：同尺寸的骨架色块，不放字符，避免小头像里文字抖动 */
+.skeleton {
+  position: relative;
+  z-index: 1;
+  width: 100%;
+  height: 100%;
+  background: linear-gradient(100deg, transparent 20%, rgb(94 246 255 / 12%) 50%, transparent 80%);
+  background-color: rgb(94 246 255 / 6%);
+  background-size: 220% 100%;
+  animation: portraitShimmer 1.1s linear infinite;
+}
+
+.skeleton[data-static] {
+  animation: none;
+}
+
+@keyframes portraitShimmer {
+  from {
+    background-position: 180% 0;
+  }
+
+  to {
+    background-position: -80% 0;
+  }
+}
+
+/* 首字占位：字号随档位走，色随边框色 */
+.monogram {
+  position: relative;
+  z-index: 1;
+  color: var(--portrait-line, var(--cp-cyan));
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+}
+
+.scan {
+  position: absolute;
+  inset: 2px;
+  z-index: 2;
+  background-repeat: repeat;
+  pointer-events: none;
+}
+
+/* 已故：全站统一去色半透明 */
+.frame[data-dead] {
+  opacity: 0.45;
+  filter: grayscale(0.7);
+}
+
+/* 可点开大图时给一点亮度反馈 */
+.trigger {
+  display: inline-flex;
+  flex: none;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  cursor: var(--cp-cursor-hand);
+}
+
+.trigger:hover .frame,
+.trigger:focus-visible .frame {
+  filter: brightness(1.08);
+}
+
+.trigger:focus-visible {
+  outline: none;
+}
+
+/* 在场标记：头像右下角的青色菱形 */
+.beacon {
+  position: absolute;
+  right: -2px;
+  bottom: -2px;
+  z-index: 4;
+  width: 9px;
+  height: 9px;
+  background: var(--cp-cyan);
+  box-shadow: 0 0 6px rgb(94 246 255 / 85%);
+  clip-path: polygon(50% 0, 100% 50%, 50% 100%, 0 50%);
+  pointer-events: none;
+}
+
+/* ———— 尺寸档：全部 3:4，切角按档位线性放大 ———— */
+
+.frame[data-size="xs"] {
+  --cut: 6px;
+  width: 24px;
+  height: 32px;
+  font-size: 12px;
+}
+
+.frame[data-size="sm"] {
+  --cut: 7px;
+  width: 30px;
+  height: 40px;
+  font-size: 14px;
+}
+
+.frame[data-size="md"] {
+  --cut: 8px;
+  width: 42px;
+  height: 56px;
+  font-size: 18px;
+}
+
+.frame[data-size="lg"] {
+  --cut: 9px;
+  width: 56px;
+  height: 75px;
+  font-size: 24px;
+}
+
+.frame[data-size="xl"] {
+  --cut: 10px;
+  width: 76px;
+  height: 101px;
+  font-size: 28px;
+}
+
+.frame[data-size="hero"] {
+  --cut: 12px;
+  width: 116px;
+  height: 155px;
+  font-size: 40px;
+}

@@ -8,6 +8,7 @@
     "memory-eval": "tsx memory-scenario-eval.ts && tsx memory-replay-eval.ts",
     "memory-eval:live": "tsx memory-behavior-eval.ts",
     "pick-assets": "tsx assets/pick.ts",
+    "thumbs": "tsx assets/portrait-thumbs.ts",
     "check-assets": "tsx assets/check.ts",
     "terms": "tsx lore/terms.ts",
     "check-data": "tsx check-data.ts"

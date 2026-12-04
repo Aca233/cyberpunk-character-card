@@ -50,7 +50,18 @@ interface Entry {
   readonly height: number;
   readonly scale: number;
   readonly source: "demo" | "release" | "generated";
+  /** 独立发布肖像的列表用缩略图；没有或对不上时回落原图 */
+  readonly thumbs?: Readonly<Partial<Record<PortraitThumbTier, ThumbEntry>>>;
 }
+
+interface ThumbEntry {
+  readonly url: string;
+  readonly width: number;
+  readonly height: number;
+}
+
+/** 缩略图档位：sm 给小头像，lg 给大头像；原图只留给放大预览 */
+export type PortraitThumbTier = "sm" | "lg";
 
 export interface AssetInfo {
   readonly url: string;
@@ -74,6 +85,25 @@ const audioListeners = new Set<() => void>();
 
 function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === "object" && value !== null && !Array.isArray(value);
+}
+
+/** 缩略图条目：路径必须落在本肖像的 thumb 目录下，尺寸为正整数；不合规就当没有这一档 */
+function thumbEntryOf(key: string, value: unknown): ThumbEntry | undefined {
+  if (!isRecord(value)) return undefined;
+  if (
+    typeof value.file !== "string" ||
+    !value.file.startsWith("thumb/") ||
+    !value.file.endsWith(`/${key}.webp`) ||
+    typeof value.width !== "number" ||
+    !Number.isInteger(value.width) ||
+    value.width <= 0 ||
+    typeof value.height !== "number" ||
+    !Number.isInteger(value.height) ||
+    value.height <= 0
+  ) {
+    return undefined;
+  }
+  return { url: `${BASE}/media/portraits/${value.file}`, width: value.width, height: value.height };
 }
 
 /** 独立发布的默认肖像为可选资源；尚未生成的人物继续使用已有头像与占位。 */
@@ -108,12 +138,21 @@ async function loadPortraitEntries(): Promise<Readonly<Record<string, Entry>>> {
       ) {
         continue;
       }
+      // 老 manifest 没有 thumbs 字段：整条肖像照旧可用，只是列表里拉原图
+      const thumbs: Partial<Record<PortraitThumbTier, ThumbEntry>> = {};
+      if (isRecord(value.thumbs)) {
+        for (const tier of ["sm", "lg"] as const) {
+          const thumb = thumbEntryOf(key, value.thumbs[tier]);
+          if (thumb) thumbs[tier] = thumb;
+        }
+      }
       portraits[`portrait.generated.${key}`] = {
         path: `/media/portraits/${value.file}`,
         width: value.width,
         height: value.height,
         scale: 1,
         source: "generated",
+        ...(thumbs.sm || thumbs.lg ? { thumbs } : {}),
       };
     }
     return portraits;
@@ -183,6 +222,27 @@ export function assetUrl(id: AssetId): string | undefined {
 export function assetUrlIfExists(id: AssetId): string | undefined {
   const entry = entries[id];
   return entry ? `${BASE}${entry.path}` : undefined;
+}
+
+/**
+ * 肖像按展示档位取图：列表里用缩略图省解码显存，放大预览用原图。
+ * 非独立发布肖像（原作 avatars 图集）没有缩略图，一律返回原图地址。
+ * 索引里没有时记进缺图列表（与 asset() 一致），返回 undefined 让调用方落到下一级。
+ */
+export function portraitUrl(id: AssetId, tier: PortraitThumbTier): string | undefined {
+  const entry = entries[id];
+  if (!entry) {
+    queueMicrotask(() => report(id));
+    return undefined;
+  }
+  return entry.thumbs?.[tier]?.url ?? `${BASE}${entry.path}`;
+}
+
+/** 仅供预载器使用：按档位取地址，不触发缺图告警列表 */
+export function portraitUrlIfExists(id: AssetId, tier: PortraitThumbTier): string | undefined {
+  const entry = entries[id];
+  if (!entry) return undefined;
+  return entry.thumbs?.[tier]?.url ?? `${BASE}${entry.path}`;
 }
 
 /** 当前索引中实际已载入的全部素材 ID（供分层后台预载筛选） */

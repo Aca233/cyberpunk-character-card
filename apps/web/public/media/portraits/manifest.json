@@ -7,7 +7,21 @@
       "file": "judy.webp",
       "width": 864,
       "height": 1152,
-      "sha256": "e68d599d8e386d6614fdb70c388d0e57819ad5cc6ccdd71a9c029292c801a867"
+      "sha256": "e68d599d8e386d6614fdb70c388d0e57819ad5cc6ccdd71a9c029292c801a867",
+      "thumbs": {
+        "sm": {
+          "file": "thumb/sm/judy.webp",
+          "width": 192,
+          "height": 256,
+          "sha256": "d59ef6dbf853b10bafcf6e75652a18b5588e3552d405b2ad949c0942a61d85a3"
+        },
+        "lg": {
+          "file": "thumb/lg/judy.webp",
+          "width": 384,
+          "height": 512,
+          "sha256": "d15385fc91e30c11c6c9f13fbcd70eecc477121598797cb2eb79b1718fba22b9"
+        }
+      }
     },
     "viktor": {
       "name": "维克多·维克托",
@@ -16,7 +30,21 @@
       "height": 1152,
       "sha256": "5e90170acb4d7fc1ecf57291015570feb719a1b4c58339824d1bc69dcb814791",
       "variant": "moss",
-      "userSelectedAt": "2026-12-04T01:08:17.366Z"
+      "userSelectedAt": "2026-12-04T01:08:17.366Z",
+      "thumbs": {
+        "sm": {
+          "file": "thumb/sm/viktor.webp",
+          "width": 192,
+          "height": 256,
+          "sha256": "4ebd228c26921cf5cfd5db7d0688cdc03d789e8251012fd1e5c82ad6d73e40a4"
+        },
+        "lg": {
+          "file": "thumb/lg/viktor.webp",
+          "width": 384,
+          "height": 512,
+          "sha256": "3d9b108f2487f2523c970129a904893f4d994aaf0bd2905333a17b63a2709160"
+        }
+      }
     },
     "smasher": {
       "name": "亚当·重锤",
@@ -24,7 +52,21 @@
       "width": 864,
       "height": 1152,
       "sha256": "96975e4c0bd290f2d423a5dcc6074f1b239f17d90265eb2ee9799acf997b3c1f",
-      "variant": "moss"
+      "variant": "moss",
+      "thumbs": {
+        "sm": {
+          "file": "thumb/sm/smasher.webp",
+          "width": 192,
+          "height": 256,
+          "sha256": "7ee152a7c67ca9315439d09afdabffa8e0b9bb7974734693ac8fa3a469ee9459"
+        },
+        "lg": {
+          "file": "thumb/lg/smasher.webp",
+          "width": 384,
+          "height": 512,
+          "sha256": "6bc4c5e98e0737bd2416027bad885165ca1aca5c2cce39bccd1e83198c9a490e"
+        }
+      }
     },
     "v": {
       "name": "瓦莱丽",
@@ -33,7 +75,21 @@
       "height": 1152,
       "sha256": "d17e795cee1127227f4105da4e9cb1cce093f6d79a15c523fbfd8858e1592d08",
       "variant": "krea2",
-      "userSelectedAt": "2026-12-04T01:04:38.282Z"
+      "userSelectedAt": "2026-12-04T01:04:38.282Z",
+      "thumbs": {
+        "sm": {
+          "file": "thumb/sm/v.webp",
+          "width": 192,
+          "height": 256,
+          "sha256": "287b97eaec4856c9bccaa95038d62cd7ef15c0e927fb3732c04d289ac3e8c2de"
+        },
+        "lg": {
+          "file": "thumb/lg/v.webp",
+          "width": 384,
+          "height": 512,
+          "sha256": "22a60d23e9bf811c5a32e6c7b7614b0f38a1d9d59360f3806d342c1f36fe1912"
+        }
+      }
     },
     "delamain": {
       "name": "德拉曼",
@@ -41,7 +97,21 @@
       "width": 864,
       "height": 1152,
       "sha256": "fc77d995c7e9f03a1a03c08612598f08c4766e73ba4d9415f6271c1dbe1ec6ae",
-      "variant": "moss"
+      "variant": "moss",
+      "thumbs": {
+        "sm": {
+          "file": "thumb/sm/delamain.webp",
+          "width": 192,
+          "height": 256,
+          "sha256": "9d1c353c2fab7c9984e4b3d1df2d594f44e81639b3ab12fbc8699d0847cfe76f"
+        },
+        "lg": {
+          "file": "thumb/lg/delamain.webp",
+          "width": 384,
+          "height": 512,
+          "sha256": "33096be9461382a0ce3ed0da2dab5401a2a95cba1904a993b9440b10907cbcdf"
+        }
+      }
     },
     "v-male": {
       "name": "文森特",
@@ -50,7 +120,21 @@
       "height": 1152,
       "sha256": "99aaa86ae779233de3c5d7709ce9a62d2cac0c48aa39f9aef64c20b459769709",
       "variant": "krea2",
-      "userSelectedAt": "2026-12-04T01:08:17.366Z"
+      "userSelectedAt": "2026-12-04T01:08:17.366Z",
+      "thumbs": {
+        "sm": {
+          "file": "thumb/sm/v-male.webp",
+          "width": 192,
+          "height": 256,
+          "sha256": "05d31ef32d01865d635436094e2a418b649b688818335b4f59ac822a1af21946"
+        },
+        "lg": {
+          "file": "thumb/lg/v-male.webp",
+          "width": 384,
+          "height": 512,
+          "sha256": "43c15ff979f21dc67ca3e9a6218e5f599ac7407798864a5ff6d4fa2bfd8b00f1"
+        }
+      }
     },
     "sample-qingyi": {
       "name": "沈清漪",
@@ -59,7 +143,21 @@
       "height": 1152,
       "sha256": "31c37ab55f52a282f8b789f999ef338cacb98bb7cbc653e255bf05a97f690720",
       "variant": "krea2",
-      "userSelectedAt": "2026-12-04T01:08:17.366Z"
+      "userSelectedAt": "2026-12-04T01:08:17.366Z",
+      "thumbs": {
+        "sm": {
+          "file": "thumb/sm/sample-qingyi.webp",
+          "width": 192,
+          "height": 256,
+          "sha256": "08a647ab071b9af9aa6d07e0a77baad90db9eca651cb80caa82b3e629f96d5bf"
+        },
+        "lg": {
+          "file": "thumb/lg/sample-qingyi.webp",
+          "width": 384,
+          "height": 512,
+          "sha256": "10a3ee6eb3e0fbd1ed6825edc0215025426ed9d32e40e8eac7d209290c4acecd"
+        }
+      }
     },
     "brendan": {
       "name": "布兰登",
@@ -67,7 +165,21 @@
       "width": 864,
       "height": 1152,
       "sha256": "d9955b6ec7a7f026986a2ab28b5b6d5090cf4ba0359cd18186a3f51a31d7ff57",
-      "variant": "moss"
+      "variant": "moss",
+      "thumbs": {
+        "sm": {
+          "file": "thumb/sm/brendan.webp",
+          "width": 192,
+          "height": 256,
+          "sha256": "1a538f432c8397f45e3ec00f86747bc6174dba9a94c915ba82de16c17a542c65"
+        },
+        "lg": {
+          "file": "thumb/lg/brendan.webp",
+          "width": 384,
+          "height": 512,
+          "sha256": "604af9a84f130db75d1fa0bd6f95929a553827798047ccf235cc0090e4c42072"
+        }
+      }
     },
     "jackie": {
       "name": "杰克·威尔斯",
@@ -76,7 +188,21 @@
       "height": 1152,
       "sha256": "4ee07c56f3c9f0d1134874c3fc7fbd4bd0b0cdce3d1d70bfb73214d1badf77ea",
       "variant": "krea2",
-      "userSelectedAt": "2026-12-04T01:08:17.366Z"
+      "userSelectedAt": "2026-12-04T01:08:17.366Z",
+      "thumbs": {
+        "sm": {
+          "file": "thumb/sm/jackie.webp",
+          "width": 192,
+          "height": 256,
+          "sha256": "9d6149117c9f0453842ea1d53244d5e0247e2d65d81a8226e7d29f1de41e01f9"
+        },
+        "lg": {
+          "file": "thumb/lg/jackie.webp",
+          "width": 384,
+          "height": 512,
+          "sha256": "3332abf56e032999b1036ab193b3b2ed7316cb21813010b7c26b51ce0621bfce"
+        }
+      }
     },
     "panam": {
       "name": "帕南·帕尔默",
@@ -85,7 +211,21 @@
       "height": 1152,
       "sha256": "7125d3fd678833d3e054c48b433a2f3d82447b2fb53f0db483dc837286ba6631",
       "variant": "krea2",
-      "userSelectedAt": "2026-12-04T01:08:17.366Z"
+      "userSelectedAt": "2026-12-04T01:08:17.366Z",
+      "thumbs": {
+        "sm": {
+          "file": "thumb/sm/panam.webp",
+          "width": 192,
+          "height": 256,
+          "sha256": "a335b388291387333b0fc369e09f89a5b811da38190a65fe8d15046c9d23ad80"
+        },
+        "lg": {
+          "file": "thumb/lg/panam.webp",
+          "width": 384,
+          "height": 512,
+          "sha256": "34fbeb7b9ed1f637324320464b95c0cb357316c2304faedb773f1662015f57d0"
+        }
+      }
     },
     "sample-lo": {
       "name": "洛·门多萨",
@@ -94,7 +234,21 @@
       "height": 1152,
       "sha256": "c0c14b9742fbd4516bfd98a843d579e5337a007f6d4bfbfabb7fd6d0304d7b73",
       "variant": "krea2",
-      "userSelectedAt": "2026-12-04T01:08:17.366Z"
+      "userSelectedAt": "2026-12-04T01:08:17.366Z",
+      "thumbs": {
+        "sm": {
+          "file": "thumb/sm/sample-lo.webp",
+          "width": 192,
+          "height": 256,
+          "sha256": "0060a1552cf83189ee94cb0811fe5a9631ecd2f346daa20e019d4c15de63a4db"
+        },
+        "lg": {
+          "file": "thumb/lg/sample-lo.webp",
+          "width": 384,
+          "height": 512,
+          "sha256": "b83119fbda796b342746b502a3e6f679cb95cb250e1f38b316f1a4965fa92451"
+        }
+      }
     },
     "wakako": {
       "name": "冈田和歌子",
@@ -103,7 +257,21 @@
       "height": 1152,
       "sha256": "65dad57e52e448b4a9e39d165c10d961fec28c881bbe7db630ff7cd6668d36dd",
       "variant": "moss",
-      "userSelectedAt": "2026-12-04T01:08:17.366Z"
+      "userSelectedAt": "2026-12-04T01:08:17.366Z",
+      "thumbs": {
+        "sm": {
+          "file": "thumb/sm/wakako.webp",
+          "width": 192,
+          "height": 256,
+          "sha256": "ca753f578ae0172d6447b431ce0d3c90c14cd5165a6b17db518f89f0815f9887"
+        },
+        "lg": {
+          "file": "thumb/lg/wakako.webp",
+          "width": 384,
+          "height": 512,
+          "sha256": "00296c58d4a644d38f13ae1932340af84d6ad05a15b5e9fa573b6b533183b140"
+        }
+      }
     },
     "yoko-tsuru": {
       "name": "洋子·鹤",
@@ -111,7 +279,21 @@
       "width": 864,
       "height": 1152,
       "sha256": "47e79dfa04cd2a2d5b7cec5cf642c450b93d90c0ae69fc2aad734f65a99bbebc",
-      "variant": "moss"
+      "variant": "moss",
+      "thumbs": {
+        "sm": {
+          "file": "thumb/sm/yoko-tsuru.webp",
+          "width": 192,
+          "height": 256,
+          "sha256": "9fb8309e1a7a30a9bd1e665d36676ec90372e6ab27972ebd4df37235a56449e8"
+        },
+        "lg": {
+          "file": "thumb/lg/yoko-tsuru.webp",
+          "width": 384,
+          "height": 512,
+          "sha256": "261cbcb07c6ff3127e4a050250950b8044cea8b650f965d162df0a60ae492093"
+        }
+      }
     },
     "cheri-nowlin": {
       "name": "切丽·诺林",
@@ -119,7 +301,21 @@
       "width": 864,
       "height": 1152,
       "sha256": "871ad57c6b7b95edfd9421d139b1a5a741992d01724efcbc344c20628369bc73",
-      "variant": "moss"
+      "variant": "moss",
+      "thumbs": {
+        "sm": {
+          "file": "thumb/sm/cheri-nowlin.webp",
+          "width": 192,
+          "height": 256,
+          "sha256": "7211f7dc0f05e46d21ac2099e8ae6cb6179cfd0cd4e6070996b13ba2b2a3a17b"
+        },
+        "lg": {
+          "file": "thumb/lg/cheri-nowlin.webp",
+          "width": 384,
+          "height": 512,
+          "sha256": "2067b064cd60e49f75b0c921fd1c408f591fef315dc8daff284d55490cec03dc"
+        }
+      }
     },
     "skye-clouds": {
       "name": "丝凯",
@@ -127,7 +323,21 @@
       "width": 864,
       "height": 1152,
       "sha256": "d41bb2cbd9232626f603d47b84e2607484e36665a3f1def089b0640c0f62d42c",
-      "variant": "moss"
+      "variant": "moss",
+      "thumbs": {
+        "sm": {
+          "file": "thumb/sm/skye-clouds.webp",
+          "width": 192,
+          "height": 256,
+          "sha256": "ef23ba4c8c53183d929c8cb1c0ff952c351b6667bcbcfda21d5c971d2c789c24"
+        },
+        "lg": {
+          "file": "thumb/lg/skye-clouds.webp",
+          "width": 384,
+          "height": 512,
+          "sha256": "6f963625aa65b106c5acc669bb1c8118b27ea1ba2123585545ceb47e80674107"
+        }
+      }
     },
     "angel-clouds": {
       "name": "安吉尔",
@@ -135,7 +345,21 @@
       "width": 864,
       "height": 1152,
       "sha256": "30a79665b302b990570ae28cabea5dcab94f600e544db75cfc880895f79a0c3f",
-      "variant": "moss"
+      "variant": "moss",
+      "thumbs": {
+        "sm": {
+          "file": "thumb/sm/angel-clouds.webp",
+          "width": 192,
+          "height": 256,
+          "sha256": "746d877aa8668d1d65dab054bc9c7bac4b96a5a83482a017a3302eba18cc0506"
+        },
+        "lg": {
+          "file": "thumb/lg/angel-clouds.webp",
+          "width": 384,
+          "height": 512,
+          "sha256": "582aeecc6600980d248849f7b20f3b5051593d71354df864df9990cdcca042de"
+        }
+      }
     },
     "lenny-nero": {
       "name": "兰尼·尼罗",
@@ -143,7 +367,21 @@
       "width": 864,
       "height": 1152,
       "sha256": "e38efbd6a1b9778f58b614f8c3e59dc31d31671f52a5b5e6bbb619caadb382f1",
-      "variant": "moss"
+      "variant": "moss",
+      "thumbs": {
+        "sm": {
+          "file": "thumb/sm/lenny-nero.webp",
+          "width": 192,
+          "height": 256,
+          "sha256": "4d6a8e78181f69120486273a67de7c43dcbd0b39e373f7e0d0828a9200f893a5"
+        },
+        "lg": {
+          "file": "thumb/lg/lenny-nero.webp",
+          "width": 384,
+          "height": 512,
+          "sha256": "8324321b1f9626599862530f0391e209c4fe7be3b908cc119fbf4f1c178d72b5"
+        }
+      }
     },
     "wilson": {
       "name": "罗伯特·威尔逊",
@@ -151,7 +389,21 @@
       "width": 864,
       "height": 1152,
       "sha256": "54238debc518b8d42d5a9b799cee5e1474361b10cbdfe4a3e1c96eaf3498e200",
-      "variant": "moss"
+      "variant": "moss",
+      "thumbs": {
+        "sm": {
+          "file": "thumb/sm/wilson.webp",
+          "width": 192,
+          "height": 256,
+          "sha256": "aa8ce90208695e4bfc25e6f3883349c0ae9a4e14634a72f40790aad068ffc87b"
+        },
+        "lg": {
+          "file": "thumb/lg/wilson.webp",
+          "width": 384,
+          "height": 512,
+          "sha256": "f677ffc0e49ec6139082f0bb6d786f581a5e5a9583b40462699acc7a987e3910"
+        }
+      }
     },
     "charles-bucks": {
       "name": "查尔斯·巴克斯",
@@ -159,7 +411,21 @@
       "width": 864,
       "height": 1152,
       "sha256": "742a4f41f86cd4336288df5edae7c230e7974338294abb8e0a174abf26876baf",
-      "variant": "moss"
+      "variant": "moss",
+      "thumbs": {
+        "sm": {
+          "file": "thumb/sm/charles-bucks.webp",
+          "width": 192,
+          "height": 256,
+          "sha256": "e7abfd13cc597baa3fe549dd812ce8a937227f0d5ee74e966738438128bba83e"
+        },
+        "lg": {
+          "file": "thumb/lg/charles-bucks.webp",
+          "width": 384,
+          "height": 512,
+          "sha256": "3d45eb25ff618cc73f7164fcd9188edf4fc8e57ad8ab2ca48351c99762187cd3"
+        }
+      }
     },
     "susie-q": {
       "name": "苏西·Q",
@@ -167,7 +433,21 @@
       "width": 864,
       "height": 1152,
       "sha256": "3b305e7822852df5d044d9372671ed3345302125e0124b09ee48e35cb26628ff",
-      "variant": "moss"
+      "variant": "moss",
+      "thumbs": {
+        "sm": {
+          "file": "thumb/sm/susie-q.webp",
+          "width": 192,
+          "height": 256,
+          "sha256": "53b68f0b87ad0af3085a13e9e652ae59757b5aa42e170938e6eca81e376f120c"
+        },
+        "lg": {
+          "file": "thumb/lg/susie-q.webp",
+          "width": 384,
+          "height": 512,
+          "sha256": "ae7b4696182ae7e60703af3f92884f16e8846a29691430a7f332739f5e4667b4"
+        }
+      }
     },
     "rita-wheeler": {
       "name": "丽塔·惠勒",
@@ -175,7 +455,21 @@
       "width": 864,
       "height": 1152,
       "sha256": "1558e8504affcdcef900ef8fa3751a3f55397ac9b1ad374a6062d102afd01c43",
-      "variant": "moss"
+      "variant": "moss",
+      "thumbs": {
+        "sm": {
+          "file": "thumb/sm/rita-wheeler.webp",
+          "width": 192,
+          "height": 256,
+          "sha256": "d05e911983beb42a341512ff980863c041152da298c451cff4247715833dc348"
+        },
+        "lg": {
+          "file": "thumb/lg/rita-wheeler.webp",
+          "width": 384,
+          "height": 512,
+          "sha256": "a65e103123e439bef73eca4b6e5d1956dddb4336e90cc78f9e9511d0ab2acbb2"
+        }
+      }
     },
     "maiko": {
       "name": "前田舞子",
@@ -183,7 +477,21 @@
       "width": 864,
       "height": 1152,
       "sha256": "3ccb0a9e51636dcea5ca669a50bc448ff567e9d4969e939b4562ce1df6bfdae1",
-      "variant": "moss"
+      "variant": "moss",
+      "thumbs": {
+        "sm": {
+          "file": "thumb/sm/maiko.webp",
+          "width": 192,
+          "height": 256,
+          "sha256": "3a6022685b96e7ba12dc2e293a2f6c166c8241760777044e5979dc3978044d4d"
+        },
+        "lg": {
+          "file": "thumb/lg/maiko.webp",
+          "width": 384,
+          "height": 512,
+          "sha256": "86f2e056aeff6bbf2ba3a24c9dd85727fdfb0f04b4035fc56273499c56ac2969"
+        }
+      }
     },
     "woodman": {
       "name": "弗雷斯特",
@@ -191,7 +499,21 @@
       "width": 864,
       "height": 1152,
       "sha256": "4a056960ac14e967aab2b2f6378cc0da0b3e97aedd15f85f12d302ebe870aa2c",
-      "variant": "moss"
+      "variant": "moss",
+      "thumbs": {
+        "sm": {
+          "file": "thumb/sm/woodman.webp",
+          "width": 192,
+          "height": 256,
+          "sha256": "a806c8542375687713415fd53803ab2bfaa2dea03f1fc43e2487a4adf01fe0da"
+        },
+        "lg": {
+          "file": "thumb/lg/woodman.webp",
+          "width": 384,
+          "height": 512,
+          "sha256": "08be98bab7033b8f622d591f0cb429fc265d6da00d9e7dca5c5edafe808bf409"
+        }
+      }
     },
     "fingers": {
       "name": "芬格斯",
@@ -199,7 +521,21 @@
       "width": 864,
       "height": 1152,
       "sha256": "5947f0cb164f2832d24f83324f9a4fc818024a1f87faf1d44ce8d55685dbfbef",
-      "variant": "moss"
+      "variant": "moss",
+      "thumbs": {
+        "sm": {
+          "file": "thumb/sm/fingers.webp",
+          "width": 192,
+          "height": 256,
+          "sha256": "bafeb4fcc546ed58d3870716a219113dffa6ba2c3ff914c6cda8fbdfeaaf3a26"
+        },
+        "lg": {
+          "file": "thumb/lg/fingers.webp",
+          "width": 384,
+          "height": 512,
+          "sha256": "2972b2c0063492b8c1359b1d26c4d4f0d1d92dcee66c57a48a2bf5238b84daaf"
+        }
+      }
     },
     "brick": {
       "name": "德克兰·格里芬",
@@ -207,7 +543,21 @@
       "width": 864,
       "height": 1152,
       "sha256": "78f96f5a0a85839e4df5217ebc55d5907571b137429a526ab2a05948ee55d86e",
-      "variant": "moss"
+      "variant": "moss",
+      "thumbs": {
+        "sm": {
+          "file": "thumb/sm/brick.webp",
+          "width": 192,
+          "height": 256,
+          "sha256": "6e6a74cbf251ebc3e341e75d566306174f90b2fb2d4bad3e38e264f410fac50f"
+        },
+        "lg": {
+          "file": "thumb/lg/brick.webp",
+          "width": 384,
+          "height": 512,
+          "sha256": "2a0c98eff5dd9240ee458efbc5aad43d249a7c7692f7ef036dcafcfc0b526677"
+        }
+      }
     },
     "sasquatch": {
       "name": "玛蒂尔达·K·罗斯",
@@ -215,7 +565,21 @@
       "width": 864,
       "height": 1152,
       "sha256": "e6d63064763a06f0fe1f11627b45b2287b95094131a54f39b0f82621ec9fd401",
-      "variant": "moss"
+      "variant": "moss",
+      "thumbs": {
+        "sm": {
+          "file": "thumb/sm/sasquatch.webp",
+          "width": 192,
+          "height": 256,
+          "sha256": "6fcf38a6a3e83d856111a6e028d1646fd324443a9862d5e6887d75b6be106903"
+        },
+        "lg": {
+          "file": "thumb/lg/sasquatch.webp",
+          "width": 384,
+          "height": 512,
+          "sha256": "0aa36fc8df05371316163dee2b3fcdd03eae79e00bfffa26dcb01b261ff9c5e0"
+        }
+      }
     },
     "gunner": {
       "name": "威尔·冈纳",
@@ -223,7 +587,21 @@
       "width": 864,
       "height": 1152,
       "sha256": "9a3120aeb99153738c2f7c03cfe5a9a5fe47da9870cff900dc5721001282c790",
-      "variant": "moss"
+      "variant": "moss",
+      "thumbs": {
+        "sm": {
+          "file": "thumb/sm/gunner.webp",
+          "width": 192,
+          "height": 256,
+          "sha256": "7914af9bb02dc621dc25415cd1c61980b9a5e2e0921418fad79968ba85b43522"
+        },
+        "lg": {
+          "file": "thumb/lg/gunner.webp",
+          "width": 384,
+          "height": 512,
+          "sha256": "7e65318cb3e05241e70611436b45b8d71e25688141f244d677089d8b349cc6f7"
+        }
+      }
     },
     "cassius-ryder": {
       "name": "卡西乌斯·赖德",
@@ -231,7 +609,21 @@
       "width": 864,
       "height": 1152,
       "sha256": "a7997587176dceb0a89d90e5f7312d1677a97ad76f4f04d9c9cab0d48d5ca16f",
-      "variant": "moss"
+      "variant": "moss",
+      "thumbs": {
+        "sm": {
+          "file": "thumb/sm/cassius-ryder.webp",
+          "width": 192,
+          "height": 256,
+          "sha256": "4e8edf635336adde176e2b11c31625402217b43ea3e6183869e273556fde0ec0"
+        },
+        "lg": {
+          "file": "thumb/lg/cassius-ryder.webp",
+          "width": 384,
+          "height": 512,
+          "sha256": "5f40b00210cc8efe6a6308ebf4625a8556f538fbd10ba53371ba6ee64d49d61c"
+        }
+      }
     },
     "oda": {
       "name": "小田三太夫",
@@ -239,7 +631,21 @@
       "width": 864,
       "height": 1152,
       "sha256": "d4b3714b045f7fe9d870b1db2a9afd93aaddb64721016727c8e75be739d27511",
-      "variant": "moss"
+      "variant": "moss",
+      "thumbs": {
+        "sm": {
+          "file": "thumb/sm/oda.webp",
+          "width": 192,
+          "height": 256,
+          "sha256": "ce52f1d7642bb935855dd26f2e8721320282c423b063d5ba2c2e7a5aa70b659a"
+        },
+        "lg": {
+          "file": "thumb/lg/oda.webp",
+          "width": 384,
+          "height": 512,
+          "sha256": "5daa125262a15c270dd12d5e32ded4c51b1c1d0cbacccdebc20ea028ee5906ef"
+        }
+      }
     },
     "jefferson-peralez": {
       "name": "杰弗逊·佩拉莱斯",
@@ -247,7 +653,21 @@
       "width": 864,
       "height": 1152,
       "sha256": "80f73fa42d6acab2154b0a67962be45e21cb937d2935522788fac6e92dfe1d7b",
-      "variant": "moss"
+      "variant": "moss",
+      "thumbs": {
+        "sm": {
+          "file": "thumb/sm/jefferson-peralez.webp",
+          "width": 192,
+          "height": 256,
+          "sha256": "b543383b62fbf8f0c782b57c0c23c576fed2a26eeb310a5ddfc546377cdb291d"
+        },
+        "lg": {
+          "file": "thumb/lg/jefferson-peralez.webp",
+          "width": 384,
+          "height": 512,
+          "sha256": "1d9083341de18ab2d7365903d5d6768c1e94554e10f288362e701713a6929466"
+        }
+      }
     },
     "elizabeth-peralez": {
       "name": "伊丽莎白·佩拉莱斯",
@@ -255,7 +675,21 @@
       "width": 864,
       "height": 1152,
       "sha256": "8eeeae3e41d6a9f4429402aac31123b08e82852bba36f0fa82c2a5f61635b3ac",
-      "variant": "moss"
+      "variant": "moss",
+      "thumbs": {
+        "sm": {
+          "file": "thumb/sm/elizabeth-peralez.webp",
+          "width": 192,
+          "height": 256,
+          "sha256": "291da157b3254baf4bedb8a44149230043ea503368b7fa8b4d9ebebc377e41ad"
+        },
+        "lg": {
+          "file": "thumb/lg/elizabeth-peralez.webp",
+          "width": 384,
+          "height": 512,
+          "sha256": "40820fd60ac8bb1322a6488e80a265d472411a9d95bfbca0e9af4278cfc4feeb"
+        }
+      }
     },
     "bryce-mosley": {
       "name": "布莱斯·莫斯利",
@@ -263,7 +697,21 @@
       "width": 864,
       "height": 1152,
       "sha256": "04187374f642d0c5ce420b6c5b0dd6704d29ac3f47c31e5592ff515adc0d24ef",
-      "variant": "moss"
+      "variant": "moss",
+      "thumbs": {
+        "sm": {
+          "file": "thumb/sm/bryce-mosley.webp",
+          "width": 192,
+          "height": 256,
+          "sha256": "78bb9fd8079ad329e8457559232176becfdbdd685cc16825172819884e5a80dd"
+        },
+        "lg": {
+          "file": "thumb/lg/bryce-mosley.webp",
+          "width": 384,
+          "height": 512,
+          "sha256": "f3e83e6ed35d68560959c331ddf5a7c33ec81aee1d23e827a5abdc9436bd8ab6"
+        }
+      }
     },
     "blue-moon": {
       "name": "蓝月亮",
@@ -271,7 +719,21 @@
       "width": 864,
       "height": 1152,
       "sha256": "e38fd8c06cdf681ea1bc74d6d5480b3e121d4ab2fb9bdf27acc79ed88aa110b7",
-      "variant": "moss"
+      "variant": "moss",
+      "thumbs": {
+        "sm": {
+          "file": "thumb/sm/blue-moon.webp",
+          "width": 192,
+          "height": 256,
+          "sha256": "1608bdb5a2199a83b869659e5cf0942aae08c67431d2cf9beca76e358338d34f"
+        },
+        "lg": {
+          "file": "thumb/lg/blue-moon.webp",
+          "width": 384,
+          "height": 512,
+          "sha256": "7af4abbd284f63ccadccddb7e33af82e119a7ff2ea802102fa85ec8066811cb9"
+        }
+      }
     },
     "mr-blue-eyes": {
       "name": "蓝眼先生",
@@ -279,7 +741,21 @@
       "width": 864,
       "height": 1152,
       "sha256": "6bf05ff5aced3f410fef3b1396988c9142f0534ebc572b43c2de85bab4261928",
-      "variant": "moss"
+      "variant": "moss",
+      "thumbs": {
+        "sm": {
+          "file": "thumb/sm/mr-blue-eyes.webp",
+          "width": 192,
+          "height": 256,
+          "sha256": "e47661ed3bcd0962613ac1ab0832d289f425be30b89066b9ea4e87634797790b"
+        },
+        "lg": {
+          "file": "thumb/lg/mr-blue-eyes.webp",
+          "width": 384,
+          "height": 512,
+          "sha256": "961a6cb97707ced6bbd46b3dee0a4922fd767d6937bc90c2f52bde0a6f3e37d8"
+        }
+      }
     },
     "ozob": {
       "name": "恶兆·博佐",
@@ -287,7 +763,21 @@
       "width": 864,
       "height": 1152,
       "sha256": "d6842b1c549b702955d22b23a4911461e97b09ba7598e510e340784aa7f63e9f",
-      "variant": "moss"
+      "variant": "moss",
+      "thumbs": {
+        "sm": {
+          "file": "thumb/sm/ozob.webp",
+          "width": 192,
+          "height": 256,
+          "sha256": "0284af634fed834a81780ab04e7b613bf66988eb6f43aa61748aba8f26106ccc"
+        },
+        "lg": {
+          "file": "thumb/lg/ozob.webp",
+          "width": 384,
+          "height": 512,
+          "sha256": "d4abd2a14e81a8d6e4d560e5f5d9d06b9b2d0c2f14c9444c45f12037bfb8b389"
+        }
+      }
     },
     "coach-fred": {
       "name": "弗雷德教练",
@@ -295,7 +785,21 @@
       "width": 864,
       "height": 1152,
       "sha256": "d480c3ee9bece81b37ed401bf7606344551978f4f25d386b15e806c928c40878",
-      "variant": "moss"
+      "variant": "moss",
+      "thumbs": {
+        "sm": {
+          "file": "thumb/sm/coach-fred.webp",
+          "width": 192,
+          "height": 256,
+          "sha256": "0197f575c11ba687bacb88eb8a90378b8ab2a59c3d0337f595f3679a09b1cbbd"
+        },
+        "lg": {
+          "file": "thumb/lg/coach-fred.webp",
+          "width": 384,
+          "height": 512,
+          "sha256": "3cabbf64afeb027fa7e7d44ed58e208a443326f5b236a9a773a64dde7dd2301b"
+        }
+      }
     },
     "scorpion": {
       "name": "蝎子",
@@ -303,7 +807,21 @@
       "width": 864,
       "height": 1152,
       "sha256": "5487dd7bdb489ad78e1135d2e17164ad8ea51a2bd820fe19efc485bd4fea6821",
-      "variant": "moss"
+      "variant": "moss",
+      "thumbs": {
+        "sm": {
+          "file": "thumb/sm/scorpion.webp",
+          "width": 192,
+          "height": 256,
+          "sha256": "e554c6f4c367a8cb69c6b04753de206ef0b8b039417727d493442de34e0014f0"
+        },
+        "lg": {
+          "file": "thumb/lg/scorpion.webp",
+          "width": 384,
+          "height": 512,
+          "sha256": "0e125d991058880a63c8d8678cb76428a2a40b0e5e3b4170cc285f3707168b58"
+        }
+      }
     },
     "cassidy": {
       "name": "卡西迪·莱特",
@@ -311,7 +829,21 @@
       "width": 864,
       "height": 1152,
       "sha256": "a593a19c4273d0f9889f4c5068da8b9d07ca339782a79058dda80597f8ca9cde",
-      "variant": "moss"
+      "variant": "moss",
+      "thumbs": {
+        "sm": {
+          "file": "thumb/sm/cassidy.webp",
+          "width": 192,
+          "height": 256,
+          "sha256": "b61e61405f2129509c3a4f7a16b99561d19a70c8e754fc19b56d8621042bc7a6"
+        },
+        "lg": {
+          "file": "thumb/lg/cassidy.webp",
+          "width": 384,
+          "height": 512,
+          "sha256": "c6ecb79544aa7c3e90e5c768f895e18bb72fda629675fb3f17886fa88b2cf313"
+        }
+      }
     },
     "nancy": {
       "name": "南希·哈特利",
@@ -319,7 +851,21 @@
       "width": 864,
       "height": 1152,
       "sha256": "7036646d304d2fed489609196f6065c630a39ea027ad24309eda910a58da3558",
-      "variant": "moss"
+      "variant": "moss",
+      "thumbs": {
+        "sm": {
+          "file": "thumb/sm/nancy.webp",
+          "width": 192,
+          "height": 256,
+          "sha256": "e52ad8171afb0640f538af446940f4237890447598b4e934dbd88faff8e2028b"
+        },
+        "lg": {
+          "file": "thumb/lg/nancy.webp",
+          "width": 384,
+          "height": 512,
+          "sha256": "52a4f65e239c7a2c5e37c99b2aca7db2270914b34dd48da708610869f1738c8d"
+        }
+      }
     },
     "emmerick": {
       "name": "埃默里克·布朗森",
@@ -327,7 +873,21 @@
       "width": 864,
       "height": 1152,
       "sha256": "7ab2a072ea61ddd7e538b057971a57a3bb17f6c42a7b2854417fb2291763be37",
-      "variant": "moss"
+      "variant": "moss",
+      "thumbs": {
+        "sm": {
+          "file": "thumb/sm/emmerick.webp",
+          "width": 192,
+          "height": 256,
+          "sha256": "3e662b34af41bc98f3757582aca191daaea0fc0f113b811e368cc0daedc12da8"
+        },
+        "lg": {
+          "file": "thumb/lg/emmerick.webp",
+          "width": 384,
+          "height": 512,
+          "sha256": "31b4878f42a57cb524fae2b355f57ccdf10d676096a98d8b6216633eaa3cbcac"
+        }
+      }
     },
     "weyland": {
       "name": "克里斯宾·韦兰",
@@ -335,7 +895,21 @@
       "width": 864,
       "height": 1152,
       "sha256": "048953de904c6820f4c6cb27a7d2a67ccd56cf17df4bfa37dcc4c3273aa422b2",
-      "variant": "moss"
+      "variant": "moss",
+      "thumbs": {
+        "sm": {
+          "file": "thumb/sm/weyland.webp",
+          "width": 192,
+          "height": 256,
+          "sha256": "9cc75244003e70671c0b8aa4be959f4a55cf291b088c24c97f2d4197b680d654"
+        },
+        "lg": {
+          "file": "thumb/lg/weyland.webp",
+          "width": 384,
+          "height": 512,
+          "sha256": "35d5ac6142b11434720dbf632ece3859af9cff54c4dd0debdef7cdf18b734dc0"
+        }
+      }
     },
     "pepe": {
       "name": "佩佩·纳乌约克斯",
@@ -343,7 +917,21 @@
       "width": 864,
       "height": 1152,
       "sha256": "27bd0a48e3fc67606ecb3ecfe126281c9a8786d306e7a58a2e7f0a074fb62c9f",
-      "variant": "moss"
+      "variant": "moss",
+      "thumbs": {
+        "sm": {
+          "file": "thumb/sm/pepe.webp",
+          "width": 192,
+          "height": 256,
+          "sha256": "bdfa00fb6df0dbdfa2b7aba6761a2be1a708ed7cd283a96ea7f8927a16390897"
+        },
+        "lg": {
+          "file": "thumb/lg/pepe.webp",
+          "width": 384,
+          "height": 512,
+          "sha256": "74e45071273046e303e57aa302a94dd2355dd6a0eb2950d7100bb6083bcaa91d"
+        }
+      }
     },
     "kirk": {
       "name": "柯克·索耶",
@@ -351,7 +939,21 @@
       "width": 864,
       "height": 1152,
       "sha256": "d2b707fe6954c42a510dac2a1d5bd0f3ed2fa93c2725a87368b0f4aacdd1db84",
-      "variant": "moss"
+      "variant": "moss",
+      "thumbs": {
+        "sm": {
+          "file": "thumb/sm/kirk.webp",
+          "width": 192,
+          "height": 256,
+          "sha256": "7246f340f158070133e0181722a145fedfd57a5bd9c2e8cbd470972e9bd6414d"
+        },
+        "lg": {
+          "file": "thumb/lg/kirk.webp",
+          "width": 384,
+          "height": 512,
+          "sha256": "f55ed57b5ac59d6649ef29ba2db7909f4fe6268b0c3fdb7b934ed8eaf26f84e4"
+        }
+      }
     },
     "red-menace": {
       "name": "红色威胁",
@@ -359,7 +961,21 @@
       "width": 864,
       "height": 1152,
       "sha256": "c348172bf5e21d939d6d59af3d1db043ac3d1b36c2f16cdf9b0c29be597f57ab",
-      "variant": "moss"
+      "variant": "moss",
+      "thumbs": {
+        "sm": {
+          "file": "thumb/sm/red-menace.webp",
+          "width": 192,
+          "height": 256,
+          "sha256": "7b0c0e8624faa5c75dc735f1baa6c8b2f5c8c56d833d70971bb96fb80c55a6d2"
+        },
+        "lg": {
+          "file": "thumb/lg/red-menace.webp",
+          "width": 384,
+          "height": 512,
+          "sha256": "05b4ef3526cc9fefe20ed084bcdfe493cb5bb45410eb6c4cf3a45b4b63823aa0"
+        }
+      }
     },
     "aurore-cassel": {
       "name": "奥萝尔·卡塞尔",
@@ -367,7 +983,21 @@
       "width": 864,
       "height": 1152,
       "sha256": "a3632af6921dde9317e2c1d097a600930a686ea8dda0e301bb52c94ed435d32a",
-      "variant": "moss"
+      "variant": "moss",
+      "thumbs": {
+        "sm": {
+          "file": "thumb/sm/aurore-cassel.webp",
+          "width": 192,
+          "height": 256,
+          "sha256": "7ebf77f908f2f8979e38f22bdc43ee858c63ec6625bb4394a4a2993e55eb8b20"
+        },
+        "lg": {
+          "file": "thumb/lg/aurore-cassel.webp",
+          "width": 384,
+          "height": 512,
+          "sha256": "c751a7493bac6a6b90fef068865c05b80dbad91f8b1c4a1b25980764ab56d432"
+        }
+      }
     },
     "aymeric-cassel": {
       "name": "艾默里克·卡塞尔",
@@ -375,7 +1005,21 @@
       "width": 864,
       "height": 1152,
       "sha256": "6f8dc690f28e31734629709bd167ca3fd01f3865f3d542ac8da5c3243607184a",
-      "variant": "moss"
+      "variant": "moss",
+      "thumbs": {
+        "sm": {
+          "file": "thumb/sm/aymeric-cassel.webp",
+          "width": 192,
+          "height": 256,
+          "sha256": "0c4f2f7f170e3f30bfade119a592c6a54cdf86beeccbde49ef5ecd6eb750daa3"
+        },
+        "lg": {
+          "file": "thumb/lg/aymeric-cassel.webp",
+          "width": 384,
+          "height": 512,
+          "sha256": "90074bc7ff81182d7f02ad332f66e11e352a129f454156659987a94915fc3ca5"
+        }
+      }
     },
     "chester-bennett": {
       "name": "切斯特·班尼特",
@@ -383,7 +1027,21 @@
       "width": 864,
       "height": 1152,
       "sha256": "7e84470424b4a6687089ec9767af58742abd705cbf79d047118e41cda07f5c9c",
-      "variant": "moss"
+      "variant": "moss",
+      "thumbs": {
+        "sm": {
+          "file": "thumb/sm/chester-bennett.webp",
+          "width": 192,
+          "height": 256,
+          "sha256": "a6c14564c4c56f7c9c1373b2192e85a3a1101a31a2e1520cd78e0624f706e132"
+        },
+        "lg": {
+          "file": "thumb/lg/chester-bennett.webp",
+          "width": 384,
+          "height": 512,
+          "sha256": "c76971b576df0f73f7dbf919d5215e9cf1bf4962e6466c20f2719d2a6e81f637"
+        }
+      }
     },
     "jago-szabo": {
       "name": "加戈·扎布",
@@ -391,7 +1049,21 @@
       "width": 864,
       "height": 1152,
       "sha256": "3850370fe70d9a593e87fa710948767d174cc85d4802447be937d74ac8855a8c",
-      "variant": "moss"
+      "variant": "moss",
+      "thumbs": {
+        "sm": {
+          "file": "thumb/sm/jago-szabo.webp",
+          "width": 192,
+          "height": 256,
+          "sha256": "7f794db9772aff6a8426a11ab2ff5c88eaf364b9d25a9bc27c39d7cae600299a"
+        },
+        "lg": {
+          "file": "thumb/lg/jago-szabo.webp",
+          "width": 384,
+          "height": 512,
+          "sha256": "7b8062275db714d552860689bd70abf3ae13afd89d5eacad0d50aa76011492e4"
+        }
+      }
     },
     "slider": {
       "name": "威尔基·拉盖尔",
@@ -399,7 +1071,21 @@
       "width": 864,
       "height": 1152,
       "sha256": "f1d2e61fc3ea515e1877c27401e097c23fa9656046a478433106e701acf07f54",
-      "variant": "moss"
+      "variant": "moss",
+      "thumbs": {
+        "sm": {
+          "file": "thumb/sm/slider.webp",
+          "width": 192,
+          "height": 256,
+          "sha256": "9b476b6e1c56a507b60016bac0a63307d484cd04bce3a31827010681766345a1"
+        },
+        "lg": {
+          "file": "thumb/lg/slider.webp",
+          "width": 384,
+          "height": 512,
+          "sha256": "89d64a9435901cdcddefbe864d19dbf739632bc66a5204873d8108cefb298d7f"
+        }
+      }
     },
     "lina-malina": {
       "name": "丽娜·玛琳娜",
@@ -407,7 +1093,21 @@
       "width": 864,
       "height": 1152,
       "sha256": "c09a1b62222b49ea8684bd78ddea9a0543bc28e89fe776e8666dd79833c04acb",
-      "variant": "moss"
+      "variant": "moss",
+      "thumbs": {
+        "sm": {
+          "file": "thumb/sm/lina-malina.webp",
+          "width": 192,
+          "height": 256,
+          "sha256": "6b87054902d627ebeaa4a63189b299a14b44dedf6578d8d6265ef41e8eac1701"
+        },
+        "lg": {
+          "file": "thumb/lg/lina-malina.webp",
+          "width": 384,
+          "height": 512,
+          "sha256": "b24f6aaad215a533b555ad84d2d4a4c068c2089c71174832be611d96e90b8975"
+        }
+      }
     },
     "farida-nazeri": {
       "name": "法丽达·纳泽里",
@@ -415,7 +1115,21 @@
       "width": 864,
       "height": 1152,
       "sha256": "27971c5a90595dc60d2d4ce4878090a9251e035b9dcb6823c429643c750911ff",
-      "variant": "moss"
+      "variant": "moss",
+      "thumbs": {
+        "sm": {
+          "file": "thumb/sm/farida-nazeri.webp",
+          "width": 192,
+          "height": 256,
+          "sha256": "d913de1d1a8492ca36fb1fb85b4925ec5ee22a23640ba95aa79fdefd474a0c25"
+        },
+        "lg": {
+          "file": "thumb/lg/farida-nazeri.webp",
+          "width": 384,
+          "height": 512,
+          "sha256": "dff9796ad949c06fe5b24664ad8729f652727c2f010494e11da880a7680a8595"
+        }
+      }
     },
     "anthony-anderson": {
       "name": "安东尼·安德森",
@@ -423,7 +1137,21 @@
       "width": 864,
       "height": 1152,
       "sha256": "710facadda7c097ec7b99a3ab8dcfbec60ec5b08ea5ddb59b0c652bef5a98205",
-      "variant": "moss"
+      "variant": "moss",
+      "thumbs": {
+        "sm": {
+          "file": "thumb/sm/anthony-anderson.webp",
+          "width": 192,
+          "height": 256,
+          "sha256": "5961b19664cb41cacee610a4f209e861f54ffc37a04cf0428a355aa492b9ccd3"
+        },
+        "lg": {
+          "file": "thumb/lg/anthony-anderson.webp",
+          "width": 384,
+          "height": 512,
+          "sha256": "0f016b19dd590f0bec271b649b780ed037aa6babcf7191f21c54ba384d79139b"
+        }
+      }
     },
     "sandra-dorsett": {
       "name": "桑德拉·多塞特",
@@ -431,7 +1159,21 @@
       "width": 864,
       "height": 1152,
       "sha256": "e79025c5e7d0e72258098ec9e97a2dbcbf5ea7fea07c10990bb006d5513fd8fb",
-      "variant": "moss"
+      "variant": "moss",
+      "thumbs": {
+        "sm": {
+          "file": "thumb/sm/sandra-dorsett.webp",
+          "width": 192,
+          "height": 256,
+          "sha256": "fd456abb10996c56e190892f13ccb58d182578eca86a441740275db45cfa1df8"
+        },
+        "lg": {
+          "file": "thumb/lg/sandra-dorsett.webp",
+          "width": 384,
+          "height": 512,
+          "sha256": "77c6c4b9e7cba7aa4879ea82069c178840d0cb1083e14a22dd754112ad98591f"
+        }
+      }
     },
     "melissa-rory": {
       "name": "梅利莎·罗里",
@@ -439,7 +1181,21 @@
       "width": 864,
       "height": 1152,
       "sha256": "604c328408021b2bb04b1ce4283426352d35fc41fecf3ec4af5273eb6106de6b",
-      "variant": "moss"
+      "variant": "moss",
+      "thumbs": {
+        "sm": {
+          "file": "thumb/sm/melissa-rory.webp",
+          "width": 192,
+          "height": 256,
+          "sha256": "97604a56bf78f101ef806b7f4dd70712f7bc19bf4066beb7a89e619a66a11414"
+        },
+        "lg": {
+          "file": "thumb/lg/melissa-rory.webp",
+          "width": 384,
+          "height": 512,
+          "sha256": "f79b1df8f5f447feeb1640b3ae7eb97a24fbd842ac61c5872b5f6cb07be7c528"
+        }
+      }
     },
     "arthur-jenkins": {
       "name": "亚瑟·詹金斯",
@@ -447,7 +1203,21 @@
       "width": 864,
       "height": 1152,
       "sha256": "10adbffea071e23ebd6a7df3382e8dc6c4be4bee723a3a5495baf2d83d218aef",
-      "variant": "moss"
+      "variant": "moss",
+      "thumbs": {
+        "sm": {
+          "file": "thumb/sm/arthur-jenkins.webp",
+          "width": 192,
+          "height": 256,
+          "sha256": "a995dddc4acdc69b8db16d2ae49645d92f0fbdd6655b30b71713320110de6a25"
+        },
+        "lg": {
+          "file": "thumb/lg/arthur-jenkins.webp",
+          "width": 384,
+          "height": 512,
+          "sha256": "b8b05c3faa86bafd28fdc8b8dbc2972712f1b6a7b6095f08f16cd1615599544f"
+        }
+      }
     },
     "dex": {
       "name": "德克斯特·德肖恩",
@@ -457,7 +1227,21 @@
       "sha256": "36727b5f885f3e0bd0e2078a78af7be0f6bbbef4ff7fe9bdf77a07759e368ef1",
       "variant": "moss",
       "revision": "cyberware-20261204",
-      "userSelectedAt": "2026-12-04T01:08:17.366Z"
+      "userSelectedAt": "2026-12-04T01:08:17.366Z",
+      "thumbs": {
+        "sm": {
+          "file": "thumb/sm/dex.webp",
+          "width": 192,
+          "height": 256,
+          "sha256": "7a1d8ea53fc346105c1f1448d7a449f6eaf44a986c14264e163f12da3c9fd1f5"
+        },
+        "lg": {
+          "file": "thumb/lg/dex.webp",
+          "width": 384,
+          "height": 512,
+          "sha256": "ffbdfcb34aab57b4c7e08dc2c93327042bc4fd4302f9628ba69845f3c7b1ae9f"
+        }
+      }
     },
     "alex": {
       "name": "阿莲娜·塞纳基斯",
@@ -467,7 +1251,21 @@
       "sha256": "03f6ae97ccbf43c4e7c39132465212ab3c07747d9dbf011238bb6d161bbc5e25",
       "variant": "krea2",
       "revision": "cyberware-20261204",
-      "userSelectedAt": "2026-12-04T01:08:17.366Z"
+      "userSelectedAt": "2026-12-04T01:08:17.366Z",
+      "thumbs": {
+        "sm": {
+          "file": "thumb/sm/alex.webp",
+          "width": 192,
+          "height": 256,
+          "sha256": "3f256dbd740f7022307601ce74034ddeae4ea324de14aaa0fe16a9ebe676822c"
+        },
+        "lg": {
+          "file": "thumb/lg/alex.webp",
+          "width": 384,
+          "height": 512,
+          "sha256": "9bc3b2508fdad7e6385b24925749df76d9bb4feae5b570a04bbba8b871eb574b"
+        }
+      }
     },
     "brigitte": {
       "name": "布丽奇特",
@@ -477,7 +1275,21 @@
       "sha256": "beb90617cf10bba4e92665fc00812ec26d8860276f23a8e428c44ca0eb51b123",
       "variant": "krea2",
       "revision": "cyberware-20261204",
-      "userSelectedAt": "2026-12-04T01:08:17.366Z"
+      "userSelectedAt": "2026-12-04T01:08:17.366Z",
+      "thumbs": {
+        "sm": {
+          "file": "thumb/sm/brigitte.webp",
+          "width": 192,
+          "height": 256,
+          "sha256": "7b445e51339219808c3228fbd2b32591d71800cbd2891031e5b21d92d13f559a"
+        },
+        "lg": {
+          "file": "thumb/lg/brigitte.webp",
+          "width": 384,
+          "height": 512,
+          "sha256": "f042a97fd3de68dd87c35eeeda30ab3a71fab702f50306b7793d25db38c36938"
+        }
+      }
     },
     "hansen": {
       "name": "库尔特·汉森",
@@ -487,7 +1299,21 @@
       "sha256": "cd5c1286355ec8b25756cf232bfad85249b3320a370fd5cc10ad1320ccddd20e",
       "variant": "moss",
       "revision": "cyberware-20261204",
-      "userSelectedAt": "2026-12-04T01:08:17.366Z"
+      "userSelectedAt": "2026-12-04T01:08:17.366Z",
+      "thumbs": {
+        "sm": {
+          "file": "thumb/sm/hansen.webp",
+          "width": 192,
+          "height": 256,
+          "sha256": "2179df79a29f0bd6c6cb1cab1939662a8098802eaf4c1388c78f4693a8c78015"
+        },
+        "lg": {
+          "file": "thumb/lg/hansen.webp",
+          "width": 384,
+          "height": 512,
+          "sha256": "ee4c78d10b592515296afbfde2864389de7326591924c2442b5ddd57b9cff276"
+        }
+      }
     },
     "evelyn": {
       "name": "艾芙琳·帕克",
@@ -497,7 +1323,21 @@
       "sha256": "fae188284f7dfaa91148f2f82541e24e3afabffc31d989ead20b115dbbd83f19",
       "variant": "krea2",
       "revision": "cyberware-20261204",
-      "userSelectedAt": "2026-12-04T01:08:17.366Z"
+      "userSelectedAt": "2026-12-04T01:08:17.366Z",
+      "thumbs": {
+        "sm": {
+          "file": "thumb/sm/evelyn.webp",
+          "width": 192,
+          "height": 256,
+          "sha256": "aa2145e79e8579a12081e3885a57db36121338e9b184d6245c1577451e49b724"
+        },
+        "lg": {
+          "file": "thumb/lg/evelyn.webp",
+          "width": 384,
+          "height": 512,
+          "sha256": "e71a5b89ec848d7fc4a697a50f63d0036d62bfe46556542456c34eace4b6460f"
+        }
+      }
     },
     "hanako": {
       "name": "荒坂华子",
@@ -507,7 +1347,21 @@
       "sha256": "4b1dd301670eb73387bcf1cb5371b65bbfae68a27fd9a6c6236032c95c544244",
       "variant": "krea2",
       "revision": "cyberware-20261204",
-      "userSelectedAt": "2026-12-04T01:08:17.366Z"
+      "userSelectedAt": "2026-12-04T01:08:17.366Z",
+      "thumbs": {
+        "sm": {
+          "file": "thumb/sm/hanako.webp",
+          "width": 192,
+          "height": 256,
+          "sha256": "56609706e79649114dcc409d8fbacf064b7f0000b10c30db6b348de38a8b146e"
+        },
+        "lg": {
+          "file": "thumb/lg/hanako.webp",
+          "width": 384,
+          "height": 512,
+          "sha256": "d2d87deedfb95d14c8d9f60a168bbce5b759e2cbcb325b876e3e71eb4af962a2"
+        }
+      }
     },
     "misty": {
       "name": "米丝蒂·奥尔谢夫斯基",
@@ -517,7 +1371,21 @@
       "sha256": "424cbf39bcd13c7869ea425e1dfcf26cd8743c6064a0849b87e341e73a25f3b6",
       "variant": "krea2",
       "revision": "cyberware-20261204",
-      "userSelectedAt": "2026-12-04T01:08:17.366Z"
+      "userSelectedAt": "2026-12-04T01:08:17.366Z",
+      "thumbs": {
+        "sm": {
+          "file": "thumb/sm/misty.webp",
+          "width": 192,
+          "height": 256,
+          "sha256": "79bcb4e27e87cd82919e5669de0046b60efad0dc5c48a989c8d412d0dfc74c76"
+        },
+        "lg": {
+          "file": "thumb/lg/misty.webp",
+          "width": 384,
+          "height": 512,
+          "sha256": "e7753d2df0435e22d8388517d22e342a8d094c3bf0e390f10187df256833bdab"
+        }
+      }
     },
     "hellman": {
       "name": "安德斯·赫尔曼",
@@ -527,7 +1395,21 @@
       "sha256": "e01e7a730dab8e0f153f26d1ac11c473175a4285969a79b71c3a56345d344946",
       "variant": "moss",
       "revision": "cyberware-20261204",
-      "userSelectedAt": "2026-12-04T01:08:17.366Z"
+      "userSelectedAt": "2026-12-04T01:08:17.366Z",
+      "thumbs": {
+        "sm": {
+          "file": "thumb/sm/hellman.webp",
+          "width": 192,
+          "height": 256,
+          "sha256": "6c6325ac05664f5a88f66823263f46d2c305091e278c3af744c2a309902cce46"
+        },
+        "lg": {
+          "file": "thumb/lg/hellman.webp",
+          "width": 384,
+          "height": 512,
+          "sha256": "cde278f15bf23caad4135f95c2d23107e6f0e10616043024e1ed2beeb613f337"
+        }
+      }
     },
     "kerry": {
       "name": "克里·欧罗迪恩",
@@ -537,7 +1419,21 @@
       "sha256": "d9ccd32bf36012ec13070c5565c46c7b6ef4f2bb72821eb03696e33f02f3cdce",
       "variant": "krea2",
       "revision": "cyberware-20261204",
-      "userSelectedAt": "2026-12-04T01:08:17.366Z"
+      "userSelectedAt": "2026-12-04T01:08:17.366Z",
+      "thumbs": {
+        "sm": {
+          "file": "thumb/sm/kerry.webp",
+          "width": 192,
+          "height": 256,
+          "sha256": "f8586d945d860bbdfc7c442eb53e7b803e5e0379f3aef385b7c4484e0187b691"
+        },
+        "lg": {
+          "file": "thumb/lg/kerry.webp",
+          "width": 384,
+          "height": 512,
+          "sha256": "5e82470c5e33d0b4e55b237a58c6ef6855a045be469901ca5802a48fa9414a86"
+        }
+      }
     },
     "myers": {
       "name": "罗莎琳德·迈尔斯",
@@ -547,7 +1443,21 @@
       "sha256": "6677f71c654739b60af18e79922a1e1aa9828255344c146a7aa1cadb6b747db6",
       "variant": "krea2",
       "revision": "cyberware-20261204",
-      "userSelectedAt": "2026-12-04T01:08:17.366Z"
+      "userSelectedAt": "2026-12-04T01:08:17.366Z",
+      "thumbs": {
+        "sm": {
+          "file": "thumb/sm/myers.webp",
+          "width": 192,
+          "height": 256,
+          "sha256": "0b9ec9f8eeb6e0b5165e04a4a2b85673010b47cbaf4f97ea4f6b53de82632636"
+        },
+        "lg": {
+          "file": "thumb/lg/myers.webp",
+          "width": 384,
+          "height": 512,
+          "sha256": "53975116beb67884b1db49fe6fa774706eed59a9145a4374b6ea01c94f772088"
+        }
+      }
     },
     "mitch": {
       "name": "米契·安德森",
@@ -557,7 +1467,21 @@
       "sha256": "0ad1bc0ac05a631a3ad3b335dc27fd245a95a3d332cedf3544b2a4f2487270ec",
       "variant": "krea2",
       "revision": "cyberware-20261204",
-      "userSelectedAt": "2026-12-04T01:08:17.366Z"
+      "userSelectedAt": "2026-12-04T01:08:17.366Z",
+      "thumbs": {
+        "sm": {
+          "file": "thumb/sm/mitch.webp",
+          "width": 192,
+          "height": 256,
+          "sha256": "cc245e53d751a4f84f79642317a3b540c4e6c38e696da891f28c09dba53c9caf"
+        },
+        "lg": {
+          "file": "thumb/lg/mitch.webp",
+          "width": 384,
+          "height": 512,
+          "sha256": "06a5e487374af7499c471794cc89c20555f7b30d1aed7453743fbb42bfe6ccba"
+        }
+      }
     },
     "mr-hands": {
       "name": "汉兹先生",
@@ -567,7 +1491,21 @@
       "sha256": "01d7e742099b103a9d05f4dfe5f64b812f09c5056c21a05bc023a22a8aa30609",
       "variant": "moss",
       "revision": "cyberware-20261204",
-      "userSelectedAt": "2026-12-04T01:08:17.366Z"
+      "userSelectedAt": "2026-12-04T01:08:17.366Z",
+      "thumbs": {
+        "sm": {
+          "file": "thumb/sm/mr-hands.webp",
+          "width": 192,
+          "height": 256,
+          "sha256": "8335e9d2a04ab62e81ce3926002430053f26ac81998c4d4bbc32f62c4b763d11"
+        },
+        "lg": {
+          "file": "thumb/lg/mr-hands.webp",
+          "width": 384,
+          "height": 512,
+          "sha256": "f6df5c61df9fbc793f1ffb56eb3672bddfd516f7e0effd7c3c3fd33f30de1312"
+        }
+      }
     },
     "reed": {
       "name": "所罗门·李德",
@@ -577,7 +1515,21 @@
       "sha256": "f1ad2281e61af421e2869b635e9f87559912f1bb74d1e3a48b1b761f4600c735",
       "variant": "moss",
       "revision": "cyberware-20261204",
-      "userSelectedAt": "2026-12-04T01:08:17.366Z"
+      "userSelectedAt": "2026-12-04T01:08:17.366Z",
+      "thumbs": {
+        "sm": {
+          "file": "thumb/sm/reed.webp",
+          "width": 192,
+          "height": 256,
+          "sha256": "bef1897845e39a5bf61537a8fc6f16142725e7b4fca83fdde8404ee9698abbe6"
+        },
+        "lg": {
+          "file": "thumb/lg/reed.webp",
+          "width": 384,
+          "height": 512,
+          "sha256": "c28a42510232f5b4c191ae848b53c712f8fe8f60b10929e55304cf25fd882f3d"
+        }
+      }
     },
     "padre": {
       "name": "塞巴斯蒂安·伊巴拉",
@@ -587,7 +1539,21 @@
       "sha256": "e3238656119e6e18a618c06f7ee44acbff63f5c1a848db1194f2b23b5f867b0b",
       "variant": "moss",
       "revision": "cyberware-20261204",
-      "userSelectedAt": "2026-12-04T01:08:17.366Z"
+      "userSelectedAt": "2026-12-04T01:08:17.366Z",
+      "thumbs": {
+        "sm": {
+          "file": "thumb/sm/padre.webp",
+          "width": 192,
+          "height": 256,
+          "sha256": "d9de9f0167884d4d20df16efdb3da1dc7ec70f4f431b446ded493d5748c8c0a9"
+        },
+        "lg": {
+          "file": "thumb/lg/padre.webp",
+          "width": 384,
+          "height": 512,
+          "sha256": "c94cbcfacb2c653e385a4948a1c6e121f86752e77a5985c84e78c5e3e60792b6"
+        }
+      }
     },
     "placide": {
       "name": "普拉西德",
@@ -597,7 +1563,21 @@
       "sha256": "3783a9df02403229a99fc72373b23f059ce6b99347f06bebdd235ebeac188fe6",
       "variant": "moss",
       "revision": "cyberware-20261204",
-      "userSelectedAt": "2026-12-04T01:08:17.366Z"
+      "userSelectedAt": "2026-12-04T01:08:17.366Z",
+      "thumbs": {
+        "sm": {
+          "file": "thumb/sm/placide.webp",
+          "width": 192,
+          "height": 256,
+          "sha256": "36df994550f16e3558db4724e8073b1f63614923b59c6a5198b06da6538f4b43"
+        },
+        "lg": {
+          "file": "thumb/lg/placide.webp",
+          "width": 384,
+          "height": 512,
+          "sha256": "f6baef2afd7fdc7ef113da045c0fe9219251855db37a41a5240b016c6f691261"
+        }
+      }
     },
     "rogue": {
       "name": "罗格·阿曼迪亚斯",
@@ -607,7 +1587,21 @@
       "sha256": "3b3a3419d935bfbc302dd0b220c70e87f393388564985a2e16440698541e1083",
       "variant": "krea2",
       "revision": "cyberware-20261204",
-      "userSelectedAt": "2026-12-04T01:08:17.366Z"
+      "userSelectedAt": "2026-12-04T01:08:17.366Z",
+      "thumbs": {
+        "sm": {
+          "file": "thumb/sm/rogue.webp",
+          "width": 192,
+          "height": 256,
+          "sha256": "a99d13d0131f94f169a5ac91e958c66cb9ad8525168dfe52cbb04a78b1221604"
+        },
+        "lg": {
+          "file": "thumb/lg/rogue.webp",
+          "width": 384,
+          "height": 512,
+          "sha256": "5e992285e3b126ab802cb40e32708c2beceeed96c905e774613eb6a4b60fad11"
+        }
+      }
     },
     "regina": {
       "name": "瑞吉娜·琼斯",
@@ -617,7 +1611,21 @@
       "sha256": "d3c6f6a4eaff68b2121707092644cbc416a05e6d9c5b2a25d1f110a4c2d10212",
       "variant": "moss",
       "revision": "cyberware-20261204",
-      "userSelectedAt": "2026-12-04T01:08:17.366Z"
+      "userSelectedAt": "2026-12-04T01:08:17.366Z",
+      "thumbs": {
+        "sm": {
+          "file": "thumb/sm/regina.webp",
+          "width": 192,
+          "height": 256,
+          "sha256": "d857ae304d25084ae0800745674a473b1be46df2f6e617d7caed5d6289f2e865"
+        },
+        "lg": {
+          "file": "thumb/lg/regina.webp",
+          "width": 384,
+          "height": 512,
+          "sha256": "dd38c15728fac19c8d05311fef6a06dd62166b138ff6cb42049a8e332cba34fb"
+        }
+      }
     },
     "river": {
       "name": "瑞弗·沃德",
@@ -627,7 +1635,21 @@
       "sha256": "a573c1f71ee1f448ba860eaa76a4ff2c5703e45992df7a5e02625c53f65de33c",
       "variant": "moss",
       "revision": "cyberware-20261204",
-      "userSelectedAt": "2026-12-04T01:08:17.366Z"
+      "userSelectedAt": "2026-12-04T01:08:17.366Z",
+      "thumbs": {
+        "sm": {
+          "file": "thumb/sm/river.webp",
+          "width": 192,
+          "height": 256,
+          "sha256": "15ec5a5d007c19a2abe8bb41558a8a566188fe6229e246014f1d30102163eccc"
+        },
+        "lg": {
+          "file": "thumb/lg/river.webp",
+          "width": 384,
+          "height": 512,
+          "sha256": "f4e79590c7b3e78f58abd7671015a57aaa62295e44e741103f0619176c0bfcb8"
+        }
+      }
     },
     "sample-carmen": {
       "name": "卡门·德尔加多",
@@ -637,7 +1659,21 @@
       "sha256": "88fcc3e0ed9fa2a71213d0ef3d840a7b776a29f293b5b27b2f5a592793d08bad",
       "variant": "krea2",
       "revision": "cyberware-20261204",
-      "userSelectedAt": "2026-12-04T01:08:17.366Z"
+      "userSelectedAt": "2026-12-04T01:08:17.366Z",
+      "thumbs": {
+        "sm": {
+          "file": "thumb/sm/sample-carmen.webp",
+          "width": 192,
+          "height": 256,
+          "sha256": "098ba99cfb0684133db83dbed863b09cdb37ea92c4b4a7c9d91e913f10b9bfe6"
+        },
+        "lg": {
+          "file": "thumb/lg/sample-carmen.webp",
+          "width": 384,
+          "height": 512,
+          "sha256": "2f5b3beb9f24639e3227ff1b80695b82947e7b33e2d149b66f29a2a93aedd6d1"
+        }
+      }
     },
     "saburo": {
       "name": "荒坂三郎",
@@ -647,7 +1683,21 @@
       "sha256": "8aaddeb45e221001e7ba929b60968405d4af8f7e0da92d1a9267197dea18c461",
       "variant": "krea2",
       "revision": "cyberware-20261204",
-      "userSelectedAt": "2026-12-04T01:08:17.366Z"
+      "userSelectedAt": "2026-12-04T01:08:17.366Z",
+      "thumbs": {
+        "sm": {
+          "file": "thumb/sm/saburo.webp",
+          "width": 192,
+          "height": 256,
+          "sha256": "256a9f724cfe490ffbe50a8ba62e7e84069ae8e540bbf9450e64b32e5e6fe954"
+        },
+        "lg": {
+          "file": "thumb/lg/saburo.webp",
+          "width": 384,
+          "height": 512,
+          "sha256": "a6ea368691dc7eb6b043b1a624ce3ae77fceccb42a77f3bd605f18f22405ba89"
+        }
+      }
     },
     "sample-alexei": {
       "name": "阿列克谢·科瓦尔",
@@ -657,7 +1707,21 @@
       "sha256": "43eca02b98b7feeabd3969748d6d552508d353bb99b58fd98b5418b6882d6045",
       "variant": "moss",
       "revision": "cyberware-20261204",
-      "userSelectedAt": "2026-12-04T01:08:17.366Z"
+      "userSelectedAt": "2026-12-04T01:08:17.366Z",
+      "thumbs": {
+        "sm": {
+          "file": "thumb/sm/sample-alexei.webp",
+          "width": 192,
+          "height": 256,
+          "sha256": "6395dde73c4182c6e7ddc2149c240b618d3ad3eda478a359175082dac1e622f7"
+        },
+        "lg": {
+          "file": "thumb/lg/sample-alexei.webp",
+          "width": 384,
+          "height": 512,
+          "sha256": "8eba83007c95f499c91ae4194c45d516231050d9e79ccbea451087256dbde0c5"
+        }
+      }
     },
     "saul": {
       "name": "索尔·布赖特",
@@ -667,7 +1731,21 @@
       "sha256": "43af17e374c134ae99a5e85682a9fc12a20abe85dc47cc9e8a5dc3d7099bd6b3",
       "variant": "moss",
       "revision": "cyberware-20261204",
-      "userSelectedAt": "2026-12-04T01:08:17.366Z"
+      "userSelectedAt": "2026-12-04T01:08:17.366Z",
+      "thumbs": {
+        "sm": {
+          "file": "thumb/sm/saul.webp",
+          "width": 192,
+          "height": 256,
+          "sha256": "3cc1efbde26358541859c811a46931bf4ab0fee1490bc4e5ef3b7d18696b0328"
+        },
+        "lg": {
+          "file": "thumb/lg/saul.webp",
+          "width": 384,
+          "height": 512,
+          "sha256": "ac23789b3350583068eb404fe2e58e6b20493b7d84c6f5a4acfece49e160e8d5"
+        }
+      }
     },
     "sample-linling": {
       "name": "林零",
@@ -677,7 +1755,21 @@
       "sha256": "f69fb679b5ef25943accbc78d4368ee955ac9612a2cae02c4c3e8722aa7c1f72",
       "variant": "krea2",
       "revision": "cyberware-20261204",
-      "userSelectedAt": "2026-12-04T01:08:17.366Z"
+      "userSelectedAt": "2026-12-04T01:08:17.366Z",
+      "thumbs": {
+        "sm": {
+          "file": "thumb/sm/sample-linling.webp",
+          "width": 192,
+          "height": 256,
+          "sha256": "9bf025190102a9ad895607df5d8992ac898d86b8f6b7aecfa18f76992c9c7f9a"
+        },
+        "lg": {
+          "file": "thumb/lg/sample-linling.webp",
+          "width": 384,
+          "height": 512,
+          "sha256": "65de28a923edf82315ec17d935fad084fd340a3503613dde5443ef04bfad00ea"
+        }
+      }
     },
     "sample-mingyuan": {
       "name": "周明远",
@@ -687,7 +1779,21 @@
       "sha256": "0ab24357a8a7b730d54816b5bf7e199d8796aaf53293d79ac12774cbab952e4c",
       "variant": "krea2",
       "revision": "cyberware-20261204",
-      "userSelectedAt": "2026-12-04T01:08:17.366Z"
+      "userSelectedAt": "2026-12-04T01:08:17.366Z",
+      "thumbs": {
+        "sm": {
+          "file": "thumb/sm/sample-mingyuan.webp",
+          "width": 192,
+          "height": 256,
+          "sha256": "5236a8364954130d336bb790e00bbe63d14dcd448ee45fe8683912deb2f32a7e"
+        },
+        "lg": {
+          "file": "thumb/lg/sample-mingyuan.webp",
+          "width": 384,
+          "height": 512,
+          "sha256": "11cae39a12eb5f69c6bfa00a406ffa06c32e4ea962935f2fa38d372538a64bda"
+        }
+      }
     },
     "takemura": {
       "name": "竹村五郎",
@@ -697,7 +1803,21 @@
       "sha256": "a31948d569787cba958b15d8290f3cf6377543d417988db8befb1316b6cd0406",
       "variant": "moss",
       "revision": "cyberware-20261204",
-      "userSelectedAt": "2026-12-04T01:08:17.366Z"
+      "userSelectedAt": "2026-12-04T01:08:17.366Z",
+      "thumbs": {
+        "sm": {
+          "file": "thumb/sm/takemura.webp",
+          "width": 192,
+          "height": 256,
+          "sha256": "4cef6dbb3c96cc6cbc3f14b988f86cc5161a6fab7ca8318b9e7757fcd54e75b0"
+        },
+        "lg": {
+          "file": "thumb/lg/takemura.webp",
+          "width": 384,
+          "height": 512,
+          "sha256": "904b05e6d596373e20ebcd5675346bd520ad6571f8c37d99e0e913f0ce40f587"
+        }
+      }
     },
     "songbird": {
       "name": "宋素美",
@@ -707,7 +1827,21 @@
       "sha256": "b25c83be7467c40b80a52849d1ad2ec8206403e5de805c4afc95759671f9ec3e",
       "variant": "krea2",
       "revision": "cyberware-20261204",
-      "userSelectedAt": "2026-12-04T01:08:17.366Z"
+      "userSelectedAt": "2026-12-04T01:08:17.366Z",
+      "thumbs": {
+        "sm": {
+          "file": "thumb/sm/songbird.webp",
+          "width": 192,
+          "height": 256,
+          "sha256": "5e9842c1ab5f466910e2c7aacef81f7e3b4fb7c321f9c1031458d4d015af7fb6"
+        },
+        "lg": {
+          "file": "thumb/lg/songbird.webp",
+          "width": 384,
+          "height": 512,
+          "sha256": "d80854440bda4cff570662db0032c16b0a5197e5f054eb661d4eea246250d297"
+        }
+      }
     },
     "t-bug": {
       "name": "T-Bug",
@@ -717,7 +1851,21 @@
       "sha256": "30fc852d492cfc6c1f4a678e4eadc69f7b473b1f15380d41c1dd7b689923c33a",
       "variant": "krea2",
       "revision": "cyberware-20261204",
-      "userSelectedAt": "2026-12-04T01:08:17.366Z"
+      "userSelectedAt": "2026-12-04T01:08:17.366Z",
+      "thumbs": {
+        "sm": {
+          "file": "thumb/sm/t-bug.webp",
+          "width": 192,
+          "height": 256,
+          "sha256": "865e348e122769a40ca0fcec2ef2dd072cf8c1dd876c3d946d7cc2aad57ca3b8"
+        },
+        "lg": {
+          "file": "thumb/lg/t-bug.webp",
+          "width": 384,
+          "height": 512,
+          "sha256": "41ed9ea4d5b4c81975756608d0e9c48e8d549ac50ef4e41ce7fbd51ad0bde7ab"
+        }
+      }
     },
     "anthony-gilchrist": {
       "name": "安东尼·吉尔克里斯特",
@@ -726,7 +1874,21 @@
       "height": 1152,
       "sha256": "3befac7578814b07f326a6d5e2fc30bdf108d5713121042054d83a13700fee70",
       "variant": "moss",
-      "revision": "cyberware-20261204"
+      "revision": "cyberware-20261204",
+      "thumbs": {
+        "sm": {
+          "file": "thumb/sm/anthony-gilchrist.webp",
+          "width": 192,
+          "height": 256,
+          "sha256": "8b8f5baa2570ec4f961e8594be15388991bf769b6bd12961387e79dd7fb8d186"
+        },
+        "lg": {
+          "file": "thumb/lg/anthony-gilchrist.webp",
+          "width": 384,
+          "height": 512,
+          "sha256": "7ced34cb54848fa79d77fb9e5eb28f26b6a5aaad695fd3978d22691fba918d09"
+        }
+      }
     },
     "yorinobu": {
       "name": "荒坂赖宣",
@@ -736,7 +1898,21 @@
       "sha256": "1c72e4311513f90720a4d45d6e504ead4a460cd611e56aaddc1a062b91d2fac3",
       "variant": "krea2",
       "revision": "cyberware-20261204",
-      "userSelectedAt": "2026-12-04T01:08:17.366Z"
+      "userSelectedAt": "2026-12-04T01:08:17.366Z",
+      "thumbs": {
+        "sm": {
+          "file": "thumb/sm/yorinobu.webp",
+          "width": 192,
+          "height": 256,
+          "sha256": "74b4ba6c3a6c2565af99796531a269e8613e6ad7171b6d7fc72f6e32e88aa55d"
+        },
+        "lg": {
+          "file": "thumb/lg/yorinobu.webp",
+          "width": 384,
+          "height": 512,
+          "sha256": "78f0daea866528cc997588038dc45e98994273b72ab5c95dbb2448bd8e02c94f"
+        }
+      }
     },
     "8ug8ear": {
       "name": "小妖",
@@ -745,7 +1921,21 @@
       "height": 1152,
       "sha256": "51408300e9d85cb08a2e9bb109a800844138bf87fd50cfe5d8c0b37123fd3944",
       "variant": "moss",
-      "revision": "cyberware-20261204"
+      "revision": "cyberware-20261204",
+      "thumbs": {
+        "sm": {
+          "file": "thumb/sm/8ug8ear.webp",
+          "width": 192,
+          "height": 256,
+          "sha256": "f92c7615fb77c609eb0b2399f1d313a1f2272907a071fc09efbb292dc3cb2f0c"
+        },
+        "lg": {
+          "file": "thumb/lg/8ug8ear.webp",
+          "width": 384,
+          "height": 512,
+          "sha256": "fb788ca611724f9ad74391bdd4d04b5f1973c4af067936b3d96262c12102707a"
+        }
+      }
     },
     "board-custom-lo-garage-1": {
       "name": "老韩",
@@ -754,7 +1944,21 @@
       "height": 1152,
       "sha256": "e167b10f412580794c20a213259b034829ca1e30ab156b106348a209425042fa",
       "variant": "moss",
-      "revision": "cyberware-20261204"
+      "revision": "cyberware-20261204",
+      "thumbs": {
+        "sm": {
+          "file": "thumb/sm/board-custom-lo-garage-1.webp",
+          "width": 192,
+          "height": 256,
+          "sha256": "5af54f58e12bad9460c9ce2f3f375478c6c473d9dee001bf4104e578aa9fb8f9"
+        },
+        "lg": {
+          "file": "thumb/lg/board-custom-lo-garage-1.webp",
+          "width": 384,
+          "height": 512,
+          "sha256": "ddb26cb1beb75d460f31f5b3c24bb16923a0edd20f9e0bec21f552b70930b0ed"
+        }
+      }
     },
     "carol": {
       "name": "卡罗尔·埃梅卡",
@@ -763,7 +1967,21 @@
       "height": 1152,
       "sha256": "d0a5c721b63972ce55798d391a9e0f3b3f5be3d0d61b0145d62ad056561a0c6b",
       "variant": "moss",
-      "revision": "cyberware-20261204"
+      "revision": "cyberware-20261204",
+      "thumbs": {
+        "sm": {
+          "file": "thumb/sm/carol.webp",
+          "width": 192,
+          "height": 256,
+          "sha256": "11f313609801ad3e1bbcc785195b64943fee079ba354345cdfb483d101d2aca9"
+        },
+        "lg": {
+          "file": "thumb/lg/carol.webp",
+          "width": 384,
+          "height": 512,
+          "sha256": "99a554d75222ff92749cbb36936fadfa07141f5ad2721850307caf87fa1b12a2"
+        }
+      }
     },
     "board-custom-lo-debt-1": {
       "name": "铁钳",
@@ -772,7 +1990,21 @@
       "height": 1152,
       "sha256": "de29e2a0b19dbd4065cf589ea3d17bd2787fbeb985c6b3f40bdca8e23843b437",
       "variant": "moss",
-      "revision": "cyberware-20261204"
+      "revision": "cyberware-20261204",
+      "thumbs": {
+        "sm": {
+          "file": "thumb/sm/board-custom-lo-debt-1.webp",
+          "width": 192,
+          "height": 256,
+          "sha256": "ed48b3d6fa3d56284582f811cb562969fb140f006204b88ee7ddb178bbebe8e0"
+        },
+        "lg": {
+          "file": "thumb/lg/board-custom-lo-debt-1.webp",
+          "width": 384,
+          "height": 512,
+          "sha256": "6097b05372ae0c26f046f2ec5e3eb8a034ba38996a192618656521654530cfc0"
+        }
+      }
     },
     "claire": {
       "name": "克莱尔·拉塞尔",
@@ -781,7 +2013,21 @@
       "height": 1152,
       "sha256": "aeb2c7e2e5f7ce0d9b2c6785625f5b6aa08600cda72d0a32ae499f2ae26ab37a",
       "variant": "moss",
-      "revision": "cyberware-20261204"
+      "revision": "cyberware-20261204",
+      "thumbs": {
+        "sm": {
+          "file": "thumb/sm/claire.webp",
+          "width": 192,
+          "height": 256,
+          "sha256": "e57a6eacfc0fd43def82584432ed4a8a893a5defa571ee09a5801d7f2ddc3677"
+        },
+        "lg": {
+          "file": "thumb/lg/claire.webp",
+          "width": 384,
+          "height": 512,
+          "sha256": "56848ce4959886560b82f4257301aeac7789c7f59a95067ba8734fa7a08b2b61"
+        }
+      }
     },
     "dakota": {
       "name": "达科塔·史密斯",
@@ -790,7 +2036,21 @@
       "height": 1152,
       "sha256": "f3985834bbf210b52b162a633bf9f227d0ec44ac9fd617067e878d51cd9b6541",
       "variant": "moss",
-      "revision": "cyberware-20261204"
+      "revision": "cyberware-20261204",
+      "thumbs": {
+        "sm": {
+          "file": "thumb/sm/dakota.webp",
+          "width": 192,
+          "height": 256,
+          "sha256": "6c85d0d80cc3a2cb662a88c28a3beec03e408e46d19f482f36c7b883b29b8784"
+        },
+        "lg": {
+          "file": "thumb/lg/dakota.webp",
+          "width": 384,
+          "height": 512,
+          "sha256": "caf33c6810fdc1e766991ee2f212ff940d725d51e88b70369ff720bafd08e2f2"
+        }
+      }
     },
     "chang-hoon-nam": {
       "name": "南昌勋",
@@ -799,7 +2059,21 @@
       "height": 1152,
       "sha256": "1462da6c9cff1e7ea6e75c9ed47bc7582aeca5ecbc496ee93593e952665dd297",
       "variant": "moss",
-      "revision": "cyberware-20261204"
+      "revision": "cyberware-20261204",
+      "thumbs": {
+        "sm": {
+          "file": "thumb/sm/chang-hoon-nam.webp",
+          "width": 192,
+          "height": 256,
+          "sha256": "011640648c61157ccccf3caa286f66b6f397fa7a8385db79134e3208dfe2fe67"
+        },
+        "lg": {
+          "file": "thumb/lg/chang-hoon-nam.webp",
+          "width": 384,
+          "height": 512,
+          "sha256": "59392be8909e8f788c1e2eddf1c3c49954c4344bfe9fe62f76e8d6a056563d42"
+        }
+      }
     },
     "dino": {
       "name": "戴诺·蒂诺维奇",
@@ -808,7 +2082,21 @@
       "height": 1152,
       "sha256": "916484d79830aad8ff3ceec5f959fc3ecf108681b911e3aa0cc5300fab7dd822",
       "variant": "moss",
-      "revision": "cyberware-20261204"
+      "revision": "cyberware-20261204",
+      "thumbs": {
+        "sm": {
+          "file": "thumb/sm/dino.webp",
+          "width": 192,
+          "height": 256,
+          "sha256": "345889e26d8408a233b96ac43e1ed945a4ecb6a72d4475b180d86ab49fea7f1e"
+        },
+        "lg": {
+          "file": "thumb/lg/dino.webp",
+          "width": 384,
+          "height": 512,
+          "sha256": "1754549f3faf109273966e3b3286018486f993864a9e3ed98c93763bacb9d430"
+        }
+      }
     },
     "dum-dum": {
       "name": "杜姆杜姆",
@@ -817,7 +2105,21 @@
       "height": 1152,
       "sha256": "41454616d07eaaee729af4d23d3dd42d0b29472b8c9797ba5d573276bc998b3d",
       "variant": "moss",
-      "revision": "cyberware-20261204"
+      "revision": "cyberware-20261204",
+      "thumbs": {
+        "sm": {
+          "file": "thumb/sm/dum-dum.webp",
+          "width": 192,
+          "height": 256,
+          "sha256": "5f22ebe79490c6c9fe4e301663f47ffdc630dd82f3c8f2898fb72f800c0ac554"
+        },
+        "lg": {
+          "file": "thumb/lg/dum-dum.webp",
+          "width": 384,
+          "height": 512,
+          "sha256": "a6eb848916522dc13044deaaf91b0a5135fe5536fe061a43ce975b8cf0020fba"
+        }
+      }
     },
     "denny": {
       "name": "丹妮",
@@ -826,7 +2128,21 @@
       "height": 1152,
       "sha256": "587e22332128d0fa0c5df09d2f3a0c406b89ea78d23be2da37617f24e5af9855",
       "variant": "moss",
-      "revision": "cyberware-20261204"
+      "revision": "cyberware-20261204",
+      "thumbs": {
+        "sm": {
+          "file": "thumb/sm/denny.webp",
+          "width": 192,
+          "height": 256,
+          "sha256": "7bf2d88308fbd05d9399d126a3549a0f386f6fd1eb321ff771684b5e77ebb5de"
+        },
+        "lg": {
+          "file": "thumb/lg/denny.webp",
+          "width": 384,
+          "height": 512,
+          "sha256": "8056de5150a8a403f5e83be86be9e64ed0c4e4e6316323ceabcf8778407fe0a1"
+        }
+      }
     },
     "garry-the-prophet": {
       "name": "先知盖瑞",
@@ -835,7 +2151,21 @@
       "height": 1152,
       "sha256": "20f7aa3a1457dad569264f4b9942c6999565ecd7240175fef37d450906260eec",
       "variant": "moss",
-      "revision": "cyberware-20261204"
+      "revision": "cyberware-20261204",
+      "thumbs": {
+        "sm": {
+          "file": "thumb/sm/garry-the-prophet.webp",
+          "width": 192,
+          "height": 256,
+          "sha256": "be25b8f694554a40f41c854b08a8e4131f05f4981dfdb2389c0cfbf45189131a"
+        },
+        "lg": {
+          "file": "thumb/lg/garry-the-prophet.webp",
+          "width": 384,
+          "height": 512,
+          "sha256": "f6b4ec8a36ad838e26fe74ba5d17e43ff2126e1662ad11f8326011627d895643"
+        }
+      }
     },
     "gustavo-orta": {
       "name": "古斯塔沃·奥尔塔",
@@ -844,7 +2174,21 @@
       "height": 1152,
       "sha256": "4a98e23736bc25d375a4ba12d3bf07f7620095253f2c7e0a6a5257bb336253c9",
       "variant": "moss",
-      "revision": "cyberware-20261204"
+      "revision": "cyberware-20261204",
+      "thumbs": {
+        "sm": {
+          "file": "thumb/sm/gustavo-orta.webp",
+          "width": 192,
+          "height": 256,
+          "sha256": "f632be9632a8292524db8fb20cd85a0865980801581a97a6fad725eed5640e36"
+        },
+        "lg": {
+          "file": "thumb/lg/gustavo-orta.webp",
+          "width": 384,
+          "height": 512,
+          "sha256": "fc3adda654ba38705c513ab83cfb8bf3d5820511ea0c68b4eb39474dfaeeb19a"
+        }
+      }
     },
     "el-capitan": {
       "name": "穆阿马尔·雷耶斯",
@@ -853,7 +2197,21 @@
       "height": 1152,
       "sha256": "fa7997d07a73c41a97f2e841525bf973717e795504737dabf944fcf83fdd551c",
       "variant": "moss",
-      "revision": "cyberware-20261204"
+      "revision": "cyberware-20261204",
+      "thumbs": {
+        "sm": {
+          "file": "thumb/sm/el-capitan.webp",
+          "width": 192,
+          "height": 256,
+          "sha256": "094c6b608f577b7f6e00041f6228944ae5d1dcc77c14cedb90a08ad9f475faba"
+        },
+        "lg": {
+          "file": "thumb/lg/el-capitan.webp",
+          "width": 384,
+          "height": 512,
+          "sha256": "b0b1bd000fd7d9920cf9108a056d536b93e1cc0ff0839dbbd341778f8318b734"
+        }
+      }
     },
     "joss-kutcher": {
       "name": "乔斯·库奇",
@@ -862,7 +2220,21 @@
       "height": 1152,
       "sha256": "23d5f5e455239235d62388841c6be603bc7de9a9791c5545ff21d6a571d9ce86",
       "variant": "moss",
-      "revision": "cyberware-20261204"
+      "revision": "cyberware-20261204",
+      "thumbs": {
+        "sm": {
+          "file": "thumb/sm/joss-kutcher.webp",
+          "width": 192,
+          "height": 256,
+          "sha256": "a1eb08572c28db4e6b7b6092069af11df98c07d4ba7c46bf9f1e19e70a599b58"
+        },
+        "lg": {
+          "file": "thumb/lg/joss-kutcher.webp",
+          "width": 384,
+          "height": 512,
+          "sha256": "5aeb9e81f51f7bf3aca207952a6cfa32e184104aca54e82a26f0dc7b5a306958"
+        }
+      }
     },
     "jotaro-shobo": {
       "name": "正法承太郎",
@@ -871,7 +2243,21 @@
       "height": 1152,
       "sha256": "64410551bb1f0d697b876453d3aa2b85f6fbe6babb1972a92779b668c515316b",
       "variant": "moss",
-      "revision": "cyberware-20261204"
+      "revision": "cyberware-20261204",
+      "thumbs": {
+        "sm": {
+          "file": "thumb/sm/jotaro-shobo.webp",
+          "width": 192,
+          "height": 256,
+          "sha256": "258da4c20faf302826cb7f621eddac377631f2d44a55480c5d5bbbf7d7fed1ea"
+        },
+        "lg": {
+          "file": "thumb/lg/jotaro-shobo.webp",
+          "width": 384,
+          "height": 512,
+          "sha256": "1b59c861b21ef159b08c5da9f8ccd78a32ed65399831b238c73d80f5ef0f9d71"
+        }
+      }
     },
     "henry": {
       "name": "亨利",
@@ -880,7 +2266,21 @@
       "height": 1152,
       "sha256": "bae84b12f2783beb02968583b3a773127ed7f537b74f08b124fe951fd16d3d71",
       "variant": "moss",
-      "revision": "cyberware-20261204"
+      "revision": "cyberware-20261204",
+      "thumbs": {
+        "sm": {
+          "file": "thumb/sm/henry.webp",
+          "width": 192,
+          "height": 256,
+          "sha256": "ad30470c7f08e678385d3b02e2ada7c0e035554ffd77f0be8594e4715a49e1a5"
+        },
+        "lg": {
+          "file": "thumb/lg/henry.webp",
+          "width": 384,
+          "height": 512,
+          "sha256": "ca747213afbcaa7270afdd4940f9ed0688af9f682ceb3d0c4da3a9c8fad0eaea"
+        }
+      }
     },
     "mama-welles": {
       "name": "瓜达卢佩·威尔斯",
@@ -889,7 +2289,21 @@
       "height": 1152,
       "sha256": "30df06641e2f3dfb513e2ec1a5596d91003b7fcdb7ef39cadc67ee82dc36acf6",
       "variant": "moss",
-      "revision": "cyberware-20261204"
+      "revision": "cyberware-20261204",
+      "thumbs": {
+        "sm": {
+          "file": "thumb/sm/mama-welles.webp",
+          "width": 192,
+          "height": 256,
+          "sha256": "4d83816312b80fcf998be0a13364d23a84a1fa5c0e30b3c2416795e69c67d127"
+        },
+        "lg": {
+          "file": "thumb/lg/mama-welles.webp",
+          "width": 384,
+          "height": 512,
+          "sha256": "cc5e5a9a16acc480c3bfa4e5136ae3d91aad75dbf7927a999032c9f9cf8c6270"
+        }
+      }
     },
     "mateo-thiago": {
       "name": "马泰奥·提亚戈",
@@ -898,7 +2312,21 @@
       "height": 1152,
       "sha256": "20fdb5c926ecc92f43eede1f62fb869420786076d03dc607873ae9f8fbf99ec3",
       "variant": "moss",
-      "revision": "cyberware-20261204"
+      "revision": "cyberware-20261204",
+      "thumbs": {
+        "sm": {
+          "file": "thumb/sm/mateo-thiago.webp",
+          "width": 192,
+          "height": 256,
+          "sha256": "90f79759358adc6280d80757d84fba39c54449cb7db2e72d984e15c84983f237"
+        },
+        "lg": {
+          "file": "thumb/lg/mateo-thiago.webp",
+          "width": 384,
+          "height": 512,
+          "sha256": "919d55fafae98a2ff47b871d89feee97031b4933eb2db0da35274ad5ae44fe09"
+        }
+      }
     },
     "lizzy-wizzy": {
       "name": "利琪·薇兹",
@@ -907,7 +2335,21 @@
       "height": 1152,
       "sha256": "002cba1c93f0819aed82f8da13898b5aa723e563099057fab18656a26fd82264",
       "variant": "moss",
-      "revision": "cyberware-20261204"
+      "revision": "cyberware-20261204",
+      "thumbs": {
+        "sm": {
+          "file": "thumb/sm/lizzy-wizzy.webp",
+          "width": 192,
+          "height": 256,
+          "sha256": "a17e769a2db8c4bb10ea46454a6432bae40af1c5d67a182ec6ee4d8e81de6100"
+        },
+        "lg": {
+          "file": "thumb/lg/lizzy-wizzy.webp",
+          "width": 384,
+          "height": 512,
+          "sha256": "f76529c2ba58d30a1f321aaefe74ccef2884e8235eac60c451c4550c6275223b"
+        }
+      }
     },
     "nina-kraviz": {
       "name": "妮娜·克拉维兹",
@@ -916,7 +2358,21 @@
       "height": 1152,
       "sha256": "1270aad1af1e17af0162eb21b34a40b17a1162c9dd97d3a5ebffcbe37033a057",
       "variant": "moss",
-      "revision": "cyberware-20261204"
+      "revision": "cyberware-20261204",
+      "thumbs": {
+        "sm": {
+          "file": "thumb/sm/nina-kraviz.webp",
+          "width": 192,
+          "height": 256,
+          "sha256": "6092950f8a26e8769557b214b61bdcc27ecc620c1e1765257c45673fe78c7ee1"
+        },
+        "lg": {
+          "file": "thumb/lg/nina-kraviz.webp",
+          "width": 384,
+          "height": 512,
+          "sha256": "90b391ef99f1d18cf277e55317e9d07dd3dccf1cd189778fef0ada7f4dc53390"
+        }
+      }
     },
     "nix": {
       "name": "尼克斯",
@@ -925,7 +2381,21 @@
       "height": 1152,
       "sha256": "0b85fc7cebad56f6968f8ffa624305e14ae700b6a7726b0126650dd44ea2f44e",
       "variant": "moss",
-      "revision": "cyberware-20261204"
+      "revision": "cyberware-20261204",
+      "thumbs": {
+        "sm": {
+          "file": "thumb/sm/nix.webp",
+          "width": 192,
+          "height": 256,
+          "sha256": "a5561986d3baf327f704c2b00768ed06f95db0b225afff733fcafb7ca131a5fe"
+        },
+        "lg": {
+          "file": "thumb/lg/nix.webp",
+          "width": 384,
+          "height": 512,
+          "sha256": "0abbd3a21223248c6cdbb6404e5e89cd4bb25259ceef814ba8b8e6f60b874276"
+        }
+      }
     },
     "meredith": {
       "name": "梅瑞德斯·斯托特",
@@ -934,7 +2404,21 @@
       "height": 1152,
       "sha256": "330a70a5bd892094381a3b1213fda4f8f673c6d3408a802fdad7564adf16541b",
       "variant": "moss",
-      "revision": "cyberware-20261204"
+      "revision": "cyberware-20261204",
+      "thumbs": {
+        "sm": {
+          "file": "thumb/sm/meredith.webp",
+          "width": 192,
+          "height": 256,
+          "sha256": "4cb6dda19576d3f735a28a5a6e96ce97b01b53f72f45e9f09a43568ea0d378ab"
+        },
+        "lg": {
+          "file": "thumb/lg/meredith.webp",
+          "width": 384,
+          "height": 512,
+          "sha256": "a54ca98f2e608e780f0df0ff8821fd1e54fbc8b28ffe36c5f9c2fd1928544e0a"
+        }
+      }
     },
     "rachel-casich": {
       "name": "瑞秋·卡西奇",
@@ -943,7 +2427,21 @@
       "height": 1152,
       "sha256": "3131f168d8d008edecad04608a090923bd063b3ded04858c8991cc23e56d1da4",
       "variant": "moss",
-      "revision": "cyberware-20261204"
+      "revision": "cyberware-20261204",
+      "thumbs": {
+        "sm": {
+          "file": "thumb/sm/rachel-casich.webp",
+          "width": 192,
+          "height": 256,
+          "sha256": "37240a7ddb3121ac7cf36674ed8d5d9dc5a6ef8e48b30eda91dbbdf2bca1c43a"
+        },
+        "lg": {
+          "file": "thumb/lg/rachel-casich.webp",
+          "width": 384,
+          "height": 512,
+          "sha256": "d64b8bd10f951f77f55d97522b85349c857403d3626e686ddfa61510e0c4813c"
+        }
+      }
     },
     "robert-rainwater": {
       "name": "罗伯特·瑞因沃特",
@@ -952,7 +2450,21 @@
       "height": 1152,
       "sha256": "6401d523cc1693b38797bb3576aeb701bd0ed76b0e6e3d3f3a6037d0c703a2ae",
       "variant": "moss",
-      "revision": "cyberware-20261204"
+      "revision": "cyberware-20261204",
+      "thumbs": {
+        "sm": {
+          "file": "thumb/sm/robert-rainwater.webp",
+          "width": 192,
+          "height": 256,
+          "sha256": "2ff189c64b1d7cd19b8b358dd1989f5480df1226b3fdbfba67814dc37e32274b"
+        },
+        "lg": {
+          "file": "thumb/lg/robert-rainwater.webp",
+          "width": 384,
+          "height": 512,
+          "sha256": "b59365b50a12810a95b33de68b6b753bdf92afe701e7d72f76b8c840515ba413"
+        }
+      }
     },
     "purple-force": {
       "name": "紫力",
@@ -961,7 +2473,21 @@
       "height": 1152,
       "sha256": "645de7764f3824ef491b88780a597918c5b76f06df5a1187ff77c4a4a84d6bbb",
       "variant": "moss",
-      "revision": "cyberware-20261204"
+      "revision": "cyberware-20261204",
+      "thumbs": {
+        "sm": {
+          "file": "thumb/sm/purple-force.webp",
+          "width": 192,
+          "height": 256,
+          "sha256": "ce002514aa18c66b08914a15b2700cc7b5550ca2485a52b02173b14c73757f6c"
+        },
+        "lg": {
+          "file": "thumb/lg/purple-force.webp",
+          "width": 384,
+          "height": 512,
+          "sha256": "ca380d2699b13ad3e95f27e3cad6bf29dc7c960c48f782d6ec29627a41b99887"
+        }
+      }
     },
     "tiny-mike": {
       "name": "小麦克",
@@ -970,7 +2496,21 @@
       "height": 1152,
       "sha256": "65e07608cb45e583088c0353a84483c1ddff5185ec3e4fbfefc2107a19453595",
       "variant": "moss",
-      "revision": "cyberware-20261204"
+      "revision": "cyberware-20261204",
+      "thumbs": {
+        "sm": {
+          "file": "thumb/sm/tiny-mike.webp",
+          "width": 192,
+          "height": 256,
+          "sha256": "8b7a96d2af2cfed2db95d990cee72784e3ba7fd6aeac1037041fecb21775f1d5"
+        },
+        "lg": {
+          "file": "thumb/lg/tiny-mike.webp",
+          "width": 384,
+          "height": 512,
+          "sha256": "b89cb394da0328551b573c1848e589082f3bccd99d3211a1b1c34211535de57a"
+        }
+      }
     },
     "zane-jagger": {
       "name": "赞恩·贾格尔",
@@ -979,7 +2519,21 @@
       "height": 1152,
       "sha256": "40f0d75ab8dc1e6f8b5ec965f1e9ab3403e12bccc2806d2d2fa1382d0f2bcb70",
       "variant": "moss",
-      "revision": "cyberware-20261204"
+      "revision": "cyberware-20261204",
+      "thumbs": {
+        "sm": {
+          "file": "thumb/sm/zane-jagger.webp",
+          "width": 192,
+          "height": 256,
+          "sha256": "954bbb61710a1620edc64c414b05d351cc9e04f98f991298b830f4b3f055aa25"
+        },
+        "lg": {
+          "file": "thumb/lg/zane-jagger.webp",
+          "width": 384,
+          "height": 512,
+          "sha256": "c2cd232f447d2fe58f95bf62b329f99f5e3541ed58039dae14e9026aab5098b1"
+        }
+      }
     },
     "royce": {
       "name": "西蒙·兰德尔",
@@ -988,7 +2542,21 @@
       "height": 1152,
       "sha256": "c070253cd7f160aa29182a82de3b33820a13dd00f7698b89d174488252e08fdf",
       "variant": "moss",
-      "revision": "cyberware-20261204"
+      "revision": "cyberware-20261204",
+      "thumbs": {
+        "sm": {
+          "file": "thumb/sm/royce.webp",
+          "width": 192,
+          "height": 256,
+          "sha256": "142a6cfc6b19faf72a4ec2da3a5813dd1dafe6e06b9ca947f0116be32bd80f65"
+        },
+        "lg": {
+          "file": "thumb/lg/royce.webp",
+          "width": 384,
+          "height": 512,
+          "sha256": "a0e617e5d633dae613d04c6992487246079c379b7f85a96f71b35aab3a5cdbea"
+        }
+      }
     }
   },
   "updatedAt": "2026-12-04T01:08:17.366Z",

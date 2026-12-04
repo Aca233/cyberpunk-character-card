@@ -15,83 +15,10 @@ import { ASSET_IDS } from "../../assets/ids.gen";
 
 /**
  * 物品和人物的原作图（第八节第 1 条：优先用原作素材）：
- * 武器优先使用对应型号及不朽涂装，物品使用 item_icons，义体使用 cw_*，头像使用 avatars 图集。
+ * 武器优先使用对应型号及不朽涂装，物品使用 item_icons，义体使用 cw_*。
+ * 人物头像不走这里：原作 avatars 图集是方形图形纹章，比例对不上 3:4 头像格，改用独立发布的写实立绘（见 portraitOf）。
  * 缺少专图的物品使用同类示意图，并在映射旁注明；未收录的人物与义体由调用处处理。
  */
-
-/** 人物 id → 原作头像 */
-const PORTRAITS: Readonly<Record<string, AssetId>> = {
-  judy: "portrait.judy",
-  regina: "portrait.regina",
-  viktor: "portrait.viktor",
-  jackie: "portrait.jackie",
-  rogue: "portrait.rogue",
-  wakako: "portrait.wakako",
-  misty: "portrait.misty",
-  dex: "portrait.dex",
-  padre: "portrait.padre",
-  panam: "portrait.panam",
-  river: "portrait.river",
-  kerry: "portrait.kerry",
-  takemura: "portrait.takemura",
-  hanako: "portrait.hanako",
-  yorinobu: "portrait.yorinobu",
-  smasher: "portrait.smasher",
-  myers: "portrait.myers",
-  hansen: "portrait.hansen",
-  meredith: "portrait.meredith",
-  "bryce-mosley": "portrait.bryceMosley",
-  songbird: "portrait.songbird",
-  reed: "portrait.reed",
-  alex: "portrait.alex",
-  dino: "portrait.dino",
-  "el-capitan": "portrait.elCapitan",
-  "mr-hands": "portrait.mrHands",
-  dakota: "portrait.dakota",
-  evelyn: "portrait.evelyn",
-  "t-bug": "portrait.tBug",
-  "mama-welles": "portrait.mamaWelles",
-  claire: "portrait.claire",
-  nix: "portrait.nix",
-  saul: "portrait.saul",
-  mitch: "portrait.mitch",
-  carol: "portrait.carol",
-  placide: "portrait.placide",
-  brigitte: "portrait.brigitte",
-  wilson: "portrait.wilson",
-  "charles-bucks": "portrait.charlesBucks",
-  fingers: "portrait.fingers",
-  "cassius-ryder": "portrait.cassiusRyder",
-  "jefferson-peralez": "portrait.jeffersonPeralez",
-  "elizabeth-peralez": "portrait.elizabethPeralez",
-  delamain: "portrait.delamain",
-  "blue-moon": "portrait.blueMoon",
-  "lizzy-wizzy": "portrait.lizzyWizzy",
-  "mr-blue-eyes": "portrait.mrBlueEyes",
-  ozob: "portrait.ozob",
-  "coach-fred": "portrait.coachFred",
-  scorpion: "portrait.scorpion",
-  cassidy: "portrait.cassidy",
-  nancy: "portrait.nancy",
-  emmerick: "portrait.emmerick",
-  weyland: "portrait.weyland",
-  pepe: "portrait.pepe",
-  kirk: "portrait.kirk",
-  "red-menace": "portrait.redMenace",
-  "sandra-dorsett": "portrait.sandraDorsett",
-  "arthur-jenkins": "portrait.arthurJenkins",
-  "anthony-gilchrist": "portrait.anthonyGilchrist",
-  "chang-hoon-nam": "portrait.changHoonNam",
-  "lina-malina": "portrait.linaMalina",
-  "rachel-casich": "portrait.rachelCasich",
-  "joss-kutcher": "portrait.jossKutcher",
-  "zane-jagger": "portrait.zaneJagger",
-  "purple-force": "portrait.purpleForce",
-  "farida-nazeri": "portrait.faridaNazeri",
-  "anthony-anderson": "portrait.anthonyAnderson",
-  "nina-kraviz": "portrait.ninaKraviz",
-  "robert-rainwater": "portrait.robertRainwater",
-};
 
 /** 物品 id（武器、义体）→ 原作物品图 */
 const ITEM_ART: Readonly<Record<string, AssetId>> = {
@@ -619,6 +546,13 @@ function generatedPortraitOf(key: string): AssetId | undefined {
   return assetUrlIfExists(id) ? id : undefined;
 }
 
+/**
+ * 人物 → 写实立绘。
+ *
+ * 只认独立发布的 portrait.generated.*（864×1152，3:4）；原作 avatars 图集是 450×450 的方形图形纹章，
+ * 自带装饰边框、比例也对不上 3:4 头像格，一律不再当头像用（用户 2026-12-04 定的：头像都用写实立绘）。
+ * 拿不到写实立绘时返回 undefined，由调用方落到玩家 AI 生图或首字占位。
+ */
 export function portraitOf(
   npc: string | null | undefined,
   context?: { readonly name?: string | undefined; readonly pronoun?: string | undefined },
@@ -630,10 +564,11 @@ export function portraitOf(
       : npc === "board-custom-lo-debt-1"
         ? "铁钳"
         : undefined;
-  if (moduleName && context?.name && context.name !== moduleName) return PORTRAITS[npc];
+  // 改过名的模块 NPC 不继承原设立绘
+  if (moduleName && context?.name && context.name !== moduleName) return undefined;
   const key =
     npc === "v" && (context?.pronoun === "他" || context?.name === "文森特") ? "v-male" : npc;
-  return generatedPortraitOf(key) ?? PORTRAITS[npc];
+  return generatedPortraitOf(key);
 }
 
 const ORIGINAL_CHARACTER_PORTRAIT_KEYS = [

@@ -5,7 +5,7 @@ import type { GearArtId } from "../../assets/customArt";
 import { ActionButton } from "../../ui/ActionButton";
 import { Asset, cssUrl, NineSlice } from "../../ui/Asset";
 import { CellFrame } from "../../ui/FrameBox";
-import { GeneratedImage } from "../images/GeneratedImage";
+import { Portrait, type PortraitSize } from "../../ui/Portrait";
 import { useSaveImages } from "../images/SaveImagesContext";
 import { baseWeaponIdOf, itemArtOf, portraitOf, weaponHudIconOf } from "./art";
 import neural from "./neural.module.css";
@@ -27,7 +27,6 @@ export interface ProfileHackStatus {
 type NpcGearItem = NonNullable<Npc["body"]>["gear"][number];
 type NpcChromeItem = NonNullable<NonNullable<Npc["body"]>["scan"]>["chrome"][number];
 
-const CELL_SLICE = [20, 30, 30, 20] as const;
 const HEAD_SLICE = [4, 20, 20, 4] as const;
 const QH_SLICE = [18, 22, 22, 18] as const;
 
@@ -178,52 +177,34 @@ export function profileTone(
 }
 
 /**
- * 切角头像格：有原作头像用原作图，未照面且无原作头像时显示 portrait.unknown 全息轮廓，
- * 认识但无原作头像的显示名字首字；框用原作 map.filterCell*
+ * 人物头像格：全站统一走 <Portrait>（写实立绘 → 首字）。
+ * 这里只把 npc 解析成立绘，并把档位、框线色和「点开看大图」透传下去。
  */
 export function NpcPortrait({
   npc,
-  className,
-  artClassName,
+  size = "lg",
   line = "var(--cp-cyan)",
   tint = "var(--cp-surface)",
+  onOpen,
 }: {
   readonly npc: Pick<Npc, "id" | "name" | "met" | "alive"> & Partial<Pick<Npc, "pronoun">>;
-  readonly className?: string | undefined;
-  readonly artClassName?: string | undefined;
+  readonly size?: PortraitSize | undefined;
   readonly line?: string;
   readonly tint?: string;
+  readonly onOpen?: (() => void) | undefined;
 }) {
   const saveImages = useSaveImages();
-  const customId = saveImages?.bindings.npcs[npc.id] ?? null;
-  const portrait = portraitOf(npc.id, npc);
   return (
-    <span className={className} data-dead={!npc.alive || undefined} aria-hidden>
-      <NineSlice id="map.filterCellBg" tint={tint} slice={CELL_SLICE} />
-      {customId ? (
-        <GeneratedImage
-          imageId={customId}
-          alt={npc.name}
-          className={artClassName}
-          fallback={
-            portrait ? (
-              <Asset id={portrait} className={artClassName} />
-            ) : !npc.met ? (
-              <Asset id="portrait.unknown" className={artClassName} />
-            ) : (
-              <b className={artClassName}>{[...npc.name][0] ?? "?"}</b>
-            )
-          }
-        />
-      ) : portrait ? (
-        <Asset id={portrait} className={artClassName} />
-      ) : !npc.met ? (
-        <Asset id="portrait.unknown" className={artClassName} />
-      ) : (
-        <b className={artClassName}>{[...npc.name][0] ?? "?"}</b>
-      )}
-      <NineSlice id="map.filterCellFg" tint={line} slice={CELL_SLICE} />
-    </span>
+    <Portrait
+      imageId={saveImages?.bindings.npcs[npc.id] ?? null}
+      assetId={portraitOf(npc.id, npc)}
+      name={npc.name}
+      size={size}
+      dead={!npc.alive}
+      line={line}
+      tint={tint}
+      onOpen={onOpen}
+    />
   );
 }
 
@@ -355,34 +336,21 @@ export function ProfileHead({
 
       <div className={styles.headTop}>
         <div className={styles.portraitCol}>
-          {customPortraitId && saveImages ? (
-            <button
-              type="button"
-              className={styles.portraitBtn}
-              title={`查看大图：${npc.name}`}
-              onClick={() =>
-                saveImages.openLightbox(customPortraitId, `${npc.name} · 肖像`, {
-                  onReplace: () =>
-                    openPortraitGenerator(saveImages, npc, wound.detail, customPortraitId),
-                  replaceLabel: "重绘 / 更换肖像",
-                })
-              }
-            >
-              <NpcPortrait
-                npc={npc}
-                className={styles.portrait}
-                artClassName={styles.portraitArt}
-                line="var(--portrait-line, var(--cp-cyan))"
-              />
-            </button>
-          ) : (
-            <NpcPortrait
-              npc={npc}
-              className={styles.portrait}
-              artClassName={styles.portraitArt}
-              line="var(--portrait-line, var(--cp-cyan))"
-            />
-          )}
+          <NpcPortrait
+            npc={npc}
+            size="lg"
+            line="var(--portrait-line, var(--cp-cyan))"
+            onOpen={
+              customPortraitId && saveImages
+                ? () =>
+                    saveImages.openLightbox(customPortraitId, `${npc.name} · 肖像`, {
+                      onReplace: () =>
+                        openPortraitGenerator(saveImages, npc, wound.detail, customPortraitId),
+                      replaceLabel: "重绘 / 更换肖像",
+                    })
+                : undefined
+            }
+          />
         </div>
         <div className={styles.identity}>
           <div className={styles.nameBlock}>
@@ -606,34 +574,21 @@ function ProfileBanner({
 
       <div className={styles.bannerMain}>
         <div className={styles.bannerPortraitWrap}>
-          {customPortraitId && saveImages ? (
-            <button
-              type="button"
-              className={styles.portraitBtn}
-              title={`查看大图：${npc.name}`}
-              onClick={() =>
-                saveImages.openLightbox(customPortraitId, `${npc.name} · 肖像`, {
-                  onReplace: () =>
-                    openPortraitGenerator(saveImages, npc, wound.detail, customPortraitId),
-                  replaceLabel: "重绘 / 更换肖像",
-                })
-              }
-            >
-              <NpcPortrait
-                npc={npc}
-                className={styles.bannerPortrait}
-                artClassName={styles.portraitArt}
-                line="var(--banner-line)"
-              />
-            </button>
-          ) : (
-            <NpcPortrait
-              npc={npc}
-              className={styles.bannerPortrait}
-              artClassName={styles.portraitArt}
-              line="var(--banner-line)"
-            />
-          )}
+          <NpcPortrait
+            npc={npc}
+            size="md"
+            line="var(--banner-line)"
+            onOpen={
+              customPortraitId && saveImages
+                ? () =>
+                    saveImages.openLightbox(customPortraitId, `${npc.name} · 肖像`, {
+                      onReplace: () =>
+                        openPortraitGenerator(saveImages, npc, wound.detail, customPortraitId),
+                      replaceLabel: "重绘 / 更换肖像",
+                    })
+                : undefined
+            }
+          />
           {saveImages && npc.met && (
             <span className={styles.portraitMicroTools}>
               <button

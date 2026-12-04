@@ -18,6 +18,7 @@
     "check": "pnpm typecheck && pnpm lint && pnpm check-data",
     "eval": "pnpm --filter @cp/tools run eval",
     "pick-assets": "pnpm --filter @cp/tools run pick-assets",
+    "thumbs": "pnpm --filter @cp/tools run thumbs",
     "check-assets": "pnpm --filter @cp/tools run check-assets",
     "terms": "pnpm --filter @cp/tools run terms",
     "check-data": "pnpm --filter @cp/tools run check-data"

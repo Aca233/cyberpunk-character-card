@@ -8,7 +8,9 @@ import { Dialog } from "../../ui/Dialog";
 import { CellFrame } from "../../ui/FrameBox";
 import { useLayer } from "../../ui/layers";
 import { Panel } from "../../ui/Panel";
+import { Portrait } from "../../ui/Portrait";
 import { useCardTilt } from "../../ui/useCardTilt";
+import { useSaveImages } from "../images/SaveImagesContext";
 import { baseWeaponIdOf, itemArtOf, portraitOf, shopPoiIconOf, weaponHudIconOf } from "./art";
 import { RARITY_ORDER, rarityLabelOf, rarityTintOf } from "./cyberwareMeta";
 import shopCss from "./shop.module.css";
@@ -1071,7 +1073,9 @@ export function Shop({
   }, [eddies]);
 
   const backpack = view.inventory.backpack;
+  const saveImages = useSaveImages();
   const keeperPortrait = portraitOf(shop.keeperNpc);
+  const keeperImageId = shop.keeperNpc ? (saveImages?.bindings.npcs[shop.keeperNpc] ?? null) : null;
   const poiIcon: AssetId = shopPoiIconOf(shop.kind);
   const hasGunsmith = shop.gunsmith !== null;
   const effectiveMode: ShopMode = mode === "gunsmith" && !hasGunsmith ? "buy" : mode;
@@ -1535,26 +1539,29 @@ export function Shop({
             <header className={shopCss.head} data-black-market={shop.blackMarket || undefined}>
               <div className={shopCss.identity}>
                 <div className={shopCss.keeperFrame}>
-                  <CellFrame />
-                  {keeperPortrait ? (
+                  {keeperPortrait || keeperImageId ? (
                     <>
-                      <Asset id={keeperPortrait} height={64} alt={shop.keeper} />
-                      <span
-                        className={shopCss.keeperScan}
-                        style={{ backgroundImage: cssUrl("fx.scanlines") }}
-                        aria-hidden
+                      <Portrait
+                        imageId={keeperImageId}
+                        assetId={keeperPortrait}
+                        name={shop.keeper}
+                        size="lg"
+                        line={shop.blackMarket ? "var(--cp-red)" : "var(--cp-yellow)"}
                       />
                       <span className={shopCss.keeperPoiBadge} aria-hidden>
                         <Asset id={poiIcon} height={13} tint="currentColor" />
                       </span>
                     </>
                   ) : (
-                    <Asset
-                      id={poiIcon}
-                      height={32}
-                      tint={shop.blackMarket ? "var(--cp-red)" : "var(--cp-yellow)"}
-                      className={shopCss.poiIcon}
-                    />
+                    <>
+                      <CellFrame />
+                      <Asset
+                        id={poiIcon}
+                        height={32}
+                        tint={shop.blackMarket ? "var(--cp-red)" : "var(--cp-yellow)"}
+                        className={shopCss.poiIcon}
+                      />
+                    </>
                   )}
                 </div>
 

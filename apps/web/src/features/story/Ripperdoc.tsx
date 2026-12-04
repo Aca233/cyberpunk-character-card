@@ -6,6 +6,8 @@ import { Dialog } from "../../ui/Dialog";
 import { CellFrame } from "../../ui/FrameBox";
 import { useLayer } from "../../ui/layers";
 import { Panel } from "../../ui/Panel";
+import { Portrait } from "../../ui/Portrait";
+import { useSaveImages } from "../images/SaveImagesContext";
 import { itemArtOf, portraitOf } from "./art";
 import { CyberItemCell, NeuralLoadBar } from "./CyberDoll";
 import { CYBER_SLOT_ICON, RARITY_ORDER, rarityLabelOf, rarityTintOf } from "./cyberwareMeta";
@@ -78,6 +80,7 @@ export function Ripperdoc({
 }) {
   const [catFilter, setCatFilter] = useState<CategoryFilter>(initialCategory);
   const [rarityFilter, setRarityFilter] = useState<string>("all");
+  const saveImages = useSaveImages();
   const [onlyAffordable, setOnlyAffordable] = useState(false);
   const [onlyInStock, setOnlyInStock] = useState(false);
   const [query, setQuery] = useState("");
@@ -561,18 +564,23 @@ export function Ripperdoc({
             <header className={rip.clinicTop}>
               <div className={rip.docProfile}>
                 <div className={rip.docAvatarBox}>
-                  <CellFrame />
                   {(() => {
-                    const docPortrait = portraitOf(doc.keeperNpc ?? doc.id);
-                    return docPortrait ? (
-                      <Asset
-                        id={docPortrait}
-                        height={56}
-                        alt={doc.name}
-                        className={rip.docPortrait}
+                    const keeperNpc = doc.keeperNpc ?? doc.id;
+                    const docPortrait = portraitOf(keeperNpc);
+                    const docImageId = saveImages?.bindings.npcs[keeperNpc] ?? null;
+                    return docPortrait || docImageId ? (
+                      <Portrait
+                        imageId={docImageId}
+                        assetId={docPortrait}
+                        name={doc.name}
+                        size="md"
+                        line="var(--cp-cyan)"
                       />
                     ) : (
-                      <Asset id="map.poi.ripperdoc" height={28} tint="var(--cp-cyan)" />
+                      <>
+                        <CellFrame />
+                        <Asset id="map.poi.ripperdoc" height={28} tint="var(--cp-cyan)" />
+                      </>
                     );
                   })()}
                 </div>
