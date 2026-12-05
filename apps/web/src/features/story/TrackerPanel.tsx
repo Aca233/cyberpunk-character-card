@@ -224,7 +224,6 @@ function BillCard({
 function JobCard({
   job,
   mode,
-  defaultOpen,
   placeId,
   place,
   onLocatePlace,
@@ -233,7 +232,6 @@ function JobCard({
 }: {
   readonly job: JobView;
   readonly mode: "active" | "offered";
-  readonly defaultOpen: boolean;
   readonly placeId: string | null;
   readonly place: string | null;
   readonly onLocatePlace?: ((placeId: string) => void) | undefined;
@@ -253,7 +251,7 @@ function JobCard({
   const dueTone = overdue ? "overdue" : soon ? "soon" : mode === "offered" ? "offered" : undefined;
 
   return (
-    <details className={styles.gigCard} data-tone={cardTone} open={defaultOpen}>
+    <details className={styles.gigCard} data-tone={cardTone} open>
       <summary className={styles.gigSummary}>
         <div className={styles.gigSummaryLeft}>
           <span className={styles.chevron} aria-hidden>
@@ -588,18 +586,15 @@ function NcpdLeadCard({
   canLocate,
   onLocatePlace,
   onDraftAction,
-  defaultOpen = true,
 }: {
   readonly alert: NcpdAlertView;
   readonly canLocate: boolean;
   readonly onLocatePlace?: ((placeId: string) => void) | undefined;
   readonly onDraftAction?: ((text: string) => void) | undefined;
-  /** 活源列表里只把首张展开，其余收成一行标题，点击再展开 */
-  readonly defaultOpen?: boolean;
 }) {
   return (
     <li className={styles.card} data-tone="ncpd">
-      <details className={styles.leadFold} open={defaultOpen}>
+      <details className={styles.leadFold} open>
         <summary className={styles.cardHead}>
           <div className={styles.cardTitleGroup}>
             <Asset id="map.poi.police" tint="#7ca8ff" height={16} className={styles.cardIcon} />
@@ -693,7 +688,6 @@ function SidegigLeadCard({
   eddies,
   onLocatePlace,
   onDraftAction,
-  defaultOpen = true,
 }: {
   readonly gig: SidegigView;
   readonly isActive: boolean;
@@ -701,8 +695,6 @@ function SidegigLeadCard({
   readonly eddies: number;
   readonly onLocatePlace?: ((placeId: string) => void) | undefined;
   readonly onDraftAction?: ((text: string) => void) | undefined;
-  /** 活源列表里只把首张展开，其余收成一行标题，点击再展开 */
-  readonly defaultOpen?: boolean;
 }) {
   const shortStake = gig.effectiveStake > eddies;
   const blocked = Boolean(gig.blockedReason);
@@ -710,7 +702,7 @@ function SidegigLeadCard({
 
   return (
     <li className={styles.card} data-tone={blocked ? "overdue" : isActive ? "soon" : undefined}>
-      <details className={styles.leadFold} open={defaultOpen}>
+      <details className={styles.leadFold} open>
         <summary className={styles.cardHead}>
           <div className={styles.cardTitleGroup}>
             <Asset
@@ -1185,7 +1177,7 @@ export function TrackerPanel({
               tone={activeJobs.some((j) => j.overdue) ? "bad" : "yellow"}
             />
             <div className={styles.list}>
-              {activeJobs.map((job, idx) => {
+              {activeJobs.map((job) => {
                 const placeId = placeIdOf(job.location);
                 const place =
                   job.location === null ? null : (placeNames.get(job.location) ?? job.location);
@@ -1194,7 +1186,6 @@ export function TrackerPanel({
                     key={job.id}
                     job={job}
                     mode="active"
-                    defaultOpen={activeJobs.length <= 3 || idx < 2}
                     placeId={placeId}
                     place={place}
                     onLocatePlace={onLocatePlace}
@@ -1234,7 +1225,7 @@ export function TrackerPanel({
               tone="cyan"
             />
             <div className={styles.list}>
-              {offeredJobs.map((job, idx) => {
+              {offeredJobs.map((job) => {
                 const placeId = placeIdOf(job.location);
                 const place =
                   job.location === null ? null : (placeNames.get(job.location) ?? job.location);
@@ -1243,10 +1234,6 @@ export function TrackerPanel({
                     key={job.id}
                     job={job}
                     mode="offered"
-                    defaultOpen={
-                      offeredJobs.length <= 3 ||
-                      (activeBucketCount === 0 && billItems.length === 0 && idx < 2)
-                    }
                     placeId={placeId}
                     place={place}
                     onLocatePlace={onLocatePlace}
@@ -1281,21 +1268,20 @@ export function TrackerPanel({
                   <small>{ncpdAlerts.length} 条活跃</small>
                 </summary>
                 <ul className={styles.list}>
-                  {ncpdAlerts.map((alert, idx) => (
+                  {ncpdAlerts.map((alert) => (
                     <NcpdLeadCard
                       key={alert.id}
                       alert={alert}
                       canLocate={placeIdOf(alert.location) !== null}
                       onLocatePlace={onLocatePlace}
                       onDraftAction={onDraftAction}
-                      defaultOpen={idx === 0}
                     />
                   ))}
                 </ul>
               </details>
             )}
             {openSidegigs.length > 0 && (
-              <details className={styles.leadsGroup} open={ncpdAlerts.length === 0}>
+              <details className={styles.leadsGroup} open>
                 <summary className={styles.leadsSubhead}>
                   <span>地下拳赛与街头赛车</span>
                   <small>
@@ -1304,7 +1290,7 @@ export function TrackerPanel({
                   </small>
                 </summary>
                 <ul className={styles.list}>
-                  {openSidegigs.map((gig, idx) => (
+                  {openSidegigs.map((gig) => (
                     <SidegigLeadCard
                       key={gig.id}
                       gig={gig}
@@ -1313,17 +1299,13 @@ export function TrackerPanel({
                       eddies={eddies}
                       onLocatePlace={onLocatePlace}
                       onDraftAction={onDraftAction}
-                      defaultOpen={idx === 0}
                     />
                   ))}
                 </ul>
               </details>
             )}
             {aliveFixers.length > 0 && (
-              <details
-                className={styles.leadsGroup}
-                open={ncpdAlerts.length === 0 && openSidegigs.length === 0}
-              >
+              <details className={styles.leadsGroup} open>
                 <summary className={styles.leadsSubhead}>
                   <span>中间人找活渠道</span>
                   <small>{aliveFixers.filter((f) => !f.blocked).length} 位可联络</small>
@@ -1347,7 +1329,7 @@ export function TrackerPanel({
         )}
 
         {showLeadsFold && (
-          <details className={styles.historyWrap}>
+          <details className={styles.historyWrap} open>
             <summary className={styles.historySummary}>
               <span className={styles.historyChevron} aria-hidden>
                 ▸
@@ -1433,7 +1415,7 @@ export function TrackerPanel({
         )}
 
         {showClosedFold && (
-          <details className={styles.historyWrap}>
+          <details className={styles.historyWrap} open>
             <summary className={styles.historySummary}>
               <span className={styles.historyChevron} aria-hidden>
                 ▸
