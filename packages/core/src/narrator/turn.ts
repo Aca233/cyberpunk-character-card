@@ -28,6 +28,7 @@ import { runExtractAndSettleStage } from "./pipeline/extract-stage";
 import { runNarrateStage } from "./pipeline/narrate-stage";
 import { runPostTurnStage } from "./pipeline/postturn-stage";
 import { refreshPreparedBudget, runPrepareStage } from "./pipeline/prepare-stage";
+import { refreshFailedPurchases } from "./pipeline/refresh-purchases";
 import { reconfirmFailedSales } from "./pipeline/sale-reconfirmation";
 import {
   type Dropped,
@@ -286,9 +287,33 @@ async function runNarratorSteps(
   }
 
   if (deps.checkpoint?.narrated && !deps.checkpoint.extracted) {
-    b.notes.splice(0, b.notes.length, ...deps.checkpoint.narrated.notes);
-    b.dropped.splice(0, b.dropped.length, ...deps.checkpoint.narrated.dropped);
-    const previous = deps.checkpoint.narrated.extractProgress;
+    const restoredCheckpoint = deps.checkpoint;
+    let restoredNarrated = deps.checkpoint.narrated;
+    b.notes.splice(0, b.notes.length, ...restoredNarrated.notes);
+    b.dropped.splice(0, b.dropped.length, ...restoredNarrated.dropped);
+    if (
+      plan.kind === "action" &&
+      deps.baseVersion !== undefined &&
+      restoredCheckpoint.baseVersion === deps.baseVersion &&
+      restoredCheckpoint.inputKey === turnInputKey(plan.input)
+    ) {
+      const refreshed = refreshFailedPurchases(world, deps.data ?? {}, preparedData);
+      if (refreshed) {
+        preparedData = refreshed;
+        for (const note of refreshed.notes) if (!b.notes.includes(note)) b.notes.push(note);
+        restoredNarrated = { ...restoredNarrated, notes: [...b.notes] };
+        await saveCheckpoint("narrated", preparedData, restoredNarrated);
+        deps = {
+          ...deps,
+          checkpoint: {
+            ...restoredCheckpoint,
+            prepared: preparedData,
+            narrated: restoredNarrated,
+          },
+        };
+      }
+    }
+    const previous = restoredNarrated.extractProgress;
     if (previous) {
       b.auxUsage = previous.usage;
       b.repairs = previous.repairs;
@@ -300,13 +325,13 @@ async function runNarratorSteps(
         deps,
         world,
         prepared: preparedData,
-        narrative: sanitizePresetNarrative(deps.checkpoint.narrated.narrative),
+        narrative: sanitizePresetNarrative(restoredNarrated.narrative),
         b,
       });
     } catch (error) {
       if (previous)
         await saveCheckpoint("narrated", preparedData, {
-          ...deps.checkpoint.narrated,
+          ...restoredNarrated,
           extractProgress: {
             ...previous,
             usage: b.auxUsage,
@@ -319,7 +344,7 @@ async function runNarratorSteps(
     if (reconfirmed) {
       preparedData = reconfirmed;
       const narrated = {
-        ...deps.checkpoint.narrated,
+        ...restoredNarrated,
         notes: [...b.notes],
         ...(previous
           ? {
@@ -335,7 +360,7 @@ async function runNarratorSteps(
       await saveCheckpoint("narrated", preparedData, narrated);
       deps = {
         ...deps,
-        checkpoint: { ...deps.checkpoint, prepared: preparedData, narrated },
+        checkpoint: { ...restoredCheckpoint, prepared: preparedData, narrated },
       };
     }
   }

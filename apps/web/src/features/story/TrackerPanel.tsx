@@ -588,93 +588,100 @@ function NcpdLeadCard({
   canLocate,
   onLocatePlace,
   onDraftAction,
+  defaultOpen = true,
 }: {
   readonly alert: NcpdAlertView;
   readonly canLocate: boolean;
   readonly onLocatePlace?: ((placeId: string) => void) | undefined;
   readonly onDraftAction?: ((text: string) => void) | undefined;
+  /** 活源列表里只把首张展开，其余收成一行标题，点击再展开 */
+  readonly defaultOpen?: boolean;
 }) {
   return (
     <li className={styles.card} data-tone="ncpd">
-      <div className={styles.cardHead}>
-        <div className={styles.cardTitleGroup}>
-          <Asset id="map.poi.police" tint="#7ca8ff" height={16} className={styles.cardIcon} />
-          <strong className={styles.cardTitle}>{alert.label}</strong>
+      <details className={styles.leadFold} open={defaultOpen}>
+        <summary className={styles.cardHead}>
+          <div className={styles.cardTitleGroup}>
+            <Asset id="map.poi.police" tint="#7ca8ff" height={16} className={styles.cardIcon} />
+            <strong className={styles.cardTitle}>{alert.label}</strong>
+          </div>
+          <div className={styles.cardHeadRight}>
+            <span className={styles.rewardTag}>{alert.reward.toLocaleString("en-US")} €</span>
+            <span className={styles.duePill} data-tone="offered">
+              {alert.until} 前
+            </span>
+          </div>
+        </summary>
+
+        <div className={styles.leadFoldBody}>
+          <div className={styles.metaRow}>
+            <span className={styles.pill} data-tone="cyan">
+              NCPD 悬赏
+            </span>
+            <RiskMeter risk={alert.risk} />
+            {alert.targetFactionName && (
+              <span
+                className={styles.pill}
+                data-tone={
+                  alert.isOwnFaction
+                    ? "bad"
+                    : alert.targetAttitude === "kos" || alert.targetAttitude === "hostile"
+                      ? "yellow"
+                      : "muted"
+                }
+              >
+                {alert.isOwnFaction
+                  ? `⚠ 本帮地盘·${alert.targetFactionName}（出手记污点）`
+                  : `涉事·${alert.targetFactionName}${alert.targetAttitudeLabel ? `（${alert.targetAttitudeLabel}）` : ""}`}
+              </span>
+            )}
+            {alert.contested && (
+              <span className={styles.pill} data-tone="bad">
+                地盘火拼中
+              </span>
+            )}
+            {alert.bountyFrozen && (
+              <span className={styles.pill} data-tone="bad">
+                高星通缉·赏金冻结
+              </span>
+            )}
+            <span className={styles.metaLoc}>
+              <Asset id="map.pinDest" tint="var(--cp-cyan)" height={12} />
+              <span>
+                {alert.district} · {alert.locationName}
+              </span>
+            </span>
+            {alert.here && (
+              <span className={styles.pill} data-tone="good">
+                同区可即刻介入
+              </span>
+            )}
+          </div>
+
+          <p className={styles.progressText}>{alert.note}</p>
+
+          <div className={styles.actions}>
+            {alert.here && onDraftAction && (
+              <Button
+                small
+                primary
+                onClick={() =>
+                  onDraftAction(
+                    `根据 NCPD 扫描器通报赶往${alert.locationName}处理「${alert.label}」，先侦察现场人数与火力再伺机出手。`,
+                  )
+                }
+              >
+                前往处理
+              </Button>
+            )}
+            {canLocate && onLocatePlace && (
+              <Button small primary={!alert.here} onClick={() => onLocatePlace(alert.location)}>
+                地图定位
+              </Button>
+            )}
+          </div>
         </div>
-        <div className={styles.cardHeadRight}>
-          <span className={styles.rewardTag}>{alert.reward.toLocaleString("en-US")} €</span>
-          <span className={styles.duePill} data-tone="offered">
-            {alert.until} 前
-          </span>
-        </div>
-      </div>
-
-      <div className={styles.metaRow}>
-        <span className={styles.pill} data-tone="cyan">
-          NCPD 悬赏
-        </span>
-        <RiskMeter risk={alert.risk} />
-        {alert.targetFactionName && (
-          <span
-            className={styles.pill}
-            data-tone={
-              alert.isOwnFaction
-                ? "bad"
-                : alert.targetAttitude === "kos" || alert.targetAttitude === "hostile"
-                  ? "yellow"
-                  : "muted"
-            }
-          >
-            {alert.isOwnFaction
-              ? `⚠ 本帮地盘·${alert.targetFactionName}（出手记污点）`
-              : `涉事·${alert.targetFactionName}${alert.targetAttitudeLabel ? `（${alert.targetAttitudeLabel}）` : ""}`}
-          </span>
-        )}
-        {alert.contested && (
-          <span className={styles.pill} data-tone="bad">
-            地盘火拼中
-          </span>
-        )}
-        {alert.bountyFrozen && (
-          <span className={styles.pill} data-tone="bad">
-            高星通缉·赏金冻结
-          </span>
-        )}
-        <span className={styles.metaLoc}>
-          <Asset id="map.pinDest" tint="var(--cp-cyan)" height={12} />
-          <span>
-            {alert.district} · {alert.locationName}
-          </span>
-        </span>
-        {alert.here && (
-          <span className={styles.pill} data-tone="good">
-            同区可即刻介入
-          </span>
-        )}
-      </div>
-
-      <p className={styles.progressText}>{alert.note}</p>
-
-      <div className={styles.actions}>
-        {alert.here && onDraftAction && (
-          <Button
-            small
-            primary
-            onClick={() =>
-              onDraftAction(
-                `根据 NCPD 扫描器通报赶往${alert.locationName}处理「${alert.label}」，先侦察现场人数与火力再伺机出手。`,
-              )
-            }
-          >
-            前往处理
-          </Button>
-        )}
-        {canLocate && onLocatePlace && (
-          <Button small primary={!alert.here} onClick={() => onLocatePlace(alert.location)}>
-            地图定位
-          </Button>
-        )}
-      </div>
+      </details>
     </li>
   );
 }
@@ -686,6 +693,7 @@ function SidegigLeadCard({
   eddies,
   onLocatePlace,
   onDraftAction,
+  defaultOpen = true,
 }: {
   readonly gig: SidegigView;
   readonly isActive: boolean;
@@ -693,6 +701,8 @@ function SidegigLeadCard({
   readonly eddies: number;
   readonly onLocatePlace?: ((placeId: string) => void) | undefined;
   readonly onDraftAction?: ((text: string) => void) | undefined;
+  /** 活源列表里只把首张展开，其余收成一行标题，点击再展开 */
+  readonly defaultOpen?: boolean;
 }) {
   const shortStake = gig.effectiveStake > eddies;
   const blocked = Boolean(gig.blockedReason);
@@ -700,131 +710,135 @@ function SidegigLeadCard({
 
   return (
     <li className={styles.card} data-tone={blocked ? "overdue" : isActive ? "soon" : undefined}>
-      <div className={styles.cardHead}>
-        <div className={styles.cardTitleGroup}>
-          <Asset
-            id="notify.streetCred"
-            tint={gig.beaten ? "var(--cp-text-dim)" : "var(--cp-yellow)"}
-            height={16}
-            className={styles.cardIcon}
-          />
-          <strong className={styles.cardTitle}>{gig.name}</strong>
-          <span className={styles.pill} data-tone={gig.kind === "race" ? "cyan" : "yellow"}>
-            {gig.kindLabel}
-          </span>
-        </div>
-        <div className={styles.cardHeadRight}>
-          <span className={styles.rewardTag}>奖 {gig.purse.toLocaleString("en-US")} €</span>
-          {gig.beaten ? (
-            <span className={styles.pill} data-tone="good">
-              已称霸
+      <details className={styles.leadFold} open={defaultOpen}>
+        <summary className={styles.cardHead}>
+          <div className={styles.cardTitleGroup}>
+            <Asset
+              id="notify.streetCred"
+              tint={gig.beaten ? "var(--cp-text-dim)" : "var(--cp-yellow)"}
+              height={16}
+              className={styles.cardIcon}
+            />
+            <strong className={styles.cardTitle}>{gig.name}</strong>
+            <span className={styles.pill} data-tone={gig.kind === "race" ? "cyan" : "yellow"}>
+              {gig.kindLabel}
             </span>
-          ) : blocked ? (
-            <span className={styles.duePill} data-tone="overdue">
-              暂不可报
-            </span>
-          ) : isActive ? (
-            <span className={styles.duePill} data-tone="soon">
-              比赛中
-            </span>
-          ) : gig.rematch ? (
-            <span className={styles.duePill} data-tone="offered">
-              {gig.rematch} 后再约
-            </span>
-          ) : null}
-        </div>
-      </div>
+          </div>
+          <div className={styles.cardHeadRight}>
+            <span className={styles.rewardTag}>奖 {gig.purse.toLocaleString("en-US")} €</span>
+            {gig.beaten ? (
+              <span className={styles.pill} data-tone="good">
+                已称霸
+              </span>
+            ) : blocked ? (
+              <span className={styles.duePill} data-tone="overdue">
+                暂不可报
+              </span>
+            ) : isActive ? (
+              <span className={styles.duePill} data-tone="soon">
+                比赛中
+              </span>
+            ) : gig.rematch ? (
+              <span className={styles.duePill} data-tone="offered">
+                {gig.rematch} 后再约
+              </span>
+            ) : null}
+          </div>
+        </summary>
 
-      <div className={styles.metaRow}>
-        <span>
-          对手：<b>{gig.opponent}</b>（{gig.tierLabel}）
-        </span>
-        {gig.factionName && (
-          <span
-            className={styles.pill}
-            data-tone={
-              gig.factionAttitude === "kos" || gig.factionAttitude === "hostile"
-                ? "bad"
-                : gig.isMember ||
-                    gig.factionAttitude === "family" ||
-                    gig.factionAttitude === "friendly"
-                  ? "good"
-                  : "muted"
-            }
-          >
-            {gig.factionName}看场
-            {gig.isMember
-              ? " · 本帮免押"
-              : gig.factionAttitude === "family"
-                ? " · 自己人免押"
-                : gig.factionAttitude === "friendly"
-                  ? " · 友好7折"
-                  : gig.factionAttitudeLabel
-                    ? ` · ${gig.factionAttitudeLabel}`
-                    : ""}
-          </span>
-        )}
-        {gig.contested && (
-          <span className={styles.pill} data-tone="bad">
-            地盘火拼暂闭
-          </span>
-        )}
-        {gig.stake > 0 && (
-          <span
-            className={styles.pill}
-            data-tone={shortStake ? "bad" : gig.effectiveStake < gig.stake ? "good" : "muted"}
-          >
-            {gig.effectiveStake === 0
-              ? `免押金（原 ${gig.stake.toLocaleString("en-US")} €）`
-              : gig.effectiveStake < gig.stake
-                ? `押金 ${gig.effectiveStake.toLocaleString("en-US")} €（原 ${gig.stake.toLocaleString("en-US")}）`
-                : `押金 ${gig.effectiveStake.toLocaleString("en-US")} €`}
-          </span>
-        )}
-        <span className={styles.metaLoc}>
-          <Asset id="map.pinDest" tint="var(--cp-cyan)" height={12} />
-          <span>
-            {gig.district ? `${gig.district} · ` : ""}
-            {gig.locationName}
-          </span>
-        </span>
-      </div>
+        <div className={styles.leadFoldBody}>
+          <div className={styles.metaRow}>
+            <span>
+              对手：<b>{gig.opponent}</b>（{gig.tierLabel}）
+            </span>
+            {gig.factionName && (
+              <span
+                className={styles.pill}
+                data-tone={
+                  gig.factionAttitude === "kos" || gig.factionAttitude === "hostile"
+                    ? "bad"
+                    : gig.isMember ||
+                        gig.factionAttitude === "family" ||
+                        gig.factionAttitude === "friendly"
+                      ? "good"
+                      : "muted"
+                }
+              >
+                {gig.factionName}看场
+                {gig.isMember
+                  ? " · 本帮免押"
+                  : gig.factionAttitude === "family"
+                    ? " · 自己人免押"
+                    : gig.factionAttitude === "friendly"
+                      ? " · 友好7折"
+                      : gig.factionAttitudeLabel
+                        ? ` · ${gig.factionAttitudeLabel}`
+                        : ""}
+              </span>
+            )}
+            {gig.contested && (
+              <span className={styles.pill} data-tone="bad">
+                地盘火拼暂闭
+              </span>
+            )}
+            {gig.stake > 0 && (
+              <span
+                className={styles.pill}
+                data-tone={shortStake ? "bad" : gig.effectiveStake < gig.stake ? "good" : "muted"}
+              >
+                {gig.effectiveStake === 0
+                  ? `免押金（原 ${gig.stake.toLocaleString("en-US")} €）`
+                  : gig.effectiveStake < gig.stake
+                    ? `押金 ${gig.effectiveStake.toLocaleString("en-US")} €（原 ${gig.stake.toLocaleString("en-US")}）`
+                    : `押金 ${gig.effectiveStake.toLocaleString("en-US")} €`}
+              </span>
+            )}
+            <span className={styles.metaLoc}>
+              <Asset id="map.pinDest" tint="var(--cp-cyan)" height={12} />
+              <span>
+                {gig.district ? `${gig.district} · ` : ""}
+                {gig.locationName}
+              </span>
+            </span>
+          </div>
 
-      <p className={styles.progressText}>{gig.blockedReason ?? gig.note}</p>
+          <p className={styles.progressText}>{gig.blockedReason ?? gig.note}</p>
 
-      {!gig.beaten && (
-        <div className={styles.actions}>
-          {gig.here && onDraftAction && !isActive && (
-            <Button
-              small
-              primary
-              disabled={!canEnter}
-              reason={
-                gig.blockedReason ??
-                (gig.rematch
-                  ? `${gig.rematch} 以后才肯再比`
-                  : shortStake
-                    ? `报名押金需要 ${gig.effectiveStake.toLocaleString("en-US")} €`
-                    : undefined)
-              }
-              onClick={() =>
-                onDraftAction(
-                  gig.kind === "race"
-                    ? `我${gig.effectiveStake > 0 ? `交齐 ${gig.effectiveStake} 欧元押金，` : "免押"}报名参加${gig.name}街头赛车，准备和${gig.opponent}一决高下。`
-                    : `我${gig.effectiveStake > 0 ? `交齐 ${gig.effectiveStake} 欧元押金，` : "免押"}走上${gig.name}拳台，正式挑战${gig.opponent}。`,
-                )
-              }
-            >
-              报名开赛
-            </Button>
+          {!gig.beaten && (
+            <div className={styles.actions}>
+              {gig.here && onDraftAction && !isActive && (
+                <Button
+                  small
+                  primary
+                  disabled={!canEnter}
+                  reason={
+                    gig.blockedReason ??
+                    (gig.rematch
+                      ? `${gig.rematch} 以后才肯再比`
+                      : shortStake
+                        ? `报名押金需要 ${gig.effectiveStake.toLocaleString("en-US")} €`
+                        : undefined)
+                  }
+                  onClick={() =>
+                    onDraftAction(
+                      gig.kind === "race"
+                        ? `我${gig.effectiveStake > 0 ? `交齐 ${gig.effectiveStake} 欧元押金，` : "免押"}报名参加${gig.name}街头赛车，准备和${gig.opponent}一决高下。`
+                        : `我${gig.effectiveStake > 0 ? `交齐 ${gig.effectiveStake} 欧元押金，` : "免押"}走上${gig.name}拳台，正式挑战${gig.opponent}。`,
+                    )
+                  }
+                >
+                  报名开赛
+                </Button>
+              )}
+              {canLocate && onLocatePlace && (
+                <Button small primary={!gig.here} onClick={() => onLocatePlace(gig.location)}>
+                  地图定位
+                </Button>
+              )}
+            </div>
           )}
-          {canLocate && onLocatePlace && (
-            <Button small primary={!gig.here} onClick={() => onLocatePlace(gig.location)}>
-              地图定位
-            </Button>
-          )}
         </div>
-      )}
+      </details>
     </li>
   );
 }
@@ -1261,35 +1275,36 @@ export function TrackerPanel({
           <section className={styles.section} aria-label="夜之城活源">
             <SectionHead title="夜之城活源 · 悬赏 / 赛事 / 中间人" count={leadsCount} tone="cyan" />
             {ncpdAlerts.length > 0 && (
-              <div className={styles.leadsGroup}>
-                <div className={styles.leadsSubhead}>
+              <details className={styles.leadsGroup} open>
+                <summary className={styles.leadsSubhead}>
                   <span>NCPD 街头悬赏</span>
                   <small>{ncpdAlerts.length} 条活跃</small>
-                </div>
+                </summary>
                 <ul className={styles.list}>
-                  {ncpdAlerts.map((alert) => (
+                  {ncpdAlerts.map((alert, idx) => (
                     <NcpdLeadCard
                       key={alert.id}
                       alert={alert}
                       canLocate={placeIdOf(alert.location) !== null}
                       onLocatePlace={onLocatePlace}
                       onDraftAction={onDraftAction}
+                      defaultOpen={idx === 0}
                     />
                   ))}
                 </ul>
-              </div>
+              </details>
             )}
             {openSidegigs.length > 0 && (
-              <div className={styles.leadsGroup}>
-                <div className={styles.leadsSubhead}>
+              <details className={styles.leadsGroup} open={ncpdAlerts.length === 0}>
+                <summary className={styles.leadsSubhead}>
                   <span>地下拳赛与街头赛车</span>
                   <small>
                     {openSidegigs.length} 场可挑战
                     {beatenSidegigs.length > 0 ? ` · 已称霸 ${beatenSidegigs.length} 场` : ""}
                   </small>
-                </div>
+                </summary>
                 <ul className={styles.list}>
-                  {openSidegigs.map((gig) => (
+                  {openSidegigs.map((gig, idx) => (
                     <SidegigLeadCard
                       key={gig.id}
                       gig={gig}
@@ -1298,17 +1313,21 @@ export function TrackerPanel({
                       eddies={eddies}
                       onLocatePlace={onLocatePlace}
                       onDraftAction={onDraftAction}
+                      defaultOpen={idx === 0}
                     />
                   ))}
                 </ul>
-              </div>
+              </details>
             )}
             {aliveFixers.length > 0 && (
-              <div className={styles.leadsGroup}>
-                <div className={styles.leadsSubhead}>
+              <details
+                className={styles.leadsGroup}
+                open={ncpdAlerts.length === 0 && openSidegigs.length === 0}
+              >
+                <summary className={styles.leadsSubhead}>
                   <span>中间人找活渠道</span>
                   <small>{aliveFixers.filter((f) => !f.blocked).length} 位可联络</small>
-                </div>
+                </summary>
                 <ul className={styles.fixerGrid}>
                   {aliveFixers.map((fixer) => (
                     <FixerLeadCard
@@ -1322,7 +1341,7 @@ export function TrackerPanel({
                     />
                   ))}
                 </ul>
-              </div>
+              </details>
             )}
           </section>
         )}
@@ -1338,11 +1357,11 @@ export function TrackerPanel({
             </summary>
             <div className={styles.leadsFoldBody}>
               {ncpdAlerts.length > 0 && (
-                <div className={styles.leadsGroup}>
-                  <div className={styles.leadsSubhead}>
+                <details className={styles.leadsGroup} open>
+                  <summary className={styles.leadsSubhead}>
                     <span>NCPD 街头悬赏</span>
                     <small>{ncpdAlerts.length} 条活跃</small>
-                  </div>
+                  </summary>
                   <ul className={styles.list}>
                     {ncpdAlerts.map((alert) => (
                       <NcpdLeadCard
@@ -1354,14 +1373,14 @@ export function TrackerPanel({
                       />
                     ))}
                   </ul>
-                </div>
+                </details>
               )}
               {openSidegigs.length > 0 && (
-                <div className={styles.leadsGroup}>
-                  <div className={styles.leadsSubhead}>
+                <details className={styles.leadsGroup} open>
+                  <summary className={styles.leadsSubhead}>
                     <span>地下拳赛与街头赛车</span>
                     <small>{openSidegigs.length} 场可挑战</small>
-                  </div>
+                  </summary>
                   <ul className={styles.list}>
                     {openSidegigs.map((gig) => (
                       <SidegigLeadCard
@@ -1375,14 +1394,14 @@ export function TrackerPanel({
                       />
                     ))}
                   </ul>
-                </div>
+                </details>
               )}
               {aliveFixers.length > 0 && (
-                <div className={styles.leadsGroup}>
-                  <div className={styles.leadsSubhead}>
+                <details className={styles.leadsGroup} open>
+                  <summary className={styles.leadsSubhead}>
                     <span>中间人找活渠道</span>
                     <small>{aliveFixers.filter((f) => !f.blocked).length} 位可联络</small>
-                  </div>
+                  </summary>
                   <ul className={styles.fixerGrid}>
                     {aliveFixers.map((fixer) => (
                       <FixerLeadCard
@@ -1396,7 +1415,7 @@ export function TrackerPanel({
                       />
                     ))}
                   </ul>
-                </div>
+                </details>
               )}
             </div>
           </details>

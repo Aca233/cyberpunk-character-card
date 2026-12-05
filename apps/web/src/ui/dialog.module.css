@@ -16,6 +16,11 @@
   animation: dialogSnapIn 240ms var(--ease-snap) both;
 }
 
+/* 容器本身可聚焦（tabIndex=-1，用作焦点陷阱兜底），但不该显示焦点框 */
+.dialog:focus {
+  outline: none;
+}
+
 .dialog[data-wide] {
   width: min(820px, calc(100vw - 32px));
 }

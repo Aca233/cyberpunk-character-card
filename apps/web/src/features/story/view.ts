@@ -239,7 +239,6 @@ export function speakersOf(view: View): Speaker[] {
 }
 
 const escapeRegExp = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
-
 /** 把一段正文切成普通文字和名字 */
 export function splitSpeakers(text: string, speakers: readonly Speaker[]): Segment[] {
   if (speakers.length === 0) return [{ text }];

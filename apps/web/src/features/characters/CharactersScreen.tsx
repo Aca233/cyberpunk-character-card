@@ -1328,7 +1328,7 @@ function RosterCard({
           imageId={entry.card.portrait}
           assetId={defaultPortrait}
           name={entry.card.name}
-          size="xl"
+          size="hero"
           line="var(--cp-line-subtle)"
           tint="var(--cp-surface-deep)"
         />

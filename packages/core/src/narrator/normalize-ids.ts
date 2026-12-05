@@ -4,7 +4,12 @@ import type { WorldState } from "../kernel/world";
 import { CommerceStateSchema } from "../systems/commerce";
 import { canonicalQuoteTerms, type QuoteSelector } from "../systems/commerce/quotes";
 import { QuoteTermsSchema } from "../systems/commerce/schema";
-import { CyberwareStateSchema, cyberwareCatalog, ripperdocList } from "../systems/cyberware";
+import {
+  CyberwareStateSchema,
+  clinicIdentityIds,
+  cyberwareCatalog,
+  ripperdocList,
+} from "../systems/cyberware";
 import { FactionCatalogSchema } from "../systems/factions/schema";
 import {
   InventoryStateSchema,
@@ -280,13 +285,23 @@ export function buildIdLookup(
     clinics: buildNameIndex(
       clinics.map((doc) => ({
         id: doc.id,
-        aliases: [doc.name, ...keeperNames(doc.keeperNpc ?? doc.id)],
+        aliases: [
+          doc.name,
+          ...clinicIdentityIds(doc, cyber).flatMap((id) => [id, ...keeperNames(id)]),
+        ],
       })),
     ),
     shops: buildNameIndex(
       shops.map((shop) => ({
         id: shop.id,
-        aliases: [shop.name, shop.keeper, ...keeperNames(shop.keeperNpc)],
+        aliases: [
+          shop.name,
+          shop.keeper,
+          ...[...(shop.keeperNpc ? [shop.keeperNpc] : []), ...shop.serviceNpcs].flatMap((id) => [
+            id,
+            ...keeperNames(id),
+          ]),
+        ],
       })),
     ),
     providers: buildNameIndex([

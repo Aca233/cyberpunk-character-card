@@ -2,6 +2,7 @@ import { projectState } from "../../game";
 import type { RuleModule } from "../../kernel/system";
 import type { LogRecord } from "../../kernel/turnlog";
 import type { WorldState } from "../../kernel/world";
+import { ITEM_ART_GUIDE } from "../../shared/item-art";
 import { memoryRecords } from "../../systems/memory";
 import { NPC_PORTRAIT_CATALOG } from "../../systems/npc/portrait-catalog";
 import { registry } from "../../systems/registry";
@@ -53,7 +54,7 @@ const EXTRACT_SEMANTICS: Readonly<Record<string, string>> = {
   places:
     "location仅实际抵达，旧地复用、新地中文名+城区，跨街区sub；deadlines仅已约定的到期绝对分钟。",
   economy:
-    "授权且交付才成交，对方沿共同报价；询价/承诺不扣钱。钱货/固定服务仅inventory.transactions一笔结，不重复items/loot；amount仅favor/info可填，其余null。economy.loot仅拾款/额外小费用；委托款走jobs。",
+    "授权且交付才成交，对方沿共同报价；询价/承诺不扣钱。钱货/固定服务仅inventory.transactions一笔结，不重复items/loot；amount可省略，普通交易填写时须等于最终报价，仅favor/info可按约定自定义。economy.loot仅拾款/额外小费用；委托款走jobs。",
   npcs: "旧卡沿npcs[].id；本轮明确来到/留在当前现场即独立met并附location，不要求实质互动；远程/回忆/提及不算现场。memories/relation/ledger/settledLedgers/knowledge仅新增，结人情沿原序号；knowledge留来源，确知死讯才death:true。ties公开/双向知情独立。伤势/治疗/死亡/装备/义体/神经/同行/分开按实变，切场不复原；同伴死亡须本轮已定因果确认。",
   phone:
     "messages仅实到来信≤2条；from真实活发件人且符合其知情。job仅待接委托，先offers后消息；封禁优先，旧消息不复权，replyTo沿原编号，未接来电用意未知。战斗/潜入/闪回仅相关消息。",
@@ -93,7 +94,7 @@ const EXTRACT_SEMANTICS: Readonly<Record<string, string>> = {
     "hack 用实际完好接入仓、已插程序、目标及真实链路/破冰立足点；气隙不可无线，普通仓不获得黑墙原型能力。热度/过载伤由代码计，不重复 injury。npcHack 用真实有仓且能行动的施术者，伤害按独立裁决不重复 wound，不按程序自动生精神症状。breach 同一网络复用名称，仅记本次新权限；deckLoad获取与插拔分开，交易已获取不重复，战斗/潜网不插拔。dive 真实接入/深入/断开，切镜不退出，目标边界不自动连黑墙。",
   ncpd: "ncpd clear 须真正到指定地点完成现场处置；同城区/听闻不算。失败放弃用 drop；赏金/势力联动代码结算不重复写，实际公开暴力仍记 event。",
   travel:
-    "路线面板已落盘的时间/路费/地点不重记；自由输入抵达用 world，time不早于真实到达。取车再开走按顺序移动或用 vehicle drive 同步终点和车内物；修车须人在车旁，弃车保留原地实物；车辆价格/路费代码结算。",
+    "路线面板已落盘的时间/路费/地点不重记；自由输入抵达用 world，time不早于真实到达。取车再开走按顺序移动或用 vehicle drive 同步终点和车内物；明确成交的出售/有偿回收用 vehicle sell，vehicle 写名下具体车辆 id；沉海、烧毁或撞毁用 wreck，弃置用 abandon，两者均无回款；修车须人在车旁，弃车保留原地实物；车辆价格、卖车回款及路费代码结算。",
   trauma:
     "会籍购入/续费/升级/退会须明确授权，统一报价不重复付钱；有效期不降级，到期不自动续费。rescue须真实医护到达稳定 down/dying 且满足已存资格，待命/承诺不算救援。",
   safehouse:
@@ -150,6 +151,7 @@ export function extractRules(): string {
     extractCore = [
       BOOKKEEPING_BASE,
       EXTRACT_STAGE,
+      ITEM_ART_GUIDE,
       `【输出格式】\n只输出一个符合本轮 TurnDelta 格式的 JSON 对象，不要解释，不要代码块。\n${COMMAND_DOC_LEGEND}`,
       `【固定元数据格式】\n${turnDeltaMetadataDoc()}\n完整根对象还须包含 user 消息中的 facts 字段。`,
     ].join("\n\n");
@@ -230,6 +232,9 @@ export function buildExtractPrompt(
   const systemParts = [
     EXTRACT_REQUEST_STAGE,
     METADATA_GUIDE,
+    ...(commands.has("item") || commands.has("itemPlace") || commands.has("commerce.offer")
+      ? [ITEM_ART_GUIDE]
+      : []),
     ...(route.includeNpcCreate || route.includeNpcProfile ? [NPC_PORTRAIT_CATALOG] : []),
   ];
   const renderSystem = (format?: string) =>

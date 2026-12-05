@@ -99,6 +99,8 @@ function checkProject(root: string, project: Project): readonly string[] {
   const core = normalize(resolve(root, "packages/core/src"));
   const domain = `${core}/domains/`;
   const semantic = `${core}/narrator/semantic/`;
+  // 仅共享纯数据的图片 ID 词表；模型协议仍不依赖领域 schema 或运行时注册表。
+  const semanticCatalogs = new Set([`${core}/shared/item-art.ts`]);
   const sources = new Map<string, ast.SourceFile>();
   for (const file of project.program.getSourceFileNames()) {
     if (!normalize(file).startsWith(`${core}/`)) continue;
@@ -148,7 +150,7 @@ function checkProject(root: string, project: Project): readonly string[] {
         specifier.startsWith(".") &&
         target !== undefined &&
         (kind === "semantic"
-          ? target.startsWith(semantic)
+          ? target.startsWith(semantic) || semanticCatalogs.has(target)
           : target.startsWith(domain) ||
             contract(target) ||
             (edge.typeOnly &&

@@ -85,7 +85,8 @@ async function computeRerankScores(
 
 /** 候选检索只产出记忆线索；向量或精排不可用时保留确定性检索。 */
 export async function retrievePreparationMemories(ctx: PrepareStageContext) {
-  const { deps, world, records, plan, legacyOoc } = ctx;
+  const { deps, world, records, plan, legacyOoc, b } = ctx;
+  if (deps.signal?.aborted) throw new NarratorAbortedError("已停止生成");
   const budget = contextBudget(deps.contextWindow);
   const historyStride = historyStrideFor(budget.window);
   const historyMax = historyMaxFor(budget.window, HISTORY_TURNS);
@@ -98,34 +99,51 @@ export async function retrievePreparationMemories(ctx: PrepareStageContext) {
     .slice(-2)
     .map((t) => t.text)
     .join("\n");
+  let vectorScores: ReadonlyMap<string, number> | undefined;
   if (plan.kind === "action" && !legacyOoc && deps.embedder && pool.length > 0) {
+    const label = "检索旧记忆（向量）";
     deps.onStage?.({
       stage: "prepare",
-      label: "检索旧记忆（向量）",
+      label,
       detail: `匹配 ${pool.length} 条记忆片段`,
     });
+    const step = b.beginStep("prepare", label);
+    vectorScores = await computeVectorScores(deps.embedder, pool, plan.input.text, deps.signal);
+    b.checkAborted();
+    b.finishStep(step, "complete", {
+      result: vectorScores
+        ? `已匹配 ${pool.length} 条记忆片段，${vectorScores.size} 条获得向量相关度`
+        : "未获得有效向量相关度，继续使用规则检索",
+    });
   }
-  const vectorScores =
-    plan.kind === "action" && !legacyOoc
-      ? await computeVectorScores(deps.embedder, pool, plan.input.text, deps.signal)
-      : undefined;
   const coarseForRerank =
     plan.kind === "action" && !legacyOoc && deps.reranker && pool.length > 0
       ? scoreMemories(pool, world, { input: plan.input.text, context: lately, vectorScores })
           .slice(0, RERANK_TOP_K)
           .map((s) => s.entry)
       : [];
+  let rerankScores: ReadonlyMap<string, number> | undefined;
   if (coarseForRerank.length > 0) {
+    const label = "精排旧记忆（重排）";
     deps.onStage?.({
       stage: "prepare",
-      label: "精排旧记忆（重排）",
+      label,
       detail: `精排前 ${coarseForRerank.length} 条候选记忆`,
     });
+    const step = b.beginStep("prepare", label);
+    rerankScores = await computeRerankScores(
+      deps.reranker,
+      coarseForRerank,
+      plan.input.text,
+      deps.signal,
+    );
+    b.checkAborted();
+    b.finishStep(step, "complete", {
+      result: rerankScores
+        ? `已精排 ${coarseForRerank.length} 条候选记忆，${rerankScores.size} 条获得重排相关度`
+        : "未获得有效重排相关度，保留原有检索排序",
+    });
   }
-  const rerankScores =
-    coarseForRerank.length > 0
-      ? await computeRerankScores(deps.reranker, coarseForRerank, plan.input.text, deps.signal)
-      : undefined;
   const memories: Memory[] =
     plan.kind === "action"
       ? judgeCandidates(pool, world, {

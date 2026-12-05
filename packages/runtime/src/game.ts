@@ -72,6 +72,7 @@ import {
   sceneStartSeq,
   serializeRecord,
   stateOf,
+  stripSpeechMarks,
   type TurnCheckpoint,
   type TurnCheckpointSummary,
   TurnInputSchema,
@@ -1365,7 +1366,7 @@ export class GameService {
           seq,
           at: record.at,
           input: input.success ? input.data : null,
-          text: record.text,
+          text: stripSpeechMarks(record.text),
           generationSteps: record.generationSteps ?? [],
           read: record.read ?? null,
           modules: record.replaces === undefined ? (record.modules ?? []) : [],
@@ -1485,7 +1486,7 @@ export class GameService {
         expect: {},
         rubric: [],
         actual: {
-          text: record.text,
+          text: stripSpeechMarks(record.text),
           commands: record.commands,
           dropped: record.dropped,
           choices: record.choices ?? [],
@@ -1583,7 +1584,7 @@ export class GameService {
         modules: t.modules ?? [],
         usage: t.usage ?? null,
         budget: t.budget ?? null,
-        text: t.text,
+        text: stripSpeechMarks(t.text),
         ...(includePrompt && t.generationSteps !== undefined
           ? {
               generationSteps: t.generationSteps.map(({ thought, ...step }) => ({

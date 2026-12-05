@@ -483,9 +483,111 @@
   position: relative;
   z-index: 1;
   display: grid;
-  grid-template-columns: 158px minmax(0, 1fr);
-  gap: 12px;
+  /* 人体扫描图放宽到 190px：它是这一页的主角，不该被挤在窄框里 */
+  grid-template-columns: 190px minmax(0, 1fr);
+  gap: 14px;
   align-items: stretch;
+}
+
+/*
+ * 伤势焦点条：把「几处待处理、最重的是哪处」放在卡头正下方，
+ * 用左边一条随严重度变色的竖条+大号数字，扫一眼就够。
+ */
+.vitalFocus {
+  position: relative;
+  z-index: 1;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 6px 10px;
+  border-left: 3px solid var(--cp-yellow);
+  background: linear-gradient(
+    90deg,
+    rgb(252 238 10 / 12%) 0%,
+    rgb(252 238 10 / 3%) 70%,
+    transparent 100%
+  );
+}
+
+.vitalFocus[data-tone="hurt"] {
+  border-left-color: #ff9c42;
+  background: linear-gradient(
+    90deg,
+    rgb(255 156 66 / 14%) 0%,
+    rgb(255 156 66 / 3%) 70%,
+    transparent 100%
+  );
+}
+
+.vitalFocus[data-tone="bad"],
+.vitalFocus[data-tone="dead"] {
+  border-left-color: var(--cp-danger);
+  background: linear-gradient(
+    90deg,
+    rgb(255 0 60 / 16%) 0%,
+    rgb(255 0 60 / 4%) 70%,
+    transparent 100%
+  );
+}
+
+.vitalFocusCount {
+  display: flex;
+  align-items: baseline;
+  gap: 4px;
+  flex: none;
+  font-family: var(--font-ui);
+}
+
+.vitalFocusCount b {
+  font-size: 22px;
+  font-weight: 700;
+  line-height: 1;
+  color: var(--cp-yellow);
+  font-variant-numeric: tabular-nums;
+}
+
+.vitalFocusCount small {
+  font-size: var(--fs-caption);
+  font-weight: 600;
+  color: var(--cp-text-dim);
+}
+
+.vitalFocusText {
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+  min-width: 0;
+}
+
+.vitalFocusText b {
+  font-size: var(--fs-label);
+  font-weight: 700;
+  color: var(--cp-text);
+}
+
+.vitalFocusText span {
+  font-size: var(--fs-caption);
+  color: var(--cp-text-dim);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* 处理进度条：已处理的占比，条满就是全部清创完毕 */
+.vitalFocusProgress {
+  flex: none;
+  width: 46px;
+  height: 4px;
+  margin-left: auto;
+  background: rgb(255 255 255 / 10%);
+  overflow: hidden;
+}
+
+.vitalFocusProgress i {
+  display: block;
+  height: 100%;
+  background: var(--cp-success);
+  transition: width var(--dur-slide) var(--ease-cyber);
 }
 
 .bodyCol {
@@ -498,7 +600,7 @@
 .bodyStage {
   position: relative;
   z-index: 1;
-  height: 194px;
+  height: 232px;
   width: 100%;
   margin: auto 0;
   overflow: hidden;
@@ -525,7 +627,7 @@
   inset: 0;
   margin: auto;
   width: auto;
-  height: 186px;
+  height: 222px;
   max-width: 100%;
   max-height: 100%;
   object-fit: contain;
@@ -696,19 +798,22 @@
   display: grid;
   grid-template-columns: repeat(3, minmax(0, 1fr));
   gap: 4px;
-  padding: 4px 0 2px;
+  padding: 3px 0;
   border-top: 1px solid rgb(94 246 255 / 14%);
   border-bottom: 1px solid rgb(94 246 255 / 14%);
 }
 
 .armorZone {
   display: flex;
-  flex-direction: column;
-  gap: 1px;
-  padding: 3px 6px;
+  align-items: center;
+  justify-content: space-between;
+  gap: 4px;
+  padding: 2px 6px;
   border: 1px solid rgb(148 163 184 / 20%);
   background: rgb(10 15 24 / 62%);
   min-width: 0;
+  font-size: 10px;
+  line-height: 1.25;
 }
 
 .armorZone:where([data-level="light"]) {
@@ -801,6 +906,73 @@
   align-items: stretch;
 }
 
+/* 神经稳态 / 外设代谢的收起条：默认只留一行摘要，把视觉重心让给躯体扫描 */
+.systemsToggle {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 10px;
+  width: 100%;
+  padding: 7px 10px;
+  border: 1px solid var(--cp-line-faint);
+  background: var(--cp-surface);
+  text-align: left;
+  cursor: var(--cp-cursor-hand);
+  transition: border-color var(--dur-flash) var(--ease-cyber);
+}
+
+.systemsToggle:hover,
+.systemsToggle:focus-visible {
+  border-color: var(--cp-cyan-dim);
+}
+
+.systemsToggleLabel {
+  font-family: var(--font-ui);
+  font-size: var(--fs-micro);
+  font-weight: 700;
+  letter-spacing: 0.12em;
+  color: var(--cp-red);
+}
+
+.systemsToggleSummary {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+  font-family: var(--font-ui);
+  font-size: var(--fs-caption);
+  font-weight: 600;
+  color: var(--cp-text-dim);
+}
+
+.systemsToggleSummary i {
+  opacity: 0.5;
+}
+
+.systemsToggleSummary [data-tone="warn"] {
+  color: var(--cp-yellow);
+}
+
+.systemsToggleSummary [data-tone="bad"] {
+  color: var(--cp-danger);
+}
+
+.systemsToggleCue {
+  margin-left: auto;
+  font-family: var(--font-ui);
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: 0.08em;
+  color: var(--cp-cyan);
+  white-space: nowrap;
+}
+
+.systemsToggle:hover .systemsToggleCue,
+.systemsToggle:focus-visible .systemsToggleCue {
+  color: var(--cp-yellow);
+}
+
 .card {
   position: relative;
   display: flex;
@@ -870,45 +1042,57 @@
 }
 
 .traumaItem {
+  position: relative;
   border-bottom: 1px solid rgb(255 97 88 / 14%);
   transition:
     background-color var(--dur-flash),
     opacity var(--dur-flash);
 }
 
+/*
+ * 严重度色条：贴在每条最左侧，颜色随档位走（擦伤黄 → 重创橙 → 致命红）。
+ * 扫列表时不用读字，看色条长短就能比出轻重。
+ */
+.traumaItem::before {
+  content: "";
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  left: 0;
+  width: 3px;
+  background: var(--cp-yellow);
+  opacity: 0.85;
+}
+
+.traumaItem[data-tone="hurt"]::before {
+  background: #ff9c42;
+}
+
+.traumaItem[data-tone="bad"]::before,
+.traumaItem[data-tone="dead"]::before {
+  background: var(--cp-danger);
+}
+
+/*
+ * 已清创的条目：不再整行压暗（原来 opacity 0.62 + 未选中 0.4 叠起来字直接发灰看不清），
+ * 改由「色条转灰 + 右侧标签变青」表示已处理，文字保持正常亮度。
+ */
+.traumaItem:not([data-untreated])::before {
+  background: rgb(148 163 184 / 55%);
+  opacity: 1;
+}
+
 .traumaItem:where([data-highlighted]) {
   background: rgb(94 246 255 / 9%);
 }
 
-.traumaItem:where([data-dimmed]) {
-  opacity: 0.4;
-}
-
-.traumaBtn,
 .traumaStatic {
   display: flex;
   flex-direction: column;
   gap: 3px;
   width: 100%;
-  padding: 6px 4px;
-}
-
-.traumaBtn {
-  border: 0;
-  background: none;
-  color: inherit;
-  font: inherit;
-  text-align: left;
-  cursor: var(--cp-cursor-hand);
-}
-
-.traumaBtn:hover {
-  background: rgb(255 255 255 / 3%);
-}
-
-.traumaBtn:focus-visible {
-  outline: 1px solid var(--cp-cyan);
-  outline-offset: -1px;
+  /* 左侧给色条让出位置 */
+  padding: 6px 4px 6px 10px;
 }
 
 .traumaRowHead {
@@ -952,6 +1136,17 @@
   overflow: hidden;
 }
 
+/* 处理进度：原先只藏在悬停提示里，现在直接写出来，恢复得怎么样一眼可见 */
+.traumaCare {
+  font-size: 11px;
+  line-height: 1.4;
+  color: var(--cp-text-dim);
+}
+
+.traumaItem[data-untreated] .traumaCare {
+  color: var(--cp-yellow);
+}
+
 .traumaTag {
   flex: none;
   margin-left: auto;
@@ -968,7 +1163,11 @@
   color: var(--cp-hp-low);
 }
 
-.traumaTag:where([data-treated]) {
+/*
+ * 「已处理」优先于严重度配色：否则一条已清创的重创会挂着橙/红的「已处理」，
+ * 跟真正待处理的行长得一样。写在 tone 规则之后、特异性也更高，保证压得住。
+ */
+.traumaItem .traumaTag:where([data-treated]) {
   color: var(--cp-cyan);
 }
 
@@ -1352,4 +1551,18 @@
   .neuroCell {
     transition: none;
   }
+}
+
+/*
+ * 数字随严重度变色。
+ * 放在文件最末尾：这里的特异性 (0,3,1) 高于后面出现的 .neuroMeta b 等 (0,1,1)，
+ * 若提前会让 biome 的 noDescendingSpecificity 报错。
+ */
+.vitalFocus[data-tone="hurt"] .vitalFocusCount b {
+  color: #ff9c42;
+}
+
+.vitalFocus[data-tone="bad"] .vitalFocusCount b,
+.vitalFocus[data-tone="dead"] .vitalFocusCount b {
+  color: var(--cp-danger);
 }

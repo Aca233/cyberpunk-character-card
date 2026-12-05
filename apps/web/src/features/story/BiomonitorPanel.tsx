@@ -20,6 +20,15 @@ import {
 
 const NEURO_CELL_COUNT = 20;
 
+/** 伤势排序用：越严重越靠前 */
+const WOUND_TONE_RANK: Readonly<Record<WoundTone, number>> = {
+  ok: 0,
+  warn: 1,
+  hurt: 2,
+  bad: 3,
+  dead: 4,
+};
+
 const BODY_ZONES: Readonly<
   Record<BodyPart, { readonly label: string; readonly top: string; readonly left: string }>
 > = {
@@ -250,6 +259,8 @@ export function BiomonitorPanel({
   const [hoveredPart, setHoveredPart] = useState<BodyPart | null>(null);
   const [rescuePending, setRescuePending] = useState(false);
   const [rescueError, setRescueError] = useState<string | null>(null);
+  // 神经稳态 / 外设代谢两块默认收起：躯体扫描是这一页的视觉重点，其余信息按需展开
+  const [systemsOpen, setSystemsOpen] = useState(false);
   const rescueRunning = useRef(false);
   const callRescue = async () => {
     if (!onTrauma || busy || rescueRunning.current || !trauma.rescue.ok) return;
@@ -269,6 +280,13 @@ export function BiomonitorPanel({
   const neuro = neuroTelemetry(humanity, psychosis);
   const layers = bodyLayers(view, wound);
   const cells = buildNeuroCells(humanity);
+  // 伤势一览：未处理的排前面，同级按严重度，扫一眼就知道「哪几处还没处理、最重的是哪处」
+  const woundSorted = [...wound.items].sort((a, b) => {
+    if (a.treated !== b.treated) return a.treated ? 1 : -1;
+    return WOUND_TONE_RANK[b.tone] - WOUND_TONE_RANK[a.tone];
+  });
+  const untreatedCount = wound.items.filter((item) => !item.treated).length;
+  const worstUntreated = woundSorted.find((item) => !item.treated) ?? null;
   const dossier = parseHostDossier(character.brief);
   const saveImages = useSaveImages();
   const portraitId = saveImages?.bindings.playerPortrait ?? character.portrait ?? null;
@@ -586,6 +604,46 @@ export function BiomonitorPanel({
             </div>
           </div>
 
+          {/* 伤势焦点条：把「有几处没处理、最重的是哪处」提到最显眼的位置，
+              不用去下面那串列表里逐条找 */}
+          {wound.items.length > 0 && (
+            <div className={styles.vitalFocus} data-tone={wound.tone} role="status">
+              <span className={styles.vitalFocusCount}>
+                <b>{untreatedCount > 0 ? untreatedCount : wound.items.length}</b>
+                <small>{untreatedCount > 0 ? "处待处理" : "处已处理"}</small>
+              </span>
+              <span className={styles.vitalFocusText}>
+                {worstUntreated ? (
+                  <>
+                    <b>
+                      {worstUntreated.partLabel} · {worstUntreated.tierLabel}
+                    </b>
+                    <span>{worstUntreated.careNote}</span>
+                  </>
+                ) : (
+                  <>
+                    <b>全部已处理 · 共 {wound.items.length} 处</b>
+                    <span>{wound.items[0]?.careNote ?? wound.title}</span>
+                  </>
+                )}
+              </span>
+              {/* 处理进度：已处理 / 总数，一眼看出恢复到什么程度 */}
+              <span
+                className={styles.vitalFocusProgress}
+                role="img"
+                aria-label={`伤势处理进度：${wound.items.length - untreatedCount}/${wound.items.length} 已处理`}
+              >
+                <i
+                  style={{
+                    width: `${Math.round(
+                      ((wound.items.length - untreatedCount) / wound.items.length) * 100,
+                    )}%`,
+                  }}
+                />
+              </span>
+            </div>
+          )}
+
           <div className={styles.vitalBody}>
             <div className={styles.bodyCol}>
               <div className={styles.bodyStage}>
@@ -601,35 +659,35 @@ export function BiomonitorPanel({
                   <Asset
                     id="hud.damageGlow"
                     tint="var(--cp-danger)"
-                    height={196}
+                    height={234}
                     className={styles.bodyGlow}
                     aria-hidden="true"
                   />
                 )}
                 <Asset
                   id="cyber.bodySkin"
-                  height={186}
+                  height={222}
                   className={styles.bodyLayer}
                   style={{ opacity: layers.skinOpacity }}
                   aria-hidden="true"
                 />
                 <Asset
                   id="cyber.bodyImmune"
-                  height={186}
+                  height={222}
                   className={styles.bodyLayer}
                   style={{ opacity: layers.immuneOpacity }}
                   aria-hidden="true"
                 />
                 <Asset
                   id="cyber.bodySkeleton"
-                  height={186}
+                  height={222}
                   className={styles.bodyLayer}
                   style={{ opacity: layers.skeletonOpacity }}
                   aria-hidden="true"
                 />
                 <Asset
                   id="cyber.bodyNervous"
-                  height={186}
+                  height={222}
                   className={styles.bodyLayer}
                   style={{
                     opacity: layers.nervousOpacity,
@@ -644,7 +702,7 @@ export function BiomonitorPanel({
                 />
                 <Asset
                   id="cyber.bodyCirculatory"
-                  height={186}
+                  height={222}
                   className={styles.bodyLayer}
                   style={{
                     opacity: layers.circulatoryOpacity,
@@ -732,6 +790,8 @@ export function BiomonitorPanel({
                 )}
               </div>
 
+              {/* 护甲三格压成一行：只留「部位 + 档位」，穿的具体护具名放进悬停提示，
+                  免得三格各占两行、抢掉伤势列表的视觉空间 */}
               <section className={styles.armorBar} aria-label="当前部位护甲防护">
                 {ARMOR_ZONE_CONFIG.map((zone) => {
                   const level = view.inventory.gearEffects.protection[zone.key];
@@ -753,7 +813,6 @@ export function BiomonitorPanel({
                       ),
                     );
                   const uniqueNames = [...new Set(wornNames)];
-                  const gearLabel = uniqueNames.length > 0 ? uniqueNames.join(" / ") : "未穿护具";
                   return (
                     <div
                       key={zone.key}
@@ -761,11 +820,8 @@ export function BiomonitorPanel({
                       data-level={level ?? "none"}
                       title={`${zone.label}防护：${tierLabel}${uniqueNames.length > 0 ? `\n当前穿着：${uniqueNames.join("、")}` : ""}`}
                     >
-                      <span className={styles.armorZoneHead}>
-                        <span className={styles.armorZoneLabel}>{zone.label}</span>
-                        <span className={styles.armorTier}>{tierLabel}</span>
-                      </span>
-                      <span className={styles.armorGear}>{gearLabel}</span>
+                      <span className={styles.armorZoneLabel}>{zone.label}</span>
+                      <span className={styles.armorTier}>{tierLabel}</span>
                     </div>
                   );
                 })}
@@ -774,11 +830,9 @@ export function BiomonitorPanel({
               {wound.items.length > 0 ? (
                 <>
                   <ul className={styles.traumaList}>
-                    {wound.items.map((item) => {
-                      const part = isBodyPart(item.zone) ? item.zone : null;
-                      const highlighted = part !== null && focusedPart === part;
-                      const dimmed =
-                        effectiveSelectedPart !== null && part !== effectiveSelectedPart;
+                    {woundSorted.map((item) => {
+                      // 列表本身不再可点；只有从人体图上的标记悬停时，对应这行才亮一下，方便对号
+                      const highlighted = isBodyPart(item.zone) && focusedPart === item.zone;
                       const inner = (
                         <>
                           <span className={styles.traumaRowHead}>
@@ -792,6 +846,8 @@ export function BiomonitorPanel({
                             </span>
                           </span>
                           <span className={styles.traumaCause}>{item.cause}</span>
+                          {/* 处理进度直接写出来：原来只在悬停提示里，看不到恢复得怎么样 */}
+                          <span className={styles.traumaCare}>{item.careNote}</span>
                         </>
                       );
                       return (
@@ -799,28 +855,11 @@ export function BiomonitorPanel({
                           key={item.id}
                           className={styles.traumaItem}
                           data-tone={item.tone}
+                          data-untreated={!item.treated || undefined}
                           data-highlighted={highlighted || undefined}
-                          data-dimmed={dimmed || undefined}
                           title={`${item.headline}（${item.cause}）\n${item.careNote}`}
                         >
-                          {part ? (
-                            <button
-                              type="button"
-                              className={styles.traumaBtn}
-                              aria-pressed={effectiveSelectedPart === part}
-                              onMouseEnter={() => setHoveredPart(part)}
-                              onMouseLeave={() =>
-                                setHoveredPart((prev) => (prev === part ? null : prev))
-                              }
-                              onFocus={() => setHoveredPart(part)}
-                              onBlur={() => setHoveredPart((prev) => (prev === part ? null : prev))}
-                              onClick={() => togglePart(part)}
-                            >
-                              {inner}
-                            </button>
-                          ) : (
-                            <div className={styles.traumaStatic}>{inner}</div>
-                          )}
+                          <div className={styles.traumaStatic}>{inner}</div>
                         </li>
                       );
                     })}
@@ -873,157 +912,178 @@ export function BiomonitorPanel({
           </div>
         </article>
 
-        <div className={styles.bottomGrid}>
-          {/* 卡 2：神经稳态感知 */}
-          <article className={styles.card} data-tone={neuro.tone}>
-            <CellFrame />
-            <div className={styles.cardHead}>
-              <span className={styles.cardLabel}>NEURAL {"//"} 神经稳态感知</span>
-              <span className={styles.cardValue} data-tone={neuro.tone}>
-                {humanity.stageLabel} · {neuro.alertCode}
-              </span>
-            </div>
-            <div
-              className={styles.neuroGaugeWrap}
-              title={`${humanity.stageLabel} · ${neuro.summary}`}
-            >
-              <div
-                className={styles.neuroMatrix}
-                role="img"
-                aria-label={`神经稳态：${humanity.stageLabel}`}
-              >
-                {cells.map((cell) => (
-                  <span
-                    key={cell.step}
-                    className={styles.neuroCell}
-                    data-kind={cell.kind}
-                    data-tone={neuro.tone}
-                    data-suppress={humanity.suppressed || undefined}
-                  />
-                ))}
+        <button
+          type="button"
+          className={styles.systemsToggle}
+          aria-expanded={systemsOpen}
+          onClick={() => setSystemsOpen((prev) => !prev)}
+        >
+          <span className={styles.systemsToggleLabel}>
+            NEURAL &amp; LINK {"//"} 神经稳态 · 外设代谢
+          </span>
+          <span className={styles.systemsToggleSummary}>
+            <span data-tone={neuro.tone}>
+              {humanity.stageLabel} · {neuro.alertCode}
+            </span>
+            <i aria-hidden="true">·</i>
+            <span>{hacking ? "DECK ONLINE" : sandevistan ? "SANDY READY" : "BASELINE"}</span>
+          </span>
+          <span className={styles.systemsToggleCue}>{systemsOpen ? "收起 ▴" : "展开 ▾"}</span>
+        </button>
+
+        {systemsOpen && (
+          <div className={styles.bottomGrid}>
+            {/* 卡 2：神经稳态感知 */}
+            <article className={styles.card} data-tone={neuro.tone}>
+              <CellFrame />
+              <div className={styles.cardHead}>
+                <span className={styles.cardLabel}>NEURAL {"//"} 神经稳态感知</span>
+                <span className={styles.cardValue} data-tone={neuro.tone}>
+                  {humanity.stageLabel} · {neuro.alertCode}
+                </span>
               </div>
-              <span className={styles.neuroThreshold} title="感官失真临界阈值" aria-hidden />
-            </div>
-            <div className={styles.neuroMeta}>
-              <b>{neuro.summary}</b>
-              <span>{neuro.loadNote}</span>
-            </div>
-            {(psychosis.suppressant.until ||
-              psychosis.suppressant.dependent ||
-              psychosis.blackoutOpen ||
-              psychosis.blackouts.length > 0 ||
-              psychosis.lostControl > 0) && (
-              <div className={styles.chipRow}>
-                {psychosis.suppressant.until && (
-                  <span className={styles.alertChip} data-kind="suppress">
-                    免疫抑剂至 {psychosis.suppressant.until}
-                    {psychosis.suppressant.tolerant ? "（耐药半衰）" : ""}
-                  </span>
-                )}
-                {!psychosis.suppressant.until && psychosis.suppressant.withdrawal && (
-                  <span className={styles.alertChip}>抑剂停药戒断 · 焦躁手颤</span>
-                )}
-                {!psychosis.suppressant.until &&
-                  !psychosis.suppressant.withdrawal &&
-                  psychosis.suppressant.dependent && (
-                    <span className={styles.alertChip} data-kind="warn">
-                      免疫抑剂已成瘾依赖
+              <div
+                className={styles.neuroGaugeWrap}
+                title={`${humanity.stageLabel} · ${neuro.summary}`}
+              >
+                <div
+                  className={styles.neuroMatrix}
+                  role="img"
+                  aria-label={`神经稳态：${humanity.stageLabel}`}
+                >
+                  {cells.map((cell) => (
+                    <span
+                      key={cell.step}
+                      className={styles.neuroCell}
+                      data-kind={cell.kind}
+                      data-tone={neuro.tone}
+                      data-suppress={humanity.suppressed || undefined}
+                    />
+                  ))}
+                </div>
+                <span className={styles.neuroThreshold} title="感官失真临界阈值" aria-hidden />
+              </div>
+              <div className={styles.neuroMeta}>
+                <b>{neuro.summary}</b>
+                <span>{neuro.loadNote}</span>
+              </div>
+              {(psychosis.suppressant.until ||
+                psychosis.suppressant.dependent ||
+                psychosis.blackoutOpen ||
+                psychosis.blackouts.length > 0 ||
+                psychosis.lostControl > 0) && (
+                <div className={styles.chipRow}>
+                  {psychosis.suppressant.until && (
+                    <span className={styles.alertChip} data-kind="suppress">
+                      免疫抑剂至 {psychosis.suppressant.until}
+                      {psychosis.suppressant.tolerant ? "（耐药半衰）" : ""}
                     </span>
                   )}
-                {psychosis.blackoutOpen && (
-                  <span className={styles.alertChip}>当前时段存在记忆盲区</span>
-                )}
-                {psychosis.blackouts.length > 0 && (
-                  <span className={styles.alertChip} data-kind="warn">
-                    近期曾出现记忆断片
-                  </span>
-                )}
-                {psychosis.lostControl > 0 && (
-                  <span className={styles.alertChip} data-kind="warn">
-                    曾出现短暂意识失控
-                  </span>
-                )}
-              </div>
-            )}
-          </article>
+                  {!psychosis.suppressant.until && psychosis.suppressant.withdrawal && (
+                    <span className={styles.alertChip}>抑剂停药戒断 · 焦躁手颤</span>
+                  )}
+                  {!psychosis.suppressant.until &&
+                    !psychosis.suppressant.withdrawal &&
+                    psychosis.suppressant.dependent && (
+                      <span className={styles.alertChip} data-kind="warn">
+                        免疫抑剂已成瘾依赖
+                      </span>
+                    )}
+                  {psychosis.blackoutOpen && (
+                    <span className={styles.alertChip}>当前时段存在记忆盲区</span>
+                  )}
+                  {psychosis.blackouts.length > 0 && (
+                    <span className={styles.alertChip} data-kind="warn">
+                      近期曾出现记忆断片
+                    </span>
+                  )}
+                  {psychosis.lostControl > 0 && (
+                    <span className={styles.alertChip} data-kind="warn">
+                      曾出现短暂意识失控
+                    </span>
+                  )}
+                </div>
+              )}
+            </article>
 
-          {/* 卡 3：外设硬件、创伤小组与代谢负重 */}
-          <article className={styles.card}>
-            <CellFrame />
-            <div className={styles.cardHead}>
-              <span className={styles.cardLabel}>LINK {"//"} 神经外设 · 救援 · 代谢</span>
-              <span className={styles.cardValue}>
-                {hacking ? "DECK ONLINE" : sandevistan ? "SANDY READY" : "BASELINE"}
-              </span>
-            </div>
-            <div className={styles.subRows}>
-              {hacking && (
-                <div className={styles.subRow} title={hacking.profile ?? undefined}>
-                  <span className={styles.subKey}>{hacking.deckName}</span>
-                  <span className={styles.subVal} data-tone="cyan">
-                    {[...hacking.traitLabels, hacking.selfIce ? "自我 ICE" : null]
-                      .filter(Boolean)
-                      .join(" · ") || "硬件在线"}
-                  </span>
-                </div>
-              )}
-              {sandevistan && (
-                <div className={styles.subRow}>
-                  <span className={styles.subKey}>{sandevistan.name}</span>
-                  <span className={styles.subVal} data-tone="cyan">
-                    加速就绪 · 连启加剧震荡
-                  </span>
-                </div>
-              )}
-              <button
-                type="button"
-                className={`${styles.subRow} ${styles.ttManage}`}
-                aria-haspopup="dialog"
-                aria-expanded={membershipOpen}
-                aria-label="创伤小组会籍服务"
-                disabled={rescuePending}
-                onClick={() => setMembershipOpen(true)}
-              >
-                <span className={styles.subKey}>创伤小组</span>
-                <span
-                  className={styles.subVal}
-                  data-tone={
-                    trauma.active
-                      ? trauma.coverage.ok
-                        ? "ok"
-                        : "warn"
-                      : trauma.lapsed
-                        ? "bad"
-                        : undefined
-                  }
-                >
-                  {trauma.active
-                    ? `${trauma.tierLabel} · ${trauma.coverage.ok ? "保障有效" : "当前受限"}`
-                    : trauma.lapsed
-                      ? "会籍已到期"
-                      : "未开通"}
-                </span>
-                <span className={styles.ttAction}>{trauma.active ? "管理会籍" : "查看方案"}</span>
-              </button>
-              <div className={styles.subRow}>
-                <span className={styles.subKey}>生理负荷</span>
-                <span className={styles.subVal} data-tone={hasStress ? "warn" : undefined}>
-                  {[
-                    time.fatigued ? "连续未眠 · 动作与反应发滞" : null,
-                    time.blackLaceWithdrawal ? "黑蕾丝停药戒断" : null,
-                    inventory.bulky.overloaded
-                      ? "重型装备超载 · 翻墙/潜行/闪避受阻"
-                      : inventory.bulky.count > 0
-                        ? "携带显眼长件 · 节律正常"
-                        : "行装轻便 · 节律正常",
-                  ]
-                    .filter(Boolean)
-                    .join(" · ")}
+            {/* 卡 3：外设硬件、创伤小组与代谢负重 */}
+            <article className={styles.card}>
+              <CellFrame />
+              <div className={styles.cardHead}>
+                <span className={styles.cardLabel}>LINK {"//"} 神经外设 · 救援 · 代谢</span>
+                <span className={styles.cardValue}>
+                  {hacking ? "DECK ONLINE" : sandevistan ? "SANDY READY" : "BASELINE"}
                 </span>
               </div>
-            </div>
-          </article>
-        </div>
+              <div className={styles.subRows}>
+                {hacking && (
+                  <div className={styles.subRow} title={hacking.profile ?? undefined}>
+                    <span className={styles.subKey}>{hacking.deckName}</span>
+                    <span className={styles.subVal} data-tone="cyan">
+                      {[...hacking.traitLabels, hacking.selfIce ? "自我 ICE" : null]
+                        .filter(Boolean)
+                        .join(" · ") || "硬件在线"}
+                    </span>
+                  </div>
+                )}
+                {sandevistan && (
+                  <div className={styles.subRow}>
+                    <span className={styles.subKey}>{sandevistan.name}</span>
+                    <span className={styles.subVal} data-tone="cyan">
+                      加速就绪 · 连启加剧震荡
+                    </span>
+                  </div>
+                )}
+                <button
+                  type="button"
+                  className={`${styles.subRow} ${styles.ttManage}`}
+                  aria-haspopup="dialog"
+                  aria-expanded={membershipOpen}
+                  aria-label="创伤小组会籍服务"
+                  disabled={rescuePending}
+                  onClick={() => setMembershipOpen(true)}
+                >
+                  <span className={styles.subKey}>创伤小组</span>
+                  <span
+                    className={styles.subVal}
+                    data-tone={
+                      trauma.active
+                        ? trauma.coverage.ok
+                          ? "ok"
+                          : "warn"
+                        : trauma.lapsed
+                          ? "bad"
+                          : undefined
+                    }
+                  >
+                    {trauma.active
+                      ? `${trauma.tierLabel} · ${trauma.coverage.ok ? "保障有效" : "当前受限"}`
+                      : trauma.lapsed
+                        ? "会籍已到期"
+                        : "未开通"}
+                  </span>
+                  <span className={styles.ttAction}>{trauma.active ? "管理会籍" : "查看方案"}</span>
+                </button>
+                <div className={styles.subRow}>
+                  <span className={styles.subKey}>生理负荷</span>
+                  <span className={styles.subVal} data-tone={hasStress ? "warn" : undefined}>
+                    {[
+                      time.fatigued ? "连续未眠 · 动作与反应发滞" : null,
+                      time.blackLaceWithdrawal ? "黑蕾丝停药戒断" : null,
+                      inventory.bulky.overloaded
+                        ? "重型装备超载 · 翻墙/潜行/闪避受阻"
+                        : inventory.bulky.count > 0
+                          ? "携带显眼长件 · 节律正常"
+                          : "行装轻便 · 节律正常",
+                    ]
+                      .filter(Boolean)
+                      .join(" · ")}
+                  </span>
+                </div>
+              </div>
+            </article>
+          </div>
+        )}
       </div>
 
       {membershipOpen && (

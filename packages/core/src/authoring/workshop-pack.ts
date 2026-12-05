@@ -2,6 +2,7 @@ import { z } from "zod";
 import type { AbortSignalLike, LlmClient, LlmMessage } from "../kernel/ports";
 import { completeFinish, isLengthFinish } from "../narrator/completion";
 import { type WorkshopPack, WorkshopPackSchema } from "../schemas/workshop";
+import { ITEM_ART_GUIDE, ITEM_ART_IDS } from "../shared/item-art";
 import { cyberwareExclusiveGroup } from "../systems/cyberware/schema";
 import { NPC_PORTRAIT_CATALOG } from "../systems/npc/portrait-catalog";
 import {
@@ -93,6 +94,7 @@ const VALID_SHOPS = new Set([
   "jigjig-xbd-stall",
 ]);
 const VALID_RIPPERDOCS = new Set(["viktor", "charles-bucks"]);
+const GeneratedItemArtSchema = z.enum(ITEM_ART_IDS);
 
 const FOCUS_HINT: Readonly<Record<WorkshopGenerateFocus, string>> = {
   auto: "根据玩家需求自由搭配最合适的内容类型（通常 2–6 条精选条目，质量优先，不必凑数）。",
@@ -117,13 +119,14 @@ function buildPrompt(req: WorkshopGenerateRequest): LlmMessage[] {
     '- 顶层字段：format="cp2077-workshop-pack", version=2, id（4–20位小写英文/数字/连字符）, title（≤40字）, author（≤40字）, description（≤280字）, modules, acquaintances, npcs, seedNpcs, items, cyberware, braindances, chipContents, shopListings, ripperdocListings。',
     "- 所有条目 id 必须为 1–30 位小写英文、数字和连字符（如 mantis-pulse），且整个内容包内所有条目 id 全局不重复。",
     "- cyberware 每项必填：id, name, slot（frontalCortex/eyes/nervous/os/circulatory/integumentary/skeleton/hands/arms/legs）, category（chassis/cyberdeck/spineDrive/optics/arms/legDrive/skinArmor/neural/sensory/torso/extremities/lifestyle）, rarity（common/uncommon/rare/epic/legendary）, price（正整数，如 8000–75000）, humanityCost（0–20整数，lifestyle 为 0）, armor（布尔）, accelerator（布尔）, iconic（false）, ability（中文具体能力描述）；手臂件可加 defaultArmSide（left/right/both），接入仓加 deckProfile。",
-    "- items 每项必填：id, name, kind（weapon/healing/grenade/consumable/clothing/mod/misc）, rarity, price（整数）, iconic（布尔）, ability；weapon 必填 category（pistol/revolver/smg/assaultRifle/shotgun/precisionRifle/sniperRifle/lmg/blade/blunt），远程武器填 weaponType（power/tech/smart），近战(blade/blunt)绝不填 weaponType；clothing 必填 clothingSlot（head/face/outer/inner/legs/feet）；healing 必填 charges 与 healPercent；grenade 必填 charges。",
+    "- items 每项必填：id, name, kind（weapon/healing/grenade/consumable/clothing/mod/misc）, rarity, price（整数）, iconic（布尔）, ability（中文外观、实际用途与限制，不只重复名称）, art（从【物品配图目录】选择完整图片 ID，无合适图片用 notify.inventory）；weapon 必填 category（pistol/revolver/smg/assaultRifle/shotgun/precisionRifle/sniperRifle/lmg/blade/blunt），远程武器填 weaponType（power/tech/smart），近战(blade/blunt)绝不填 weaponType；clothing 必填 clothingSlot（head/face/outer/inner/legs/feet）；healing 必填 charges 与 healPercent；grenade 必填 charges。",
     "- modules 每项必填：id, slot（origin/past/skill/flaw）, label（≤24字）, tags（1–4个短中文标签）, ability（≤200字）, hook（≤200字）, people（[]）, custom（true）。",
     "- npcs 每项必填：id, name, pronoun（他/她/TA）, role, faction（none 或 maelstrom/tyger-claws/valentinos/sixth-street/animals/voodoo-boys/mox/aldecaldos/arasaka/militech/netwatch/ncpd/barghest）, look, outfit, voice, samples（1–2句台词）, want, limit, secret, canon（false）, hangouts（[]）。希望开局在城内出场则把该 npc 的 id 加入 seedNpcs。",
     "- npcs 的 portraitId 从【NPC 可用肖像目录】选与已定性别、年龄和外貌相符的图片 id；非真人、明确未成年者或未提供肖像目录时填 null。entity 可填 human/synthetic/robot，age 写已确立的 0–200 整数年龄，adult 写已确立的成年与否；未知身份事实省略，不根据图片推断。",
     "- shopListings 每项：{shop, item, stock}，shop 只能从 wilson / kabuki-arms / japantown-arcade / vik-pharmacy / sleeve-corner 选，item 必须是本包 items 的 id。",
     "- ripperdocListings 每项：{ripperdoc, cyberware, stock}，ripperdoc 只能从 viktor / charles-bucks 选，cyberware 必须是本包 cyberware 的 id。",
     `创作重点：${FOCUS_HINT[req.focus]}`,
+    ITEM_ART_GUIDE,
     ...(includeNpcPortraits ? [NPC_PORTRAIT_CATALOG] : []),
   ].join("\n");
 
@@ -225,12 +228,27 @@ function generatedNpcPortraitProblem(raw: Record<string, unknown>): string | und
   return undefined;
 }
 
+function generatedItemPresentationProblem(raw: Record<string, unknown>): string | undefined {
+  for (const entry of asArr(raw.items)) {
+    const item = asObj(entry);
+    if (!item || !str(item.name, "", 40)) continue;
+    const name = str(item.name, "未命名物品", 40);
+    if (typeof item.ability !== "string" || !item.ability.trim()) {
+      return `生成的物品「${name}」缺少有效描述 ability，请重试`;
+    }
+    if (!GeneratedItemArtSchema.safeParse(item.art).success) {
+      return `生成的物品「${name}」缺少有效配图 art，须从物品配图目录选择图片 ID，请重试`;
+    }
+  }
+  return undefined;
+}
+
 /** 将模型产出的原始对象做安全归一化，修正常见字段小瑕疵后交给 WorkshopPackSchema 严格校验 */
 export function normalizeGeneratedWorkshopPack(
   raw: Record<string, unknown>,
   fallbackAuthor: string,
 ): WorkshopPack | null {
-  if (generatedNpcPortraitProblem(raw)) return null;
+  if (generatedNpcPortraitProblem(raw) || generatedItemPresentationProblem(raw)) return null;
   const usedIds = new Set<string>();
   const idMap = new Map<string, string>();
   const packIdSet = new Set<string>();
@@ -310,7 +328,8 @@ export function normalizeGeneratedWorkshopPack(
       rarity,
       price: num(o.price, 5000, 0, 500000),
       iconic: Boolean(o.iconic),
-      ...(str(o.ability, "", 300) ? { ability: str(o.ability, "", 300) } : {}),
+      ability: str(o.ability, "", 300),
+      art: GeneratedItemArtSchema.parse(o.art),
     };
     if (kind === "weapon") {
       const cat = VALID_WEAPON_CATS.has(String(o.category)) ? String(o.category) : "pistol";
@@ -550,6 +569,8 @@ export async function generateWorkshopPack(
 
   const portraitProblem = generatedNpcPortraitProblem(obj);
   if (portraitProblem) return { ok: false, error: portraitProblem };
+  const itemProblem = generatedItemPresentationProblem(obj);
+  if (itemProblem) return { ok: false, error: itemProblem };
   const normalized = normalizeGeneratedWorkshopPack(obj, request.author);
   if (!normalized) {
     return { ok: false, error: "生成的内容包未包含有效条目，请补充更具体的需求再试" };

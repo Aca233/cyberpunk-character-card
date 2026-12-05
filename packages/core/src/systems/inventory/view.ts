@@ -261,6 +261,7 @@ export function inventoryView({ world, data }: ViewContext) {
                 def.kind === "weapon" ? defaultWeaponSlots(def) : ([] as readonly ModSlot[]),
               weaponState: projectWeaponState(ws),
               ability: def.ability ?? "",
+              origin: obj?.origin ?? null,
               effectTags: itemEffectTags(def),
               healPercent: def.healPercent ?? null,
               charges: def.charges ?? null,

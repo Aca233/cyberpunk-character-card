@@ -5,7 +5,7 @@ import { Asset, cssUrl, NineSlice } from "../../ui/Asset";
 import { Button } from "../../ui/Button";
 import { CellFrame, FrameBox } from "../../ui/FrameBox";
 import { useLayer } from "../../ui/layers";
-import { baseWeaponIdOf, itemArtOf } from "./art";
+import { baseWeaponIdOf, itemArtIsFallback, itemArtOf } from "./art";
 import mediaStyles from "./content-media.module.css";
 import styles from "./inventory.module.css";
 import { UnreadBadge } from "./Phone";
@@ -1423,7 +1423,7 @@ export function InventoryPage({
                   <div className={styles.exchangeScroll}>
                     <ul className={styles.exchangeList}>
                       {companionGear.map((gearItem) => {
-                        const art = itemArtOf(gearItem.baseId ?? gearItem.id);
+                        const art = itemArtOf(gearItem.id);
                         return (
                           <li
                             key={gearItem.id}
@@ -1533,8 +1533,7 @@ export function InventoryPage({
                 <div className={styles.wardrobeGrid}>
                   {WARDROBE_SLOTS.map((slot) => {
                     const worn = wornBySlot.get(slot);
-                    const wornDetail = worn ? inventory.details?.[worn.id] : undefined;
-                    const art = worn ? itemArtOf(wornDetail?.baseId ?? worn.id) : null;
+                    const art = worn ? itemArtOf(worn.id) : null;
                     const bagCount = bagClothingCountsBySlot[slot];
                     const isSlotActive = clothingSlotFilter === slot;
                     const slotLabel = inventoryRules.CLOTHING_SLOT_LABELS[slot];
@@ -1973,7 +1972,7 @@ export function InventoryPage({
 
                     if (entry.entryType === "stored") {
                       const { item, group } = entry;
-                      const art = itemArtOf(item.baseId ?? item.id);
+                      const art = itemArtOf(item.id);
                       return (
                         <li key={entry.key}>
                           <button
@@ -2068,7 +2067,7 @@ export function InventoryPage({
                     const quick = worn ? undefined : quickItems.find((item) => item.id === id);
                     const detail = inventory.details?.[id];
                     const chip = worn ? undefined : carriedChipById.get(id);
-                    const art = itemArtOf(detail?.baseId ?? id);
+                    const art = itemArtOf(id);
                     const rarity = detail?.rarity ?? inventory.rarity[id];
                     const isHeld =
                       !worn &&
@@ -2414,7 +2413,7 @@ export function InventoryPage({
                 {selectedEntry?.entryType === "stored" &&
                   (() => {
                     const { item, group } = selectedEntry;
-                    const art = itemArtOf(item.baseId ?? item.id);
+                    const art = itemArtOf(item.id);
                     const canOperate = Boolean(
                       !disabledReason && !view.combat.active && view.health.condition === "up",
                     );
@@ -2528,14 +2527,20 @@ export function InventoryPage({
                                 </span>
                               )}
                               <Asset id={art} className={styles.showcaseArt} />
+                              {itemArtIsFallback(item.id) && (
+                                <span className={styles.showcaseCaption}>同类示意图</span>
+                              )}
                             </div>
                           )}
 
-                          {item.ability && (
-                            <div className={styles.detailCopy}>
-                              <p className={styles.detailDesc}>{item.ability}</p>
-                            </div>
-                          )}
+                          <div className={styles.detailCopy}>
+                            <p className={styles.detailDesc}>
+                              {item.ability?.trim() || "尚未记录这件物品的详细描述。"}
+                            </p>
+                            {item.origin && (
+                              <p className={styles.detailStat}>来源：{item.origin}</p>
+                            )}
+                          </div>
                         </div>
 
                         <footer className={styles.detailFooter}>
@@ -2703,7 +2708,7 @@ export function InventoryPage({
                       useBlocked,
                       directUseMissing,
                     } = selectedCtx;
-                    const art = itemArtOf(detail?.baseId ?? id);
+                    const art = itemArtOf(id);
                     const rarity = detail?.rarity ?? inventory.rarity[id];
                     const modSlot =
                       kind === "mod"
@@ -2896,95 +2901,97 @@ export function InventoryPage({
                                 </span>
                               )}
                               <Asset id={art} className={styles.showcaseArt} />
-                            </div>
-                          )}
-
-                          {(detail?.ability ||
-                            chip ||
-                            (kind === "healing" && detail?.healPercent)) && (
-                            <div className={styles.detailCopy}>
-                              {chip ? (
-                                <>
-                                  <div className={mediaStyles.badgeRow}>
-                                    {chip.slotted && (
-                                      <span
-                                        className={`${mediaStyles.badge} ${mediaStyles.badgeActive}`}
-                                      >
-                                        已插入神经槽
-                                      </span>
-                                    )}
-                                    {chip.encrypted && (
-                                      <span
-                                        className={`${mediaStyles.badge} ${mediaStyles.badgeWarn}`}
-                                      >
-                                        加密：{chip.encryptionLabel}
-                                        {chip.lockedParts > 0
-                                          ? `（${chip.lockedParts} 段未破译）`
-                                          : ""}
-                                      </span>
-                                    )}
-                                    {!chip.inspected &&
-                                      (chip.encrypted || chip.category === "daemon") && (
-                                        <span
-                                          className={`${mediaStyles.badge} ${mediaStyles.badgeWarn}`}
-                                        >
-                                          尚未查毒
-                                        </span>
-                                      )}
-                                    {chip.category === "behavior" &&
-                                      !view.shards.hasBehaviorChrome && (
-                                        <span
-                                          className={`${mediaStyles.badge} ${mediaStyles.badgeWarn}`}
-                                        >
-                                          需安装完好行为芯片义体
-                                        </span>
-                                      )}
-                                    {chip.inspected && chip.hazard && (
-                                      <span
-                                        className={`${mediaStyles.badge} ${
-                                          chip.hazard === "none"
-                                            ? mediaStyles.badgeActive
-                                            : mediaStyles.badgeDanger
-                                        }`}
-                                      >
-                                        查毒：{chip.hazardLabel}
-                                      </span>
-                                    )}
-                                    {chip.eddiesRemaining > 0 && (
-                                      <span
-                                        className={`${mediaStyles.badge} ${mediaStyles.badgeWarn}`}
-                                      >
-                                        未提取：{chip.eddiesRemaining} 欧元
-                                      </span>
-                                    )}
-                                    {chip.totalParts > 0 && (
-                                      <span className={mediaStyles.badge}>
-                                        已读 {chip.readParts}/{chip.totalParts} 段
-                                      </span>
-                                    )}
-                                  </div>
-                                  <p className={styles.detailDesc}>{chip.summary}</p>
-                                  {chip.ability && (
-                                    <p className={styles.detailStat}>插槽能力：{chip.ability}</p>
-                                  )}
-                                  {chip.protocol && (
-                                    <p className={styles.detailStat}>行为协议：{chip.protocol}</p>
-                                  )}
-                                </>
-                              ) : (
-                                detail?.ability && (
-                                  <p className={styles.detailDesc}>{detail.ability}</p>
-                                )
-                              )}
-
-                              {kind === "healing" && detail?.healPercent && (
-                                <p className={styles.detailStat}>
-                                  便携医疗急救 · 当前伤势：
-                                  {woundTelemetry(view.health, view.combat, view.cyberware).title}
-                                </p>
+                              {itemArtIsFallback(id) && (
+                                <span className={styles.showcaseCaption}>同类示意图</span>
                               )}
                             </div>
                           )}
+
+                          <div className={styles.detailCopy}>
+                            {chip ? (
+                              <>
+                                <div className={mediaStyles.badgeRow}>
+                                  {chip.slotted && (
+                                    <span
+                                      className={`${mediaStyles.badge} ${mediaStyles.badgeActive}`}
+                                    >
+                                      已插入神经槽
+                                    </span>
+                                  )}
+                                  {chip.encrypted && (
+                                    <span
+                                      className={`${mediaStyles.badge} ${mediaStyles.badgeWarn}`}
+                                    >
+                                      加密：{chip.encryptionLabel}
+                                      {chip.lockedParts > 0
+                                        ? `（${chip.lockedParts} 段未破译）`
+                                        : ""}
+                                    </span>
+                                  )}
+                                  {!chip.inspected &&
+                                    (chip.encrypted || chip.category === "daemon") && (
+                                      <span
+                                        className={`${mediaStyles.badge} ${mediaStyles.badgeWarn}`}
+                                      >
+                                        尚未查毒
+                                      </span>
+                                    )}
+                                  {chip.category === "behavior" &&
+                                    !view.shards.hasBehaviorChrome && (
+                                      <span
+                                        className={`${mediaStyles.badge} ${mediaStyles.badgeWarn}`}
+                                      >
+                                        需安装完好行为芯片义体
+                                      </span>
+                                    )}
+                                  {chip.inspected && chip.hazard && (
+                                    <span
+                                      className={`${mediaStyles.badge} ${
+                                        chip.hazard === "none"
+                                          ? mediaStyles.badgeActive
+                                          : mediaStyles.badgeDanger
+                                      }`}
+                                    >
+                                      查毒：{chip.hazardLabel}
+                                    </span>
+                                  )}
+                                  {chip.eddiesRemaining > 0 && (
+                                    <span
+                                      className={`${mediaStyles.badge} ${mediaStyles.badgeWarn}`}
+                                    >
+                                      未提取：{chip.eddiesRemaining} 欧元
+                                    </span>
+                                  )}
+                                  {chip.totalParts > 0 && (
+                                    <span className={mediaStyles.badge}>
+                                      已读 {chip.readParts}/{chip.totalParts} 段
+                                    </span>
+                                  )}
+                                </div>
+                                <p className={styles.detailDesc}>{chip.summary}</p>
+                                {chip.ability && (
+                                  <p className={styles.detailStat}>插槽能力：{chip.ability}</p>
+                                )}
+                                {chip.protocol && (
+                                  <p className={styles.detailStat}>行为协议：{chip.protocol}</p>
+                                )}
+                              </>
+                            ) : (
+                              <p className={styles.detailDesc}>
+                                {detail?.ability?.trim() || "尚未记录这件物品的详细描述。"}
+                              </p>
+                            )}
+                            {detail?.origin && (
+                              <p className={styles.detailStat}>来源：{detail.origin}</p>
+                            )}
+
+                            {kind === "healing" && detail?.healPercent && (
+                              <p className={styles.detailStat}>
+                                便携医疗急救 · 当前伤势：
+                                {woundTelemetry(view.health, view.combat, view.cyberware).title}
+                              </p>
+                            )}
+                          </div>
 
                           {kind === "weapon" && detail && (
                             <WeaponSlotInspector
@@ -3018,7 +3025,7 @@ export function InventoryPage({
                               <ul className={styles.modTargetsGrid}>
                                 {modTargets.map((w) => {
                                   const wDetail = inventory.details?.[w];
-                                  const wArt = itemArtOf(wDetail?.baseId ?? w);
+                                  const wArt = itemArtOf(w);
                                   const existingId = modSlot
                                     ? wDetail?.weaponState?.mods[modSlot]
                                     : undefined;

@@ -2335,7 +2335,9 @@
   container-type: size;
   position: relative;
   z-index: 1;
-  flex: 1;
+  /* 给 cqh 明确的 flex 基准高度，同时允许在局内限高面板中缩小。 */
+  flex: 1 1 auto;
+  height: clamp(240px, 48dvh, 480px);
   min-height: 0;
   display: flex;
   align-items: center;
@@ -3011,7 +3013,7 @@
   .silhouettePane {
     min-height: 240px;
   }
-  .silhouetteFrame {
-    width: 130px;
+  .silhouetteStage {
+    height: clamp(180px, 36dvh, 360px);
   }
 }

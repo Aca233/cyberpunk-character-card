@@ -26,6 +26,7 @@ import { Dialog } from "../../ui/Dialog";
 import { KeyBar, KeyHint } from "../../ui/KeyHint";
 import { layerOpen, useLayer } from "../../ui/layers";
 import { Panel } from "../../ui/Panel";
+import { useKeyboardInset } from "../../ui/useKeyboardInset";
 import { ImageLightbox } from "../images/GeneratedImage";
 import { ImageGenModal } from "../images/ImageGenModal";
 import {
@@ -188,6 +189,9 @@ export function StoryScreen() {
 
   useEffect(() => enter(saveId), [enter, saveId]);
 
+  // 软键盘弹出时把底部输入栏顶到键盘上方（移动端）
+  const keyboardInset = useKeyboardInset();
+
   const prefs = useNarrativePrefs();
   const healthQuery = useQuery({
     queryKey: ["health"],
@@ -307,8 +311,12 @@ export function StoryScreen() {
     syncNpcPortraits(view?.npcs);
   }, [view]);
   useEffect(() => {
+    syncCustomGearArtFromView(view);
     syncNpcPortraits(view?.npcs);
-    return () => syncNpcPortraits(undefined);
+    return () => {
+      syncCustomGearArtFromView(undefined);
+      syncNpcPortraits(undefined);
+    };
   }, [view]);
   useStoryPreload(view, bindings, client);
   const imageModalTarget = imageModal?.bind;
@@ -2117,7 +2125,12 @@ export function StoryScreen() {
             </div>
           )}
 
-          <div className={styles.dock}>
+          <div
+            className={styles.dock}
+            style={
+              keyboardInset > 0 ? { paddingBottom: `calc(1.9rem + ${keyboardInset}px)` } : undefined
+            }
+          >
             {view.offers.choices.length > 0 && !busy && !view.death && !view.ended && (
               <ChoiceList choices={view.offers.choices} locked={false} onChoose={choose} />
             )}

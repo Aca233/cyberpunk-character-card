@@ -8,8 +8,10 @@ import {
   formatWeaponWithMods,
   InventoryStateSchema,
   ITEM_KIND_LABELS,
+  type ItemArtView,
   type ItemDef,
   type ItemKind,
+  itemArtView,
   itemCarryUnits,
   itemCatalog,
   MOD_SLOT_LABELS,
@@ -26,12 +28,13 @@ import { ownStorageTargets, type StorageTarget } from "./storage";
 
 export type StoredNeuralGroup = "bd-device" | "chip-device" | "bd-carrier" | "chip" | null;
 
-export interface StoredItem {
+export interface StoredItem extends ItemArtView {
   readonly id: string;
   readonly name: string;
   readonly baseId: string | null;
   readonly count: number;
   readonly kind: ItemKind;
+  readonly clothingSlot: ItemDef["clothingSlot"] | null;
   readonly subLabel: string;
   readonly neuralGroup: StoredNeuralGroup;
   readonly rarity: Rarity | null;
@@ -39,6 +42,7 @@ export interface StoredItem {
   readonly iconic: boolean;
   readonly carryUnits: number;
   readonly ability: string | null;
+  readonly origin: string | null;
   readonly remaining: number | null;
   readonly charges: number | null;
 }
@@ -181,6 +185,8 @@ function storageGroups({ world, data }: Pick<ViewContext, "world" | "data">): St
       baseId,
       count: entry.count,
       kind: def?.kind ?? "misc",
+      ...itemArtView(def),
+      clothingSlot: def?.clothingSlot ?? null,
       subLabel: subLabelOf(def, neuralGroup),
       neuralGroup,
       rarity,
@@ -188,6 +194,7 @@ function storageGroups({ world, data }: Pick<ViewContext, "world" | "data">): St
       iconic: Boolean(def?.iconic),
       carryUnits: def ? itemCarryUnits(def) : 0,
       ability: def?.ability ?? null,
+      origin: object?.origin ?? null,
       remaining: object?.remaining ?? def?.charges ?? null,
       charges: def?.charges ?? null,
     });
@@ -210,6 +217,10 @@ function storageGroups({ world, data }: Pick<ViewContext, "world" | "data">): St
       baseId: part.id,
       count: 1,
       kind: "misc",
+      ...itemArtView(undefined),
+      art: def?.art ?? null,
+      customImage: def?.customImage ?? null,
+      clothingSlot: null,
       subLabel: "义体实物",
       neuralGroup: null,
       rarity,
@@ -219,6 +230,7 @@ function storageGroups({ world, data }: Pick<ViewContext, "world" | "data">): St
       ability: [def?.ability, `来源：${part.source}`, "取回后可携带或交给医生检查安装。"]
         .filter(Boolean)
         .join("\n"),
+      origin: null,
       remaining: null,
       charges: null,
     });

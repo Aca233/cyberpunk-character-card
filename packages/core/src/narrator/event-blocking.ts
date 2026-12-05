@@ -27,7 +27,7 @@ export function isGainOrProgressCommand(command: Command): boolean {
     case "cyberware":
       return rec.action === "install" || rec.action === "buy";
     case "vehicle":
-      return rec.action === "buy" || rec.action === "steal";
+      return rec.action === "buy" || rec.action === "steal" || rec.action === "sell";
     case "home":
       return rec.action === "gain";
     case "jobEnd":

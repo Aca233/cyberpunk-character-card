@@ -507,10 +507,12 @@ export function CustomItemForm({
                 : kind
         }
         fallbackArt={fallbackItemArtFor({
+          name,
           kind,
           category: weaponCategory,
           clothingSlot,
           modSlot,
+          suppressant,
         })}
         art={art}
         customImage={customImage}

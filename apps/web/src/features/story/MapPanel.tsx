@@ -302,6 +302,58 @@ function overlaps(a: Box, list: readonly Box[]): boolean {
   return list.some((b) => a.x0 < b.x1 && a.x1 > b.x0 && a.y0 < b.y1 && a.y1 > b.y0);
 }
 
+/*
+ * 地点名牌的占位尺寸，必须和 story.module.css 的 .mapDestLabel 对齐：
+ * font-size 0.78rem、padding 0.06rem 0.42rem、border 2px、left/right 0.85rem。
+ * 之前按「13px/字 + 12px 内边距、高 18px」估算，比实际矮且窄，
+ * 上下相邻的标签被判成不重叠却实际压在一起。
+ * 这里统一按 rem 换算成像素，和渲染结果一致。
+ */
+const LABEL_FONT_REM = 0.78;
+const LABEL_PAD_X_REM = 0.42;
+const LABEL_PAD_Y_REM = 0.06;
+const LABEL_BORDER_PX = 2;
+const LABEL_OFFSET_REM = 0.85;
+const LABEL_LINE_HEIGHT = 1.35;
+/** 相邻名牌之间额外留的空隙，避免「不重叠但贴死」看着仍然糊 */
+const LABEL_GAP_PX = 3;
+
+function labelMetrics(rootFontPx: number) {
+  const fontPx = LABEL_FONT_REM * rootFontPx;
+  return {
+    /** 每个汉字的宽度（中文等宽，英文数字偏窄，这里按最宽的汉字估，偏保守） */
+    charPx: fontPx,
+    padX: LABEL_PAD_X_REM * rootFontPx + LABEL_BORDER_PX,
+    padY: LABEL_PAD_Y_REM * rootFontPx,
+    height: fontPx * LABEL_LINE_HEIGHT + LABEL_PAD_Y_REM * rootFontPx * 2,
+    offset: LABEL_OFFSET_REM * rootFontPx,
+  };
+}
+
+function labelBox(
+  name: string,
+  anchorLeft: number,
+  anchorTop: number,
+  side: "right" | "left",
+  m: ReturnType<typeof labelMetrics>,
+): Box {
+  const w = name.length * m.charPx + m.padX;
+  const half = m.height / 2 + LABEL_GAP_PX;
+  return side === "right"
+    ? {
+        x0: anchorLeft + m.offset,
+        y0: anchorTop - half,
+        x1: anchorLeft + m.offset + w,
+        y1: anchorTop + half,
+      }
+    : {
+        x0: anchorLeft - m.offset - w,
+        y0: anchorTop - half,
+        x1: anchorLeft - m.offset,
+        y1: anchorTop + half,
+      };
+}
+
 /** 神经界面的地图页：铺满页面主体，滚轮缩放、拖动平移；耗时、路费和风险由代码按路线表算，不调用模型 */
 export function MapBody({
   view,
@@ -646,16 +698,26 @@ export function MapBody({
   // 地点名字：当前位置和选中的先摆，右边放不下放左边，再放不下就只在悬停时显示
   const sides = new Map<string, "right" | "left" | "hidden">();
   {
+    // 按真实根字号换算，设置页调过字号时估算也不会失准
+    const rootFontPx =
+      typeof document === "undefined"
+        ? 16
+        : Number.parseFloat(getComputedStyle(document.documentElement).fontSize) || 16;
+    const m = labelMetrics(rootFontPx);
+    // 先把所有图钉本身占的位置记进障碍表，名字不要盖住旁边的图钉
     const boxes: Box[] = [];
+    for (const d of visibleDests) {
+      const at = toScreen(d.x, d.y);
+      boxes.push({ x0: at.left - 12, y0: at.top - 12, x1: at.left + 12, y1: at.top + 12 });
+    }
     const order = [...visibleDests].sort(
       (a, b) =>
         Number(b.here) - Number(a.here) || Number(b.id === picked) - Number(a.id === picked),
     );
     for (const d of order) {
       const at = toScreen(d.x, d.y);
-      const w = d.name.length * 13 + 12;
-      const right: Box = { x0: at.left + 10, y0: at.top - 9, x1: at.left + 10 + w, y1: at.top + 9 };
-      const left: Box = { x0: at.left - 10 - w, y0: at.top - 9, x1: at.left - 10, y1: at.top + 9 };
+      const right = labelBox(d.name, at.left, at.top, "right", m);
+      const left = labelBox(d.name, at.left, at.top, "left", m);
       if (!overlaps(right, boxes)) {
         boxes.push(right);
         sides.set(d.id, "right");

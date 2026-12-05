@@ -11,7 +11,14 @@ import { Panel } from "../../ui/Panel";
 import { Portrait } from "../../ui/Portrait";
 import { useCardTilt } from "../../ui/useCardTilt";
 import { useSaveImages } from "../images/SaveImagesContext";
-import { baseWeaponIdOf, itemArtOf, portraitOf, shopPoiIconOf, weaponHudIconOf } from "./art";
+import {
+  baseWeaponIdOf,
+  itemArtIsFallback,
+  itemArtOf,
+  portraitOf,
+  shopPoiIconOf,
+  weaponHudIconOf,
+} from "./art";
 import { RARITY_ORDER, rarityLabelOf, rarityTintOf } from "./cyberwareMeta";
 import shopCss from "./shop.module.css";
 import {
@@ -218,8 +225,8 @@ function resolveArtOrIcon(
   subLabel: string,
   fallbackIcon: AssetId,
 ): { readonly asset: GearArtId; readonly isArtwork: boolean } {
-  const art = itemArtOf(baseId ?? id);
-  if (art) return { asset: art, isArtwork: true };
+  const art = itemArtOf(id);
+  if (art) return { asset: art, isArtwork: art !== "notify.inventory" };
   if (kind === "weapon") {
     return { asset: weaponHudIconOf(baseId ?? id, subLabel), isArtwork: false };
   }
@@ -535,6 +542,7 @@ function ShopInspector({
           rarityText={rarityText}
           cornerBadge={stageBadge}
         />
+        {itemArtIsFallback(id) && <p className={shopCss.inspectArtCaption}>同类示意图</p>}
 
         <div className={shopCss.inspectHeader}>
           <h3>{name}</h3>
@@ -564,7 +572,9 @@ function ShopInspector({
           )}
         </div>
 
-        {ability && <p className={shopCss.inspectAbility}>{ability}</p>}
+        <p className={shopCss.inspectAbility}>
+          {ability?.trim() || "尚未记录这件物品的详细描述。"}
+        </p>
 
         {weaponSummary && (
           <div className={shopCss.inspectWeaponState}>
@@ -636,7 +646,7 @@ function GunsmithInspector({
   readonly onConfirm: (confirm: GunsmithConfirm) => void;
 }) {
   const [hoveredPreview, setHoveredPreview] = useState<GunsmithPreview | null>(null);
-  const art = itemArtOf(weapon.baseId ?? weapon.id);
+  const art = itemArtOf(weapon.id);
   const hudIcon = weaponHudIconOf(weapon.baseId ?? weapon.id, weapon.subLabel);
   const rarityTint = rarityTintOf(weapon.rarity, weapon.iconic);
   const rarityText = rarityLabelOf(weapon.rarity, weapon.iconic) ?? weapon.rarityLabel;
@@ -1489,7 +1499,7 @@ export function Shop({
     if (confirming.kind === "gunsmith") {
       const w = confirming.weapon;
       const tint = rarityTintOf(w.rarity, w.iconic);
-      const art = itemArtOf(w.baseId ?? w.id);
+      const art = itemArtOf(w.id);
       return {
         asset: art ?? weaponHudIconOf(w.baseId ?? w.id, w.subLabel),
         isArtwork: Boolean(art),
@@ -1909,7 +1919,7 @@ export function Shop({
                         </h3>
                         <ul className={shopCss.cardList}>
                           {shop.gunsmith.weapons.map((w) => {
-                            const art = itemArtOf(w.baseId ?? w.id);
+                            const art = itemArtOf(w.id);
                             const hudIcon = weaponHudIconOf(w.baseId ?? w.id, w.subLabel);
                             const installedCount = w.slots.filter(
                               (s) => s.installed !== null,

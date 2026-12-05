@@ -1,5 +1,7 @@
 import { z } from "zod";
 import {
+  NewItemAbilitySchema,
+  NewItemArtSchema,
   NpcCreateBodyItemDefsItemBraindanceDeviceSchema,
   NpcCreateBodyItemDefsItemProtectionSchema,
   NpcCreateBodyItemDefsItemSchema,
@@ -107,13 +109,13 @@ export const InventorySemantics = {
           concealmentShift: z.number().int().min(-3).max(3).optional(),
           silencer: z.boolean().optional(),
           grantsSmartLink: z.boolean().optional(),
-          ability: z.string().min(1).optional(),
+          ability: NewItemAbilitySchema,
           chipContentId: z.string().min(1).optional(),
           quickhackId: z.string().min(1).optional(),
           chipDevice: z.enum(["reader", "reader-writer"]).optional(),
           chipStorage: z.boolean().optional(),
           braindanceDevice: NpcCreateBodyItemDefsItemBraindanceDeviceSchema.optional(),
-          art: z.string().min(1).max(80).meta({ hideFromModelDoc: true }).optional(),
+          art: NewItemArtSchema,
           customImage: z
             .string()
             .max(180000)
@@ -165,7 +167,11 @@ export const InventorySemantics = {
       action: z
         .enum(["buy", "sell", "service"])
         .describe("buy 买物品，sell 卖物品，service 买服务（含超梦按次与成年从业者服务）"),
-      item: z.string().min(1).describe("buy 和 sell 写物品表里的 id").optional(),
+      item: z
+        .string()
+        .min(1)
+        .describe("buy 和 sell 写物品表里的 id；车辆使用 travel.vehicle")
+        .optional(),
       service: z
         .enum([
           "meal",
@@ -201,9 +207,9 @@ export const InventorySemantics = {
         .number()
         .int()
         .min(1)
-        .max(100000)
+        .max(300000)
         .describe(
-          "仅限 favor（打点/破译/办事/定金或尾款）与 info（买情报）两类自由剧情服务填写实际约定金额；目录物品与其他固定服务禁填",
+          "可省略；普通物品与固定服务填写时仅核对最终报价，必须等额，不能改价。favor/info 自由剧情服务可填实际约定金额；引用 offer 时仍须等额",
         )
         .optional(),
       with: z
@@ -279,16 +285,26 @@ export const InventorySemantics = {
   }),
   "travel.vehicle": z
     .strictObject({
-      action: z.enum(["buy", "steal", "drive", "damage", "repair", "wreck", "abandon", "chase"]),
+      action: z.enum([
+        "buy",
+        "steal",
+        "drive",
+        "damage",
+        "repair",
+        "wreck",
+        "abandon",
+        "chase",
+        "sell",
+      ]),
       model: z.string().min(1).optional(),
-      vehicle: z.string().min(1).optional(),
+      vehicle: z.string().min(1).describe("名下具体车辆 id；sell 必填").optional(),
       location: z.string().min(1).optional(),
       witnesses: z.number().int().min(0).max(1000).optional(),
       stake: z.enum(["damage", "stopped", "heat"]).optional(),
       reason: z.string().min(1),
     })
     .describe(
-      "载具：buy 买车；steal 偷车；drive 记录正文里实际取回/驾驶/呼叫名下车辆并停到当前位置或指定 location（同步车内物品位置）；damage/wreck 记录车辆实际受损，远处发生时标明地点；repair、chase 只能操作身边车辆；abandon 可随时丢下车辆（车内留有物品或证据时连车带物留下并继续承受后果）；多辆候选车须明确 vehicle",
+      "载具：buy 买车；sell 仅明确成交的名下非赃车出售或有偿回收，vehicle 写具体车辆 id，代码按车况回款并移除车辆，不另发物品交易或 money；steal 偷车；drive 记录正文里实际取回/驾驶/呼叫名下车辆并停到当前位置或指定 location（同步车内物品位置）；damage 受损、wreck 彻底损毁（如沉海、烧毁或撞毁，无回款），远处发生时标明地点；repair、chase 只能操作身边车辆；abandon 可随时丢下车辆（车内留有物品或证据时连车带物留下并继续承受后果），损毁后弃置先 wreck 再 abandon；多辆候选车须明确 vehicle",
     ),
   "safehouse.itemPlace": z
     .strictObject({

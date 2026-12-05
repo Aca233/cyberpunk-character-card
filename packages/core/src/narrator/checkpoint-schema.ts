@@ -138,10 +138,12 @@ const PurchaseQuoteSchema = z.discriminatedUnion("ok", [
       price: count,
       quoteKey: z.string().min(1),
       detail: z.string(),
+      income: count.optional(),
       settlement: NarratedPurchaseSchema.optional(),
     })
-    .transform(({ settlement, ...quote }) => ({
+    .transform(({ settlement, income, ...quote }) => ({
       ...quote,
+      ...(income !== undefined ? { income } : {}),
       ...(settlement !== undefined ? { settlement } : {}),
     })),
   z.strictObject({

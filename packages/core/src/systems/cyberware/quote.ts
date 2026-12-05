@@ -14,7 +14,7 @@ import {
   cyberwareExclusiveGroup,
   type Ripperdoc,
 } from "./schema";
-import { actualStock, clinicState } from "./stock";
+import { actualStock, clinicState, initialClinicStaff } from "./stock";
 
 export const DoctorRosterSchema = z.object({
   npcs: z
@@ -34,13 +34,25 @@ export const DoctorRosterSchema = z.object({
 export function clinicProvider(
   doc: Ripperdoc,
   roster: z.infer<typeof DoctorRosterSchema>["npcs"],
-  ids: readonly string[] = [...(doc.keeperNpc ? [doc.keeperNpc] : []), ...doc.serviceNpcs],
+  ids: readonly string[] = initialClinicStaff(doc),
   data: Readonly<Record<string, unknown>> = {},
+  options: { readonly medicalLocation?: string } = {},
 ):
   | { readonly ok: true; readonly id: string; readonly name: string }
   | { readonly ok: false; readonly reason: string } {
   if (ids.length === 0) return { ok: false, reason: "诊所当前没有已登记服务人员" };
-  const provider = merchantProvider(doc, roster, ids, data);
+  // 普通看伤可在医生实际在场的房间办理；不把该房间当成诊所货架或手术场所。
+  const medicalLocation = options.medicalLocation;
+  const presentDoctor =
+    medicalLocation === undefined
+      ? undefined
+      : ids.find((id) => roster[id]?.alive && roster[id]?.location === medicalLocation);
+  const provider =
+    medicalLocation === undefined
+      ? merchantProvider(doc, roster, ids, data)
+      : presentDoctor === undefined
+        ? undefined
+        : { id: presentDoctor, person: roster[presentDoctor] };
   if (provider)
     return {
       ok: true,

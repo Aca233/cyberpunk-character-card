@@ -19,6 +19,7 @@ export * from "./prose";
 export * from "./retrieve";
 export * from "./rewrite";
 export * from "./scene-memory";
+export * from "./speech";
 export * from "./stages";
 export * from "./summary";
 export * from "./thought";

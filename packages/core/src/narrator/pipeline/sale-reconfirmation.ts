@@ -6,6 +6,7 @@ import { priceMentioned } from "../../systems/commerce/quotes";
 import { CommerceStateSchema, OfferCommandSchema } from "../../systems/commerce/schema";
 import { MONEY_CAP } from "../../systems/economy/schema";
 import { registry } from "../../systems/registry";
+import { TravelStateSchema } from "../../systems/travel/schema";
 import { parseModelJson } from "../block";
 import { CashSettlementSchema } from "../cash-settlement";
 import {
@@ -163,6 +164,9 @@ export async function reconfirmFailedSales(ctx: {
   if (!cash.success || cash.data === null || cash.data.delta <= 0) return undefined;
 
   const commerce = CommerceStateSchema.parse(stateOf(world, "commerce"));
+  const vehicles = new Set(
+    TravelStateSchema.parse(stateOf(world, "travel")).vehicles.map((vehicle) => vehicle.id),
+  );
   const candidates = new Map<string, { item: string; with: string }>();
   const addCandidate = (raw: unknown): void => {
     const sale = record(raw);
@@ -172,6 +176,7 @@ export async function reconfirmFailedSales(ctx: {
       typeof sale.with !== "string" ||
       !sale.item.trim() ||
       !sale.with.trim() ||
+      vehicles.has(sale.item) ||
       (typeof sale.offer === "string" && commerce.quotes[sale.offer]?.status === "used")
     )
       return;

@@ -773,6 +773,15 @@
   right: 0.5rem;
 }
 
+.showcaseCaption {
+  position: absolute;
+  bottom: 0.25rem;
+  right: 0.5rem;
+  color: var(--cp-text-dim);
+  font-size: 0.6rem;
+  line-height: 1.3;
+}
+
 .detailCopy {
   display: grid;
   gap: 0.3rem;

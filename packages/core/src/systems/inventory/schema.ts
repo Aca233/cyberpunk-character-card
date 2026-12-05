@@ -240,8 +240,12 @@ export const ItemDefSchema = z
     silencer: z.boolean().optional(),
     /** 是否内置或加装了自主智能靶向握把/校准模块（可替代手部智能连接义体） */
     grantsSmartLink: z.boolean().optional(),
-    /** 拿着它角色真的能做到什么；写给模型 */
-    ability: z.string().min(1).optional(),
+    /** 物品详情与实际用途；剧情新定义在模型协议中要求填写。 */
+    ability: z
+      .string()
+      .min(1)
+      .optional()
+      .describe("物品的中文详情：已确认的外观、实际用途与限制，不编造未展示的能力"),
     /** 固定内容关联；取得载体不等于已经阅读。 */
     chipContentId: z.string().min(1).optional(),
     /** 关联的快速破解程序 id（在黑客铺子或暗巷黑市购入后，直接收入接入仓随身芯片盒，不占背包格也不可转卖套利） */
@@ -630,7 +634,7 @@ export const TradeCommandSchema = z
       .max(MONEY_CAP)
       .optional()
       .describe(
-        "仅限 favor（打点/破译/办事/定金或尾款）与 info（买情报）两类自由剧情服务填写实际约定金额；目录物品与其他固定服务禁填",
+        "可省略；普通物品与固定服务填写时仅核对最终报价，必须等额，不能改价。favor/info 自由剧情服务可填实际约定金额；引用 offer 时仍须等额",
       ),
     with: z
       .string()
@@ -639,26 +643,23 @@ export const TradeCommandSchema = z
       .describe("实际交易对象的稳定店铺 id、人物 id 或已登记经营者 id；店内私人买卖写人物 id"),
     reason: z.string().min(1),
   })
-  .refine(
-    (t) =>
-      t.action === "service"
-        ? t.service !== undefined && t.item === undefined
-        : t.item !== undefined && t.service === undefined,
-    {
-      message: "buy 和 sell 只写 item，service 只写 service",
-    },
-  )
+  .superRefine((t, ctx) => {
+    if (t.action === "service") {
+      if (t.service === undefined)
+        ctx.addIssue({ code: "custom", path: ["service"], message: "服务消费须指定 service" });
+      if (t.item !== undefined)
+        ctx.addIssue({ code: "custom", path: ["item"], message: "服务消费不填写 item" });
+    } else {
+      if (t.item === undefined)
+        ctx.addIssue({ code: "custom", path: ["item"], message: "buy 和 sell 须指定 item" });
+      if (t.service !== undefined)
+        ctx.addIssue({ code: "custom", path: ["service"], message: "普通买卖不填写 service" });
+    }
+  })
   .refine((t) => t.serviceTarget === undefined || t.action === "service", {
+    path: ["serviceTarget"],
     message: "serviceTarget 只用于服务消费，普通商品不填写",
   })
-  .refine(
-    (t) =>
-      t.amount === undefined ||
-      (t.action === "service" && (t.service === "favor" || t.service === "info")),
-    {
-      message: "amount 仅允许用于 favor 或 info 自由剧情服务，普通商品与其他服务按目录或报价结算",
-    },
-  )
   .describe(
     "已经同意且实际交付的买卖；仅询价、计划或尚未落实的赊账不发。钱、货或地点不成立时整笔不生效，不另发同笔 item 或 money",
   );

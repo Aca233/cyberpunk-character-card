@@ -145,10 +145,12 @@
 .backdrop[data-theme="lunar-porthole"][data-variant="settings"] .shade,
 .backdrop[data-theme="lunar-porthole"][data-variant="characters"] .shade,
 .backdrop[data-theme="lunar-porthole"][data-variant="workshop"] .shade {
-  background: rgb(7 8 18 / 24%);
+  background:
+    linear-gradient(90deg, rgb(5 6 15 / 62%) 0%, rgb(5 6 15 / 46%) 55%, rgb(5 6 15 / 30%) 100%),
+    rgb(7 8 18 / 34%);
 }
 
-/* 雨夜窗畔：主菜单极轻遮罩（6%）充分透出雨夜霓虹与露西光影；设置、角色工作台与创意工坊轻度遮罩 */
+/* 雨夜窗畔：主菜单极轻遮罩（6%）充分透出雨夜霓虹与露西光影；设置、角色工作台与创意工坊加深到可读 */
 .backdrop[data-theme="rain-window"][data-variant="menu"] .shade {
   background: rgb(5 10 20 / 6%);
 }
@@ -156,10 +158,12 @@
 .backdrop[data-theme="rain-window"][data-variant="settings"] .shade,
 .backdrop[data-theme="rain-window"][data-variant="characters"] .shade,
 .backdrop[data-theme="rain-window"][data-variant="workshop"] .shade {
-  background: rgb(5 10 20 / 20%);
+  background:
+    linear-gradient(90deg, rgb(4 9 18 / 62%) 0%, rgb(4 9 18 / 46%) 55%, rgb(4 9 18 / 30%) 100%),
+    rgb(5 10 20 / 34%);
 }
 
-/* 月面余光：主菜单极轻遮罩（8%）突出头盔面罩与星尘细节，设置、角色页与创意工坊轻度遮罩 */
+/* 月面余光：主菜单极轻遮罩（8%）突出头盔面罩与星尘细节，设置、角色页与创意工坊加深到可读 */
 .backdrop[data-theme="moon-helmet"][data-variant="menu"] .shade {
   background: rgb(5 9 18 / 8%);
 }
@@ -167,7 +171,9 @@
 .backdrop[data-theme="moon-helmet"][data-variant="settings"] .shade,
 .backdrop[data-theme="moon-helmet"][data-variant="characters"] .shade,
 .backdrop[data-theme="moon-helmet"][data-variant="workshop"] .shade {
-  background: rgb(5 9 18 / 22%);
+  background:
+    linear-gradient(90deg, rgb(4 8 17 / 62%) 0%, rgb(4 8 17 / 46%) 55%, rgb(4 8 17 / 30%) 100%),
+    rgb(5 9 18 / 34%);
 }
 
 /* 左侧条幅垫底（仅默认夜之城主菜单） */

@@ -2,6 +2,7 @@ import type { Patch } from "immer";
 import { stateOf } from "../../domains";
 import type { Command } from "../../kernel/system";
 import { rulingFactFrom } from "../../shared/physical";
+import { EconomyStateSchema } from "../../systems/economy/schema";
 import { falloutKinds } from "../../systems/fallout";
 import { registry } from "../../systems/registry";
 import { tripFact } from "../../systems/travel";
@@ -20,6 +21,16 @@ import type { ReconciledExtract } from "./extract-reconcile";
 import type { ExtractValidation } from "./extract-validation";
 import { matchPreflightCommand } from "./preflight-stage";
 import { unsettledReason } from "./types";
+
+/** A failed preview may be corrected from the same narrative before any world changes commit. */
+export class CashSettlementError extends NarratorStageError {
+  constructor(
+    message: string,
+    readonly diagnostic: unknown,
+  ) {
+    super("extract", message, true, "narrated");
+  }
+}
 
 const SCENE_END_NON_BLOCKING_TYPES = new Set([
   "learn",
@@ -413,29 +424,45 @@ export function settleExtractedEvents(
   if (settle && !inFlashback && !enteredFlashback) {
     const cashIssue = cashSettlementIssue(shape.cashSettlement, world, settled.world, narrative);
     if (cashIssue) {
+      const failedReasons = applied.events
+        .filter((event) => event.status !== "applied" && event.reason)
+        .slice(0, 3)
+        .map((event) => `${event.id.slice(0, 64)}：${event.reason?.slice(0, 180)}`);
+      const blockedTrades = preparedPurchases
+        .flatMap(({ quote }) => (quote.ok ? [] : [quote.reason.slice(0, 180)]))
+        .slice(0, 3);
+      const cashFailure =
+        failedReasons.length > 0
+          ? `${cashIssue}；本轮未生效事件：${failedReasons.join("；")}`
+          : blockedTrades.length > 0
+            ? `${cashIssue}；未通过的交易预检：${blockedTrades.join("；")}`
+            : cashIssue;
+      const diagnostic = {
+        reason: cashFailure,
+        cashSettlement: shape.cashSettlement,
+        balanceBefore: EconomyStateSchema.parse(stateOf(world, "economy")).eddies,
+        balanceAfter: EconomyStateSchema.parse(stateOf(settled.world, "economy")).eddies,
+        purchases: preparedPurchases,
+        events: applied.events,
+        accepted,
+        dropped: b.dropped.slice(),
+        notes: b.notes.slice(),
+      };
       b.stageResult(
         "extract",
         JSON.stringify(
           {
             result: "现金核对未通过，本轮账目未提交",
-            reason: cashIssue,
-            cashSettlement: shape.cashSettlement,
-            purchases: preparedPurchases,
-            events: applied.events,
-            accepted,
-            dropped: b.dropped,
-            notes: b.notes,
+            ...diagnostic,
           },
           null,
           2,
         ),
         false,
       );
-      throw new NarratorStageError(
-        "extract",
-        `④ 现金核对未通过：${cashIssue}；本轮账目未提交，已保留判断与正文，点重试将重新记账`,
-        true,
-        "narrated",
+      throw new CashSettlementError(
+        `④ 现金核对未通过：${cashFailure}；本轮账目未提交，已保留判断与正文，点重试将重新记账`,
+        diagnostic,
       );
     }
   }

@@ -909,8 +909,7 @@ function ScanTacticalView({
               <span className={styles.subKey}>可见掉落</span>
               <div className={styles.inlineVisualList}>
                 {foe.carry.map((carryItem) => {
-                  const baseId = carryItem.baseId ?? carryItem.id;
-                  const art = itemArtOf(baseId);
+                  const art = itemArtOf(carryItem.id, carryItem.baseId);
                   return (
                     <span key={carryItem.id} className={styles.inlineVisualChip} data-tone="warn">
                       <SlotThumb
@@ -932,8 +931,7 @@ function ScanTacticalView({
               <span className={styles.subKey}>穿戴衣着</span>
               <div className={styles.inlineVisualList}>
                 {clothes.map((item) => {
-                  const baseId = item.baseId ?? item.id;
-                  const art = itemArtOf(baseId);
+                  const art = itemArtOf(item.id, item.baseId);
                   const tooltip = [
                     item.subLabel,
                     item.name,
@@ -1115,7 +1113,7 @@ function ScanTacticalView({
             {arsenal.map(({ item, tone }, idx) => {
               const indexCode = String(idx + 1).padStart(2, "0");
               const baseId = item.baseId ?? item.id;
-              const art = itemArtOf(baseId);
+              const art = itemArtOf(item.id, item.baseId);
               const fallbackIcon: AssetId =
                 tone === "weapon" ? weaponHudIconOf(baseId, item.subLabel) : "notify.inventory";
               const label = item.name.startsWith("wpn:") ? baseWeaponIdOf(item.name) : item.name;

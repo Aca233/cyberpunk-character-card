@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { ITEM_ART_IDS } from "../../shared/item-art";
 
 /** 只在模型协议内部共用的物件、人物与枚举结构，不随内核字段反射变化。 */
 export const NpcCreateBodySymptomsItemSchema = z.strictObject({
@@ -19,6 +20,21 @@ export const NpcCreateBodyItemDefsItemBraindanceDeviceSchema = z.strictObject({
   playback: z.boolean(),
   analysis: z.array(z.enum(["visual", "audio", "thermal"])),
 });
+
+export const NewItemAbilitySchema = z
+  .string()
+  .trim()
+  .min(1, "新物品必须填写描述 ability")
+  .regex(/\S/, "新物品描述不能全部为空白")
+  .describe(
+    "物品详情描述，必填：用中文记录正文已确认的外观、实际用途与使用限制；普通工具、信物也要说明，不重复名称、不编造未展示的能力。未确认外观时只写已知用途与性质。",
+  );
+
+export const NewItemArtSchema = z
+  .enum(ITEM_ART_IDS)
+  .describe(
+    "物品配图 ID，必填：按【物品配图目录】的中文说明选现有图片，须符合正文已确认的物品类型与外观；没有合适图片时填 notify.inventory。只返回目录中的完整 ID，不生成 URL 或猜测型号。",
+  );
 
 export const NpcCreateBodyItemDefsItemSchema = z.strictObject({
   id: z.string().min(1),
@@ -90,13 +106,13 @@ export const NpcCreateBodyItemDefsItemSchema = z.strictObject({
   concealmentShift: z.number().int().min(-3).max(3).optional(),
   silencer: z.boolean().optional(),
   grantsSmartLink: z.boolean().optional(),
-  ability: z.string().min(1).optional(),
+  ability: NewItemAbilitySchema,
   chipContentId: z.string().min(1).optional(),
   quickhackId: z.string().min(1).optional(),
   chipDevice: z.enum(["reader", "reader-writer"]).optional(),
   chipStorage: z.boolean().optional(),
   braindanceDevice: NpcCreateBodyItemDefsItemBraindanceDeviceSchema.optional(),
-  art: z.string().min(1).max(80).meta({ hideFromModelDoc: true }).optional(),
+  art: NewItemArtSchema,
   customImage: z
     .string()
     .max(180000)

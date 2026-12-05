@@ -2,6 +2,8 @@ export * from "./actions";
 
 export * from "./apply";
 
+export * from "./art-view";
+
 export * from "./events";
 
 export * from "./gunsmith";

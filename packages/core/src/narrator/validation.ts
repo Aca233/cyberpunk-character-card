@@ -2,11 +2,7 @@ import type { z } from "zod";
 import { issueText } from "./block";
 import { jsonSchemaOf, schemaDoc } from "./doc";
 import { estimateTokens } from "./prompts/layers";
-import {
-  alignRepairContainerValue,
-  preservesRepairFields,
-  type RepairPath,
-} from "./repair-preservation";
+import { alignRepairContainerValue, type RepairPath } from "./repair-preservation";
 
 export type RepairStage =
   | "judge"
@@ -47,7 +43,7 @@ export interface ValidationFailure {
 
 const BATCH_TASK = `下面是同一阶段中格式不合法的条目。只修字段格式，不改原意、不补充事实；文本字段超出字数上限时，保留原意精简到上限以内。
 只返回 {"fixes":[{"key":"原样的条目键","value":修好的条目}]}。
-只允许修列出的条目中明确报错的字段，每个 key 最多一次；修不了的省略。保留其余字段、身份、动作、金额、部位、地点与实体定义；不得靠删除正确字段修复其他错误。`;
+只允许修列出的条目中明确报错的字段，每个 key 最多一次；修不了的省略。可以返回完整条目或只含报错字段的局部对象，其余字段由代码保留原值；删除已报错的可选字段时省略该字段。不得通过改写身份、动作、金额或删除原有账目修复其他错误。`;
 
 /**
  * 按条目对应的 JSON Schema 做无歧义、零语义漂移的标量类型规整：
@@ -223,27 +219,75 @@ function copyRepairValue(value: unknown): unknown {
   );
 }
 
-/** Reparse an original payload with only the reported bad fields replaced. */
-function preservesFormatMeaning(
-  entry: ValidationEntry,
+/** A repaired leaf must stay with its original row when a model returns a reordered array. */
+function reordersRepairRows(
+  original: unknown,
   repaired: unknown,
-  rawRepair: unknown,
+  paths: readonly RepairPath[],
 ): boolean {
+  const anchors = ["id", "type", "target", "with", "doc", "shop", "offer", "receipt"];
+  for (const path of paths) {
+    for (let offset = 0; offset < path.length; offset += 1) {
+      const index = path[offset];
+      if (typeof index !== "number") continue;
+      const parent = path.slice(0, offset);
+      const before = atRepairPath(original, parent);
+      if (!Array.isArray(before) || before.length < 2) continue;
+      for (const anchor of anchors) {
+        const anchorPath = [...parent, index, anchor];
+        if (
+          paths.some(
+            (allowed) =>
+              allowed.length <= anchorPath.length &&
+              allowed.every((part, i) => part === anchorPath[i]),
+          )
+        )
+          continue;
+        const previous = atRepairPath(original, anchorPath);
+        const next = atRepairPath(repaired, anchorPath);
+        if (
+          typeof previous === "string" &&
+          typeof next === "string" &&
+          next !== previous &&
+          before.some(
+            (_, other) =>
+              other !== index && atRepairPath(original, [...parent, other, anchor]) === next,
+          )
+        )
+          return true;
+      }
+    }
+  }
+  return false;
+}
+
+/** Apply only diagnosed fixes to the original; unrelated model rewrites never enter the ledger. */
+function repairedFormatValue(
+  entry: ValidationEntry,
+  rawRepair: unknown,
+): { readonly value: unknown } | undefined {
   const original = coerceByJsonSchema(
     entry.raw,
     jsonSchemaOf(entry.schema) as Record<string, unknown>,
   );
   const invalid = entry.schema.safeParse(original);
-  if (invalid.success) return preservesRepairFields(invalid.data, repaired, []);
+  if (invalid.success) return { value: invalid.data };
   const paths = formatRepairPaths(original, invalid.error.issues);
-  if (!paths) return false;
+  if (!paths || reordersRepairRows(original, rawRepair, paths)) return undefined;
+  if (
+    paths.every((path) => path.length > 0) &&
+    (typeof rawRepair !== "object" ||
+      rawRepair === null ||
+      Array.isArray(rawRepair) !== Array.isArray(original))
+  )
+    return undefined;
   let patched = copyRepairValue(original);
   for (const path of paths) {
     const previous = atRepairPath(original, path);
-    let replacement = atRepairPath(repaired, path);
+    let replacement = atRepairPath(rawRepair, path);
     if (typeof previous === "object" && previous !== null) {
       const aligned = alignRepairContainerValue(previous, atRepairPath(rawRepair, path));
-      if (!aligned) return false;
+      if (!aligned) return undefined;
       replacement = aligned.value;
     }
     if (path.length === 0) {
@@ -252,12 +296,12 @@ function preservesFormatMeaning(
     }
     const parent = atRepairPath(patched, path.slice(0, -1));
     const key = path.at(-1);
-    if (typeof parent !== "object" || parent === null || key === undefined) return false;
+    if (typeof parent !== "object" || parent === null || key === undefined) return undefined;
     if (replacement === undefined) Reflect.deleteProperty(parent, key);
     else Reflect.set(parent, key, copyRepairValue(replacement));
   }
   const expected = trySafeParse(entry.schema, patched);
-  return expected.success && preservesRepairFields(expected.data, repaired, []);
+  return expected.success ? { value: expected.data } : undefined;
 }
 
 /** 报价修复只能补缺和规整标量，不能靠删除实体登记或改变已给条款取得合法格式。 */
@@ -363,19 +407,17 @@ export async function validateEntries(
         if (typeof fix !== "object" || fix === null || typeof fix.key !== "string") continue;
         const entry = selected.get(fix.key);
         if (!entry || keys.filter((key) => key === fix.key).length !== 1) continue;
-        const parsed = trySafeParse(entry.schema, fix.value);
-        if (parsed.success) {
-          if (!preservesFormatMeaning(entry, parsed.data, fix.value)) {
-            rejected.set(entry.key, "格式修复改动了未报错字段或删除原有账目，不能采用");
-            continue;
-          }
-          if (!preservesOfferMeaning(entry.raw, parsed.data, entry.schema)) {
-            rejected.set(entry.key, "格式修复删除或改写了原报价条款或实物登记，不能采用");
-            continue;
-          }
-          values.set(entry.key, parsed.data);
-          repaired.push(entry.key);
+        const candidate = repairedFormatValue(entry, fix.value);
+        if (!candidate) {
+          rejected.set(entry.key, "报错字段修正后仍不符合格式，原有账目已保留");
+          continue;
         }
+        if (!preservesOfferMeaning(entry.raw, candidate.value, entry.schema)) {
+          rejected.set(entry.key, "格式修复删除或改写了原报价条款或实物登记，不能采用");
+          continue;
+        }
+        values.set(entry.key, candidate.value);
+        repaired.push(entry.key);
       }
     }
   }

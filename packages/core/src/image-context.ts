@@ -1,5 +1,6 @@
 import type { LogRecord } from "./kernel/turnlog";
 import type { WorldState } from "./kernel/world";
+import { stripSpeechMarks } from "./narrator/speech";
 import { type ImageCharacterReference, ImageSceneContextSchema } from "./schemas/image";
 import { characterView } from "./systems/character/view";
 import { cyberwareView } from "./systems/cyberware/view";
@@ -63,15 +64,15 @@ export function buildImageSceneContext(
         },
       ]
     : [];
+  // 说话标记里的 id 不算正文提到人物；出场判断只看去掉标记后的正文
+  const plain = stripSpeechMarks(narrative);
   const npcs: ImageCharacterReference[] = npcsView(context)
     .filter(
       (npc) =>
         npc.met &&
-        (npc.here ||
-          narrative.includes(npc.name) ||
-          Boolean(npc.alias && narrative.includes(npc.alias))),
+        (npc.here || plain.includes(npc.name) || Boolean(npc.alias && plain.includes(npc.alias))),
     )
-    .sort((a, b) => Number(narrative.includes(b.name)) - Number(narrative.includes(a.name)))
+    .sort((a, b) => Number(plain.includes(b.name)) - Number(plain.includes(a.name)))
     .slice(0, 31)
     .map((npc) => {
       const wornClothes =

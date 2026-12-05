@@ -86,7 +86,10 @@ function purchaseCommand(p: BuyProposal, q: PurchaseQuote): Command {
       offer: p.offer,
       reason,
     };
-  if (q.ok && !q.settlement) return { type: "vehicle", action: "buy", model: p.item, reason };
+  if (q.ok && !q.settlement)
+    return p.action === "sell"
+      ? { type: "vehicle", action: "sell", vehicle: p.item, reason }
+      : { type: "vehicle", action: "buy", model: p.item, reason };
   return {
     type: "trade",
     action: p.service ? "service" : (p.action ?? "buy"),
@@ -326,8 +329,11 @@ function commandProposal(command: Command): BuyProposal | undefined {
                 gunsmith: command.action,
                 with: command.shop,
               }
-            : command.type === "vehicle" && command.action === "buy"
-              ? { item: command.model }
+            : command.type === "vehicle" && (command.action === "buy" || command.action === "sell")
+              ? {
+                  item: command.action === "sell" ? command.vehicle : command.model,
+                  action: command.action,
+                }
               : undefined;
   if (!raw) return undefined;
   const parsed = BuyProposalSchema.safeParse(raw);
@@ -370,7 +376,7 @@ function duplicateSettlement(
     return [
       settlement && (settlement.action === "sell" || settlement.action === "remove")
         ? settlement.price
-        : -quote.price,
+        : (quote.income ?? -quote.price),
     ];
   });
   return (
@@ -421,7 +427,9 @@ export function applyMerchantCommands(
     let facts = ctx.facts ?? {};
     let authorized = -1;
     const proposal = commandProposal(command);
-    if (duplicateSettlement(command, paired, commands)) {
+    if (command.type === "vehicle" && command.action === "sell" && !proposal) {
+      reason = "出售车辆必须明确名下具体车辆 id，并匹配本轮成交授权";
+    } else if (duplicateSettlement(command, paired, commands)) {
       reason = "交易已统一处理钱货，不能另列相同物件或金额重复结算";
     } else if (proposal) {
       // 在真实执行位置重报价，不能因预看了目的地就隔空拿货，也不能临时换价或借款。

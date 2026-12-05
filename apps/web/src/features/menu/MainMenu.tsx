@@ -647,7 +647,9 @@ export function MainMenu() {
                 </div>
               )}
 
-              {focus === "new" && <NewSave onCreated={(id) => navigate(`/play/${id}`)} />}
+              {focus === "new" && (
+                <NewSave onCreated={(id) => navigate(`/play/${id}`)} modelReady={modelReady} />
+              )}
 
               {focus === "load" && (
                 <div className={styles.load}>
@@ -1568,7 +1570,13 @@ function SaveCard({
   );
 }
 
-function NewSave({ onCreated }: { onCreated: (id: string) => void }) {
+function NewSave({
+  onCreated,
+  modelReady,
+}: {
+  onCreated: (id: string) => void;
+  modelReady: boolean | null;
+}) {
   const navigate = useNavigate();
   const client = useQueryClient();
   const characters = useQuery({ queryKey: ["characters"], queryFn: api.characters });
@@ -1622,12 +1630,22 @@ function NewSave({ onCreated }: { onCreated: (id: string) => void }) {
     },
   });
   const canCreate =
-    title.trim() !== "" && characterId !== "" && characters.isSuccess && !create.isPending;
+    title.trim() !== "" &&
+    characterId !== "" &&
+    characters.isSuccess &&
+    !create.isPending &&
+    modelReady !== false;
   const submit = (e: FormEvent) => {
     e.preventDefault();
     if (canCreate) create.mutate();
   };
-  const reason = create.isPending ? "正在创建" : !title.trim() ? "先写存档名" : "先选一个可用角色";
+  const reason = create.isPending
+    ? "正在创建"
+    : !title.trim()
+      ? "先写存档名"
+      : modelReady === false
+        ? "先在设置里配好叙事模型，才能开始剧情"
+        : "先选一个可用角色";
   return (
     <Panel>
       <form className={styles.form} onSubmit={submit}>
@@ -1736,9 +1754,13 @@ function NewSave({ onCreated }: { onCreated: (id: string) => void }) {
         )}
         <div className={styles.submit}>
           <p className={styles.note}>开档时保存角色快照，以后修改角色卡不会改变这个存档。</p>
-          <Button type="submit" primary disabled={!canCreate} reason={reason}>
-            {create.isPending ? "创建中…" : "开始"}
-          </Button>
+          {modelReady === false ? (
+            <Button onClick={() => navigate("/settings")}>去设置模型</Button>
+          ) : (
+            <Button type="submit" primary disabled={!canCreate} reason={reason}>
+              {create.isPending ? "创建中…" : "开始"}
+            </Button>
+          )}
         </div>
       </form>
       {selected && mapPickerOpen && (

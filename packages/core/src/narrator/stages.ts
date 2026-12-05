@@ -22,7 +22,8 @@ import { HealthStateSchema } from "../systems/health/schema";
 import { gunsmithSettlement, quoteGunsmith } from "../systems/inventory/gunsmith";
 import { quoteTrade } from "../systems/inventory/trade";
 import { membershipBlock, quoteTraumaMembership, TraumaStateSchema } from "../systems/trauma";
-import { vehicleCatalog } from "../systems/travel/vehicles";
+import { TravelStateSchema } from "../systems/travel/schema";
+import { quoteVehicleSale, vehicleCatalog } from "../systems/travel/vehicles";
 import { formatGameTime } from "../systems/world";
 import { ActionIntentsSchema } from "./action-preflight";
 
@@ -34,8 +35,12 @@ import { ActionIntentsSchema } from "./action-preflight";
 /** 判断只识别玩家明确授权的交易，价格由共同报价函数计算。 */
 export const BuyProposalSchema = z
   .object({
-    item: z.string().min(1).optional().describe("买卖物品写物品表里的 id，买车写车型 id"),
-    action: z.enum(["buy", "sell"]).optional().describe("普通物品买入或卖出；不写时为 buy"),
+    item: z
+      .string()
+      .min(1)
+      .optional()
+      .describe("买卖物品写物品表里的 id；买车写车型 id，卖车写名下具体车辆 id"),
+    action: z.enum(["buy", "sell"]).optional().describe("物品或车辆买入、卖出；不写时为 buy"),
     cyberware: z
       .string()
       .min(1)
@@ -103,7 +108,7 @@ export const BuyProposalSchema = z
       .max(MONEY_CAP)
       .optional()
       .describe(
-        "仅限 favor / info 自由剧情服务：玩家明确支付约定金额时填正整数欧元；同时引用 offer 时须与其金额一致，另谈新金额不引用旧 offer。普通物品/义体/其他服务不填",
+        "可省略；普通物品与固定服务填写时仅核对最终报价，必须等额，不能改价。favor/info 自由剧情服务可填实际约定金额；引用 offer 时仍须等额。义体、枪匠、车辆和会籍不填",
       ),
     gunsmith: z
       .enum(["install", "detach", "convert"])
@@ -148,7 +153,7 @@ export const BuyProposalSchema = z
     },
   )
   .refine((b) => b.action !== "sell" || b.item !== undefined, {
-    message: "action:sell 仅用于普通物品；义体拆卸写 operation:remove",
+    message: "action:sell 用于物品或名下车辆；义体拆卸写 operation:remove",
   })
   .refine(
     (b) =>
@@ -176,9 +181,18 @@ export const BuyProposalSchema = z
   .refine((b) => b.tier === undefined || b.trauma !== undefined, {
     message: "tier 仅用于创伤小组会籍",
   })
-  .refine((b) => b.amount === undefined || b.service === "favor" || b.service === "info", {
-    message: "amount 仅用于 favor 或 info 自由剧情服务",
-  })
+  .refine(
+    (b) =>
+      b.amount === undefined ||
+      ((b.item !== undefined || b.service !== undefined || b.offer !== undefined) &&
+        b.cyberware === undefined &&
+        b.gunsmith === undefined &&
+        b.trauma === undefined &&
+        b.operation === undefined &&
+        b.serviceAction === undefined &&
+        b.serviceOrder === undefined),
+    { path: ["amount"], message: "amount 仅用于普通物品买卖或服务消费，不用于其他专用交易" },
+  )
   .refine((b) => b.armSide === undefined || b.cyberware !== undefined, {
     message: "armSide 仅用于指定型号的义体交易",
   })
@@ -290,7 +304,7 @@ export const JudgeDocSchema = z.object({
       "仅当在场敌方网络黑客本轮对玩家发起攻击或控制破解时填写（独立裁决是否穿过自我 ICE 与造成的真实神经伤害）；没有敌方黑客反制时写 null",
     ),
   buy: TransactionIntentSchema.nullable().describe(
-    "玩家明确授权买入、卖出、服务、安装、拆卸、维修或还款时填写；一笔写对象，多笔或多件按实际顺序逐件列数组。固定商品和服务不自填价钱，favor/info 可按 amount 规则记约定金额。询价、砍价或未同意成交写 null",
+    "仅填写玩家明确授权当前成交的买卖、付费服务、义体交易、还款或既有服务订单操作；财物的使用、丢弃、损毁、沉海、偷取或无偿转交不属于交易，写 null；混合行动只列真实交易。一笔写对象，多笔或多件按实际顺序逐件列数组。普通商品和固定服务的 amount 仅核对最终报价，favor/info 可按 amount 规则记约定金额。询价、砍价或未同意成交写 null",
   ),
   actionIntents: ActionIntentsSchema.optional().describe(
     "按玩家明确授权顺序识别用掉物品、启动加速义体、快速破解/入侵、进入受安检地点；每项逐字引用输入 evidence，只提出意图供代码只读预演，不代表已成功。物品写实物/目录 id，医疗针写 maxdoc，抑制剂写 suppressant；普通拿取、穿戴、提问不列入。无则 []",
@@ -474,6 +488,7 @@ export type PurchaseQuote =
       readonly price: number;
       readonly quoteKey: string;
       readonly detail: string;
+      readonly income?: number;
       readonly settlement?: NarratedPurchase;
     }
   | QuoteFailure;
@@ -484,6 +499,31 @@ export function purchaseQuote(
   data: Readonly<Record<string, unknown>>,
   buy: BuyProposal,
 ): PurchaseQuote {
+  if (buy.action === "sell" && buy.item !== undefined) {
+    const vehicle = TravelStateSchema.parse(stateOf(world, "travel")).vehicles.find(
+      (owned) => owned.id === buy.item,
+    );
+    if (vehicle) {
+      if (buy.amount !== undefined || buy.offer !== undefined)
+        return invalidQuote("车辆出售按车况统一报价，不填写 amount 或普通物品 offer");
+      const quote = quoteVehicleSale(vehicle, {
+        data,
+        read: <T>(id: string) => stateOf<T>(world, id),
+      });
+      if (!quote.ok) return quote;
+      return {
+        ok: true,
+        label: quote.label,
+        price: 0,
+        income: quote.payout,
+        quoteKey: JSON.stringify(["vehicle", "sell", vehicle.id, quote.payout, buy.destination]),
+        detail: `${quote.label}（${vehicle.id}）：出售后玩家所得 ${quote.payout} 欧元；车辆由代码过户移出名下，不另列物品移除或现金收入`,
+      };
+    }
+    if (vehicleCatalog(data).has(buy.item))
+      return invalidQuote("卖车须指定名下具体车辆 id，不能使用车型 id");
+  }
+  let aliasedTrade: ReturnType<typeof quoteTrade> | undefined;
   if (buy.offer !== undefined) {
     const quote = CommerceStateSchema.parse(stateOf(world, "commerce") ?? {}).quotes[buy.offer];
     if (quote?.status === "offered" && (quote.expiresAt === null || quote.expiresAt > world.time)) {
@@ -514,9 +554,34 @@ export function purchaseQuote(
             ? (((buy.gunsmith ?? quote.action) === "convert" ? buy.weapon : buy.mod) ??
               quote.target)
             : (buy.serviceTarget ?? quote.target));
+      let seller = buy.with ?? quote.seller;
+      if (
+        seller !== quote.seller &&
+        buy.with !== undefined &&
+        (buy.item !== undefined || buy.service !== undefined) &&
+        buy.cyberware === undefined &&
+        buy.gunsmith === undefined &&
+        buy.trauma === undefined &&
+        buy.operation === undefined &&
+        buy.serviceAction === undefined &&
+        (buy.item === undefined || !vehicleCatalog(data).has(buy.item))
+      ) {
+        // 经营方与明确人员可能共用报价，卖方别名只能由实际交易规则确认。
+        aliasedTrade = quoteTrade(world, data, {
+          action: buy.service ? "service" : (buy.action ?? "buy"),
+          item: buy.item,
+          service: buy.service,
+          serviceTarget: buy.serviceTarget,
+          with: buy.with,
+          offer: buy.offer,
+          amount: buy.amount,
+        });
+        if (!aliasedTrade.ok) return aliasedTrade;
+        seller = quote.seller;
+      }
       if (
         quoteTermsConflict(quote, {
-          seller: buy.with ?? quote.seller,
+          seller,
           kind,
           action,
           target,
@@ -700,7 +765,7 @@ export function purchaseQuote(
     };
   }
   if (buy.item !== undefined && vehicleCatalog(data).has(buy.item)) {
-    if (buy.action === "sell") return invalidQuote("车辆出售尚未实现，不能按购车结算");
+    if (buy.amount !== undefined) return invalidQuote("购车使用车型报价，不填写 amount");
     const car = vehicleCatalog(data).get(buy.item) as { name: string; price: number };
     const price = car.price;
     if (!Number.isSafeInteger(price) || price <= 0 || price > MONEY_CAP)
@@ -718,15 +783,17 @@ export function purchaseQuote(
   }
   if (!buy.with) return invalidQuote("交易意图缺少对方 id，不能将字段缺项解释成人物拒售");
   const action = buy.service ? "service" : (buy.action ?? "buy");
-  const q = quoteTrade(world, data, {
-    action,
-    item: buy.item,
-    service: buy.service,
-    serviceTarget: buy.serviceTarget,
-    with: buy.with,
-    offer: buy.offer,
-    amount: buy.amount,
-  });
+  const q =
+    aliasedTrade ??
+    quoteTrade(world, data, {
+      action,
+      item: buy.item,
+      service: buy.service,
+      serviceTarget: buy.serviceTarget,
+      with: buy.with,
+      offer: buy.offer,
+      amount: buy.amount,
+    });
   if (!q.ok) return q;
   return {
     ok: true,
@@ -742,7 +809,7 @@ export function purchaseQuote(
       q.quote?.id,
       buy.destination,
     ]),
-    detail: `${q.party.name} ${q.label}：${action === "sell" ? "卖出后玩家所得" : "最终对价"} ${q.price} 欧元${q.left !== undefined ? `；现货 ${q.left}` : ""}${q.quote ? `；报价 ${q.quote.id}` : ""}${buy.amount !== undefined ? `（自定义服务金额 amount: ${buy.amount}）` : ""}`,
+    detail: `${q.party.name} ${q.label}：${action === "sell" ? "卖出后玩家所得" : "最终对价"} ${q.price} 欧元${q.left !== undefined ? `；现货 ${q.left}` : ""}${q.quote ? `；报价 ${q.quote.id}` : ""}${buy.amount !== undefined ? `（核对金额 amount: ${buy.amount}）` : ""}`,
     settlement: {
       seller: q.counterparty,
       kind: buy.service ? "service" : "item",

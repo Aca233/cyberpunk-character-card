@@ -2,7 +2,10 @@ import {
   buildTurnSegmentPromptInput,
   extractThoughtFromText,
   type GenerationStep,
+  parseSpeechBlocks,
+  type SpeechBlock,
   sanitizePresetNarrative,
+  stripSpeechMarks,
   type TurnCheckpointSummary,
   type TurnImagePromptInput,
 } from "@cp/core";
@@ -25,11 +28,13 @@ import { useShallow } from "zustand/react/shallow";
 import { api, turnImagesOf } from "../../api/client";
 import type { AssetId } from "../../assets";
 import { Asset } from "../../ui/Asset";
+import { Portrait } from "../../ui/Portrait";
 import { useCardTilt } from "../../ui/useCardTilt";
 import { GeneratedImage } from "../images/GeneratedImage";
 import { useSaveImages } from "../images/SaveImagesContext";
 import { useNarrativePrefs } from "../settings/prefs";
 import { useSpoilerView } from "../settings/SpoilerBadge";
+import { characterPortraitOf, portraitOf } from "./art";
 import { ContentMediaList } from "./ContentMedia";
 import mediaStyles from "./content-media.module.css";
 import { type DialoguePart, dialogueParagraphs as paragraphs } from "./dialogue";
@@ -37,6 +42,13 @@ import { GenerationSteps } from "./GenerationSteps";
 import { buildGearMatcher, type GearMatcher, type InlineGearItem, splitGear } from "./inlineGear";
 import { LiveStageBar } from "./LiveStageBar";
 import { OpeningGuide, type OpeningGuideActions } from "./OpeningGuide";
+import { loadReadingSpot, persistReadingSpot } from "./readingSpot";
+import {
+  resolveActor,
+  type SpeechActor,
+  type SpeechActorIndex,
+  speechActorsOf,
+} from "./speechActors";
 import { useStory } from "./store";
 import styles from "./story.module.css";
 import { ThoughtBlock } from "./ThoughtBlock";
@@ -307,11 +319,165 @@ function Paragraph({
   );
 }
 
+/** 说话卡片：头像 + 名字 + 渠道标签 + 台词面板；面板里的行内交互与正文完全一致。 */
+function SpeechCard({
+  block,
+  actor,
+  character,
+  speakers,
+  onMark,
+  gearMatcher,
+  onGearHover,
+}: {
+  readonly block: SpeechBlock;
+  readonly actor: SpeechActor;
+  readonly character: View["character"];
+  readonly speakers: readonly Speaker[];
+  readonly onMark?: OnMark | undefined;
+  readonly gearMatcher?: GearMatcher | null | undefined;
+  readonly onGearHover?: OnGearHover | undefined;
+}) {
+  const glossary = useGlossary();
+  const saveImages = useSaveImages();
+  const self = actor.kind === "player";
+  const name = actor.name;
+  const channelLabel =
+    block.channel === "电话" ? "通话中" : block.channel === "消息" ? "消息" : undefined;
+
+  const portrait =
+    actor.kind === "player" ? (
+      <Portrait
+        imageId={saveImages?.bindings.playerPortrait ?? character.portrait ?? null}
+        assetId={characterPortraitOf(character)}
+        name={name}
+        size="lg"
+        line="var(--cp-yellow)"
+        tint="var(--cp-surface)"
+      />
+    ) : actor.kind === "npc" ? (
+      <Portrait
+        imageId={saveImages?.bindings.npcs[actor.id] ?? null}
+        assetId={portraitOf(actor.id, {
+          name: actor.name,
+          pronoun: actor.pronoun,
+          portraitId: actor.portraitId,
+        })}
+        name={name}
+        size="lg"
+        dead={!actor.alive}
+        line="var(--cp-cyan)"
+        tint="var(--cp-surface)"
+        {...(onMark ? { onOpen: () => onMark({ name, self: false, npc: actor.npc }) } : {})}
+      />
+    ) : (
+      <Portrait name={name} size="lg" line="var(--cp-text-faint)" tint="var(--cp-surface)" />
+    );
+
+  return (
+    <div
+      className={styles.speech}
+      data-channel={block.channel}
+      data-self={self || undefined}
+      data-unknown={actor.kind === "unknown" || undefined}
+    >
+      {portrait}
+      <div className={styles.speechBody}>
+        <div className={styles.speechHead}>
+          <span className={styles.speechName}>{name}</span>
+          {channelLabel && <span className={styles.speechChannel}>{channelLabel}</span>}
+        </div>
+        <p className={styles.speechPanel}>
+          <InlineText
+            text={block.text}
+            speakers={speakers}
+            onMark={onMark}
+            glossary={glossary}
+            gearMatcher={gearMatcher}
+            onGearHover={onGearHover}
+          />
+        </p>
+      </div>
+    </div>
+  );
+}
+
+/**
+ * 一轮正文：旁白段落照旧整宽排版，模型标注过的说话内容渲染成卡片。
+ * 没标注的内容（旧存档、模型漏标）走原有 Paragraph，引号台词仍是行内暖金色。
+ */
+function StoryBlocks({
+  text,
+  view,
+  actors,
+  speakers,
+  onMark,
+  gearMatcher,
+  onGearHover,
+}: {
+  readonly text: string;
+  readonly view: View;
+  readonly actors: SpeechActorIndex;
+  readonly speakers: readonly Speaker[];
+  readonly onMark?: OnMark | undefined;
+  readonly gearMatcher?: GearMatcher | null | undefined;
+  readonly onGearHover?: OnGearHover | undefined;
+}) {
+  const blocks = useMemo(() => parseSpeechBlocks(text), [text]);
+  const cards = useNarrativePrefs().dialogueCards;
+  if (!cards || !blocks.some((b) => b.kind === "speech")) {
+    return (
+      <>
+        {paragraphs(text).map((p, i) => (
+          <Paragraph
+            // biome-ignore lint/suspicious/noArrayIndexKey: 正文段落按原文顺序展示，不会重排
+            key={i}
+            text={p}
+            speakers={speakers}
+            onMark={onMark}
+            gearMatcher={gearMatcher}
+            onGearHover={onGearHover}
+          />
+        ))}
+      </>
+    );
+  }
+  return (
+    <>
+      {blocks.map((block, i) =>
+        block.kind === "speech" ? (
+          <SpeechCard
+            // biome-ignore lint/suspicious/noArrayIndexKey: 说话块按原文顺序展示，不会重排
+            key={i}
+            block={block}
+            actor={resolveActor(actors, block.speaker, view.character.name)}
+            character={view.character}
+            speakers={speakers}
+            onMark={onMark}
+            gearMatcher={gearMatcher}
+            onGearHover={onGearHover}
+          />
+        ) : (
+          <Paragraph
+            // biome-ignore lint/suspicious/noArrayIndexKey: 同上
+            key={i}
+            text={paragraphs(block.text).flat()}
+            speakers={speakers}
+            onMark={onMark}
+            gearMatcher={gearMatcher}
+            onGearHover={onGearHover}
+          />
+        ),
+      )}{" "}
+    </>
+  );
+}
+
 /** 只读该轮正文与结算时保存的视觉资料，重绘时不借用当前世界。 */
 export function buildTurnPromptRequest(turn: Turn): TurnImagePromptInput {
   return {
     kind: "turn",
-    sceneText: turn.text,
+    // 说话标记是界面渲染协议，生图模型不需要
+    sceneText: stripSpeechMarks(turn.text),
     actionText: turn.input.text.trim(),
     location: turn.imageContext?.location ?? "",
     district: turn.imageContext?.district ?? "",
@@ -382,6 +548,7 @@ const TurnBlock = memo(function TurnBlock({
   view,
   saveId,
   speakers,
+  actors,
   gearMatcher,
   onGearHover,
   onRegenerate,
@@ -389,11 +556,13 @@ const TurnBlock = memo(function TurnBlock({
   onUndo,
   trailingCount,
   onMark,
+  articleRef,
 }: {
   readonly turn: Turn;
   readonly view: View;
   readonly saveId: string;
   readonly speakers: readonly Speaker[];
+  readonly actors: SpeechActorIndex;
   readonly gearMatcher: GearMatcher | null;
   readonly onGearHover: OnGearHover;
   /** 只有最后一轮、没在生成时才有 */
@@ -406,6 +575,8 @@ const TurnBlock = memo(function TurnBlock({
   readonly trailingCount: number;
   /** 点了正文里的人名或地名 */
   readonly onMark?: OnMark | undefined;
+  /** 最新已保存楼层，用于流式正文交接时保持阅读位置 */
+  readonly articleRef?: RefObject<HTMLElement | null> | undefined;
 }) {
   const prefs = useNarrativePrefs();
   const [rewriting, setRewriting] = useState(false);
@@ -485,10 +656,19 @@ const TurnBlock = memo(function TurnBlock({
     () => splitDisplayThought(turn.text, turn.thought),
     [turn.text, turn.thought],
   );
-  const bodyParagraphs = useMemo(() => paragraphs(display.body), [display.body]);
+  // 插图穿插按块计数：有卡片时说话块和旁白块一样各占一个位置
+  const bodyBlocks = useMemo(() => parseSpeechBlocks(display.body), [display.body]);
+  // 关掉卡片开关、或这一轮没有标注时，整轮退回原来的纯段落排版
+  const useCards = prefs.dialogueCards && bodyBlocks.some((b) => b.kind === "speech");
+  const legacyParagraphs = useMemo(
+    () => (useCards ? [] : paragraphs(display.body)),
+    [useCards, display.body],
+  );
+  const bodyUnits = useCards ? bodyBlocks : legacyParagraphs;
+  const blockCount = Math.max(1, bodyUnits.length);
   const interleaveMap = useMemo(
-    () => computeInterleaveSlots(bodyParagraphs.length, turnImageIds.length),
-    [bodyParagraphs.length, turnImageIds.length],
+    () => computeInterleaveSlots(blockCount, turnImageIds.length),
+    [blockCount, turnImageIds.length],
   );
 
   const renderIllustration = (slot: number) => {
@@ -534,29 +714,65 @@ const TurnBlock = memo(function TurnBlock({
   };
 
   const renderBodyWithIllustrations = () => {
-    if (bodyParagraphs.length === 0) {
-      return turnImageIds.map((_, slot) => renderIllustration(slot));
-    }
-    return bodyParagraphs.map((p, i) => {
-      const slotsAfter = interleaveMap.get(i);
-      return (
+    if (useCards) {
+      if (bodyBlocks.length === 0) {
+        return turnImageIds.map((_, slot) => renderIllustration(slot));
+      }
+      return bodyBlocks.map((block, i) => (
         // biome-ignore lint/suspicious/noArrayIndexKey: 段落按正文顺序排，不会重排
         <Fragment key={`${turn.seq}-${i}`}>
-          <Paragraph
-            text={p}
-            speakers={speakers}
-            onMark={onMark}
-            gearMatcher={gearMatcher}
-            onGearHover={onGearHover}
-          />
-          {slotsAfter?.map((slot) => renderIllustration(slot))}
+          {block.kind === "speech" ? (
+            <SpeechCard
+              block={block}
+              actor={resolveActor(actors, block.speaker, view.character.name)}
+              character={view.character}
+              speakers={speakers}
+              onMark={onMark}
+              gearMatcher={gearMatcher}
+              onGearHover={onGearHover}
+            />
+          ) : (
+            <Paragraph
+              text={paragraphs(block.text).flat()}
+              speakers={speakers}
+              onMark={onMark}
+              gearMatcher={gearMatcher}
+              onGearHover={onGearHover}
+            />
+          )}
+          {interleaveMap.get(i)?.map((slot) => renderIllustration(slot))}
         </Fragment>
-      );
-    });
+      ));
+    }
+    if (legacyParagraphs.length === 0) {
+      return turnImageIds.map((_, slot) => renderIllustration(slot));
+    }
+    return legacyParagraphs.map((p, i) => (
+      // biome-ignore lint/suspicious/noArrayIndexKey: 段落按正文顺序排，不会重排
+      <Fragment key={`${turn.seq}-${i}`}>
+        <Paragraph
+          text={p}
+          speakers={speakers}
+          onMark={onMark}
+          gearMatcher={gearMatcher}
+          onGearHover={onGearHover}
+        />
+        {interleaveMap.get(i)?.map((slot) => renderIllustration(slot))}
+      </Fragment>
+    ));
   };
 
   return (
-    <article className={styles.turn} data-boost={turn.sandevistan || undefined}>
+    <article
+      ref={articleRef}
+      className={styles.turn}
+      data-seq={turn.seq}
+      data-boost={turn.sandevistan || undefined}
+    >
+      <p className={styles.turnMark}>
+        <span>#{turn.seq + 1}</span>
+        {turn.sceneTitle && <b>{turn.sceneTitle}</b>}
+      </p>
       {prefs.sceneTitles && turn.sceneTitle && (
         <p className={styles.sceneTitle}>{turn.sceneTitle}</p>
       )}
@@ -787,6 +1003,7 @@ const TurnBlock = memo(function TurnBlock({
 function LiveTurn({
   view,
   speakers,
+  actors,
   gearMatcher,
   onGearHover,
   onContentUpdate,
@@ -795,6 +1012,7 @@ function LiveTurn({
 }: {
   readonly view: View;
   readonly speakers: readonly Speaker[];
+  readonly actors: SpeechActorIndex;
   readonly gearMatcher: GearMatcher | null;
   readonly onGearHover: OnGearHover;
   readonly onContentUpdate: () => void;
@@ -857,20 +1075,73 @@ function LiveTurn({
       {liveDisplay.thought !== "" && (
         <ThoughtBlock thought={liveDisplay.thought} streaming={liveDisplay.body === ""} />
       )}
-      {paragraphs(liveDisplay.body).map((p, i) => (
-        <Paragraph
-          // biome-ignore lint/suspicious/noArrayIndexKey: 正在生成的正文只会往后追加
-          key={i}
-          text={p}
-          speakers={speakers}
-          gearMatcher={gearMatcher}
-          onGearHover={onGearHover}
-        />
-      ))}
+      <StoryBlocks
+        text={liveDisplay.body}
+        view={view}
+        actors={actors}
+        speakers={speakers}
+        gearMatcher={gearMatcher}
+        onGearHover={onGearHover}
+      />
       <span className={styles.caret} aria-hidden />
       <LiveStageBar stage={live.stage} trace={live.stageTrace} />
     </article>
   );
+}
+
+/** 右侧楼层目录：一条竖向锚点条，悬停展开各楼标题，点击跳转；当前所在楼层高亮。 */
+function FloorRail({
+  turns,
+  earlier,
+  currentSeq,
+  onJump,
+}: {
+  readonly turns: readonly Turn[];
+  /** 归档在更早、没加载进来的轮数；这一段没法跳转 */
+  readonly earlier: number;
+  readonly currentSeq: number | null;
+  readonly onJump: (seq: number) => void;
+}) {
+  if (turns.length < 2) return null;
+  return (
+    <nav className={styles.floorRail} aria-label="楼层目录">
+      <ol className={styles.floorRailList}>
+        {earlier > 0 && (
+          <li className={styles.floorRailArchived} title={`更早的 ${earlier} 轮已归档，无法跳转`}>
+            <span>+{earlier}</span>
+          </li>
+        )}
+        {turns.map((t) => {
+          const title = t.sceneTitle ?? firstLineOf(t.text);
+          return (
+            <li key={t.seq}>
+              <button
+                type="button"
+                className={styles.floorRailItem}
+                data-current={t.seq === currentSeq || undefined}
+                title={`#${t.seq + 1} ${title}`}
+                aria-label={`跳到第 ${t.seq + 1} 轮：${title}`}
+                aria-current={t.seq === currentSeq ? "true" : undefined}
+                onClick={() => onJump(t.seq)}
+              >
+                <i aria-hidden />
+                <span className={styles.floorRailNum}>#{t.seq + 1}</span>
+                <span className={styles.floorRailTitle}>{title}</span>
+              </button>
+            </li>
+          );
+        })}
+      </ol>
+    </nav>
+  );
+}
+
+/** 目录条里显示的一行标题：优先场景标题，没有就取正文第一句 */
+function firstLineOf(text: string): string {
+  const plain = stripSpeechMarks(text).replace(/\s+/g, " ").trim();
+  const first = plain.split(/[。！？…\n]/)[0] ?? "";
+  const cut = [...first].slice(0, 14).join("");
+  return cut === "" ? "（无正文）" : cut;
 }
 
 /** 正文：已写进存档的各轮，加上正在生成的这一轮；新轮开始时将开头带入视野后停住，输出完毕不跳转到底部 */
@@ -899,17 +1170,19 @@ export function StoryLog({
   const generating = useStory((s) => s.phase !== "idle");
   const box = useRef<HTMLDivElement>(null);
   const liveArticleRef = useRef<HTMLElement | null>(null);
+  const lastTurnArticleRef = useRef<HTMLElement | null>(null);
   // manual: 不自动滚动；reveal-start: 新回合开头进视口后自动停住；follow-bottom: 用户主动点「跟随最新生成」时贴底
   const scrollModeRef = useRef<"manual" | "reveal-start" | "follow-bottom">("manual");
   const lastScrollTopRef = useRef(0);
   const prevGeneratingRef = useRef(false);
   const liveStartVersionRef = useRef<number | null>(null);
+  const readingAnchorTopRef = useRef<number | null>(null);
+  const readingAnchorVisibleRef = useRef(false);
   const [atBottom, setAtBottom] = useState(true);
+  const [currentSeq, setCurrentSeq] = useState<number | null>(null);
 
   if (generating && liveStartVersionRef.current === null) {
     liveStartVersionRef.current = view.version;
-  } else if (!generating) {
-    liveStartVersionRef.current = null;
   }
   const liveSuppressed =
     generating &&
@@ -923,9 +1196,74 @@ export function StoryLog({
     setAtBottom((prev) => (prev === near ? prev : near));
   }, []);
 
+  const captureReadingAnchor = useCallback(() => {
+    const el = box.current;
+    const article = liveArticleRef.current ?? lastTurnArticleRef.current;
+    if (!el || !article) return;
+    const boxRect = el.getBoundingClientRect();
+    const articleRect = article.getBoundingClientRect();
+    readingAnchorTopRef.current = articleRect.top - boxRect.top;
+    readingAnchorVisibleRef.current =
+      articleRect.bottom > boxRect.top && articleRect.top < boxRect.bottom;
+  }, []);
+
+  const preserveReadingAnchor = useCallback(() => {
+    const el = box.current;
+    const article = lastTurnArticleRef.current;
+    const previousTop = readingAnchorTopRef.current;
+    if (!el) return;
+    if (scrollModeRef.current === "follow-bottom") {
+      el.scrollTop = el.scrollHeight;
+      lastScrollTopRef.current = el.scrollTop;
+      captureReadingAnchor();
+      syncAtBottom();
+      return;
+    }
+    if (!article || previousTop === null || !readingAnchorVisibleRef.current) return;
+    const boxTop = el.getBoundingClientRect().top;
+    const nextTop = article.getBoundingClientRect().top - boxTop;
+    const delta = nextTop - previousTop;
+    if (Math.abs(delta) > 1) {
+      el.scrollTop += delta;
+      lastScrollTopRef.current = el.scrollTop;
+    }
+    captureReadingAnchor();
+  }, [captureReadingAnchor, syncAtBottom]);
+
+  // 当前所在楼层：判定线避开 .log 顶部 2.5rem 渐隐遮罩（与 handleLiveUpdate 的 44px 一致）
+  const locateCurrentFloor = useCallback(() => {
+    const el = box.current;
+    if (!el) return;
+    const boxTop = el.getBoundingClientRect().top;
+    const articles = el.querySelectorAll<HTMLElement>("article[data-seq]");
+    let found: number | null = null;
+    for (const article of articles) {
+      if (article.getBoundingClientRect().top - boxTop <= 44) {
+        found = Number(article.dataset.seq);
+      } else {
+        break;
+      }
+    }
+    setCurrentSeq((prev) => (prev === found ? prev : found));
+  }, []);
+
+  // 把当前阅读位置记进 localStorage，下次打开这份存档回到这里
+  const rememberReadingSpot = useCallback(() => {
+    const el = box.current;
+    if (!el || !saveId) return;
+    const article = el.querySelector<HTMLElement>(`article[data-seq="${currentSeq}"]`);
+    if (!article) return;
+    const boxTop = el.getBoundingClientRect().top;
+    const rect = article.getBoundingClientRect();
+    const offset = boxTop + 44 - rect.top;
+    const ratio = rect.height > 0 ? Math.min(1, Math.max(0, offset / rect.height)) : 0;
+    persistReadingSpot(saveId, { seq: currentSeq as number, ratio });
+  }, [currentSeq, saveId]);
+
   useEffect(() => {
     const el = box.current;
     if (!el) return;
+    let frame = 0;
     const onScroll = () => {
       const top = el.scrollTop;
       const near = el.scrollHeight - top - el.clientHeight < 48;
@@ -933,7 +1271,15 @@ export function StoryLog({
         scrollModeRef.current = "manual";
       }
       lastScrollTopRef.current = top;
+      captureReadingAnchor();
       setAtBottom((prev) => (prev === near ? prev : near));
+      // 楼层判定和落盘都节流到下一帧，别在滚动里同步量布局
+      if (frame === 0) {
+        frame = window.requestAnimationFrame(() => {
+          frame = 0;
+          locateCurrentFloor();
+        });
+      }
     };
     const onWheel = (event: WheelEvent) => {
       if (event.deltaY !== 0) {
@@ -947,21 +1293,38 @@ export function StoryLog({
     el.addEventListener("wheel", onWheel, { passive: true });
     el.addEventListener("touchstart", onTouchStart, { passive: true });
     return () => {
+      if (frame !== 0) window.cancelAnimationFrame(frame);
       el.removeEventListener("scroll", onScroll);
       el.removeEventListener("wheel", onWheel);
       el.removeEventListener("touchstart", onTouchStart);
     };
-  }, []);
+  }, [captureReadingAnchor, locateCurrentFloor]);
 
-  // 打开或切换存档时落到最新位置一次，之后交给阅读位置保持
+  // 当前楼层一变就记一次位置（用户停下滚动时自然落盘）
+  useEffect(() => {
+    rememberReadingSpot();
+  }, [rememberReadingSpot]);
+
+  // 打开或切换存档时回到上次读到的位置；没有记录才落到最新
   useLayoutEffect(() => {
     const el = box.current;
     if (!el || !saveId) return;
     scrollModeRef.current = "manual";
-    el.scrollTop = el.scrollHeight;
+    const spot = loadReadingSpot(saveId);
+    const article = spot ? el.querySelector<HTMLElement>(`article[data-seq="${spot.seq}"]`) : null;
+    if (spot && article) {
+      const boxTop = el.getBoundingClientRect().top;
+      const rect = article.getBoundingClientRect();
+      // 同样避开顶部渐隐遮罩
+      el.scrollTop += rect.top - boxTop - 44 + rect.height * spot.ratio;
+    } else {
+      el.scrollTop = el.scrollHeight;
+    }
     lastScrollTopRef.current = el.scrollTop;
+    captureReadingAnchor();
+    locateCurrentFloor();
     syncAtBottom();
-  }, [saveId, syncAtBottom]);
+  }, [saveId, captureReadingAnchor, locateCurrentFloor, syncAtBottom]);
 
   const handleLiveUpdate = useCallback(() => {
     const el = box.current;
@@ -969,6 +1332,7 @@ export function StoryLog({
     if (scrollModeRef.current === "follow-bottom") {
       el.scrollTop = el.scrollHeight;
       lastScrollTopRef.current = el.scrollTop;
+      captureReadingAnchor();
       syncAtBottom();
       return;
     }
@@ -993,8 +1357,9 @@ export function StoryLog({
         lastScrollTopRef.current = el.scrollTop;
       }
     }
+    captureReadingAnchor();
     syncAtBottom();
-  }, [syncAtBottom]);
+  }, [captureReadingAnchor, syncAtBottom]);
 
   // 仅在新回合开始生成时把开头带入视野；输出完毕时停留在当前阅读位置，绝不跳转到底部
   useLayoutEffect(() => {
@@ -1006,10 +1371,19 @@ export function StoryLog({
       return;
     }
     if (!generating && wasGenerating) {
+      const turnWasCommitted =
+        liveStartVersionRef.current !== null && view.version !== liveStartVersionRef.current;
+      if (turnWasCommitted) preserveReadingAnchor();
       scrollModeRef.current = "manual";
+      liveStartVersionRef.current = null;
     }
     syncAtBottom();
-  }, [generating, handleLiveUpdate, syncAtBottom]);
+  }, [generating, handleLiveUpdate, preserveReadingAnchor, syncAtBottom, view.version]);
+
+  // 新楼写入存档时，LiveTurn 会被 TurnBlock 替换；保持最新楼层在视口中的相对位置。
+  useLayoutEffect(() => {
+    if (generating && liveSuppressed) preserveReadingAnchor();
+  }, [generating, liveSuppressed, preserveReadingAnchor]);
 
   // 回合数或断点状态变化时仅刷新「回到最新」按钮显隐，不强行滚到底部
   const contentSig = `${view.turns.length}:${view.checkpoint?.updatedAt ?? ""}:${view.offers.read ?? ""}`;
@@ -1025,6 +1399,27 @@ export function StoryLog({
     el.scrollTo({ top: el.scrollHeight, behavior: "smooth" });
   };
 
+  // 点目录跳到某一楼：停在楼顶下方 44px，避开顶部渐隐遮罩
+  const jumpToFloor = useCallback((seq: number) => {
+    const el = box.current;
+    if (!el) return;
+    const article = el.querySelector<HTMLElement>(`article[data-seq="${seq}"]`);
+    if (!article) return;
+    scrollModeRef.current = "manual";
+    const target =
+      article.getBoundingClientRect().top - el.getBoundingClientRect().top + el.scrollTop - 44;
+    el.scrollTo({ top: Math.max(0, target), behavior: "smooth" });
+  }, []);
+
+  // 删楼、改写、重新生成都会让记下的位置失效；那一楼没了就别硬跳
+  useEffect(() => {
+    if (!saveId) return;
+    const spot = loadReadingSpot(saveId);
+    if (spot && !view.turns.some((t) => t.seq === spot.seq)) {
+      persistReadingSpot(saveId, null);
+    }
+  }, [saveId, view.turns]);
+
   const [gearHover, setGearHover] = useState<GearHoverState | null>(null);
   const onGearHover = useCallback<OnGearHover>((next) => setGearHover(next), []);
 
@@ -1039,6 +1434,7 @@ export function StoryLog({
   const earlier = view.totalTurns - view.turns.length;
   const glossary = useGlossary();
   const speakers = useMemo(() => speakersOf(view), [view]);
+  const actors = useMemo(() => speechActorsOf(view), [view]);
   const gearMatcher = useMemo(
     () => buildGearMatcher(view, new Set(speakers.map((s) => s.name))),
     [view, speakers],
@@ -1081,6 +1477,7 @@ export function StoryLog({
                 view={view}
                 saveId={saveId}
                 speakers={speakers}
+                actors={actors}
                 gearMatcher={gearMatcher}
                 onGearHover={onGearHover}
                 onRegenerate={trailingCount === 0 && !generating ? onRegenerate : undefined}
@@ -1088,6 +1485,7 @@ export function StoryLog({
                 onUndo={onUndo && !generating ? () => onUndo(t.seq) : undefined}
                 trailingCount={trailingCount}
                 onMark={onMark}
+                articleRef={trailingCount === 0 ? lastTurnArticleRef : undefined}
               />
             );
           })}
@@ -1122,17 +1520,15 @@ export function StoryLog({
                   {formatInput(view.checkpoint.input)}
                 </p>
                 {cpDisplay.thought !== "" && <ThoughtBlock thought={cpDisplay.thought} />}
-                {paragraphs(cpDisplay.body).map((p, i) => (
-                  <Paragraph
-                    // biome-ignore lint/suspicious/noArrayIndexKey: 断点预览正文按段落顺序展示
-                    key={`cp-${i}`}
-                    text={p}
-                    speakers={speakers}
-                    onMark={onMark}
-                    gearMatcher={gearMatcher}
-                    onGearHover={onGearHover}
-                  />
-                ))}
+                <StoryBlocks
+                  text={cpDisplay.body}
+                  view={view}
+                  actors={actors}
+                  speakers={speakers}
+                  onMark={onMark}
+                  gearMatcher={gearMatcher}
+                  onGearHover={onGearHover}
+                />
                 <p className={styles.dim}>
                   [断点已保存 · {view.checkpoint.completedLabels.join(" / ")}，等待继续完成剩余步骤]
                 </p>
@@ -1142,6 +1538,7 @@ export function StoryLog({
           <LiveTurn
             view={view}
             speakers={speakers}
+            actors={actors}
             gearMatcher={gearMatcher}
             onGearHover={onGearHover}
             onContentUpdate={handleLiveUpdate}
@@ -1154,6 +1551,12 @@ export function StoryLog({
           />
         </div>
       </div>
+      <FloorRail
+        turns={view.turns}
+        earlier={earlier}
+        currentSeq={currentSeq}
+        onJump={jumpToFloor}
+      />
       {gearHover && <GearHoverCard hover={gearHover} />}
       {!atBottom && (
         <button

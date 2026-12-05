@@ -44,6 +44,7 @@ export function looseCyberwareView(
       ability: [part.ability, `来源：${part.source}`, "可携带、存放或交给医生检查安装。"]
         .filter(Boolean)
         .join("\n"),
+      origin: null,
       effectTags: [],
       healPercent: null,
       charges: null,

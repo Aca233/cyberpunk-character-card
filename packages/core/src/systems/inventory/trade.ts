@@ -15,6 +15,7 @@ import {
 } from "../commerce";
 import {
   CyberwareStateSchema,
+  clinicIdentityIds,
   clinicProvider,
   clinicState,
   type Ripperdoc,
@@ -226,42 +227,77 @@ function counterparty(
   world: WorldReadModel,
   data: Readonly<Record<string, unknown>>,
   id: string,
-  service: boolean,
+  service?: Service,
 ): Counterparty | string {
   const shops = shopList(data);
-  const clinics = service
-    ? ripperdocList(data, CyberwareStateSchema.parse(stateOf(world, "cyberware") ?? {}))
-    : [];
+  const cyberware = CyberwareStateSchema.parse(
+    (service ? stateOf(world, "cyberware") : null) ?? {},
+  );
+  const clinics = service ? ripperdocList(data, cyberware) : [];
+  const staffIds = (doc: Ripperdoc) => clinicIdentityIds(doc, cyberware);
   const npcs = Object.values((stateOf(world, "npc") as NpcState).npcs);
   const location = (stateOf(world, "world") as WorldClockState).location;
   const npc = npcs.find((n) => n.id === id);
   const shop =
     shops.find((s) => s.id === id) ??
     (!service && npc ? shopForKeeper(shops, data, npc.id, location) : undefined);
-  const clinic = clinics.find((doc) => doc.id === id);
+  let clinic = clinics.find((doc) => doc.id === id);
+  if (!shop && !clinic && service === "medical") {
+    const owned = clinics.filter((doc) => staffIds(doc).includes(id));
+    const here = owned.filter((doc) => merchantAt(data, doc.id, doc.location, location));
+    clinic = owned.length === 1 ? owned[0] : here.length === 1 ? here[0] : undefined;
+    if (owned.length > 0 && !clinic) return `医生 ${id} 关联多个诊所，请使用明确的诊所 id`;
+  }
+  if (shop && clinic) return `交易对象 ${id} 的身份不唯一`;
+  const clinicStaff = clinic ? staffIds(clinic) : [];
+  const personalService = UNIVERSAL_STORY_SERVICES.has(service ?? "");
+  const personalNpc =
+    personalService &&
+    npc &&
+    (shop?.keeperNpc === npc.id ||
+      shop?.serviceNpcs.includes(npc.id) ||
+      clinicStaff.includes(npc.id));
   const party = registeredParty(world, id);
   const exact: Counterparty[] = [
-    ...(shop ? [{ id: shop.id, name: shop.name, location: shop.location, shop }] : []),
-    ...(clinic ? [{ id: clinic.id, name: clinic.name, location: clinic.location, clinic }] : []),
+    ...(shop && !personalNpc
+      ? [{ id: shop.id, name: shop.name, location: shop.location, shop }]
+      : []),
+    ...(clinic && !personalNpc
+      ? [{ id: clinic.id, name: clinic.name, location: clinic.location, clinic }]
+      : []),
     ...(npc &&
-    shop?.keeperNpc !== npc.id &&
-    !shop?.serviceNpcs.includes(npc.id) &&
-    clinic?.keeperNpc !== npc.id &&
-    !clinic?.serviceNpcs.includes(npc.id)
+    (personalNpc ||
+      (shop?.keeperNpc !== npc.id &&
+        !shop?.serviceNpcs.includes(npc.id) &&
+        !clinicStaff.includes(npc.id)))
       ? [{ id: npc.id, name: npc.name, location: npc.location, npc }]
       : []),
     ...(party && !shop && !npc && !clinic ? [party] : []),
   ];
   if (exact.length === 1) return exact[0] as Counterparty;
   if (exact.length > 1) return `交易对象 ${id} 的身份不唯一`;
-  const shopMatches = shops.filter((s) => s.name === id || s.keeper === id);
-  const clinicMatches = clinics.filter((doc) => doc.name === id);
+  const namedNpcs = npcs.filter((n) => n.name === id || n.alias === id);
+  const personalIds = new Set(personalService ? namedNpcs.map((n) => n.id) : []);
+  const namedShops = shops.filter((s) => s.name === id || s.keeper === id);
+  const namedClinics = clinics.filter(
+    (doc) =>
+      doc.name === id ||
+      (service === "medical" && namedNpcs.some((n) => staffIds(doc).includes(n.id))),
+  );
+  if (namedShops.some((s) => namedClinics.some((doc) => doc.id === s.id)))
+    return `交易对象 ${id} 的身份不唯一`;
+  const shopMatches = namedShops.filter(
+    (s) =>
+      ![...(s.keeperNpc ? [s.keeperNpc] : []), ...s.serviceNpcs].some((npcId) =>
+        personalIds.has(npcId),
+      ),
+  );
+  const clinicMatches = namedClinics.filter(
+    (doc) => !staffIds(doc).some((npcId) => personalIds.has(npcId)),
+  );
   const matchedKeeperIds = new Set<string>([
     ...shopMatches.flatMap((s) => [...(s.keeperNpc ? [s.keeperNpc] : []), ...s.serviceNpcs]),
-    ...clinicMatches.flatMap((doc) => [
-      ...(doc.keeperNpc ? [doc.keeperNpc] : []),
-      ...doc.serviceNpcs,
-    ]),
+    ...clinicMatches.flatMap(staffIds),
   ]);
   const matches: Counterparty[] = [
     ...shopMatches.map((s) => ({ id: s.id, name: s.name, location: s.location, shop: s })),
@@ -271,8 +307,8 @@ function counterparty(
       location: doc.location,
       clinic: doc,
     })),
-    ...npcs
-      .filter((n) => (n.name === id || n.alias === id) && !matchedKeeperIds.has(n.id))
+    ...namedNpcs
+      .filter((n) => !matchedKeeperIds.has(n.id))
       .map((n) => ({ id: n.id, name: n.name, location: n.location, npc: n })),
   ];
   return matches.length === 1
@@ -317,7 +353,7 @@ export function registerOfferedItem(
       "目录外自定义待售实物不能凭空设为传说、不朽、自带智能联锁或超过 25,000 欧元的高阶装备；名贵装备请使用目录内已有物件",
     );
   }
-  const party = counterparty(world, data, offer.seller, false);
+  const party = counterparty(world, data, offer.seller);
   if (typeof party === "string") return invalidQuote(party);
   const location = (stateOf(world, "world") as WorldClockState).location;
   if (
@@ -396,15 +432,9 @@ export function quoteTrade(
     return invalidQuote("具体服务身份不能用于普通物品买卖");
   if (
     request.amount !== undefined &&
-    (request.action !== "service" ||
-      !UNIVERSAL_STORY_SERVICES.has(request.service ?? "") ||
-      !Number.isSafeInteger(request.amount) ||
-      request.amount < 1 ||
-      request.amount > MONEY_CAP)
+    (!Number.isSafeInteger(request.amount) || request.amount < 1 || request.amount > MONEY_CAP)
   )
-    return invalidQuote(
-      "amount 仅用于 favor/info 服务的有效正整数金额，不能改变商品或固定服务报价",
-    );
+    return invalidQuote("amount 必须是单笔结算额度内的有效正整数金额");
   const inventory = InventoryStateSchema.parse(stateOf(world, "inventory"));
   const referencedOffer = request.offer
     ? CommerceStateSchema.parse(stateOf(world, "commerce") ?? {}).quotes[request.offer]
@@ -415,7 +445,12 @@ export function quoteTrade(
   if (request.action === "service" && serviceTarget === "neural-calibration")
     return invalidQuote("神经校准须使用义体 calibrate 操作，不能以通用服务代付或重复结算");
   data = withMerchants(data, inventory.merchants);
-  const party = counterparty(world, data, request.with, request.action === "service");
+  const party = counterparty(
+    world,
+    data,
+    request.with,
+    request.action === "service" ? request.service : undefined,
+  );
   if (typeof party === "string") return invalidQuote(party);
   const catalog = itemCatalog(withWorldObjects(data, inventory.objects));
   const item =
@@ -448,11 +483,29 @@ export function quoteTrade(
     return danglingOffer ? recoverableQuote(reason) : invalidQuote(reason);
   }
   const location = (stateOf(world, "world") as WorldClockState).location;
+  const atMerchant =
+    (party.shop || party.clinic) && merchantAt(data, party.id, party.location as string, location);
+  const medicalProvider =
+    party.clinic &&
+    request.action === "service" &&
+    request.service === "medical" &&
+    location !== null &&
+    !atMerchant
+      ? clinicProvider(
+          party.clinic,
+          (stateOf(world, "npc") as NpcState).npcs,
+          clinicState(
+            CyberwareStateSchema.parse(stateOf(world, "cyberware")),
+            party.clinic,
+            world.time,
+          ).staff,
+          data,
+          { medicalLocation: location },
+        )
+      : undefined;
   if (
     location === null ||
-    (party.shop || party.clinic
-      ? !merchantAt(data, party.id, party.location as string, location)
-      : party.location !== location)
+    (party.shop || party.clinic ? !atMerchant && !medicalProvider?.ok : party.location !== location)
   )
     return { ok: false, reason: `不在${party.name}的交易地点，不能隔空交付` };
   if (party.npc?.alive === false) return { ok: false, reason: `${party.name}已经死亡，无法交易` };
@@ -480,25 +533,32 @@ export function quoteTrade(
     ...(request.action === "service" ? { service: request.service } : {}),
     ...(request.offer ? { offer: request.offer } : {}),
   };
-  // 店主与店铺可以指向同一交易方，但不能用另一身份的报价绕过歧义或失效检查。
-  const aliasSellers = shop
-    ? [...new Set([...(shop.keeperNpc ? [shop.keeperNpc] : []), ...shop.serviceNpcs])].filter(
-        (id) => id !== party.id,
-      )
-    : [];
+  // 明确经营人员与店铺/诊所共用报价，不能用另一身份绕过歧义或失效检查。
+  const aliasSellers = [
+    ...new Set([
+      ...(shop?.keeperNpc ? [shop.keeperNpc] : []),
+      ...(shop?.serviceNpcs ?? []),
+      ...(party.clinic && request.service === "medical"
+        ? clinicIdentityIds(
+            party.clinic,
+            CyberwareStateSchema.parse(stateOf(world, "cyberware") ?? {}),
+          )
+        : []),
+    ]),
+  ].filter((id) => id !== party.id);
   const seller =
     referencedOffer && aliasSellers.includes(referencedOffer.seller)
       ? referencedOffer.seller
       : party.id;
   let match = agreedQuote(world, { seller, ...quoteSelector });
-  if (shop && !request.offer && match.ok) {
+  if (!request.offer && match.ok) {
     for (const seller of aliasSellers) {
       const candidate = agreedQuote(world, { seller, ...quoteSelector });
       if (!candidate.ok) return candidate;
       if (candidate.quote !== null) {
         if (match.quote !== null)
           return invalidQuote(
-            `店铺与店主人物名下有多个有效报价（${match.quote.id}、${candidate.quote.id}），须按玩家选择明确引用 offer，不能自动选价`,
+            `经营方与服务人员名下有多个有效报价（${match.quote.id}、${candidate.quote.id}），须按玩家选择明确引用 offer，不能自动选价`,
           );
         match = candidate;
       }
@@ -510,8 +570,8 @@ export function quoteTrade(
   const matchedOffer = match.quote;
   if (request.action === "service" && serviceTarget !== request.service && !matchedOffer)
     return invalidQuote("具体服务必须先有同对象、同类型的有效报价，不能按通用服务默认价结算");
-  if (request.offer && customAmount !== undefined && matchedOffer?.price !== customAmount)
-    return invalidQuote("指定服务金额与已引用报价不一致，不能以 amount 改写报价条件");
+  if (request.offer && request.amount !== undefined && matchedOffer?.price !== request.amount)
+    return invalidQuote("指定金额与已引用报价不一致，不能以 amount 改写报价条件");
   if (request.action === "service" && request.service === "adult-service" && party.npc) {
     const subject = party.npc;
     if (
@@ -551,17 +611,16 @@ export function quoteTrade(
     return invalidQuote("这笔交易没有有效现金报价；赠与使用实际物件转交");
   const fail = (reason: string): TradeQuote => ({ ok: false, reason, price });
   const invalid = (reason: string): TradeQuote => ({ ...invalidQuote(reason), price });
+  if (!universalService && request.amount !== undefined && request.amount !== price)
+    return invalid(`指定金额 ${request.amount} 与最终报价 ${price} 不一致，不能以 amount 改价`);
   if (price > MONEY_CAP) return invalid("这笔报价超过当前单笔现金结算额度，尚不能交付");
   if (party.clinic && !universalService) {
     const state = CyberwareStateSchema.parse(stateOf(world, "cyberware"));
     const clinic = clinicState(state, party.clinic, world.time);
     if (!clinic.open) return fail(`诊所暂停服务：${clinic.reason}`);
-    const provider = clinicProvider(
-      party.clinic,
-      (stateOf(world, "npc") as NpcState).npcs,
-      clinic.staff,
-      data,
-    );
+    const provider =
+      medicalProvider ??
+      clinicProvider(party.clinic, (stateOf(world, "npc") as NpcState).npcs, clinic.staff, data);
     if (!provider.ok) return fail(provider.reason);
     if (
       Object.values(state.services).some(

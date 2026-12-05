@@ -100,3 +100,14 @@
     transform: none;
   }
 }
+
+/* 触屏设备上把按钮撑到易点的高度（桌面维持原尺寸） */
+@media (pointer: coarse) {
+  .button {
+    min-height: 44px;
+  }
+
+  .button[data-small] {
+    min-height: 34px;
+  }
+}

@@ -1620,6 +1620,34 @@
   .prefControl {
     justify-content: flex-start;
   }
+
+  /* 窄屏页签：不再任意换行（会把「上下文」等长标签挤断、行数不均），
+     改为单行横向滚动，右侧留渐隐暗示可滑动 */
+  .tabs {
+    flex: none;
+    flex-wrap: nowrap;
+    justify-content: flex-start;
+    overflow-x: auto;
+    overflow-y: hidden;
+    scroll-snap-type: x proximity;
+    padding-bottom: 2px;
+    margin-inline: -4px;
+    padding-inline: 4px;
+    -webkit-mask-image: linear-gradient(90deg, #000 calc(100% - 28px), transparent);
+    mask-image: linear-gradient(90deg, #000 calc(100% - 28px), transparent);
+    scrollbar-width: none;
+  }
+
+  .tabs::-webkit-scrollbar {
+    display: none;
+  }
+
+  .tabBtn {
+    flex: none;
+    scroll-snap-align: start;
+    padding: 8px 14px;
+    white-space: nowrap;
+  }
 }
 
 @keyframes statusPulse {

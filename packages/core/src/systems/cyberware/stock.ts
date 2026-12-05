@@ -9,6 +9,22 @@ import {
   type Ripperdoc,
 } from "./schema";
 
+/** 未单独指定人员时，诊所 ID 同时作为默认医生的人物身份。 */
+export function initialClinicStaff(doc: Ripperdoc): string[] {
+  return [
+    ...(doc.keeperNpc ? [doc.keeperNpc] : doc.serviceNpcs.length ? [] : [doc.id]),
+    ...doc.serviceNpcs,
+  ];
+}
+
+/** 初始与当前登记人员可引用诊所身份；实际接诊仍只检查当前 staff。 */
+export function clinicIdentityIds(
+  doc: Ripperdoc,
+  state: Pick<CyberwareState, "clinics">,
+): string[] {
+  return [...new Set([...initialClinicStaff(doc), ...(state.clinics[doc.id]?.staff ?? [])])];
+}
+
 export function initialClinic(doc: Ripperdoc, now: number): ClinicState {
   return {
     definition: doc,
@@ -17,10 +33,7 @@ export function initialClinic(doc: Ripperdoc, now: number): ClinicState {
     revision: 0,
     open: true,
     reason: "初始经营状态",
-    staff: [
-      ...(doc.keeperNpc ? [doc.keeperNpc] : doc.serviceNpcs.length ? [] : [doc.id]),
-      ...doc.serviceNpcs,
-    ],
+    staff: initialClinicStaff(doc),
     equipment: [...doc.equipment],
   };
 }

@@ -111,11 +111,11 @@ function nextId(draft: Draft<TravelState>, model: string): string {
   return `${model}-${draft.nextVehicleId++}`;
 }
 
-function currentLocation(ctx: SystemContext): string | null {
+function currentLocation(ctx: Pick<SystemContext, "read">): string | null {
   return WorldClockStateSchema.parse(ctx.read("world")).location;
 }
 
-function locationName(ctx: SystemContext, id: string | null): string {
+function locationName(ctx: Pick<SystemContext, "data">, id: string | null): string {
   if (id === null) return "未知地点";
   return locationCatalog(ctx.data).get(id)?.name ?? id;
 }
@@ -140,7 +140,7 @@ function resolveLocationId(
   return saved?.id ?? trimmed;
 }
 
-function vehicleLeftovers(vehicleId: string, ctx: SystemContext): string[] {
+function vehicleLeftovers(vehicleId: string, ctx: Pick<SystemContext, "read" | "data">): string[] {
   const names: string[] = [];
   const items = ctx.data.items !== undefined ? itemCatalog(ctx.data) : new Map();
   const inv = InventoryStateSchema.parse(ctx.read("inventory"));
@@ -157,6 +157,37 @@ function vehicleLeftovers(vehicleId: string, ctx: SystemContext): string[] {
     names.push(chrome.get(part.model)?.name ?? part.model);
   }
   return names;
+}
+
+/** 前置报价与正式出售共用车况、停放地和车内实物校验。 */
+export function quoteVehicleSale(
+  target: OwnedVehicle,
+  ctx: Pick<SystemContext, "read" | "data">,
+):
+  | { readonly ok: true; readonly label: string; readonly payout: number }
+  | {
+      readonly ok: false;
+      readonly reason: string;
+    } {
+  const def = vehicleCatalog(ctx.data).get(target.model);
+  const label = def?.name ?? target.model;
+  if (target.abandoned) return { ok: false, reason: `${label}已经弃置了` };
+  if (target.stolen) return { ok: false, reason: `${label}是偷来的黑车，正规车行不收` };
+  const here = currentLocation(ctx);
+  if (target.condition !== "wrecked" && (here === null || target.location !== here))
+    return {
+      ok: false,
+      reason: `${label}停在${locationName(ctx, target.location)}，需把车开到身边才能过户出售`,
+    };
+  const leftovers = vehicleLeftovers(target.id, ctx);
+  if (leftovers.length > 0)
+    return {
+      ok: false,
+      reason: `${label}车内还有留置物品（${leftovers.join("、")}），请先清空再出售或交给回收方换钱`,
+    };
+  const basePrice = def?.price ?? 10_000;
+  const rate = target.condition === "intact" ? 0.45 : target.condition === "damaged" ? 0.25 : 0.08;
+  return { ok: true, label, payout: Math.max(300, Math.round((basePrice * rate) / 50) * 50) };
 }
 
 export function grantVehicle(
@@ -459,24 +490,9 @@ export function applyVehicle(
       };
     }
     case "sell": {
-      if (target.abandoned) return fail(`${name(target)}已经弃置了`);
-      if (target.stolen) return fail(`${name(target)}是偷来的黑车，正规车行不收`);
-      if (target.condition !== "wrecked" && (here === null || target.location !== here)) {
-        return fail(
-          `${name(target)}停在${locationName(ctx, target.location)}，需把车开到身边才能过户出售`,
-        );
-      }
-      const leftovers = vehicleLeftovers(target.id, ctx);
-      if (leftovers.length > 0) {
-        return fail(
-          `${name(target)}车内还有留置物品（${leftovers.join("、")}），请先清空再出售或报废`,
-        );
-      }
-      const basePrice = catalog.get(target.model)?.price ?? 10_000;
-      const rate =
-        target.condition === "intact" ? 0.45 : target.condition === "damaged" ? 0.25 : 0.08;
-      const payout = Math.max(300, Math.round((basePrice * rate) / 50) * 50);
-      const label = name(target);
+      const quote = quoteVehicleSale(target, ctx);
+      if (!quote.ok) return quote;
+      const { label, payout } = quote;
       const verb = target.condition === "wrecked" ? "报废拆解" : "折价出售";
       draft.vehicles = draft.vehicles.filter((v) => v.id !== target.id);
       return {

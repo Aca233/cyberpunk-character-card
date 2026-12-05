@@ -786,7 +786,7 @@
   flex-direction: column;
   gap: 0.8rem;
   min-height: 0;
-  /* 正文限宽 880 居中（计划第九节）；上下留给四角的地点框和按键栏 */
+  /* 正文限宽 880 居中；上下留给四角的地点框和按键栏 */
   --story-width: 880px;
   padding: 1.5rem 1.2rem 0;
 }
@@ -881,6 +881,121 @@
   text-align: center;
 }
 
+/*
+ * 楼层目录：正文右侧一条极窄的竖向刻度条，每个刻度是一楼，当前楼高亮。
+ * 悬停整条时只展开楼号（不展开标题，标题走原生 title），这样无论屏幕多窄都不压正文。
+ * 与 .log 平级（不参与文档流），因为 .log 关了 overflow-anchor，位置保持全靠手动补偿。
+ */
+.floorRail {
+  position: absolute;
+  top: 50%;
+  right: 0.15rem;
+  z-index: 3;
+  transform: translateY(-50%);
+  font-family: var(--font-ui);
+  font-size: 0.7rem;
+}
+
+.floorRailList {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 0.1rem;
+  max-height: 56vh;
+  margin: 0;
+  padding: 0.3rem 0.15rem;
+  overflow-y: auto;
+  list-style: none;
+  scrollbar-width: none;
+}
+
+.floorRailList::-webkit-scrollbar {
+  display: none;
+}
+
+/* 悬停时垫一层底板，刻度和楼号不与正文糊在一起 */
+.floorRail:hover .floorRailList,
+.floorRail:focus-within .floorRailList {
+  background: var(--cp-surface-strong);
+  border-left: 1px solid rgb(94 246 255 / 35%);
+  box-shadow: -6px 0 18px rgb(0 0 0 / 55%);
+}
+
+.floorRailItem {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 0.3rem;
+  padding: 0.12rem 0.2rem;
+  font: inherit;
+  color: var(--cp-text-faint);
+  background: none;
+  border: 0;
+  cursor: var(--cp-cursor-hand);
+  transition: color var(--dur-flash);
+}
+
+.floorRailItem > i {
+  flex: none;
+  width: 8px;
+  height: 2px;
+  background: currentColor;
+  transition:
+    width var(--dur-flash),
+    background-color var(--dur-flash);
+}
+
+/* 楼号平时不占位，悬停整条目录才出现；标题只走 title 提示，不在正文旁边铺开 */
+.floorRailNum {
+  flex: none;
+  font-variant-numeric: tabular-nums;
+  opacity: 0;
+  transition: opacity var(--dur-flash);
+}
+
+.floorRailTitle {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  white-space: nowrap;
+  clip-path: inset(50%);
+}
+
+.floorRailItem[data-current] {
+  color: var(--cp-cyan);
+}
+
+.floorRailItem[data-current] > i {
+  width: 14px;
+  background: var(--cp-cyan);
+  box-shadow: 0 0 6px rgb(94 246 255 / 70%);
+}
+
+.floorRailItem:hover,
+.floorRailItem:focus-visible {
+  outline: none;
+  color: var(--cp-cyan);
+}
+
+.floorRailItem:hover > i,
+.floorRailItem:focus-visible > i {
+  width: 14px;
+}
+
+.floorRail:hover .floorRailNum,
+.floorRail:focus-within .floorRailNum {
+  opacity: 1;
+}
+
+.floorRailArchived {
+  display: flex;
+  justify-content: flex-end;
+  padding: 0.12rem 0.2rem;
+  color: var(--cp-text-faint);
+  cursor: default;
+}
+
 .scrollBottomBtn {
   position: absolute;
   right: max(0.5rem, calc((100% - var(--story-width)) / 2 + 0.5rem));
@@ -928,13 +1043,48 @@
   border-color: var(--cp-yellow);
 }
 
+/* 每轮顶部的楼层分隔：楼号 + 场景名 + 一条细线，让「这是哪一轮」一眼可辨 */
+.turnMark {
+  display: flex;
+  align-items: center;
+  gap: 0.6rem;
+  margin: 0 0 0.9rem;
+  font-family: var(--font-ui);
+  font-size: 0.7rem;
+  letter-spacing: 0.14em;
+  color: var(--cp-text-faint);
+  text-indent: 0;
+}
+
+.turnMark > span {
+  flex: none;
+  font-variant-numeric: tabular-nums;
+}
+
+.turnMark > b {
+  flex: none;
+  max-width: 22rem;
+  overflow: hidden;
+  font-weight: 500;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.turnMark::after {
+  content: "";
+  flex: 1;
+  height: 1px;
+  background: linear-gradient(90deg, var(--cp-red-line), transparent);
+  opacity: 0.45;
+}
+
 .turn {
-  margin-bottom: 1.8rem;
+  margin-bottom: 2.4rem;
   animation: rise var(--dur-enter) var(--ease-snap) both;
 }
 
 .turn p {
-  margin: 0 0 0.8em;
+  margin: 0 0 1.1em;
   text-indent: 2em;
 }
 
@@ -965,6 +1115,10 @@
   font-family: var(--font-ui);
 }
 
+/*
+ * 每轮底部的操作条：平时不占视线，鼠标移到这一轮或键盘聚焦进来时才出现。
+ * 有确认框在等玩家点（重新生成 / 删楼的二次确认）时必须一直可见，否则没法完成操作。
+ */
 .turnMeta {
   display: flex;
   flex-wrap: wrap;
@@ -973,6 +1127,15 @@
   gap: 0.85rem;
   font-family: var(--font-ui);
   font-size: 0.75rem;
+  opacity: 0;
+  transition: opacity var(--dur-flash);
+}
+
+.turn:hover .turnMeta,
+.turn:focus-within .turnMeta,
+.turnMeta:has(.regenConfirm),
+.turnMeta:has(.unsettled) {
+  opacity: 1;
 }
 
 .turnMeta a {
@@ -1296,6 +1459,11 @@
 
   .column {
     --story-width: 100%;
+  }
+
+  /* 正文满宽时右侧给楼层目录让出一小条，锚点不压在字上 */
+  .logInner {
+    padding-right: 1.6rem;
   }
 }
 
@@ -2178,13 +2346,219 @@
   color: var(--cp-success);
 }
 
-/* 台词用柔和暖金色，与旁白区分；名字与术语仍可交互，句内保持统一字色。 */
+/*
+ * 台词用柔和暖金色，与旁白区分；名字与术语仍可交互，句内保持统一字色。
+ * 说话内容多数已进卡片，行内暖金只留给没标注的旧台词，饱和度压低以免抢焦点。
+ */
 .dialogue {
-  color: #e6c78d;
+  color: #d6bd8f;
 }
 
 .dialogue .speaker {
   color: inherit;
+}
+
+/*
+ * 说话卡片（模型标注过的说话内容）：大头像 + 发光色条 + 半透明台词板。
+ * 和手机里的消息气泡（phone.module.css .bubbleNpc/.bubblePlayer）是两套东西：
+ * 这里的重点是「谁在场开口」，所以头像最大、名字带 // 前缀、台词板带切角和发光边。
+ */
+.speech {
+  display: flex;
+  align-items: flex-start;
+  gap: 0.7rem;
+  margin: 1.2em 0;
+  /* 说话内容不再缩进：头像本身就是视觉分隔 */
+  text-indent: 0;
+  animation: rise var(--dur-slide) var(--ease-cyber) both;
+}
+
+/* 自己的话靠右：头像在右，台词板贴右边 */
+.speech[data-self] {
+  flex-direction: row-reverse;
+}
+
+/*
+ * 头像：外发光跟着切角走（drop-shadow 认 clip-path，box-shadow 会被裁掉）；
+ * 框线贴图 map.filterCell* 缺素材时靠下面那圈内描边和底板撑住轮廓。
+ */
+.speech .wrap {
+  filter: drop-shadow(0 2px 10px rgb(94 246 255 / 26%));
+}
+
+.speech[data-self] .wrap {
+  filter: drop-shadow(0 2px 10px rgb(252 238 10 / 26%));
+}
+
+.speech .frame {
+  background-color: var(--portrait-tint, var(--cp-surface));
+}
+
+.speech .frame::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  z-index: 2;
+  box-shadow: inset 0 0 0 1px
+    color-mix(in srgb, var(--portrait-line, var(--cp-cyan)) 60%, transparent);
+  pointer-events: none;
+}
+
+.speechBody {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 0.28rem;
+  min-width: 0;
+  max-width: 36em;
+  /* 卡片左右两侧的强调色；台词板边框和角标都吃它 */
+  --bar: var(--cp-cyan);
+}
+
+.speech[data-self] .speechBody {
+  align-items: flex-end;
+  --bar: var(--cp-yellow);
+}
+
+.speechHead {
+  display: flex;
+  align-items: baseline;
+  gap: 0.45rem;
+  padding-left: 0.9rem;
+  font-family: var(--font-ui);
+  font-size: 0.76rem;
+  letter-spacing: 0.08em;
+}
+
+.speech[data-self] .speechHead {
+  padding-right: 0.9rem;
+  padding-left: 0;
+}
+
+/* 名字前挂 // ，终端味 */
+.speechName {
+  font-weight: 700;
+  color: var(--cp-cyan);
+}
+
+.speechName::before {
+  content: "// ";
+  color: var(--cp-cyan-dim);
+}
+
+.speech[data-self] .speechName {
+  color: var(--cp-yellow);
+}
+
+.speech[data-self] .speechName::before {
+  color: var(--cp-yellow-dim);
+}
+
+.speech[data-unknown] .speechName {
+  color: var(--cp-text-dim);
+}
+
+.speechChannel {
+  padding: 0.02rem 0.3rem;
+  font-size: 0.66rem;
+  font-weight: 700;
+  letter-spacing: 0.1em;
+  color: var(--cp-cyan);
+  background: rgb(94 246 255 / 10%);
+  border: 1px solid rgb(94 246 255 / 40%);
+}
+
+.speech[data-self] .speechChannel {
+  color: var(--cp-yellow);
+  background: rgb(252 238 10 / 10%);
+  border-color: rgb(252 238 10 / 40%);
+}
+
+/*
+ * 台词板：细扫描纹底 + 细边 + 右下切角，字体与正文一致。
+ * 选择器带上 .turn 压过 `.turn p` 的首行缩进与段间距。
+ */
+.turn .speechPanel {
+  position: relative;
+  margin: 0;
+  padding: 0.6rem 0.9rem 0.64rem;
+  font-family: var(--font-body);
+  font-size: 0.98em;
+  line-height: var(--story-leading);
+  text-indent: 0;
+  color: var(--cp-text);
+  background:
+    repeating-linear-gradient(0deg, rgb(94 246 255 / 5%) 0 1px, transparent 1px 3px),
+    linear-gradient(100deg, rgb(94 246 255 / 14%), rgb(94 246 255 / 5%) 60%, rgb(94 246 255 / 2%));
+  border: 1px solid rgb(94 246 255 / 28%);
+  /* 靠头像那一侧加粗成强调边：结构只有这一条线，不再另立竖条 */
+  border-left: 3px solid var(--bar);
+  clip-path: polygon(0 0, 100% 0, 100% calc(100% - 9px), calc(100% - 9px) 100%, 0 100%);
+}
+
+/* 右上角标：全息窗的定位标记 */
+.turn .speechPanel::after {
+  content: "";
+  position: absolute;
+  top: 0;
+  right: 0;
+  width: 9px;
+  height: 9px;
+  border-top: 2px solid var(--bar);
+  border-right: 2px solid var(--bar);
+}
+
+.turn .speech[data-self] .speechPanel {
+  background:
+    repeating-linear-gradient(0deg, rgb(252 238 10 / 5%) 0 1px, transparent 1px 3px),
+    linear-gradient(260deg, rgb(252 238 10 / 14%), rgb(252 238 10 / 5%) 60%, rgb(252 238 10 / 2%));
+  border-color: rgb(252 238 10 / 28%);
+  border-right: 3px solid var(--bar);
+  border-left-width: 1px;
+  clip-path: polygon(0 0, 100% 0, 100% 100%, 9px 100%, 0 calc(100% - 9px));
+}
+
+.turn .speech[data-self] .speechPanel::after {
+  right: auto;
+  left: 0;
+  border-right: 0;
+  border-left: 2px solid var(--bar);
+}
+
+/* 全息电话：名字后挂一个「通话中」，其余和当面说话一样 */
+.speech[data-channel="电话"] .speechChannel {
+  color: var(--cp-cyan-dim);
+}
+
+.speech[data-channel="电话"][data-self] .speechChannel {
+  color: var(--cp-yellow-dim);
+}
+
+/*
+ * 消息：字小一号、底色更淡、无扫描纹和角标（消息是"写下来的"，不是当面说）。
+ * 靠后面的更高特异度选择器覆盖上面 .turn .speechPanel 的底与边。
+ */
+.turn .speech[data-channel="消息"] .speechPanel {
+  font-size: 0.92em;
+  color: var(--cp-text-dim);
+  background: rgb(255 255 255 / 3%);
+  border-color: rgb(255 255 255 / 12%);
+  border-left-color: color-mix(in srgb, var(--bar) 60%, transparent);
+}
+
+.turn .speech[data-self][data-channel="消息"] .speechPanel {
+  border-right-color: color-mix(in srgb, var(--bar) 60%, transparent);
+}
+
+.turn .speech[data-channel="消息"] .speechPanel::after {
+  content: none;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .speech {
+    animation: none;
+  }
 }
 
 /*
@@ -2314,7 +2688,7 @@
 
 .slang {
   position: relative;
-  text-decoration: underline dotted var(--cp-cyan);
+  text-decoration: underline dotted var(--cp-cyan-dim);
   text-underline-offset: 3px;
   cursor: help;
 }
@@ -2350,7 +2724,10 @@
   text-decoration-color: currentColor;
 }
 
-/* 正文里的武器与义体：与人名(青)、地名(绿)、自己(黄)、台词(暖金)错开色系 */
+/*
+ * 正文里的武器与义体：与人名(青)、地名(绿)、自己(黄)、台词(暖金)错开色系。
+ * 正文里它们只是顺手一提，压低饱和、平时只留一条点线，悬停才点亮，避免和人物名抢焦点。
+ */
 .gearMention {
   display: inline;
   margin: 0;
@@ -2369,25 +2746,36 @@
 }
 
 .gearMention[data-kind="weapon"] {
-  color: #ff8e6b;
-  text-decoration-color: rgb(255 142 107 / 45%);
+  color: #d99b84;
+  text-decoration-color: rgb(217 155 132 / 32%);
 }
 
 .gearMention[data-kind="cyberware"] {
-  color: #c88cff;
-  text-decoration-color: rgb(200 140 255 / 45%);
+  color: #b79ad6;
+  text-decoration-color: rgb(183 154 214 / 32%);
 }
 
 .gearMention[data-iconic] {
-  color: #ffb84d;
-  text-decoration-color: rgb(255 184 77 / 55%);
+  color: #d9ac66;
+  text-decoration-color: rgb(217 172 102 / 40%);
 }
 
 .gearMention:hover,
 .gearMention:focus-visible {
   outline: none;
+  color: #ff8e6b;
   text-decoration-color: currentColor;
   text-decoration-style: solid;
+}
+
+.gearMention[data-kind="cyberware"]:hover,
+.gearMention[data-kind="cyberware"]:focus-visible {
+  color: #c88cff;
+}
+
+.gearMention[data-iconic]:hover,
+.gearMention[data-iconic]:focus-visible {
+  color: #ffb84d;
 }
 
 /* 武器 / 义体悬浮详情卡片 */

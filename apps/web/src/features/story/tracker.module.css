@@ -323,6 +323,46 @@
   overflow-wrap: anywhere;
 }
 
+/*
+ * 活源卡片折叠：收起时只留「标题 + 悬赏 + 期限」一行，
+ * 让长列表一眼能扫完，重点落在已展开的那一张上。
+ * 放在 .cardTitle / .cardIcon 之后，保证高优先级状态能盖住基础色。
+ */
+.leadFold {
+  display: grid;
+  gap: 7px;
+  min-width: 0;
+}
+
+.leadFold > .cardHead {
+  cursor: var(--cp-cursor-hand);
+  list-style: none;
+  transition: color var(--dur-flash) var(--ease-cyber);
+}
+
+.leadFold > .cardHead::-webkit-details-marker {
+  display: none;
+}
+
+.leadFold > .cardHead:hover .cardTitle,
+.leadFold > .cardHead:focus-visible .cardTitle {
+  color: var(--cp-cyan);
+}
+
+.leadFold:not([open]) > .cardHead .cardTitle {
+  color: var(--cp-text-dim);
+}
+
+.leadFold:not([open]) > .cardHead .cardIcon {
+  opacity: 0.7;
+}
+
+.leadFoldBody {
+  display: grid;
+  gap: 7px;
+  min-width: 0;
+}
+
 .cardHeadRight {
   display: inline-flex;
   align-items: center;
@@ -928,16 +968,60 @@
   gap: 7px;
 }
 
+/* 活源分组改成可折叠：收起时只留一行标题，避免十几张等权重卡片铺满整屏找不到重点 */
 .leadsSubhead {
   display: flex;
-  align-items: baseline;
+  align-items: center;
   justify-content: space-between;
   gap: 8px;
-  padding: 0 2px;
+  padding: 5px 8px;
+  border: 1px solid transparent;
   color: var(--cp-text-dim);
   font-size: 11.5px;
   font-weight: 600;
   letter-spacing: 0.06em;
+  cursor: var(--cp-cursor-hand);
+  list-style: none;
+  transition:
+    color var(--dur-flash) var(--ease-cyber),
+    border-color var(--dur-flash) var(--ease-cyber),
+    background-color var(--dur-flash) var(--ease-cyber);
+}
+
+.leadsSubhead::-webkit-details-marker {
+  display: none;
+}
+
+.leadsSubhead > span {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.leadsSubhead > span::before {
+  content: "▸";
+  font-size: 10px;
+  color: var(--cp-cyan);
+  transition: transform var(--dur-flash) var(--ease-cyber);
+}
+
+.leadsGroup[open] > .leadsSubhead > span::before {
+  transform: rotate(90deg);
+}
+
+.leadsSubhead small {
+  margin-left: auto;
+  color: var(--cp-text-faint);
+  font-size: var(--fs-caption);
+  font-weight: 600;
+  letter-spacing: 0.04em;
+}
+
+.leadsSubhead:hover,
+.leadsSubhead:focus-visible {
+  color: var(--cp-text);
+  border-color: var(--cp-line-faint);
+  background: var(--cp-surface-soft);
 }
 
 .leadsSubhead small {

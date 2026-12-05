@@ -11,6 +11,7 @@ import { NpcStateSchema } from "../../systems/npc/schema";
 import { registry } from "../../systems/registry";
 import { examplesSection } from "../examples";
 import { sceneMemoryContext } from "../scene-memory";
+import { stripSpeechMarks } from "../speech";
 import type { Memory } from "../stages";
 import {
   activeOpening,
@@ -51,9 +52,19 @@ export const DEFAULT_NARRATE_STYLE = `【默认正文表达】
 - 按场面需要选择感官细节，简短交流可以只写台词和动作。
 - 避免空泛套话、重复修辞和段末说教。【最近用过的写法】只作修辞参考；事实、玩家原话、人物惯用语与物件名称保持准确。`;
 
-/** L3：纯文本 */
-export const NARRATE_OUTPUT =
-  "【输出】\n只输出正文本身：纯文本，不加标题（包括“### 正文”等 Markdown 标题）、标签、JSON 和编号选项。";
+/**
+ * L3：纯文本 + 说话标记。
+ * 标记协议放这里而不是 L1：启用酒馆预设时 coreRules 会丢掉默认表达与示例，只有 L3 始终在场。
+ */
+export const NARRATE_OUTPUT = `【输出】
+只输出正文本身：纯文本，不加标题（包括“### 正文”等 Markdown 标题）、标签、JSON 和编号选项。
+
+【说话标记】
+凡是人物说出口的话，都用 ⟦说话人|渠道⟧ 开头、⟧ 结尾包起来；旁白、动作和心理活动不要包。
+- 说话人：NPC 填人物 id（【人物】里名字后面的方括号内容），玩家填 player；广播、扩音器、路人这类没有人物卡的直接写称呼。
+- 渠道：现场（当面说，默认）、电话（全息电话里说）、消息（消息或信件里写）。
+- 引号照常写在标记里面。标记是正文的一部分，不是标签，不要加空格、换行或解释。
+例：维克多把片子推到灯下。⟦viktor|现场⟧“坐吧。神经那部分还能救。”⟧你把领口立起。⟦player|现场⟧“多少钱？”⟧`;
 
 const narrateCore = new Map<boolean, string>();
 let narrateStaticModulesText: string | undefined;
@@ -96,7 +107,7 @@ const COMMON = new Set([
 const HAN3 = /^[㐀-鿿]{3}$/;
 
 function openingOf(text: string): string {
-  const first = text.trim().split(/[，。！？…：；、“”「」\n]/)[0] ?? "";
+  const first = stripSpeechMarks(text).split(/[，。！？…：；、“”「」\n]/)[0] ?? "";
   return [...first].slice(0, OPENING_MAX).join("");
 }
 
@@ -113,7 +124,8 @@ export function proseHabits(
         .filter((o) => o.length >= 4),
     ),
   ];
-  const recent = texts.slice(-REPEAT_TURNS);
+  // 说话标记是给界面看的协议，不参与修辞统计
+  const recent = texts.slice(-REPEAT_TURNS).map(stripSpeechMarks);
   // 只保留实际出现在最近几轮正文里的稳定词，避免每个 3-gram 线性扫描全目录 600+ 名称
   const recentJoined = recent.join("\n");
   const activeStable = stableTerms.filter((t) => t.length >= 2 && recentJoined.includes(t));
@@ -296,7 +308,9 @@ export function buildNarratorPrompt(
         ),
     input: formatInput(plan.input),
     after: [...dramaTables, boostNote(view, plan, "narrate")],
-    reminder: pacingHint ? `（${pacingHint}只写正文，纯文本。）` : "（只写正文，纯文本。）",
+    reminder: pacingHint
+      ? `（${pacingHint}只写正文，纯文本，说出口的话照【说话标记】包好。）`
+      : "（只写正文，纯文本，说出口的话照【说话标记】包好。）",
   });
   messages.push({ role: "user", content });
   const tokens = (s: string | undefined) => (s === undefined ? 0 : estimateTokens(s));

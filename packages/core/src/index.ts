@@ -48,6 +48,7 @@ export * from "./schemas/presented-content-media";
 export * from "./schemas/save";
 export * from "./schemas/turn";
 export * from "./schemas/workshop";
+export * from "./shared/item-art";
 export * from "./shared/physical";
 export * as arcRules from "./systems/arcs";
 export * as braindanceRules from "./systems/braindance";

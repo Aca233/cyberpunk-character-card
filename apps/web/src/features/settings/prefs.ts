@@ -36,6 +36,8 @@ export interface NarrativePrefs {
   readonly storyTheme: boolean;
   /** 点选行动选项时只填入输入框、不自动发送，方便修改或补充细节后再发 */
   readonly choiceFillOnly: boolean;
+  /** 模型标注过的说话内容渲染成带头像的卡片；关闭后一律回到行内文字 */
+  readonly dialogueCards: boolean;
   /** 剧透调试视图：上下文查看器、存为测评用例；打开时屏幕顶部常驻「剧透」 */
   readonly spoilers: boolean;
   /** 城里的动静（场外生态推演）多久跑一次；每轮随请求带给后端 */
@@ -78,6 +80,7 @@ export type NarrativeToggle =
   | "sceneTitles"
   | "storyTheme"
   | "choiceFillOnly"
+  | "dialogueCards"
   | "applyFontToUi"
   | "spoilers"
   | "autoTurnImage"
@@ -101,6 +104,7 @@ const DEFAULTS: NarrativePrefs = {
   sceneTitles: false,
   storyTheme: true,
   choiceFillOnly: false,
+  dialogueCards: true,
   spoilers: false,
   offscreen: "normal",
   importedFontId: null,
@@ -209,6 +213,8 @@ function read(): NarrativePrefs {
         sceneTitles: parsed.sceneTitles === true,
         storyTheme: parsed.storyTheme !== false,
         choiceFillOnly: parsed.choiceFillOnly === true,
+        // 没存过这一项时默认开卡片
+        dialogueCards: parsed.dialogueCards !== false,
         spoilers: parsed.spoilers === true,
         offscreen: PACES.find((p) => p === parsed.offscreen) ?? "normal",
         importedFontId,

@@ -67,11 +67,16 @@ function structuralWitnesses(
     return rows;
   }
   if (source.type === "string") {
-    if (source.pattern !== undefined || source.format !== undefined)
-      throw new Error("必填字符串含未支持的 pattern/format");
+    if (source.format !== undefined) throw new Error("必填字符串含未支持的 format");
     const length = Math.max(1, typeof source.minLength === "number" ? source.minLength : 0);
     if (length > 512) throw new Error("必填字符串见证超过 512 字符");
-    return ["x".repeat(length)];
+    const witness = "x".repeat(length);
+    if (source.pattern !== undefined) {
+      if (typeof source.pattern !== "string") throw new Error("必填字符串 pattern 不是文本");
+      if (!new RegExp(source.pattern).test(witness))
+        throw new Error("无法生成符合 pattern 的必填字符串见证");
+    }
+    return [witness];
   }
   if (source.type === "integer" || source.type === "number")
     return [Math.max(0, typeof source.minimum === "number" ? Math.ceil(source.minimum) : 0)];

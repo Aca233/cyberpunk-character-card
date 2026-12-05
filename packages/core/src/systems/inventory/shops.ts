@@ -10,6 +10,7 @@ import {
   shopList,
   withWorldObjects,
 } from "./apply";
+import { itemArtView } from "./art-view";
 import {
   GUNSMITH_SERVICE_RATE,
   gunsmithAvailability,
@@ -73,10 +74,10 @@ function itemMeta(def: ItemDef, ws: WeaponInstanceState | undefined) {
     baseId,
     group: itemGroup(def),
     kind: def.kind,
-    category: def.category ?? null,
+    ...itemArtView(def),
+    clothingSlot: def.clothingSlot ?? null,
     weaponType: def.weaponType ?? null,
     modSlots: defaultWeaponSlots(def),
-    modSlot: def.modSlot ?? null,
     modFits: def.modFits ?? [],
     modTypes: def.modTypes ?? null,
     silencer: def.silencer ?? false,

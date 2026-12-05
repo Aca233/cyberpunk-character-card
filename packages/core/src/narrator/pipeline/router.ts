@@ -22,6 +22,7 @@ import { registry } from "../../systems/registry";
 import { SafehouseStateSchema } from "../../systems/safehouse";
 import { StealthStateSchema } from "../../systems/stealth";
 import { currentTension, TensionStateSchema } from "../../systems/tension";
+import { TravelStateSchema } from "../../systems/travel/schema";
 import { vehicleCatalog } from "../../systems/travel/vehicles";
 import { WorldClockStateSchema } from "../../systems/world";
 import type { PreparedPurchase } from "../merchant-settlement";
@@ -258,6 +259,10 @@ export function routeExtractDomains(
       if (proposal.trauma) activeIds.add("trauma");
       if (
         (proposal.item !== undefined && vehicleCatalog(options.data ?? {}).has(proposal.item)) ||
+        (proposal.action === "sell" &&
+          TravelStateSchema.parse(stateOf(world, "travel")).vehicles.some(
+            (vehicle) => vehicle.id === proposal.item,
+          )) ||
         (quote.ok && !quote.settlement)
       )
         activeIds.add("travel");

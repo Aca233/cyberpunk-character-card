@@ -4,7 +4,7 @@ import {
   items as CONTENT_ITEMS,
   sampleCharacters,
 } from "@cp/content";
-import type { cyberwareRules, inventoryRules, PlayerView } from "@cp/core";
+import { type cyberwareRules, ITEM_ART, type inventoryRules, type PlayerView } from "@cp/core";
 import { type AssetId, assetUrlIfExists } from "../../assets";
 import {
   deleteCustomImageDataUrl,
@@ -20,490 +20,6 @@ import { npcPortraitIdOf } from "../../assets/npcPortraits";
  * 人物头像不走这里：原作 avatars 图集是方形图形纹章，比例对不上 3:4 头像格，改用独立发布的写实立绘（见 portraitOf）。
  * 缺少专图的物品使用同类示意图，并在映射旁注明；未收录的人物与义体由调用处处理。
  */
-
-/** 物品 id（武器、义体）→ 原作物品图 */
-const ITEM_ART: Readonly<Record<string, AssetId>> = {
-  // 治疗品、手雷与食品
-  "health-booster": "itemArt.healthBooster",
-  // 本作虚构药物，借用原作稳定剂注射器作为示意图。
-  "psycho-suppressant": "itemArt.psychoSuppressant",
-  errata: "weaponArt.errata",
-  maxdoc: "itemArt.maxdoc",
-  "maxdoc-mk2": "itemArt.maxdocMk2",
-  "maxdoc-mk3": "itemArt.maxdocMk3",
-  "bounce-back": "itemArt.bounceBack",
-  "bounce-back-mk2": "itemArt.bounceBackMk2",
-  "frag-grenade": "itemArt.frag",
-  "smoke-grenade": "itemArt.smokeGrenade",
-  "emp-grenade": "itemArt.emp",
-  "incendiary-grenade": "itemArt.incendiary",
-  flashbang: "itemArt.flashbang",
-  "recon-grenade": "itemArt.recon",
-  nicola: "itemArt.nicola",
-  hawtdawg: "itemArt.hawtdawg",
-  coffee: "itemArt.coffee",
-  "synth-cigs": "itemArt.synthCigs",
-  "real-liquor": "itemArt.realLiquor",
-  "hemostatic-gel": "itemArt.hemostaticGel",
-  "adrenaline-shot": "itemArt.adrenalineShot",
-  "black-lace": "itemArt.blackLace",
-  glitter: "itemArt.glitter",
-  "strix-silencer": "itemArt.strixSilencer",
-  "alecto-silencer": "itemArt.alectoSilencer",
-  "cetus-silencer": "itemArt.cetusSilencer",
-  "xc10-sniper-silencer": "itemArt.sniperSilencer",
-  "rc7-compensator": "itemArt.rc7Compensator",
-  "rc7-strigoi-brake": "itemArt.strigoiBrake",
-  "militech-heavy-brake": "itemArt.heavyBrake",
-  "kanetsugu-scope": "itemArt.kanetsuguScope",
-  "add-vantage-scope": "itemArt.vantageScope",
-  "smart-assist-optic": "itemArt.smartOptic",
-  "handyman-thermal-scope": "itemArt.thermalScope",
-  "arasaka-weakpoint-scope": "itemArt.weakpointScope",
-  "gaki-scope": "itemArt.gakiScope",
-  "saika-scope": "itemArt.saikaScope",
-  // 芯片、超梦卷轴与神经读写硬件
-  "chip-reader-writer": "cyberArt.exDisk",
-  // 便携超梦播放器没有独立专图，使用超梦视觉接口的头戴设备轮廓示意。
-  "bd-portable-player": "cyberArt.visualCortexSupport",
-  "bd-editor-wreath": "cyberArt.visualCortexSupport",
-  "blank-shard": "itemArt.shard",
-  "shard-bd-nc-night-drift": "itemArt.shard",
-  "shard-bd-us-cracks-live": "itemArt.shard",
-  "shard-bd-lizzies-velvet": "itemArt.shard",
-  "shard-bd-clouds-dream-suite": "itemArt.shard",
-  "shard-bd-konpeki-suite-raw": "itemArt.shard",
-  "shard-bd-clouds-vip-raw": "itemArt.shard",
-  "shard-bd-kabuki-ambush-raw": "itemArt.shard",
-  "shard-bd-scav-xbd-moth": "itemArt.shard",
-  "shard-intel-kabuki-rumors": "itemArt.shard",
-  "shard-intel-clouds-manual": "itemArt.shard",
-  "shard-intel-ncpd-scanner": "itemArt.shard",
-  "shard-daemon-militech-cred": "itemArt.shard",
-  "shard-daemon-arasaka-backdoor": "itemArt.shard",
-  "shard-skill-translator": "itemArt.shard",
-  "shard-skill-trauma-field": "itemArt.shard",
-  "shard-skill-tactical-reload": "itemArt.shard",
-  "shard-skill-lockbypass": "itemArt.shard",
-  "shard-behavior-doll-combat": "itemArt.shard",
-  "shard-behavior-social-mask": "itemArt.shard",
-  "doll-behavior-chip": "cyberArt.ramUpgrade",
-  "braindance-recorder": "cyberArt.visualCortexSupport",
-  "nomad-duster": "itemArt.nomadDuster",
-  shigure: "weaponArt.shigure",
-  // 全 6 部位服装一对一官方专图（含防弹战术、潜网、帮派、公司高定与不朽装）
-  "street-jacket": "itemArt.streetJacket",
-  "corpo-suit": "itemArt.corpoSuit",
-  "techie-coverall": "itemArt.techieCoverall",
-  "netrunner-suit": "itemArt.netrunnerSuit",
-  "street-beanie": "itemArt.streetBeanie",
-  "nomad-headwrap": "itemArt.nomadHeadwrap",
-  "tactical-helmet": "itemArt.tacticalHelmet",
-  "nomad-welding-cap": "itemArt.nomadWeldingCap",
-  "fixer-fedora": "itemArt.fixerFedora",
-  "balaclava-hood": "itemArt.balaclavaHood",
-  "netrunner-cooling-crown": "itemArt.netrunnerCoolingCrown",
-  "ncpd-riot-helmet": "itemArt.ncpdRiotHelmet",
-  "arasaka-kabuto-helm": "itemArt.arasakaKabutoHelm",
-  "maxtac-visor-helmet": "itemArt.maxtacVisorHelmet",
-  "mirror-shades": "itemArt.mirrorShades",
-  "corpo-glasses": "itemArt.corpoGlasses",
-  "tech-goggles": "itemArt.techGoggles",
-  "respirator-mask": "itemArt.respiratorMask",
-  "corpo-smart-specs": "itemArt.corpoSmartSpecs",
-  "militech-gas-mask": "itemArt.militechGasMask",
-  "netrunner-infovisor": "itemArt.netrunnerInfovisor",
-  "thermal-tactical-visor": "itemArt.thermalTacticalVisor",
-  "optical-scrambler-mask": "itemArt.opticalScramblerMask",
-  "johnny-aviators": "itemArt.johnnyAviators",
-  "kimono-haori": "itemArt.kimonoHaori",
-  "neon-pvc-jacket": "itemArt.neonPvcJacket",
-  "long-trenchcoat": "itemArt.longTrenchcoat",
-  "work-apron": "itemArt.workApron",
-  "club-dress": "itemArt.clubDress",
-  "tyger-bomber-jacket": "itemArt.tygerBomberJacket",
-  "mox-neon-bolero": "itemArt.moxNeonBolero",
-  "valentino-gold-jacket": "itemArt.valentinoGoldJacket",
-  "maelstrom-spike-vest": "itemArt.maelstromSpikeVest",
-  "ncpd-patrol-vest": "itemArt.ncpdPatrolVest",
-  "hazmat-overcoat": "itemArt.hazmatOvercoat",
-  "arasaka-plate-vest": "itemArt.arasakaPlateVest",
-  "aldecaldo-rally-jacket": "itemArt.aldecaldoRallyJacket",
-  "arasaka-executive-coat": "itemArt.arasakaExecutiveCoat",
-  "netwatch-trenchcoat": "itemArt.netwatchTrenchcoat",
-  "militech-heavy-rig": "itemArt.militechHeavyRig",
-  "trauma-response-armor": "itemArt.traumaResponseArmor",
-  "stealth-assassin-coat": "itemArt.stealthAssassinCoat",
-  "edgerunner-jacket": "itemArt.edgerunnerJacket",
-  "samurai-jacket": "itemArt.samuraiJacket",
-  "street-tee": "itemArt.streetTee",
-  "silk-shirt": "itemArt.silkShirt",
-  "turtleneck-knit": "itemArt.turtleneckKnit",
-  "samurai-tour-tee": "itemArt.samuraiTourTee",
-  "kevlar-undershirt": "itemArt.kevlarUndershirt",
-  "solo-compression-top": "itemArt.soloCompressionTop",
-  "thermal-stealth-liner": "itemArt.thermalStealthLiner",
-  "mil-netrunner-suit": "itemArt.milNetrunnerSuit",
-  "cargo-pants": "itemArt.cargoPants",
-  "tailored-slacks": "itemArt.tailoredSlacks",
-  "leather-pants": "itemArt.leatherPants",
-  "nomad-reinforced-pants": "itemArt.nomadReinforcedPants",
-  "tactical-knee-pants": "itemArt.tacticalKneePants",
-  "netrunner-weave-pants": "itemArt.netrunnerWeavePants",
-  "yorinobu-formal-slacks": "itemArt.yorinobuFormalSlacks",
-  "combat-boots": "itemArt.combatBoots",
-  "street-sneakers": "itemArt.streetSneakers",
-  "dress-shoes": "itemArt.dressShoes",
-  "rocker-studded-boots": "itemArt.rockerStuddedBoots",
-  "netrunner-ground-boots": "itemArt.netrunnerGroundBoots",
-  "silent-stalker-boots": "itemArt.silentStalkerBoots",
-  "militech-exo-boots": "itemArt.militechExoBoots",
-  // 武器插件各自独立专图
-  "big-mag": "itemArt.modBigMag",
-  "kneel-mod": "itemArt.modKneel",
-  "bleedout-mod": "itemArt.modBleedout",
-  "parallax-mod": "itemArt.modParallax",
-  "smart-target-mod": "itemArt.modSmartTarget",
-  "smart-link-module": "itemArt.modSmartLink",
-  "kinetic-weight-mod": "itemArt.modKineticWeight",
-  "arc-coil-mod": "itemArt.modArcCoil",
-  "quick-reload-grip": "itemArt.modQuickReload",
-  "ap-core-mod": "itemArt.modApCore",
-  "pyro-rounds-mod": "itemArt.modPyroRounds",
-  "toxin-coat-mod": "itemArt.modToxinCoat",
-  "emp-rounds-mod": "itemArt.modEmpRounds",
-  "thermal-edge-mod": "itemArt.modThermalEdge",
-  "swiss-cheese-mod": "itemArt.modSwissCheese",
-  "zero-recoil-stabilizer": "itemArt.modZeroRecoil",
-  // 制服、证件与日常/战术渗透装备各自专图
-  "security-uniform": "itemArt.securityUniform",
-  "corpo-badge": "itemArt.corpoBadge",
-  "holo-phone": "itemArt.holoPhone",
-  "tool-kit": "itemArt.toolKit",
-  "med-kit": "itemArt.medKit",
-  "lockpick-set": "itemArt.lockpickSet",
-  "ncpd-badge": "itemArt.ncpdBadge",
-  "tarot-deck": "itemArt.tarotDeck",
-  "rosary-beads": "itemArt.rosaryBeads",
-  "gold-chain": "itemArt.goldChain",
-  "cigar-case": "itemArt.cigarCase",
-  "tactical-chest-rig": "itemArt.tacticalChestRig",
-  "heavy-duffel-pack": "itemArt.heavyDuffelPack",
-  "signal-jammer": "itemArt.signalJammer",
-  "thermal-monocular": "itemArt.thermalMonocular",
-  "optical-cloak": "itemArt.opticalCloak",
-  "glass-cutter": "itemArt.glassCutter",
-  "mag-grapple-kit": "itemArt.magGrappleKit",
-  "faraday-pouch": "itemArt.faradayPouch",
-  "ice-breaker-spike": "itemArt.iceBreakerSpike",
-  "cloned-keycard": "itemArt.clonedKeycard",
-  "relay-beacon": "itemArt.relayBeacon",
-  // 武器
-  "sor-22": "weaponArt.sor22",
-  "kyubi-mod-x": "weaponArt.kyubiModX",
-  "mk31-hmg": "weaponArt.mk31Hmg",
-  "defender-mil-spec": "weaponArt.defenderMilSpec",
-  "kenshin-spec-ops": "weaponArt.kenshinSpecOps",
-  "overture-heavy": "weaponArt.overtureHeavy",
-  "shingen-tac": "weaponArt.shingenTac",
-  "senkoh-spec": "weaponArt.senkohSpec",
-  "ajax-mil-spec": "weaponArt.ajaxMilSpec",
-  crusher: "weaponArt.crusher",
-  "thermal-katana-mil": "weaponArt.thermalKatanaMil",
-  "gorilla-maul": "weaponArt.gorillaMaul",
-  "pipe-wrench": "weaponArt.pipeWrench",
-  // 解包素材中未找到胁差专图，使用同类刀剑图示。
-  wakizashi: "weaponArt.katana",
-  "neurotoxin-knife": "weaponArt.neurotoxinKnife",
-  "butchers-cleaver": "weaponArt.butchersCleaver",
-  "cattle-prod": "weaponArt.cattleProd",
-  pride: "weaponArt.pride",
-  "ba-xing-chong": "weaponArt.baXingChong",
-  "sir-john": "weaponArt.sirJohn",
-  "doom-doom": "weaponArt.doomDoom",
-  "widow-maker": "weaponArt.widowMaker",
-  fenrir: "weaponArt.fenrir",
-  "problem-solver": "weaponArt.problemSolver",
-  "shingen-prototype": "weaponArt.shingenPrototype",
-  yinglong: "weaponArt.yinglong",
-  erebus: "weaponArt.erebus",
-  "her-majesty": "weaponArt.herMajesty",
-  "comrades-hammer": "weaponArt.comradesHammer",
-  "jinchu-maru": "weaponArt.jinchuMaru",
-  byakko: "weaponArt.byakko",
-  breakthrough: "weaponArt.breakthrough",
-  ofive: "weaponArt.ofive",
-  lizzie: "weaponArt.lizzie",
-  "dying-night": "weaponArt.dyingNight",
-  crash: "weaponArt.crash",
-  archangel: "weaponArt.archangel",
-  chaos: "weaponArt.chaos",
-  kongou: "weaponArt.kongou",
-  "plan-b": "weaponArt.planB",
-  nowaki: "weaponArt.nowaki",
-  rasetsu: "weaponArt.rasetsu",
-  kaiken: "weaponArt.kaiken",
-  punknife: "weaponArt.punknife",
-  razor: "weaponArt.razor",
-  claw: "weaponArt.claw",
-  "cut-o-matic": "weaponArt.cutOMatic",
-  "tire-iron": "weaponArt.tireIron",
-  tamayura: "weaponArt.tamayura",
-  grit: "weaponArt.grit",
-  ticon: "weaponArt.ticon",
-  kappa: "weaponArt.kappa",
-  metel: "weaponArt.metel",
-  guillotine: "weaponArt.guillotine",
-  warden: "weaponArt.warden",
-  senkoh: "weaponArt.senkoh",
-  umbra: "weaponArt.umbra",
-  kyubi: "weaponArt.kyubi",
-  hercules: "weaponArt.hercules",
-  pozhar: "weaponArt.pozhar",
-  kolac: "weaponArt.kolac",
-  unity: "weaponArt.unity",
-  lexington: "weaponArt.lexington",
-  nue: "weaponArt.nue",
-  liberty: "weaponArt.liberty",
-  omaha: "weaponArt.omaha",
-  kenshin: "weaponArt.kenshin",
-  yukimura: "weaponArt.yukimura",
-  chao: "weaponArt.chao",
-  nova: "weaponArt.nova",
-  overture: "weaponArt.overture",
-  burya: "weaponArt.burya",
-  saratoga: "weaponArt.saratoga",
-  pulsar: "weaponArt.pulsar",
-  shingen: "weaponArt.shingen",
-  dian: "weaponArt.dian",
-  copperhead: "weaponArt.copperhead",
-  ajax: "weaponArt.ajax",
-  masamune: "weaponArt.masamune",
-  sidewinder: "weaponArt.sidewinder",
-  osprey: "weaponArt.osprey",
-  carnage: "weaponArt.carnage",
-  satara: "weaponArt.satara",
-  igla: "weaponArt.igla",
-  tactician: "weaponArt.tactician",
-  zhuo: "weaponArt.zhuo",
-  achilles: "weaponArt.achilles",
-  ashura: "weaponArt.ashura",
-  grad: "weaponArt.grad",
-  nekomata: "weaponArt.nekomata",
-  ma70: "weaponArt.ma70",
-  defender: "weaponArt.defender",
-  knife: "weaponArt.knife",
-  machete: "weaponArt.machete",
-  kukri: "weaponArt.kukri",
-  tomahawk: "weaponArt.tomahawk",
-  katana: "weaponArt.katana",
-  "baseball-bat": "weaponArt.baseballBat",
-  crowbar: "weaponArt.crowbar",
-  "steel-pipe": "weaponArt.steelPipe",
-  knuckles: "weaponArt.knuckles",
-  baton: "weaponArt.baton",
-  kanabo: "weaponArt.kanabo",
-  sledgehammer: "weaponArt.sledgehammer",
-  "la-chingona-dorada": "weaponArt.laChingonaDorada",
-  guts: "weaponArt.guts",
-  "malorian-3516": "weaponArt.malorian3516",
-  skippy: "weaponArt.skippy",
-  satori: "weaponArt.satori",
-  overwatch: "weaponArt.overwatch",
-  // 义体
-  "ram-upgrade": "cyberArt.ramUpgrade",
-  "limbic-enhancement": "cyberArt.limbicEnhancement",
-  "visual-cortex-support": "cyberArt.visualCortexSupport",
-  "mechatronic-core": "cyberArt.mechatronicCore",
-  "kiroshi-mk1": "cyberArt.kiroshiMk1",
-  "kiroshi-mk2": "cyberArt.kiroshiMk2",
-  "kiroshi-clairvoyant": "cyberArt.kiroshiClairvoyant",
-  nanorelays: "cyberArt.nanorelays",
-  neofiber: "cyberArt.neofiber",
-  "synaptic-accelerator": "cyberArt.synapticAccelerator",
-  "reflex-tuner": "cyberArt.reflexTuner",
-  kerenzikov: "cyberArt.kerenzikov",
-  "militech-paraline": "cyberArt.militechParaline",
-  "biotech-sigma": "cyberArt.biotechSigma",
-  "raven-microcyber": "cyberArt.ravenMicrocyber",
-  "zetatech-sandevistan": "cyberArt.zetatechSandevistan",
-  "dynalar-sandevistan": "cyberArt.dynalarSandevistan",
-  "moore-berserk": "cyberArt.mooreBerserk",
-  "netwatch-netdriver": "cyberArt.netwatchNetdriver",
-  biomonitor: "cyberArt.biomonitor",
-  "syn-lungs": "cyberArt.synLungs",
-  "blood-pump": "cyberArt.bloodPump",
-  "second-heart": "cyberArt.secondHeart",
-  "subdermal-armor": "cyberArt.subdermalArmor",
-  "fireproof-coating": "cyberArt.fireproofCoating",
-  "grounding-plating": "cyberArt.groundingPlating",
-  "optical-camo": "cyberArt.opticalCamo",
-  "titanium-bones": "cyberArt.titaniumBones",
-  "dense-marrow": "cyberArt.denseMarrow",
-  "bionic-joints": "cyberArt.bionicJoints",
-  "epimorphic-skeleton": "cyberArt.epimorphicSkeleton",
-  "clutch-padding": "cyberArt.clutchPadding",
-  "smart-link": "cyberArt.smartLink",
-  "ballistic-coprocessor": "cyberArt.ballisticCoprocessor",
-  "gorilla-arms": "cyberArt.gorillaArms",
-  "mantis-blades": "cyberArt.mantisBlades",
-  "maxtac-mantis-blades": "cyberArt.mantisBlades",
-  monowire: "cyberArt.monowire",
-  "projectile-launch-system": "cyberArt.projectileLaunchSystem",
-  "fortified-ankles": "cyberArt.fortifiedAnkles",
-  "reinforced-tendons": "cyberArt.reinforcedTendons",
-  "jenkins-tendons": "cyberArt.jenkinsTendons",
-  // 用户 2026-10-31："怎么没图片"：补的 2.0 义体，图名照原作 TweakDB 的 iconPath；同一张原作图的直接复用
-  "ex-disk": "cyberArt.exDisk",
-  "memory-boost": "cyberArt.ramUpgrade",
-  "camillo-ram-manager": "cyberArt.camilloRamManager",
-  "self-ice": "cyberArt.selfIce",
-  "newton-module": "cyberArt.newtonModule",
-  bioconductor: "cyberArt.bioconductor",
-  "burnout-buffer": "cyberArt.burnoutBuffer",
-  "kerenzikov-boost-system": "cyberArt.kerenzikovBoost",
-  "quantum-tuner": "cyberArt.quantumTuner",
-  "kiroshi-doomsayer": "cyberArt.kiroshiMk2",
-  "kiroshi-stalker": "cyberArt.kiroshiStalker",
-  "kiroshi-oracle": "cyberArt.kiroshiClairvoyant",
-  "kiroshi-sentry": "cyberArt.kiroshiMk2",
-  "atomic-sensors": "cyberArt.atomicSensors",
-  "tyrosine-injector": "cyberArt.tyrosineInjector",
-  stabber: "cyberArt.stabber",
-  "adrenaline-converter": "cyberArt.adrenalineConverter",
-  "arasaka-deck": "cyberArt.arasakaDeck",
-  "tetratronic-rippler": "cyberArt.tetratronicRippler",
-  "militech-canto": "cyberArt.militechCanto",
-  "qiant-warp-dancer": "cyberArt.qiantWarpDancer",
-  "militech-falcon": "cyberArt.militechFalcon",
-  "militech-apogee": "cyberArt.militechApogee",
-  "biodyne-berserk": "cyberArt.biodyneBerserk",
-  "zetatech-berserk": "cyberArt.zetatechBerserk",
-  "militech-berserk": "cyberArt.militechBerserk",
-  threatevac: "cyberArt.threatEvac",
-  "adrenaline-booster": "cyberArt.adrenalineBooster",
-  "heal-on-kill": "cyberArt.healOnKill",
-  "feedback-circuit": "cyberArt.feedbackCircuit",
-  microrotors: "cyberArt.microrotors",
-  "black-mamba": "cyberArt.blackMamba",
-  "cogito-lattice": "cyberArt.cogitoLattice",
-  "nano-plating": "cyberArt.nanoPlating",
-  painducer: "cyberArt.painducer",
-  proxishield: "cyberArt.proxiShield",
-  countershell: "cyberArt.countershell",
-  rangeguard: "cyberArt.rangeGuard",
-  carapace: "cyberArt.carapace",
-  defenzikov: "cyberArt.defenzikov",
-  "shock-n-awe": "cyberArt.shockNAwe",
-  "pain-editor": "cyberArt.painEditor",
-  "universal-booster": "cyberArt.universalBooster",
-  "spring-joints": "cyberArt.bionicJoints",
-  "feen-x": "cyberArt.feenX",
-  "ram-recoup": "cyberArt.ramRecoup",
-  scarab: "cyberArt.scarab",
-  "scar-coalescer": "cyberArt.scarCoalescer",
-  "kinetic-frame": "cyberArt.kineticFrame",
-  "para-bellum": "cyberArt.paraBellum",
-  "shock-absorber": "cyberArt.clutchPadding",
-  microgenerator: "cyberArt.microgenerator",
-  "handle-wrap": "cyberArt.handleWrap",
-  "lynx-paws": "cyberArt.lynxPaws",
-  "electromag-recycler": "cyberArt.feedbackCircuit",
-  "immovable-force": "cyberArt.ballisticCoprocessor",
-  chitin: "cyberArt.chitin",
-  "leeroy-ligament-system": "cyberArt.leeroyLigament",
-  "rara-avis": "cyberArt.paraBellum",
-  // 补齐既有漏配义体与本次扩充的 50 件新义体（全部映射到原作解包 cyberArt.*）
-  "maneuvering-system": "cyberArt.nanorelays",
-  "metabolic-editor": "cyberArt.reverseMetabolic",
-  "prosthetic-arms": "cyberArt.powerGrip",
-  "prosthetic-legs": "cyberArt.skeletonShock",
-  "songbird-military-netrunning": "cyberArt.militechCanto",
-  "chrome-compressor": "cyberArt.osCapacityBooster",
-  axolotl: "cyberArt.holographicCamo",
-  "ram-reallocator": "cyberArt.fastAccessMemory",
-  "cox2-optimizer": "cyberArt.bioconductor",
-  "peripheral-inverse": "cyberArt.proxiShield",
-  revulsor: "cyberArt.nervousDischarge",
-  "deep-field-visual": "cyberArt.visualCortexSupport",
-  "isometric-stabilizer": "cyberArt.powerGrip",
-  "kiroshi-cockatrice": "cyberArt.eyesCriticalIconic",
-  "adreno-trigger": "cyberArt.adrenalineConverter",
-  "cellular-adapter": "cyberArt.resistancesBooster",
-  // 新增额叶 / 面部 / 神经
-  "neural-translator": "cyberArt.fastAccessMemory",
-  "mood-stabilizer": "cyberArt.painReductor",
-  "black-ice-sniffer": "cyberArt.reversePowerInductor",
-  "behavioral-faceplate": "cyberArt.faceplate",
-  "arasaka-optics": "cyberArt.kiroshiAlt1",
-  "militech-thermal-optics": "cyberArt.kiroshiAlt2",
-  "zetatech-net-optics": "cyberArt.kiroshiAlt3",
-  "street-mod-optics": "cyberArt.kiroshiMk1",
-  "biometric-polygraph-optics": "cyberArt.kiroshiClairvoyant",
-  "voice-modulator": "cyberArt.tyrosineV2",
-  "sleep-skip-regulator": "cyberArt.skeletonEsns",
-  // 新增操作系统
-  "fuyutsuki-deck": "cyberArt.fuyutsukiDeck",
-  "seocho-deck": "cyberArt.seochoDeck",
-  "biodyne-deck": "cyberArt.biodyneDeck",
-  "stephenson-deck": "cyberArt.stephensonDeck",
-  "arasaka-sandevistan": "cyberArt.arasakaSandevistan",
-  "animals-berserk": "cyberArt.animalsBerserk",
-  // 新增循环 / 表皮 / 骨骼
-  "toxin-cleanser": "cyberArt.toxinCleanser",
-  "auto-suppressant-injector": "cyberArt.resistancesBooster",
-  "personal-sound-silencer": "cyberArt.soundSilencer",
-  "smuggler-cavity": "cyberArt.heatBooster",
-  "chrome-plating-skin": "cyberArt.metalSkin",
-  "holo-disguise-weave": "cyberArt.holographicCamo",
-  "cargo-spine-frame": "cyberArt.skeletonBoneMarrow",
-  "shock-disperser-ribs": "cyberArt.skeletonCharge",
-  // 新增手部 / 手臂 / 腿部
-  "tyger-claws-tattoo": "cyberArt.tygerTattoo",
-  "power-grip": "cyberArt.powerGrip",
-  "tech-diagnostic-palm": "cyberArt.circulatoryMicrogen",
-  "palm-jammer": "cyberArt.nervousDischarge",
-  "precision-manipulators": "cyberArt.skeletonEnhancedTissue",
-  "concealed-razor-knuckles": "cyberArt.handleWrap",
-  "thermal-gorilla-arms": "cyberArt.gorillaArms",
-  "electric-gorilla-arms": "cyberArt.gorillaArms",
-  "toxic-gorilla-arms": "cyberArt.gorillaArms",
-  "thermal-mantis-blades": "cyberArt.mantisBlades",
-  "electric-mantis-blades": "cyberArt.mantisBlades",
-  "toxic-mantis-blades": "cyberArt.mantisBlades",
-  "thermal-monowire": "cyberArt.monowire",
-  "electric-monowire": "cyberArt.monowire",
-  "toxic-monowire": "cyberArt.monowire",
-  "thermal-projectile-launch": "cyberArt.projectileLaunchSystem",
-  "electric-projectile-launch": "cyberArt.projectileLaunchSystem",
-  "toxic-projectile-launch": "cyberArt.projectileLaunchSystem",
-  "tech-utility-arm": "cyberArt.armRotor",
-  "surgical-prosthetic-arm": "cyberArt.bloodDepleter",
-  "mag-grip-legs": "cyberArt.skeletonShock",
-  "anchor-hydraulic-legs": "cyberArt.fortifiedAnkles",
-  "drop-damper-legs": "cyberArt.reinforcedTendons",
-  "badlands-runner-legs": "cyberArt.jenkinsTendons",
-  "holster-calf-legs": "cyberArt.lynxPaws",
-  // 世界观扩展义体（感官音频 / 时尚生活 / 亲密共感 / 工具暗格 / 外骨骼与 FBC）
-  "audio-suite": "cyberArt.atomicSensors",
-  "chemo-olfactory-filter": "cyberArt.toxinCleanser",
-  "jaw-stash-implant": "cyberArt.faceplate",
-  "chroma-iris-overlay": "cyberArt.kiroshiAlt3",
-  "tactile-nerve-amp": "cyberArt.tyrosineV2",
-  "neural-sync-bridge": "cyberArt.bioconductor",
-  "endorphin-micro-pump": "cyberArt.adrenalineBooster",
-  "mr-studd": "cyberArt.universalBooster",
-  "midnight-lady": "cyberArt.universalBooster",
-  "synth-pheromone-glands": "cyberArt.reverseMetabolic",
-  "chemskin-pigment": "cyberArt.holographicCamo",
-  "light-tattoo-circuit": "cyberArt.tygerTattoo",
-  "thermo-comfort-weave": "cyberArt.heatBooster",
-  "linear-frame-sigma": "cyberArt.epimorphicSkeleton",
-  "gemini-fbc-frame": "cyberArt.metalSkin",
-  "dragoon-fbc-chassis": "cyberArt.chitin",
-  "tool-hand-fingers": "cyberArt.powerGrip",
-  "hidden-personal-link": "cyberArt.smartLink",
-};
 
 /** 义体元素变体色标（热能 / 电磁 / 化学），用于在复用原作手臂图标时一眼区分属性版本 */
 export type ItemElement = "thermal" | "electrical" | "chemical";
@@ -639,12 +155,16 @@ function asValidAssetId(id: string | null | undefined): AssetId | undefined {
 }
 
 interface CustomGearArtRecord {
+  readonly baseId?: string | undefined;
+  readonly imageKey?: string | undefined;
   readonly art?: AssetId | undefined;
   readonly customImage?: string | undefined;
   readonly fallback?: AssetId | undefined;
 }
 
 const customGearArt = new Map<string, CustomGearArtRecord>();
+const viewGearArt = new Map<string, CustomGearArtRecord>();
+let hasActiveGearView = false;
 
 /** 武器类别 → 同类默认官方图标（自建武器未选图时自动兜底） */
 const DEFAULT_WEAPON_ART: Readonly<Record<string, AssetId>> = {
@@ -702,13 +222,60 @@ const DEFAULT_CYBERWARE_ART: Readonly<Record<string, AssetId>> = {
   hands: "cyberArt.smartLink",
 };
 
-export function fallbackItemArtFor(info: {
+interface ItemArtInfo {
+  readonly name?: string | null | undefined;
   readonly kind?: string | null | undefined;
   readonly category?: string | null | undefined;
   readonly clothingSlot?: string | null | undefined;
   readonly modSlot?: string | null | undefined;
-}): AssetId {
+  readonly suppressant?: boolean | undefined;
+  readonly chipContentId?: string | null | undefined;
+  readonly chipStorage?: boolean | undefined;
+  readonly chipDevice?: string | null | undefined;
+  readonly braindanceDevice?: inventoryRules.ItemDef["braindanceDevice"] | null | undefined;
+}
+
+const NAMED_MISC_ART: readonly (readonly [RegExp, AssetId])[] = [
+  [/屏蔽袋|法拉第|faraday/i, "itemArt.faradayPouch"],
+  [/背包|旅行袋|行李袋|装备袋|duffel|backpack/i, "itemArt.heavyDuffelPack"],
+  [/芯片|晶片|数据片|超梦(?:卷|原片|载体)|shard|data.?chip/i, "itemArt.shard"],
+  [/门禁卡|钥匙卡|通行卡|keycard/i, "itemArt.clonedKeycard"],
+  [/警徽|警员证|ncpd.*badge/i, "itemArt.ncpdBadge"],
+  [/工牌|证件|通行证|badge|credential/i, "itemArt.corpoBadge"],
+  [/手机|通讯器|电话|phone|communicator/i, "itemArt.holoPhone"],
+  [/急救包|医疗包|医药箱|med.?kit|first.?aid/i, "itemArt.medKit"],
+  [/开锁器|撬锁|开锁工具|lockpick/i, "itemArt.lockpickSet"],
+  [/工具箱|工具包|维修工具|tool.?kit/i, "itemArt.toolKit"],
+  [/信号干扰|干扰器|jammer/i, "itemArt.signalJammer"],
+  [/信标|定位器|追踪器|beacon|tracker/i, "itemArt.relayBeacon"],
+  [/望远镜|单筒镜|monocular|binocular/i, "itemArt.thermalMonocular"],
+  [/项链|金链|necklace|gold.?chain/i, "itemArt.goldChain"],
+];
+
+const NAMED_CONSUMABLE_ART: readonly (readonly [RegExp, AssetId])[] = [
+  [/香烟|卷烟|雪茄|cigarette|cigar/i, "itemArt.synthCigs"],
+  [/咖啡|coffee/i, "itemArt.coffee"],
+  [/酒|啤酒|whisk|vodka|liquor|beer/i, "itemArt.realLiquor"],
+  [/可乐|汽水|饮料|苏打|nicola|cola|soda|drink/i, "itemArt.nicola"],
+  [
+    /热狗|汉堡|三明治|口粮|食物|食品|零食|hot.?dog|burger|sandwich|ration|food/i,
+    "itemArt.hawtdawg",
+  ],
+];
+
+export function fallbackItemArtFor(info: ItemArtInfo): AssetId {
+  // 只从物件本身的名称与结构能力挑示意图，避免描述中提到其他物件造成串图。
+  const name = info.name?.trim() ?? "";
+  const named = (CONTENT_ITEMS as readonly inventoryRules.ItemDef[]).find(
+    (item) => item.kind === info.kind && item.name === name,
+  );
+  if (named && ITEM_ART[named.id]) return ITEM_ART[named.id] as AssetId;
   if (info.kind === "weapon") {
+    if (info.category === "blade" && /匕首|短刀|飞刀|小刀|knife|dagger/i.test(name)) {
+      return "weaponArt.knife";
+    }
+    if (info.category === "blunt" && /锤|hammer/i.test(name)) return "weaponArt.sledgehammer";
+    if (info.category === "blunt" && /警棍|短棍|baton/i.test(name)) return "weaponArt.baton";
     return (info.category ? DEFAULT_WEAPON_ART[info.category] : undefined) ?? "weaponArt.unity";
   }
   if (info.kind === "clothing") {
@@ -717,13 +284,28 @@ export function fallbackItemArtFor(info: {
       "itemArt.streetJacket"
     );
   }
-  if (info.kind === "healing") return "itemArt.maxdoc";
-  if (info.kind === "grenade") return "itemArt.frag";
+  if (info.kind === "healing") {
+    return info.suppressant ? "itemArt.psychoSuppressant" : "itemArt.maxdoc";
+  }
+  if (info.kind === "grenade") {
+    if (/烟雾|smoke/i.test(name)) return "itemArt.smokeGrenade";
+    if (/电磁|emp/i.test(name)) return "itemArt.emp";
+    if (/燃烧|incendiary/i.test(name)) return "itemArt.incendiary";
+    if (/闪光|震撼|flash/i.test(name)) return "itemArt.flashbang";
+    if (/侦察|recon/i.test(name)) return "itemArt.recon";
+    return "itemArt.frag";
+  }
   if (info.kind === "mod") {
     return (info.modSlot ? DEFAULT_MOD_ART[info.modSlot] : undefined) ?? "itemArt.modBigMag";
   }
-  if (info.kind === "consumable") return "itemArt.nicola";
-  return "itemArt.toolKit";
+  if (info.kind === "misc") {
+    if (info.braindanceDevice || info.chipDevice) return "notify.inventory";
+    if (info.chipContentId || info.chipStorage) return "itemArt.shard";
+  }
+  const namedArt = (info.kind === "consumable" ? NAMED_CONSUMABLE_ART : NAMED_MISC_ART).find(
+    ([pattern]) => pattern.test(name),
+  );
+  return namedArt?.[1] ?? "notify.inventory";
 }
 
 export function fallbackCyberwareArtFor(info: {
@@ -738,15 +320,13 @@ export function fallbackCyberwareArtFor(info: {
 }
 
 /** 登记单个自建武器/物品的图标信息（支持官方图、本地上传图与同类自动兜底） */
-export function registerCustomItemArt(item: {
-  readonly id: string;
-  readonly kind?: string | null | undefined;
-  readonly category?: string | null | undefined;
-  readonly clothingSlot?: string | null | undefined;
-  readonly modSlot?: string | null | undefined;
-  readonly art?: string | null | undefined;
-  readonly customImage?: string | null | undefined;
-}): void {
+export function registerCustomItemArt(
+  item: ItemArtInfo & {
+    readonly id: string;
+    readonly art?: string | null | undefined;
+    readonly customImage?: string | null | undefined;
+  },
+): void {
   const validArt = asValidAssetId(item.art);
   const customImage =
     typeof item.customImage === "string" && item.customImage.startsWith("data:image/")
@@ -794,28 +374,59 @@ export function registerCustomCyberwareArt(cw: {
 
 /** 从局内 PlayerView 同步所有自建装备与义体的自定义图标，保证读档/跨设备打开即刻显示 */
 export function syncCustomGearArtFromView(view: PlayerView | null | undefined): void {
+  for (const id of viewGearArt.keys()) deleteCustomImageDataUrl(`view:${id}`);
+  viewGearArt.clear();
+  hasActiveGearView = Boolean(view);
   if (!view) return;
+  const syncItem = (
+    item: ItemArtInfo & {
+      readonly id: string;
+      readonly baseId?: string | null | undefined;
+      readonly art?: string | null | undefined;
+      readonly customImage?: string | null | undefined;
+    },
+  ) => {
+    const baseId = item.baseId || baseWeaponIdOf(item.id);
+    const customImage =
+      typeof item.customImage === "string" && item.customImage.startsWith("data:image/")
+        ? item.customImage
+        : undefined;
+    viewGearArt.set(item.id, {
+      baseId,
+      art: asValidAssetId(item.art),
+      customImage,
+      imageKey: `view:${item.id}`,
+      fallback: ITEM_ART[item.id] || ITEM_ART[baseId] ? undefined : fallbackItemArtFor(item),
+    });
+  };
+  for (const shop of view.shops) {
+    for (const item of [...shop.shelf, ...shop.sell]) syncItem(item);
+  }
+  for (const group of view.safehouse.storage) {
+    for (const item of group.items) syncItem(item);
+  }
+  for (const npc of view.npcs) {
+    for (const item of npc.body?.gear ?? []) syncItem(item);
+  }
+  for (const foe of view.combat.active?.foes ?? []) {
+    for (const item of foe.carry) syncItem(item);
+  }
+  for (const drop of view.combat.loot) {
+    for (const item of drop.items) syncItem(item);
+  }
   for (const [id, detail] of Object.entries(view.inventory.details)) {
-    const targetId = detail.baseId || id;
-    if (ITEM_ART[targetId] && !detail.art && !detail.customImage) continue;
-    registerCustomItemArt({
-      id: targetId,
-      kind: detail.kind,
-      category: detail.category,
-      clothingSlot: detail.clothingSlot,
-      modSlot: detail.modSlot,
-      art: detail.art,
-      customImage: detail.customImage,
+    syncItem({
+      ...detail,
+      id,
+      name: view.names.items[id] ?? view.names.items[detail.baseId || id],
     });
   }
   for (const cw of view.cyberware) {
-    if (ITEM_ART[cw.id] && !cw.art && !cw.customImage) continue;
-    registerCustomCyberwareArt({
-      id: cw.id,
-      category: cw.category,
-      slot: cw.slot,
-      art: cw.art,
-      customImage: cw.customImage,
+    viewGearArt.set(cw.id, {
+      art: asValidAssetId(cw.art),
+      customImage: cw.customImage ?? undefined,
+      imageKey: `view:${cw.id}`,
+      fallback: ITEM_ART[cw.id] ? undefined : fallbackCyberwareArtFor(cw),
     });
   }
 }
@@ -867,12 +478,16 @@ export function officialGearArtOptions(): readonly OfficialArtOption[] {
   return out;
 }
 
-export function itemArtOf(item: string | null | undefined): GearArtId | undefined {
+export function itemArtOf(
+  item: string | null | undefined,
+  baseId?: string | null | undefined,
+): GearArtId | undefined {
   if (!item) return undefined;
-  const base = baseWeaponIdOf(item);
-  const custom = customGearArt.get(item) ?? customGearArt.get(base);
+  const records = hasActiveGearView ? viewGearArt : customGearArt;
+  const base = baseId || records.get(item)?.baseId || baseWeaponIdOf(item);
+  const custom = records.get(item) ?? records.get(base);
   if (custom?.customImage) {
-    const key = customGearArt.has(item) ? item : base;
+    const key = custom.imageKey ?? (records.has(item) ? item : base);
     return setCustomImageDataUrl(key, custom.customImage);
   }
   if (custom?.art) return custom.art;
@@ -887,6 +502,16 @@ export function itemArtOf(item: string | null | undefined): GearArtId | undefine
     return "itemArt.shard";
   }
   return custom?.fallback;
+}
+
+/** 当前图是否只是同类示意图，供检视卡避免把兜底图当作物件实图。 */
+export function itemArtIsFallback(item: string | null | undefined): boolean {
+  if (!item) return false;
+  const records = hasActiveGearView ? viewGearArt : customGearArt;
+  const base = records.get(item)?.baseId || baseWeaponIdOf(item);
+  const custom = records.get(item) ?? records.get(base);
+  if (custom?.customImage || custom?.art || ITEM_ART[item] || ITEM_ART[base]) return false;
+  return itemArtOf(item) !== undefined;
 }
 
 /** 武器 ID 与副标题 → 右下角 HUD 用的高对比 2077 单色武器轮廓剪影 */

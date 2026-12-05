@@ -16,8 +16,10 @@ import {
   defaultInstanceStateFromDef,
   formatWeaponWithMods,
   ITEM_KIND_LABELS,
+  type ItemArtView,
   type ItemDef,
   type ItemKind,
+  itemArtView,
   itemCatalog,
   itemEffectTags,
   MOD_SLOT_LABELS,
@@ -525,7 +527,7 @@ export function applyNpcBody(
   }
 }
 
-export interface GearDetail {
+export interface GearDetail extends ItemArtView {
   readonly id: string;
   readonly baseId?: string;
   readonly name: string;
@@ -585,6 +587,7 @@ function gearDetails(ids: readonly string[], data: Data): GearDetail[] {
       ...(ws && ws.baseId !== id ? { baseId: ws.baseId } : {}),
       name,
       kind: baseDef?.kind ?? "misc",
+      ...itemArtView(baseDef),
       subLabel: gearSubLabel(baseDef),
       ...(baseDef?.kind === "clothing" && baseDef.clothingSlot
         ? { clothingSlot: baseDef.clothingSlot }

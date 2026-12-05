@@ -160,9 +160,12 @@
 :global([data-shell-theme="lunar-porthole"]) .nav,
 :global([data-shell-theme="rain-window"]) .nav,
 :global([data-shell-theme="moon-helmet"]) .nav {
+  /* 这几套冷色主题未选中项用的 --cp-red 偏亮蓝，压在明亮青色夜景上对比不足；
+     用贴身暗描边（不是发光）把文字和背景隔开，保持「浮在场景上」的原版气质 */
   text-shadow:
-    0 1px 4px rgb(4 5 14 / 92%),
-    0 0 12px rgb(4 5 14 / 78%);
+    0 1px 2px rgb(3 4 10 / 96%),
+    0 0 6px rgb(3 4 10 / 88%),
+    0 0 14px rgb(3 4 10 / 70%);
 }
 
 .nav > * {
