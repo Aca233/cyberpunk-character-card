@@ -7,6 +7,7 @@ import {
   IMAGE_STYLE_FIELD_MAX_LENGTH,
   type ImagePromptLanguage,
   type ImagePromptRequest,
+  prependImageCustomPrompt,
   splitTurnSceneSegments,
   type TurnImagePromptInput,
 } from "@cp/core";
@@ -509,9 +510,14 @@ export function ImageGenModal({
           setError(`分镜 ${i + 1} 尚未填写或提炼提示词，请先补全或点击「提炼全部分镜」`);
           return;
         }
+        const withCustom = prependImageCustomPrompt(
+          rawPos,
+          prefs.imageCustomPrompt,
+          prefs.imagePromptLanguage,
+        );
         const finalPos = independentNegative
-          ? rawPos
-          : mergeExclusionsIntoPrompt(rawPos, rawNeg, prefs.imagePromptLanguage);
+          ? withCustom
+          : mergeExclusionsIntoPrompt(withCustom, rawNeg, prefs.imagePromptLanguage);
         if (finalPos.length > IMAGE_PROMPT_MAX_LENGTH) {
           setActiveSegment(i);
           setError(`分镜 ${i + 1} 提示词合计不能超过 ${IMAGE_PROMPT_MAX_LENGTH} 字符`);
@@ -545,6 +551,11 @@ export function ImageGenModal({
       setError("请先填写或提炼提示词");
       return;
     }
+    finalPrompt = prependImageCustomPrompt(
+      finalPrompt,
+      prefs.imageCustomPrompt,
+      prefs.imagePromptLanguage,
+    );
     if (!independentNegative && negativePrompt.trim()) {
       finalPrompt = mergeExclusionsIntoPrompt(
         finalPrompt,

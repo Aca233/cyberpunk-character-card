@@ -237,13 +237,19 @@ function compact(parts: readonly (string | null | undefined)[], sep = ", "): str
     .join(sep);
 }
 
-function prependCustomPrompt(prompt: string, customPrompt?: string, sep = ", "): string {
+/** 提炼与发送前共用；固定前缀按原文保留，完整匹配才去重。 */
+export function prependImageCustomPrompt(
+  prompt: string,
+  customPrompt?: string,
+  lang: ImagePromptLanguage = "en",
+): string {
   const custom = customPrompt?.trim() ?? "";
   const body = prompt.trim();
   if (!custom) return body;
   if (!body) return custom;
-  if (body.toLowerCase().startsWith(custom.toLowerCase())) return body;
-  return `${custom}${sep}${body}`;
+  const tail = body.startsWith(custom) ? body.slice(custom.length) : null;
+  if (tail !== null && (!tail || /^[\s,，;；]/.test(tail) || /[,，;；]$/.test(custom))) return body;
+  return `${custom}${lang === "zh" ? "，" : ", "}${body}`;
 }
 
 function resolvePortraitStyle(
@@ -442,7 +448,6 @@ export function fallbackImagePrompt(
   negativePromptMode: ImageNegativePromptMode = "independent",
 ): ImagePromptResult {
   const lang: ImagePromptLanguage = style?.promptLanguage ?? "en";
-  const sep = lang === "zh" ? "，" : ", ";
   const portraitStyle = resolvePortraitStyle(style, lang);
   const sceneStyle = resolveSceneStyle(style, lang);
   const negativePrompt = resolveNegativePrompt(style, lang);
@@ -457,7 +462,7 @@ export function fallbackImagePrompt(
       ? `${exclusionPrefix}${negativePrompt}`
       : "";
   const finish = (rawPrompt: string): ImagePromptResult => {
-    const withCustom = prependCustomPrompt(rawPrompt, customPrompt, sep);
+    const withCustom = prependImageCustomPrompt(rawPrompt, customPrompt, lang);
     return {
       prompt: `${withCustom}${exclusions}`,
       negativePrompt: negativePromptMode === "in-prompt" ? "" : negativePrompt,
@@ -757,7 +762,6 @@ export async function draftImagePrompt(
   const useAux = options.useAux ?? true;
   const style = options.style;
   const lang: ImagePromptLanguage = style?.promptLanguage ?? "en";
-  const sep = lang === "zh" ? "，" : ", ";
   const negativePromptMode = options.negativePromptMode ?? "independent";
   if (!useAux || !llm) {
     return fallbackImagePrompt(input, style, negativePromptMode);
@@ -830,7 +834,7 @@ export async function draftImagePrompt(
       fallbackReason: "辅助模型返回内容格式异常，已回退本地拼接提示词",
     };
   }
-  const withCustom = prependCustomPrompt(parsed.prompt, style?.customPrompt, sep);
+  const withCustom = prependImageCustomPrompt(parsed.prompt, style?.customPrompt, lang);
   const exclusionPrefix =
     lang === "zh"
       ? "\n排除元素（画面中不要出现）："
