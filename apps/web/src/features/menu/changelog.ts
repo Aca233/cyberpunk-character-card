@@ -20,10 +20,29 @@ export interface ChangelogEntry {
 
 export const CHANGELOG_ENTRIES: readonly ChangelogEntry[] = [
   {
+    version: "v1.3.11",
+    date: "2026-12-07",
+    title: "1.3.11 更新：正文分段修复、追踪面板与生图提示词修正",
+    latest: true,
+    items: [
+      {
+        tag: "修复",
+        text: "修复说话卡片出现后，多段旁白被合并成一段的问题；历史回合、流式生成与断点预览均保留原有分段。",
+      },
+      {
+        tag: "优化",
+        text: "追踪面板卡片默认展开，进入剧情后可直接查看当前追踪内容。",
+      },
+      {
+        tag: "修复",
+        text: "修复生成图片时自定义固定提示词前缀未正确带入的问题，确保实际生图请求包含已设置的前缀。",
+      },
+    ],
+  },
+  {
     version: "v1.3.10",
     date: "2026-12-05",
     title: "1.3.10 更新：正文说话卡片、楼层目录与阅读位置、交易与结算加固",
-    latest: true,
     items: [
       {
         tag: "新增",
