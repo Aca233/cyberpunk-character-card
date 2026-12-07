@@ -14,7 +14,8 @@
       "!tools/evals/results",
       "!tools/evals/drafts",
       "!.playwright-mcp",
-      "!.run",
+      "!**/.harness",
+      "!**/.run",
       "!packages/content/src/roadSpots.gen.ts"
     ]
   },
