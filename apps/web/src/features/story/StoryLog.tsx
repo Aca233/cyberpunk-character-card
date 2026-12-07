@@ -457,15 +457,22 @@ function StoryBlocks({
             onGearHover={onGearHover}
           />
         ) : (
-          <Paragraph
+          <Fragment
             // biome-ignore lint/suspicious/noArrayIndexKey: 同上
             key={i}
-            text={paragraphs(block.text).flat()}
-            speakers={speakers}
-            onMark={onMark}
-            gearMatcher={gearMatcher}
-            onGearHover={onGearHover}
-          />
+          >
+            {paragraphs(block.text).map((p, j) => (
+              <Paragraph
+                // biome-ignore lint/suspicious/noArrayIndexKey: 旁白段落按原文顺序展示，不会重排
+                key={j}
+                text={p}
+                speakers={speakers}
+                onMark={onMark}
+                gearMatcher={gearMatcher}
+                onGearHover={onGearHover}
+              />
+            ))}
+          </Fragment>
         ),
       )}{" "}
     </>
@@ -732,13 +739,17 @@ const TurnBlock = memo(function TurnBlock({
               onGearHover={onGearHover}
             />
           ) : (
-            <Paragraph
-              text={paragraphs(block.text).flat()}
-              speakers={speakers}
-              onMark={onMark}
-              gearMatcher={gearMatcher}
-              onGearHover={onGearHover}
-            />
+            paragraphs(block.text).map((p, j) => (
+              <Paragraph
+                // biome-ignore lint/suspicious/noArrayIndexKey: 旁白段落按原文顺序展示，不会重排
+                key={j}
+                text={p}
+                speakers={speakers}
+                onMark={onMark}
+                gearMatcher={gearMatcher}
+                onGearHover={onGearHover}
+              />
+            ))
           )}
           {interleaveMap.get(i)?.map((slot) => renderIllustration(slot))}
         </Fragment>
