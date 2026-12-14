@@ -31,7 +31,7 @@ export function llmTimeoutBudget(request: LlmRequest): LlmTimeoutBudget {
   const stage = request.responseFormat?.name;
   const shortStructured = stage === "judge" || stage === "repair" || stage === "summary";
   return {
-    connectMs: 60_000,
+    connectMs: 180_000,
     firstEventMs: narrative ? 240_000 : 180_000,
     idleMs: narrative ? 180_000 : 120_000,
     totalMs: (narrative ? 15 : shortStructured ? 8 : 10) * 60_000,
