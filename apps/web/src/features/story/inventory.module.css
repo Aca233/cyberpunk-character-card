@@ -1399,6 +1399,29 @@
   clip-path: polygon(0 0, 100% 0, 100% calc(100% - 4px), calc(100% - 4px) 100%, 0 100%);
 }
 
+.gearSetBonuses {
+  flex-basis: 100%;
+  display: grid;
+  gap: 0.2rem;
+  padding: 0.25rem 0.4rem 0;
+  border-top: 1px solid rgb(63 242 160 / 18%);
+  color: var(--cp-text-dim);
+  font-size: var(--fs-caption);
+  line-height: 1.45;
+}
+
+.gearSetBonuses p {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.25rem 0.45rem;
+  margin: 0;
+}
+
+.gearSetBonuses strong {
+  color: var(--cp-cyan);
+  font-weight: 600;
+}
+
 /* ———— 全身六格穿搭栏与穿搭方案 ———— */
 
 .wardrobePanel {

@@ -1526,6 +1526,20 @@ export function InventoryPage({
                     </li>
                   ))}
                 </ul>
+                {inventory.gearEffects.sets.some((set) => set.activeBonuses.length > 0) && (
+                  <div className={styles.gearSetBonuses}>
+                    {inventory.gearEffects.sets.flatMap((set) =>
+                      set.activeBonuses.map((bonus) => (
+                        <p key={`${set.id}-${bonus.pieces}`}>
+                          <strong>
+                            {set.name} · {bonus.pieces} 件
+                          </strong>
+                          <span>{bonus.ability}</span>
+                        </p>
+                      )),
+                    )}
+                  </div>
+                )}
               </section>
             )}
             {isCarriedView && filter === "clothing" && (

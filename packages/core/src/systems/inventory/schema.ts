@@ -101,6 +101,41 @@ export const STEALTH_TAG_LABELS: Readonly<Record<StealthTag, string>> = {
   "thermal-dampen": "抑制热信号",
 };
 
+/** 单个服装套装阈值奖励；结构化词条接入现有携带、防护与潜网规则。 */
+export const ClothingSetThresholdSchema = z.object({
+  pieces: z.number().int().min(2).max(6),
+  ability: z.string().trim().min(1).max(240),
+  carryBonus: z.number().int().min(1).max(8).optional(),
+  protection: ItemProtectionSchema.optional(),
+  netThermalRelief: z.number().int().min(1).max(3).optional(),
+  hazards: z.array(HazardKindSchema).max(5).optional(),
+  stealthTags: z.array(StealthTagSchema).max(4).optional(),
+  factionDisguise: z.string().trim().min(1).max(40).optional(),
+});
+export type ClothingSetThreshold = z.infer<typeof ClothingSetThresholdSchema>;
+
+/** 套装身份和所有阈值随每件成员服装快照保存，只在实际穿戴时结算。 */
+export const ClothingSetBonusSchema = z
+  .object({
+    id: z.string().trim().min(1).max(120),
+    name: z.string().trim().min(1).max(40),
+    bonuses: z.array(ClothingSetThresholdSchema).min(1).max(3),
+  })
+  .superRefine((set, ctx) => {
+    const seen = new Set<number>();
+    for (const [index, bonus] of set.bonuses.entries()) {
+      if (seen.has(bonus.pieces)) {
+        ctx.addIssue({
+          code: "custom",
+          path: ["bonuses", index, "pieces"],
+          message: "套装件数阈值不能重复",
+        });
+      }
+      seen.add(bonus.pieces);
+    }
+  });
+export type ClothingSetBonus = z.infer<typeof ClothingSetBonusSchema>;
+
 /** 服装定性风格标签（无护甲数值，用于门禁体面、阶层第一印象与街区融入） */
 export const ClothingStyleSchema = z.enum([
   "corpo",
@@ -214,6 +249,8 @@ export const ItemDefSchema = z
     clothingSlot: ClothingSlotSchema.optional(),
     /** 服装定性风格标签（无护甲数值，供第一印象、伪装与门禁体面参考） */
     clothingStyle: ClothingStyleSchema.optional(),
+    /** 所属服装套装；成员快照共享同一组阈值奖励定义 */
+    clothingSetBonus: ClothingSetBonusSchema.optional(),
     /** 服装是否自带宽大衣摆或暗袋，便于遮掩风衣档短枪/小型武器 */
     concealsCoatWeapon: z.boolean().optional(),
     /** 穿着服装或随身携行具提供的携带上限加成（单位） */
@@ -320,7 +357,15 @@ export const ItemDefSchema = z
     }
     if (item.kind === "clothing" && item.clothingSlot === undefined)
       report("服装必须写明穿在哪一格");
+    if (
+      item.kind === "clothing" &&
+      item.clothingSetBonus !== undefined &&
+      item.clothingSlot === undefined
+    )
+      report("套装成员必须写明穿戴部位");
     if (item.kind !== "clothing" && item.clothingSlot !== undefined) report("只有服装才写格子");
+    if (item.kind !== "clothing" && item.clothingSetBonus !== undefined)
+      report("服装套装奖励只能用于服装");
     if (item.kind === "mod") {
       if (item.modSlot === undefined || item.modFits === undefined) {
         report("改装件必须写明装在哪个位置、配哪些武器");
@@ -1113,6 +1158,7 @@ const PROTECTION_RANK: Readonly<Record<ProtectionLevel, number>> = {
 /** 列出单件服装或功能装备的结构化效果标签（供物品栏详情卡与状态行共用） */
 export function itemEffectTags(def: ItemDef): string[] {
   const tags: string[] = [];
+  if (def.clothingSetBonus) tags.push(`${def.clothingSetBonus.name}套装`);
   if (def.protection) {
     const cov = def.protection.coverage.map((c) => PROTECTION_COVERAGE_LABELS[c]).join("/");
     tags.push(`${cov}${PROTECTION_LEVEL_LABELS[def.protection.level]}`);
@@ -1134,6 +1180,17 @@ export interface GearEffectsSummary {
   readonly stealthTags: readonly StealthTag[];
   readonly factionDisguises: readonly string[];
   readonly concealsCoatWeapon: boolean;
+  readonly sets: readonly {
+    readonly id: string;
+    readonly name: string;
+    readonly pieces: number;
+    readonly nextPieces: number | null;
+    readonly activeBonuses: readonly {
+      readonly pieces: number;
+      readonly ability: string;
+      readonly effectTags: readonly string[];
+    }[];
+  }[];
   readonly badges: readonly string[];
 }
 
@@ -1143,10 +1200,20 @@ export function summarizeGearEffects(
   catalog: ReadonlyMap<string, ItemDef>,
 ): GearEffectsSummary {
   const wornDefs: ItemDef[] = [];
+  const wornSetPieces = new Map<
+    string,
+    { readonly definition: ClothingSetBonus; pieces: number }
+  >();
   for (const id of Object.values(state.clothing ?? {})) {
     if (!id) continue;
     const def = state.objects[id]?.definition ?? catalog.get(id);
-    if (def) wornDefs.push(def);
+    if (!def) continue;
+    wornDefs.push(def);
+    if (def.kind !== "clothing" || !def.clothingSetBonus) continue;
+    const set = def.clothingSetBonus;
+    const current = wornSetPieces.get(set.id);
+    if (current) current.pieces += 1;
+    else wornSetPieces.set(set.id, { definition: set, pieces: 1 });
   }
   const carriedNonClothing: ItemDef[] = [];
   const seenCarried = new Set<string>();
@@ -1194,6 +1261,46 @@ export function summarizeGearEffects(
     for (const s of def.stealthTags ?? []) stealthTags.add(s);
   }
 
+  const activeSets: GearEffectsSummary["sets"][number][] = [];
+  for (const [id, entry] of wornSetPieces) {
+    const activeBonuses = entry.definition.bonuses
+      .filter((bonus) => entry.pieces >= bonus.pieces)
+      .sort((a, b) => a.pieces - b.pieces);
+    const nextBonus = entry.definition.bonuses
+      .filter((bonus) => bonus.pieces > entry.pieces)
+      .sort((a, b) => a.pieces - b.pieces)[0];
+    for (const bonus of activeBonuses) {
+      if (bonus.carryBonus) wornCarryBonus += bonus.carryBonus;
+      if (bonus.protection) mergeProtection(bonus.protection);
+      if (bonus.netThermalRelief) netThermalRelief += bonus.netThermalRelief;
+      for (const hazard of bonus.hazards ?? []) hazards.add(hazard);
+      for (const tag of bonus.stealthTags ?? []) stealthTags.add(tag);
+      if (bonus.factionDisguise) disguises.add(bonus.factionDisguise);
+    }
+    activeSets.push({
+      id,
+      name: entry.definition.name,
+      pieces: entry.pieces,
+      nextPieces: nextBonus?.pieces ?? null,
+      activeBonuses: activeBonuses.map((bonus) => ({
+        pieces: bonus.pieces,
+        ability: bonus.ability,
+        effectTags: [
+          ...(bonus.protection
+            ? [
+                `${bonus.protection.coverage.map((part) => PROTECTION_COVERAGE_LABELS[part]).join("/")}${PROTECTION_LEVEL_LABELS[bonus.protection.level]}`,
+              ]
+            : []),
+          ...(bonus.carryBonus ? [`携带上限 +${bonus.carryBonus}`] : []),
+          ...(bonus.netThermalRelief ? [`潜网散热 +${bonus.netThermalRelief}`] : []),
+          ...(bonus.hazards ?? []).map((hazard) => HAZARD_KIND_LABELS[hazard]),
+          ...(bonus.stealthTags ?? []).map((tag) => STEALTH_TAG_LABELS[tag]),
+          ...(bonus.factionDisguise ? [`${bonus.factionDisguise}伪装`] : []),
+        ],
+      })),
+    });
+  }
+
   const carryBonus = Math.min(8, wornCarryBonus + bestRigCarryBonus);
   const clampedThermal = Math.min(3, netThermalRelief);
   const hazardList = [...hazards];
@@ -1211,6 +1318,12 @@ export function summarizeGearEffects(
   for (const h of hazardList) badges.push(HAZARD_KIND_LABELS[h]);
   for (const s of stealthList) badges.push(STEALTH_TAG_LABELS[s]);
   for (const d of disguiseList) badges.push(`${d}伪装`);
+  for (const set of activeSets) {
+    for (const bonus of set.activeBonuses) badges.push(`${set.name} ${bonus.pieces}件`);
+    if (set.activeBonuses.length === 0 && set.nextPieces !== null) {
+      badges.push(`${set.name} ${set.pieces}/${set.nextPieces}件`);
+    }
+  }
 
   return {
     carryBonus,
@@ -1220,6 +1333,7 @@ export function summarizeGearEffects(
     stealthTags: stealthList,
     factionDisguises: disguiseList,
     concealsCoatWeapon,
+    sets: activeSets,
     badges,
   };
 }

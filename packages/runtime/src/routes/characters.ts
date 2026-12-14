@@ -17,6 +17,10 @@ import {
   type Clock,
   cyberwareRules,
   DraftRequestSchema,
+  EquipmentGenerateRequestSchema,
+  EquipmentSetGenerateRequestSchema,
+  generateEquipmentDraft,
+  generateEquipmentSetDraft,
   interpretModule,
   interpretNpc,
   type LlmClient,
@@ -207,6 +211,7 @@ export function characterRoutes(
             ...(def.suppressant ? { suppressant: true } : {}),
             ...(def.clothingSlot ? { clothingSlot: def.clothingSlot } : {}),
             ...(def.clothingStyle ? { clothingStyle: def.clothingStyle } : {}),
+            ...(def.clothingSetBonus ? { clothingSetBonus: def.clothingSetBonus } : {}),
             ...(def.modSlot ? { modSlot: def.modSlot } : {}),
             ...(def.modFits ? { modFits: def.modFits } : {}),
             ...(def.art ? { art: def.art } : {}),
@@ -313,6 +318,57 @@ export function characterRoutes(
       if (error instanceof AbortedError) return c.json({ error: "已停止生成" }, 400);
       if (error instanceof UpstreamError) return c.json({ error: error.message }, 502);
       throw error;
+    }
+  });
+  // 创角自建装备：按灵感生成可继续编辑的单件草稿，不写入角色卡或本地自创库
+  app.post("/generate-equipment", async (c) => {
+    let raw: unknown;
+    try {
+      raw = await c.req.json();
+    } catch {
+      return c.json({ error: "请求体不是合法的 JSON" }, 400);
+    }
+    const input = EquipmentGenerateRequestSchema.safeParse(raw);
+    if (!input.success)
+      return c.json({ error: input.error.issues[0]?.message ?? "生成参数不合法" }, 400);
+    try {
+      const result = await generateEquipmentDraft(llm, input.data, c.req.raw.signal);
+      if (!result.ok) {
+        return c.json(
+          { error: result.error, blocked: Boolean(result.blocked) },
+          result.blocked ? 422 : 400,
+        );
+      }
+      return c.json({ item: result.item });
+    } catch (error) {
+      if (error instanceof AbortedError) return c.json({ error: "已停止装备生成" }, 408);
+      if (error instanceof UpstreamError) return c.json({ error: error.message }, 502);
+      return c.json({ error: error instanceof Error ? error.message : "装备生成失败" }, 500);
+    }
+  });
+  app.post("/generate-equipment-set", async (c) => {
+    let raw: unknown;
+    try {
+      raw = await c.req.json();
+    } catch {
+      return c.json({ error: "请求体不是合法的 JSON" }, 400);
+    }
+    const input = EquipmentSetGenerateRequestSchema.safeParse(raw);
+    if (!input.success)
+      return c.json({ error: input.error.issues[0]?.message ?? "生成参数不合法" }, 400);
+    try {
+      const result = await generateEquipmentSetDraft(llm, input.data, c.req.raw.signal);
+      if (!result.ok) {
+        return c.json(
+          { error: result.error, blocked: Boolean(result.blocked) },
+          result.blocked ? 422 : 400,
+        );
+      }
+      return c.json({ items: result.items });
+    } catch (error) {
+      if (error instanceof AbortedError) return c.json({ error: "已停止套装生成" }, 408);
+      if (error instanceof UpstreamError) return c.json({ error: error.message }, 502);
+      return c.json({ error: error instanceof Error ? error.message : "套装生成失败" }, 500);
     }
   });
   // 角色正文：一个区块交给辅助模型写，按行吐 JSON 事件（text / error / done）；不进回合日志

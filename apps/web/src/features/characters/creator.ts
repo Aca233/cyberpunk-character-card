@@ -471,6 +471,24 @@ export function saveLocalCustomItem(item: inventoryRules.ItemDef): inventoryRule
   return next;
 }
 
+/** 将整套服装作为一个本地库事务保存，避免成功半套、漏掉共享奖励定义。 */
+export function saveLocalCustomItems(
+  items: readonly inventoryRules.ItemDef[],
+): inventoryRules.ItemDef[] {
+  const parsed = items.map((item) => inventoryRules.ItemDefSchema.parse(item));
+  const existing = loadLocalCustomItems();
+  const replacedIds = new Set(parsed.map((item) => item.id));
+  const next = [...parsed, ...existing.filter((item) => !replacedIds.has(item.id))].slice(0, 120);
+  for (const item of parsed) registerCustomItemArt(item);
+  try {
+    localStorage.setItem(LOCAL_CUSTOM_ITEMS_KEY, JSON.stringify(next));
+    emitLocalItemsEvent();
+  } catch {
+    // 卡面行装仍会带自包含快照，和单件自建装备保持一致。
+  }
+  return next;
+}
+
 export function removeLocalCustomItem(id: string): inventoryRules.ItemDef[] {
   const next = loadLocalCustomItems().filter((entry) => entry.id !== id);
   try {
@@ -899,6 +917,7 @@ export function mergeCreatorCatalog(
         ...(def.suppressant ? { suppressant: true } : {}),
         ...(def.clothingSlot ? { clothingSlot: def.clothingSlot } : {}),
         ...(def.clothingStyle ? { clothingStyle: def.clothingStyle } : {}),
+        ...(def.clothingSetBonus ? { clothingSetBonus: def.clothingSetBonus } : {}),
         ...(def.modSlot ? { modSlot: def.modSlot } : {}),
         ...(def.modFits ? { modFits: def.modFits } : {}),
         ...(def.art ? { art: def.art } : {}),

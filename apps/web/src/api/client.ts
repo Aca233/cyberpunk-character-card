@@ -10,6 +10,7 @@ import type {
   ImagePromptResult,
   ImageStyleConfig,
   InstalledWorkshopPack,
+  inventoryRules,
   Loadout,
   npcRules,
   PhoneChatRequest,
@@ -374,6 +375,7 @@ export interface StartItemOption {
   readonly suppressant?: boolean;
   readonly clothingSlot?: string;
   readonly clothingStyle?: string;
+  readonly clothingSetBonus?: inventoryRules.ClothingSetBonus;
   readonly modSlot?: string;
   readonly modFits?: readonly string[];
   readonly art?: string;
@@ -1271,6 +1273,22 @@ export const api = {
   /** 自写模块交给辅助模型解读；会花一次模型调用 */
   interpretModule: (input: { slot: BoardSlot; text: string; board: Board }) =>
     request<{ module: BoardModule; warnings: string[] }>("POST", "/characters/interpret", input),
+  /** 按灵感生成一件自建武器或物品草稿，确认后仍由创角表单保存 */
+  generateEquipmentDraft: (input: {
+    readonly kind: inventoryRules.ItemKind;
+    readonly inspiration: string;
+    readonly existingName?: string;
+  }) => request<{ item: inventoryRules.ItemDef }>("POST", "/characters/generate-equipment", input),
+  /** 按灵感生成完整服装套装草稿，用户检查后再批量保存 */
+  generateEquipmentSetDraft: (input: {
+    readonly inspiration: string;
+    readonly pieceCount: number;
+  }) =>
+    request<{ items: inventoryRules.ItemDef[] }>(
+      "POST",
+      "/characters/generate-equipment-set",
+      input,
+    ),
   /** 一句话生成或局部润色 NPC 人物卡；走辅助模型 */
   interpretNpc: (input: {
     readonly text: string;

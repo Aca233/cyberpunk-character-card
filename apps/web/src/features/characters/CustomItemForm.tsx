@@ -1,5 +1,7 @@
 import { economyRules, inventoryRules, type WeaponConcealment } from "@cp/core";
+import { useMutation } from "@tanstack/react-query";
 import { useState } from "react";
+import { api } from "../../api/client";
 import { ActionButton } from "../../ui/ActionButton";
 import { Button } from "../../ui/Button";
 import { CellFrame, FrameBox } from "../../ui/FrameBox";
@@ -102,10 +104,38 @@ export function CustomItemForm({
   // 图标与自定义配图
   const [art, setArt] = useState<string | undefined>(initial?.art);
   const [customImage, setCustomImage] = useState<string | undefined>(initial?.customImage);
+  const [inspiration, setInspiration] = useState("");
 
   const [error, setError] = useState<string | null>(null);
 
   const isMelee = MELEE_CATS.has(weaponCategory);
+
+  const generateDraft = useMutation({
+    mutationFn: () => api.generateEquipmentDraft({ kind, inspiration, existingName: name }),
+    onSuccess: ({ item }) => {
+      setKind(item.kind);
+      setName(item.name);
+      setRarity(item.rarity ?? "rare");
+      setIconic(Boolean(item.iconic));
+      setWorldSpawn(Boolean(item.worldSpawn));
+      setPrice(item.price ?? DEFAULT_PRICE_BY_RARITY[item.rarity ?? "rare"]);
+      setAbility(item.ability ?? "");
+      setWeaponCategory(item.category ?? "pistol");
+      setWeaponType(item.weaponType ?? "power");
+      setConcealment(item.concealment ?? "");
+      setGrantsSmartLink(Boolean(item.grantsSmartLink));
+      setClothingSlot(item.clothingSlot ?? "outer");
+      setClothingStyle(item.clothingStyle ?? "street");
+      setConcealsCoatWeapon(Boolean(item.concealsCoatWeapon));
+      setCharges(item.charges ?? 3);
+      setHealPercent(item.healPercent ?? 40);
+      setSuppressant(Boolean(item.suppressant));
+      setModSlot(item.modSlot ?? "plugin");
+      setModFits(item.modFits ?? ["pistol"]);
+      setArt(item.art);
+      setError(null);
+    },
+  });
 
   const toggleModFit = (cat: inventoryRules.WeaponCategory) => {
     setModFits((cur) => {
@@ -142,6 +172,9 @@ export function CustomItemForm({
       worldSpawn,
       price: Math.max(0, Math.round(price)),
       ...(ability.trim() ? { ability: ability.trim().slice(0, 240) } : {}),
+      ...(kind === "clothing" && initial?.clothingSetBonus
+        ? { clothingSetBonus: initial.clothingSetBonus }
+        : {}),
       ...(art ? { art } : {}),
       ...(customImage ? { customImage } : {}),
     };
@@ -213,6 +246,40 @@ export function CustomItemForm({
           </Button>
         ))}
       </fieldset>
+
+      <div className={styles.customDraft}>
+        <label className={styles.field}>
+          <span>给 AI 一点装备灵感</span>
+          <FrameBox className={styles.inputBox}>
+            <textarea
+              rows={2}
+              maxLength={800}
+              value={inspiration}
+              placeholder="例如：一把从公司安保队流出的短管技术手枪，适合在狭窄室内破门，但连续蓄力会过热……"
+              onChange={(event) => setInspiration(event.target.value)}
+            />
+          </FrameBox>
+        </label>
+        <div className={styles.slotTools}>
+          <Button
+            small
+            primary
+            disabled={generateDraft.isPending || inspiration.trim().length < 4}
+            reason="请先写至少 4 个字的装备灵感"
+            onClick={() => generateDraft.mutate()}
+          >
+            {generateDraft.isPending ? "生成中…" : "AI 生成并填入表单"}
+          </Button>
+          <small className={styles.stepNote}>
+            生成结果可继续手动修改，确认保存后才会加入自创库
+          </small>
+        </div>
+        {generateDraft.isError && (
+          <p className={styles.error} role="alert">
+            {generateDraft.error.message}
+          </p>
+        )}
+      </div>
 
       <div className={styles.customFormGrid}>
         <label className={styles.field}>

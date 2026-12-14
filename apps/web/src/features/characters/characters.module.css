@@ -485,6 +485,52 @@
   border-top: 1px solid color-mix(in srgb, var(--cp-cyan) 22%, transparent);
 }
 
+.setPieceList {
+  display: grid;
+  gap: 8px;
+}
+
+.setPieceEditor {
+  display: grid;
+  grid-template-columns: 2rem minmax(9rem, 1fr) minmax(8rem, 0.7fr);
+  align-items: start;
+  gap: 8px;
+  padding: 9px;
+  border: 1px solid color-mix(in srgb, var(--cp-cyan) 22%, transparent);
+  background: rgb(5 9 15 / 45%);
+}
+
+.setPieceEditor > strong {
+  padding-top: 22px;
+  color: var(--cp-cyan);
+  font-family: var(--font-mono);
+  font-size: var(--fs-label);
+}
+
+.setPieceEditor > .field:last-child {
+  grid-column: 2 / -1;
+}
+
+.setBonusEditor {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 10px;
+}
+
+@media (max-width: 640px) {
+  .setPieceEditor {
+    grid-template-columns: 1.7rem minmax(0, 1fr);
+  }
+
+  .setPieceEditor > .field {
+    grid-column: 2;
+  }
+
+  .setBonusEditor {
+    grid-template-columns: 1fr;
+  }
+}
+
 /* ———— 开局行装 & 武器网格 ———— */
 .loadoutBase {
   --box-line: var(--cp-cyan-dim);

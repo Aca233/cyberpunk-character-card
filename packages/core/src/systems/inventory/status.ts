@@ -113,6 +113,15 @@ export const inventoryStatus: readonly SystemStatus[] = [
           `当前装备与着装生效效果：${inv.gearEffects.badges.join("、")}（防弹/防护、散热、抗性、伪装与隐匿在交火、潜行、环境危害与门禁裁决中直接生效）`,
         );
       }
+      for (const set of inv.gearEffects.sets) {
+        if (set.activeBonuses.length > 0) {
+          lines.push(
+            `${set.name}套装（已穿 ${set.pieces} 件）：${set.activeBonuses.map((bonus) => `${bonus.pieces} 件效果：${bonus.ability}`).join("；")}`,
+          );
+        } else if (set.nextPieces !== null) {
+          lines.push(`${set.name}套装（已穿 ${set.pieces}/${set.nextPieces} 件，尚未激活奖励）`);
+        }
+      }
       if (inv.healing)
         lines.push(
           `治疗品：${names[inv.healing.id] ?? inv.healing.id}（${inv.healing.id}），剩 ${inv.healing.charges} 次`,

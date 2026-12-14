@@ -208,6 +208,33 @@ export function workshopPackIssues(pack: WorkshopPack, catalog: WorkshopCatalogI
       issues.push(`${item.name} 引用了不存在的芯片资料：${item.chipContentId}`);
     }
   }
+  const clothingSets = new Map<
+    string,
+    {
+      readonly definition: NonNullable<WorkshopPack["items"][number]["clothingSetBonus"]>;
+      slots: Set<string>;
+    }
+  >();
+  for (const item of pack.items) {
+    const set = item.clothingSetBonus;
+    if (!set) continue;
+    const previous = clothingSets.get(set.id);
+    if (previous) {
+      const sameSet =
+        previous.definition.name === set.name &&
+        JSON.stringify(previous.definition.bonuses) === JSON.stringify(set.bonuses);
+      if (!sameSet) issues.push(`${item.name} 的「${set.name}」套装定义与同组其他成员不一致`);
+      if (item.clothingSlot && previous.slots.has(item.clothingSlot)) {
+        issues.push(`「${set.name}」套装包含重复部位：${item.clothingSlot}`);
+      }
+      if (item.clothingSlot) previous.slots.add(item.clothingSlot);
+    } else {
+      clothingSets.set(set.id, {
+        definition: set,
+        slots: new Set(item.clothingSlot ? [item.clothingSlot] : []),
+      });
+    }
+  }
   for (const chrome of pack.cyberware) {
     if (chrome.price === 0) issues.push(`${chrome.name} 的义体价格必须大于 0`);
   }
@@ -260,6 +287,9 @@ export function namespaceWorkshopPack(pack: WorkshopPack) {
   const workIds = new Set(pack.braindances.map((item) => item.id));
   const contentIds = new Set(pack.chipContents.map((item) => item.id));
   const moduleIds = new Set(pack.modules.map((item) => item.id));
+  const clothingSetIds = new Set(
+    pack.items.flatMap((item) => (item.clothingSetBonus ? [item.clothingSetBonus.id] : [])),
+  );
   const itemId = (id: string) => (itemIds.has(id) ? workshopEntityId(pack.id, id) : id);
   const modId = (id: string) => (modIds.has(id) ? workshopEntityId(pack.id, id) : id);
   const chromeId = (id: string) => (cyberwareIds.has(id) ? workshopEntityId(pack.id, id) : id);
@@ -293,6 +323,16 @@ export function namespaceWorkshopPack(pack: WorkshopPack) {
           preInstalledMods: Object.fromEntries(
             Object.entries(entry.preInstalledMods).map(([slot, id]) => [slot, modId(id)]),
           ),
+        }
+      : {}),
+    ...(entry.clothingSetBonus
+      ? {
+          clothingSetBonus: {
+            ...entry.clothingSetBonus,
+            id: clothingSetIds.has(entry.clothingSetBonus.id)
+              ? workshopEntityId(pack.id, entry.clothingSetBonus.id)
+              : entry.clothingSetBonus.id,
+          },
         }
       : {}),
   });

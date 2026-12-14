@@ -20,6 +20,7 @@ import { itemArtOf } from "../story/art";
 import { CyberItemCell, type CyberSlot } from "../story/CyberDoll";
 import { vehicleArtOf } from "../story/vehicle-art";
 import { CustomCyberwareForm } from "./CustomCyberwareForm";
+import { CustomEquipmentSetForm } from "./CustomEquipmentSetForm";
 import { CustomItemForm } from "./CustomItemForm";
 import { CustomModuleForm } from "./CustomModuleForm";
 import styles from "./characters.module.css";
@@ -43,6 +44,7 @@ import {
   rollTraits,
   SKILL_DOMAIN_LABELS,
   type SkillDomain,
+  saveLocalCustomItems,
   skillDomain,
 } from "./creator";
 import { startAnchor } from "./StartMapPicker";
@@ -913,6 +915,7 @@ export function LoadoutPicker({
   const [itemGroup, setItemGroup] = useState<ItemGroup>("all");
   const [itemQuery, setItemQuery] = useState("");
   const [itemEditor, setItemEditor] = useState<ItemEditorState>(null);
+  const [setEditorOpen, setSetEditorOpen] = useState(false);
   const [vehicleGroup, setVehicleGroup] = useState<VehicleGroup>("all");
   const base = originDefaultLoadout(card, data);
   const kit = board.kit;
@@ -1022,6 +1025,28 @@ export function LoadoutPicker({
     }
   };
 
+  const handleCustomEquipmentSetAccepted = (
+    setItems: readonly inventoryRules.ItemDef[],
+    addToKit: boolean,
+  ) => {
+    saveLocalCustomItems(setItems);
+    if (addToKit) {
+      const existingIds = new Set(kitItems.map((entry) => entry.id));
+      const nextItems = [
+        ...kitItems,
+        ...setItems
+          .filter((item) => !existingIds.has(item.id))
+          .map((item) => ({ id: item.id, count: 1 })),
+      ];
+      const setIds = new Set(setItems.map((item) => item.id));
+      syncKit({
+        items: nextItems,
+        customItems: [...kitCustomItems.filter((item) => !setIds.has(item.id)), ...setItems],
+      });
+    }
+    setSetEditorOpen(false);
+  };
+
   const weapons = data.weapons ?? [];
   const activeWeaponCats = WEAPON_GROUPS.find((g) => g.id === weaponGroup)?.cats;
   const normalizedWeaponQuery = weaponQuery.trim().toLowerCase();
@@ -1044,7 +1069,9 @@ export function LoadoutPicker({
       return false;
     }
     if (!normalizedItemQuery) return true;
-    return `${item.name} ${item.ability}`.toLowerCase().includes(normalizedItemQuery);
+    return `${item.name} ${item.ability} ${item.clothingSetBonus?.name ?? ""}`
+      .toLowerCase()
+      .includes(normalizedItemQuery);
   });
 
   const vehicles = data.vehicles ?? [];
@@ -1093,6 +1120,14 @@ export function LoadoutPicker({
           onAccept={handleCustomItemAccepted}
         />
       )}
+      {showItems && setEditorOpen && (
+        <CustomEquipmentSetForm
+          currentGearCount={totalGearCount}
+          {...(maxTotalGear !== undefined ? { maxTotalGear } : {})}
+          onCancel={() => setSetEditorOpen(false)}
+          onAccept={handleCustomEquipmentSetAccepted}
+        />
+      )}
 
       {/* ———— 随身武器（无数量限制，含全稀有度、不朽与自建武器） ———— */}
       {showWeapons && (
@@ -1112,7 +1147,7 @@ export function LoadoutPicker({
                   清空全部武器
                 </Button>
               )}
-              {!itemEditor && (
+              {!itemEditor && !setEditorOpen && (
                 <Button small onClick={() => setItemEditor({ mode: "create", kind: "weapon" })}>
                   ＋ 自建武器
                 </Button>
@@ -1382,9 +1417,14 @@ export function LoadoutPicker({
                   清空全部物品
                 </Button>
               )}
-              {!itemEditor && (
+              {!itemEditor && !setEditorOpen && (
                 <Button small onClick={() => setItemEditor({ mode: "create", kind: "healing" })}>
                   ＋ 自建物品
+                </Button>
+              )}
+              {!itemEditor && !setEditorOpen && (
+                <Button small onClick={() => setSetEditorOpen(true)}>
+                  ＋ 创建服装套装
                 </Button>
               )}
             </div>
@@ -1535,6 +1575,14 @@ export function LoadoutPicker({
                         回血 {previewItem.healPercent}%
                       </span>
                     ) : null}
+                    {previewItem.clothingSetBonus && (
+                      <span className={styles.previewSpecChip} data-tone="accent">
+                        {previewItem.clothingSetBonus.name} ·{" "}
+                        {previewItem.clothingSetBonus.bonuses
+                          .map((bonus) => `${bonus.pieces}件`)
+                          .join(" / ")}
+                      </span>
+                    )}
                     {previewItem.price !== undefined && previewItem.price > 0 && (
                       <span className={styles.previewSpecChip} data-tone="price">
                         {previewItem.price.toLocaleString("en-US")} €
@@ -1613,6 +1661,11 @@ export function LoadoutPicker({
                             {item.suppressant && (
                               <span className={styles.moduleBadge} data-tone="active">
                                 压制
+                              </span>
+                            )}
+                            {item.clothingSetBonus && (
+                              <span className={styles.moduleBadge} data-tone="active">
+                                {item.clothingSetBonus.name}套装
                               </span>
                             )}
                             {(isLocalCustom || isWorkshop) && (
