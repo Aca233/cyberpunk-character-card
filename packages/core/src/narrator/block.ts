@@ -1,7 +1,7 @@
 import { z } from "zod";
 import { SceneMemoryUpdateSchema, SceneSummaryProposalSchema } from "../systems/memory/schema";
 import { NarrativeChangeSetSchema } from "./narrative-schema";
-import { jsonSchema, objectOf, wireCodec } from "./semantic/wire-codec";
+import { type JsonObject, jsonSchema, objectOf, wireCodec } from "./semantic/wire-codec";
 
 /** 旧格式的指令块标签：写正文的模型偶尔仍附上，拆分器把它从正文里拿掉 */
 export const STATE_OPEN = "<state>";
@@ -135,7 +135,7 @@ export type JsonResult =
 
 /**
  * 去掉 JSON 文本里的纯语法瑕疵（不影响字段值语义）：
- * - 转义字符串字面量内的裸换行/回车（弱模型常在长字符串里直接回车）
+ * - 转义字符串字面量内的裸换行、回车和制表符
  * - 去掉 `}` / `]` 之前的尾随逗号
  */
 function sanitizeJsonSyntax(raw: string): string {
@@ -158,6 +158,8 @@ function sanitizeJsonSyntax(raw: string): string {
         out += "\\n";
       } else if (ch === "\r") {
         out += "\\r";
+      } else if (ch === "\t") {
+        out += "\\t";
       } else {
         out += ch;
       }
@@ -211,6 +213,8 @@ function balancedJsonCandidates(text: string): string[] {
         }
       }
     }
+    // 外层残缺时不能重新从内部查找，否则可能把内层的五个列表当成整份回复。
+    if (stack.length > 0) break;
   }
   return candidates;
 }
@@ -297,7 +301,12 @@ export function parseModelJson(raw: string): JsonResult {
 
 export type ShapeResult =
   | { readonly ok: true; readonly extract: ExtractShape }
-  | { readonly ok: false; readonly error: string; readonly issues?: readonly z.ZodIssue[] };
+  | {
+      readonly ok: false;
+      readonly error: string;
+      readonly issues?: readonly z.ZodIssue[];
+      readonly repairInput?: JsonObject;
+    };
 
 /** 抽取格式局部修复只允许提交字段路径补丁，不让修复模型重写整份账目。 */
 export const ExtractPatchSchema = z
@@ -323,39 +332,133 @@ export const ExtractPatchSchema = z
   .describe("只修复校验报错的字段；path 使用 JSON 字段路径，remove 仅用于删除未知字段");
 export type ExtractPatch = z.infer<typeof ExtractPatchSchema>;
 
-/** 原生结构的可选字段为 null，普通 JSON 可直接省略。须显式交回完整变化集。 */
-export function readExtractShape(value: unknown): ShapeResult {
-  const input = objectOf(value);
-  if (!input) return { ok: false, error: "抽取结果应为一个 JSON 对象" };
+const changeLists = Object.keys(NarrativeChangeSetSchema.shape);
+const extractMetadata = Object.keys(NarrativeExtractDocSchema.shape).filter(
+  (key) => key !== "narrativeChanges",
+);
+
+/** 只整理模型回复的外层结构。补丁也以这份对象为准，保证列表下标和报错路径一致。 */
+function extractEnvelope(input: JsonObject): JsonObject {
   const raw = { ...input };
+  if (
+    !Object.hasOwn(raw, "narrativeChanges") &&
+    changeLists.every((key) => Object.hasOwn(raw, key))
+  ) {
+    const changes: JsonObject = {};
+    for (const key of changeLists) {
+      changes[key] = raw[key];
+      delete raw[key];
+    }
+    raw.narrativeChanges = changes;
+  }
+  const source = objectOf(raw.narrativeChanges);
+  if (source) {
+    const changes = { ...source };
+    for (const key of extractMetadata) {
+      if (!Object.hasOwn(changes, key) || Object.hasOwn(raw, key)) continue;
+      raw[key] = changes[key];
+      delete changes[key];
+    }
+    raw.narrativeChanges = changes;
+  }
+  if (typeof raw.sceneMemory === "string") raw.sceneMemory = { text: raw.sceneMemory };
   if (Array.isArray(raw.choices)) {
     raw.choices = raw.choices
       .slice(0, MAX_CHOICES)
       .map(normalizeChoiceProposal)
       .filter((item) => ChoiceSchema.safeParse(item).success);
   }
-  const changes = objectOf(raw.narrativeChanges);
-  if (
-    !changes ||
-    Object.keys(NarrativeChangeSetSchema.shape).some((key) => !Array.isArray(changes[key]))
-  ) {
-    return { ok: false, error: "缺少完整的正文变化集，五个列表无变化时须明确写 []" };
+  return raw;
+}
+
+function normalizeChangeRow(list: string, value: unknown): unknown {
+  const row = objectOf(value);
+  if (!row) return value;
+  const target = objectOf(row.target);
+  const messageId = list === "updates" && target?.kind === "message" ? target.id : undefined;
+  if (typeof messageId === "number" && Number.isSafeInteger(messageId) && messageId > 0) {
+    return { ...row, target: { ...target, id: String(messageId) } };
   }
+  return row;
+}
+
+/** 按模型声明的实体或动作定位分支，避免把其他实体的几十组校验错误交给修复模型。 */
+function changeIssues(issue: z.ZodIssue, changes: JsonObject): z.ZodIssue[] {
+  const [root, list, index] = issue.path;
+  if (
+    issue.code !== "invalid_union" ||
+    root !== "narrativeChanges" ||
+    issue.path.length !== 3 ||
+    typeof list !== "string" ||
+    typeof index !== "number"
+  )
+    return [issue];
+  const rows = changes[list];
+  const row = Array.isArray(rows) ? objectOf(rows[index]) : undefined;
+  if (!row) return [{ code: "custom", path: issue.path, message: "列表中的每一项都应为对象" }];
+  const { updates, creates, facts } = NarrativeChangeSetSchema.shape;
+  const variant =
+    list === "updates"
+      ? updates.element.options.find(
+          (option) => option.shape.target.shape.kind.value === objectOf(row.target)?.kind,
+        )
+      : list === "creates"
+        ? creates.element.options.find((option) => option.shape.kind.value === row.kind)
+        : facts.element.options.find((option) => option.shape.action.value === row.action);
+  if (!variant) {
+    const field = list === "updates" ? "target.kind" : list === "creates" ? "kind" : "action";
+    return [{ code: "custom", path: issue.path, message: `缺少或无法识别 ${field}` }];
+  }
+  const codec = wireCodec(jsonSchema(variant));
+  const parsed = codec.schema.safeParse(codec.normalize(row));
+  if (parsed.success) return [issue];
+  return parsed.error.issues.map((detail) => ({
+    ...detail,
+    path: [...issue.path, ...detail.path],
+  }));
+}
+
+/** 原生结构的可选字段为 null，普通 JSON 可直接省略。须显式交回完整变化集。 */
+export function readExtractShape(value: unknown): ShapeResult {
+  const input = objectOf(value);
+  if (!input) return { ok: false, error: "抽取结果应为一个 JSON 对象" };
+  const raw = extractEnvelope(input);
+  const changes = objectOf(raw.narrativeChanges);
+  if (!changes) return { ok: false, error: "缺少正文变化集对象 narrativeChanges" };
+  const invalid: string[] = [];
+  for (const key of changeLists) {
+    const value = changes[key];
+    const rows = objectOf(value) ? [value] : value;
+    if (!Array.isArray(rows)) {
+      invalid.push(key);
+      continue;
+    }
+    changes[key] = rows.map((row) => normalizeChangeRow(key, row));
+  }
+  if (invalid.length)
+    return {
+      ok: false,
+      error: `正文变化集缺少有效列表 ${invalid.join("、")}，无变化时须明确写 []`,
+    };
   const native = narrativeContract.schema.safeParse(narrativeContract.normalize(raw));
   const parsed = NarrativeExtractDocSchema.safeParse(
     native.success ? narrativeContract.decode(native.data) : raw,
   );
-  return parsed.success
-    ? { ok: true, extract: parsed.data }
-    : {
-        ok: false,
-        error: `正文变化集格式有误，${issueText(parsed.error)}`,
-        issues: parsed.error.issues,
-      };
+  if (parsed.success) return { ok: true, extract: parsed.data };
+  // 原生协议中 null 是合法占位。局部出错时沿用原生诊断，避免其余占位也被判为错误。
+  const issues = native.success
+    ? parsed.error.issues
+    : native.error.issues.flatMap((issue) => changeIssues(issue, changes));
+  return {
+    ok: false,
+    error: `正文变化集格式有误，${issueText({ issues })}`,
+    issues,
+    repairInput: raw,
+  };
 }
 
 /** Zod 报错压成一行，给修复提示词和被丢弃的指令记录用 */
-export function issueText(error: z.ZodError): string {
+export function issueText(error: Pick<z.ZodError, "issues">): string {
   return error.issues
     .map((i) => `${i.path.length > 0 ? i.path.join(".") : "根对象"}：${i.message}`)
     .join("；");

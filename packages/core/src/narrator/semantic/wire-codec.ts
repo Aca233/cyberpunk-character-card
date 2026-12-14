@@ -195,12 +195,16 @@ function buildWireCodec(source: JsonObject): WireCodec {
     }
     const fields = Object.entries(properties ?? {})
       .filter(([key]) => !hidden.has(key))
-      .map(([key, shape]) => ({
-        key,
-        codec: wireCodec(shape as JsonObject),
-        required: required.has(key),
-        nullable: permitsNull(shape as JsonObject),
-      }));
+      .map(([key, shape]) => {
+        const field = shape as JsonObject;
+        return {
+          key,
+          codec: wireCodec(field),
+          required: required.has(key),
+          nullable: permitsNull(field),
+          hasRequiredChildren: Array.isArray(field.required) && field.required.length > 0,
+        };
+      });
     const shape = Object.fromEntries(
       fields.map(({ key, codec, required: needed }) => [
         key,
@@ -240,14 +244,15 @@ function buildWireCodec(source: JsonObject): WireCodec {
         const record = objectOf(value);
         if (!record) return value;
         const out: JsonObject = { ...record };
-        for (const { key, codec, required: needed, nullable } of fields) {
+        for (const { key, codec, required: needed, nullable, hasRequiredChildren } of fields) {
           if (!Object.hasOwn(out, key) || out[key] === undefined) {
             if (!needed || nullable) out[key] = null;
           } else if (out[key] !== null) {
             const normalized = codec.normalize(out[key]);
-            // 只清除缺少必填字段的空占位；met:{} 等合法零参数操作必须保留。
+            // 只清除缺少必填字段的空占位。set / delta 中的 [] 代表显式清空，须保留到校验阶段。
             out[key] =
               (!needed || nullable) &&
+              hasRequiredChildren &&
               objectOf(normalized) !== undefined &&
               isEmptyWireValue(normalized) &&
               !codec.schema.safeParse(normalized).success

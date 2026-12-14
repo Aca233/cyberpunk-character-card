@@ -51,6 +51,8 @@ interface RepairPath {
 }
 
 function preservesExtractPatchValue(before: unknown, after: unknown): boolean {
+  if (before !== null && before !== undefined && after === null) return false;
+  if (typeof before === "number" || typeof before === "boolean") return before === after;
   return (
     before === null || typeof before !== "object" || preservesRepairContainerValue(before, after)
   );
@@ -535,7 +537,7 @@ export class TurnBuilder {
     stage: RepairStage,
     task: string,
     raw: string,
-    format?: { readonly schema: z.ZodType; readonly doc: string },
+    format?: { readonly schema?: z.ZodType; readonly doc: string },
   ): Promise<unknown> {
     this.repairSteps.delete(stage);
     const stageLabel =
@@ -550,9 +552,10 @@ export class TurnBuilder {
       ]
         .filter((part) => part !== undefined)
         .join("\n\n");
-    const content = renderContent();
-    const fallbackContent = format ? renderContent(format.doc) : undefined;
-    const system = `${REPAIR_SYSTEM}${format ? "根对象只含 value 字段：value 放修正后的完整对象；无法保留真实账目时 value 写 null。" : "实在修不了就输出 null。"}`;
+    // 补丁值由出错路径决定。任意值没有可移植的原生类型，直接发送格式文档并在本地逐项校验。
+    const content = renderContent(format?.schema ? undefined : format?.doc);
+    const fallbackContent = format?.schema ? renderContent(format.doc) : undefined;
+    const system = `${REPAIR_SYSTEM}${format ? "根对象只含 value 字段，将指定的修复结果放入 value。无法保留全部事实时将 value 设为 null。" : "实在修不了就输出 null。"}`;
     const auxWindow = this.deps.auxContextWindow ?? this.deps.contextWindow ?? DEFAULT_WINDOW;
     const outputTokens = grounding
       ? (this.deps.auxMaxOutputTokens ?? Math.max(1, Math.min(16_384, Math.floor(auxWindow / 4))))
@@ -579,7 +582,7 @@ export class TurnBuilder {
       maxOutputTokens: outputTokens,
       responseFormat: responseJsonSchema(
         "repair",
-        format ? z.strictObject({ value: format.schema.nullable() }) : undefined,
+        format?.schema ? z.strictObject({ value: format.schema.nullable() }) : undefined,
         { descriptions: false },
       ),
       messages: [
@@ -653,7 +656,7 @@ export class TurnBuilder {
     return result.values;
   }
 
-  /** 抽取的顶层结构；有限修复仍失败则不接收模型账目，正文标为未定稿。 */
+  /** 抽取格式修复失败时保留定稿正文，等待继续同步。 */
   async readExtract(
     text: string,
     contract: {
@@ -674,16 +677,25 @@ export class TurnBuilder {
     if (json.ok && shape?.issues) {
       const paths = issuePaths(shape.issues);
       if (paths) {
-        const patchTask = `下面的抽取 JSON 只有指定字段格式不符合 schema。只输出局部补丁，不要重写完整对象：
+        const repairInput = shape.repairInput ?? value;
+        if (paths.every((entry) => entry.removable)) {
+          const patches = paths.map(({ path }) => ({ path, remove: true }));
+          const cleaned = applyExtractPatches(repairInput, { patches }, paths);
+          const local = cleaned === undefined ? undefined : contract.decode(cleaned);
+          if (local?.ok) {
+            this.stageResult("extract", "已清理未声明的空占位字段，正文变化集通过校验");
+            return local.extract;
+          }
+        }
+        const patchTask = `将局部补丁列表放在 value.patches 中。只修正有误的字段格式。
 - 只允许修改这些 JSON 路径：${JSON.stringify(paths.map(({ path }) => path))}
-- 每个补丁写 {"path":[...],"value":...}；仅空的未知字段（null、[]、{}）可写 {"path":[...],"remove":true}；未知字段含非空内容时无法用删除修复，返回 null
+- 每个补丁提供 path 与修正后的字段值 value。仅空的未知字段（null、[]、{}）可设 remove 为 true。未知字段含非空内容时将根对象的 value 设为 null。
 - 保留所有未列出的字段、事件、金额、证据和顺序；不得新增事实、删除账目或改写正确字段。
 错误明细：${JSON.stringify(shape.issues)}`;
-        const patchResult = await this.repair("extract", patchTask, JSON.stringify(value), {
-          schema: ExtractPatchSchema,
+        const patchResult = await this.repair("extract", patchTask, JSON.stringify(repairInput), {
           doc: schemaDoc(ExtractPatchSchema),
         });
-        const patchedValue = applyExtractPatches(value, patchResult, paths);
+        const patchedValue = applyExtractPatches(repairInput, patchResult, paths);
         const patched = patchedValue === undefined ? undefined : contract.decode(patchedValue);
         this.repairResult(
           "extract",

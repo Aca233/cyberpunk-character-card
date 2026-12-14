@@ -3,6 +3,7 @@ import { z } from "zod";
 import {
   emptyExtract,
   narrativeContract,
+  parseModelJson,
   readExtractShape,
 } from "../packages/core/src/narrator/block";
 import { responseJsonSchema } from "../packages/core/src/narrator/doc";
@@ -40,6 +41,55 @@ export function protocolIntegrityIssues(): string[] {
           report("空回合、局部引用或显式清空在编解码时丢失");
       }
     }
+    const flat = { ...changes, updates: cash, sceneMemory: "已付款" };
+    const canonical = {
+      narrativeChanges: { ...changes, updates: [cash] },
+      sceneMemory: { text: flat.sceneMemory },
+    };
+    for (const value of [flat, { narrativeChanges: flat }]) {
+      const decoded = readExtractShape(value);
+      if (!decoded.ok || !isDeepStrictEqual(decoded.extract, canonical))
+        report("列表层级或单条对象的格式整理改变了原始变化");
+    }
+    const normalizedMessage = readExtractShape({
+      narrativeChanges: {
+        ...changes,
+        updates: {
+          target: { kind: "message", id: 7 },
+          set: { reply: "收到" },
+          evidence: "已发送回复",
+        },
+      },
+    });
+    if (
+      !normalizedMessage.ok ||
+      normalizedMessage.extract.narrativeChanges.updates[0]?.target.id !== "7"
+    )
+      report("消息编号或单条 evidence 的无损归一化失败");
+    const invalidAmount = readExtractShape({
+      ...flat,
+      updates: { ...cash, delta: { eddies: "未知" } },
+      sceneEnd: null,
+      summary: null,
+    });
+    if (
+      invalidAmount.ok ||
+      invalidAmount.issues?.length !== 1 ||
+      invalidAmount.issues[0]?.path.join(".") !== "narrativeChanges.updates.0.delta.eddies"
+    )
+      report("金额错误未定位到具体字段，或误报了其他合法占位");
+    const clear = readExtractShape({
+      ...changes,
+      updates: {
+        target: { kind: "equipment", id: "player" },
+        set: { heldWeapons: [], extra: null },
+      },
+    });
+    if (clear.ok || clear.issues?.[0]?.code !== "unrecognized_keys")
+      report("包含额外空占位时，显式清空操作被当成空对象丢失");
+    const partial = parseModelJson(JSON.stringify(empty).slice(0, -1));
+    if (partial.ok && readExtractShape(partial.value).ok)
+      report("残缺外层对象中的变化集被误读为完整回复");
     for (const key of Object.keys(changes)) {
       const missing = { ...changes, [key]: undefined };
       if (readExtractShape({ narrativeChanges: missing }).ok) report(`缺失 ${key} 仍能提交`);

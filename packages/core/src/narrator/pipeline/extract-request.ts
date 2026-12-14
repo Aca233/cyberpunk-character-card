@@ -2,8 +2,8 @@ import { projectState } from "../../game";
 import { type ExtractShape, narrativeContract, readExtractShape } from "../block";
 import { DEFAULT_WINDOW, requestInputTokens } from "../budget";
 import { NarratorStageError } from "../checkpoint";
-import { commandDoc, responseJsonSchema } from "../doc";
-import { buildExtractPrompt, EXTRACT_TEMPERATURE } from "../prompts";
+import { responseJsonSchema } from "../doc";
+import { buildExtractPrompt, EXTRACT_FORMAT, EXTRACT_TEMPERATURE } from "../prompts";
 import { missingEntityContext } from "../prompts/auxiliary-context";
 import type { ExtractStageContext } from "./extract-context";
 import { addUsage, NarratorBlockedError, NarratorIncompleteReplyError, noteOnce } from "./types";
@@ -59,7 +59,7 @@ export async function requestExtractShape(
     else if (previous?.settlementFailure)
       messages.push({
         role: "user",
-        content: `【上次同步诊断】${previous.settlementFailure}\n以同一份正文和基线校正原变化，保留其他事项。若原文确有矛盾，继续标明冲突。\n${JSON.stringify(previous.shape.narrativeChanges)}`,
+        content: `【上次同步诊断】${previous.settlementFailure}\n以同一份正文和基线校正原变化，保留其他事项。若原文确有矛盾，继续标明冲突。\n${JSON.stringify(previous.shape)}`,
       });
     return {
       purpose: "aux" as const,
@@ -99,7 +99,7 @@ export async function requestExtractShape(
       );
     const result = await b.readExtract(reply.text, {
       schema: narrativeContract.schema,
-      doc: commandDoc("NarrativeExtract", narrativeContract.schema, true),
+      doc: EXTRACT_FORMAT,
       decode: readExtractShape,
     });
     if (!result)
