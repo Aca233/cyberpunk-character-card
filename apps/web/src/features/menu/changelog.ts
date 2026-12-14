@@ -20,10 +20,33 @@ export interface ChangelogEntry {
 
 export const CHANGELOG_ENTRIES: readonly ChangelogEntry[] = [
   {
+    version: "v1.4.1",
+    date: "2026-12-14",
+    title: "1.4.1 装备与套装",
+    latest: true,
+    items: [
+      {
+        tag: "新增",
+        text: "创角时可以写下灵感，让 AI 起草单件装备或整套服装。草稿可以继续编辑，确认后再保存到自创库。",
+      },
+      {
+        tag: "新增",
+        text: "可自建 2 至 6 件的服装套装，整套加入开局行装。穿够指定件数后，背包会显示已生效的套装效果。",
+      },
+      {
+        tag: "优化",
+        text: "同步剧情状态时，游戏会自动整理模型回复中常见的格式偏差。遇到错误时，可定位到具体字段并尝试局部修复。",
+      },
+      {
+        tag: "修复",
+        text: "修复手机上主菜单底部栏遮住更新日志末尾的问题。",
+      },
+    ],
+  },
+  {
     version: "v1.4.0",
     date: "2026-12-14",
     title: "1.4.0 正文优先",
-    latest: true,
     items: [
       {
         tag: "重构",
