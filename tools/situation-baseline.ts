@@ -1,6 +1,6 @@
 /**
  * S3 情境进系统的验收：把 data/saves 下每个存档每一轮发给叙事模型的内容存成基准，改完再逐字比对。
- * 重建照服务端 GameService.context：从初始世界重放到这一轮之前，再拼 ① 判断、③ 写正文、④ 抽取；
+ * 重建照服务端 GameService.context：从初始世界重放到这一轮之前，再拼 生成正文与同步状态；
  * 每个存档最后再按当前状态拼一轮「看看四周」，没有回合的存档也能比到情境。只读存档，不调用模型。
  *
  *   pnpm --filter @cp/tools exec tsx situation-baseline.ts          存基准
@@ -12,14 +12,10 @@ import { fileURLToPath } from "node:url";
 import { gameData, openingPremise } from "@cp/content";
 import {
   buildExtractPrompt,
-  buildJudgePrompt,
   buildNarratorPrompt,
   effectiveTurns,
-  HISTORY_TURNS,
-  judgeCandidates,
   type LlmMessage,
   type LogRecord,
-  memoryPool,
   type NarratorPlan,
   replay,
   type SaveMeta,
@@ -56,21 +52,6 @@ function stagesFor(
     startTime: meta.startTime,
   };
   const stages: Stage[] = [];
-  if (input.mode !== "ooc") {
-    const lately = effectiveTurns(before)
-      .slice(-2)
-      .map((t) => t.text)
-      .join("\n");
-    const pool = memoryPool(
-      world,
-      before,
-      record?.budget?.history ?? HISTORY_TURNS,
-      record?.budget?.recapTokens,
-    );
-    const memories = judgeCandidates(pool, world, { input: input.text, context: lately });
-    const judge = buildJudgePrompt(world, before, plan, extras, memories);
-    stages.push({ stage: "judge", messages: judge.messages });
-  }
   const narrate = buildNarratorPrompt(world, before, plan, {
     ...extras,
     decided: record?.decided,

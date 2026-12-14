@@ -10,12 +10,10 @@ export const TurnInputSchema = z.strictObject({
   /** 只有旧存档带；新输入不写 */
   mode: InputModeSchema.optional(),
   text: z.string().trim().min(1, "行动不能为空").max(2000, "一次最多 2000 字"),
-  /** 这一轮开了斯安威斯坦（选项或判断阶段自动开启）：慢动作里的几个动作 */
+  /** 这一轮开了斯安威斯坦（玩家在面板选择）：慢动作里的几个动作 */
   sandevistan: z.boolean().optional(),
   /** 回复第几条消息 */
   replyTo: z.number().int().min(1).optional(),
-  /** 玩家已经在提交前确认过这一轮的大额花费 */
-  spendOk: z.boolean().optional(),
   /** 路线面板确认的出行：去哪、怎么去；耗时和路费由代码按路线表算 */
   travel: TravelRequestSchema.optional(),
 });
@@ -109,13 +107,6 @@ export type TurnEvent =
       readonly usage?: TurnUsage;
     }
   | { readonly type: "blocked"; readonly reason: string }
-  /** 这一轮要一次花掉一大笔钱：先问玩家，什么都没写进存档 */
-  | {
-      readonly type: "confirmSpend";
-      readonly label: string;
-      readonly price: number;
-      readonly eddies: number;
-    }
   | { readonly type: "stopped" }
   | {
       readonly type: "error";
@@ -126,14 +117,13 @@ export type TurnEvent =
 
 export type TerminalTurnEvent = Extract<
   TurnEvent,
-  { type: "done" | "blocked" | "confirmSpend" | "stopped" | "error" }
+  { type: "done" | "blocked" | "stopped" | "error" }
 >;
 
 export function isTerminalEvent(event: TurnEvent): event is TerminalTurnEvent {
   return (
     event.type === "done" ||
     event.type === "blocked" ||
-    event.type === "confirmSpend" ||
     event.type === "stopped" ||
     event.type === "error"
   );

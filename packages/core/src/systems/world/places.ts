@@ -763,6 +763,7 @@ export const placeSections: readonly SystemSection[] = [
   {
     order: 75,
     title: "地点",
+    stages: ["judge", "narrate"],
     render: ({ world, data, stage }) =>
       placesText(WorldClockStateSchema.parse(stateOf(world, "world")), data, stage),
   },

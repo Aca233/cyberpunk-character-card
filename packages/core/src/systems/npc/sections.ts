@@ -131,7 +131,8 @@ export const npcSections: readonly SystemSection[] = [
   {
     order: 10,
     title: "人物",
-    render: ({ world, data, input, stage, npcMentionText }) => {
+    stages: ["judge", "narrate"],
+    render: ({ world, data, input, stage, npcMentionText, referencedNpcs }) => {
       const clock = WorldClockStateSchema.parse(stateOf(world, "world"));
       return castSection(NpcStateSchema.parse(stateOf(world, "npc")), {
         location: clock.location,
@@ -142,6 +143,7 @@ export const npcSections: readonly SystemSection[] = [
         now: world.time,
         input: input.text,
         mentionText: npcMentionText,
+        referencedNpcs,
         stage,
       });
     },
@@ -149,7 +151,8 @@ export const npcSections: readonly SystemSection[] = [
   {
     order: 11,
     title: "街坊与日常来往",
-    render: ({ world, data, input, stage }) => {
+    stages: ["judge", "narrate"],
+    render: ({ world, data, input }) => {
       const rows = EverydayLifeSchema.safeParse(data?.everydayLife);
       if (!rows.success) return undefined;
       const clock = WorldClockStateSchema.parse(stateOf(world, "world"));
@@ -179,18 +182,14 @@ export const npcSections: readonly SystemSection[] = [
               const card = cardById.get(id);
               if (card) {
                 lines.push(
-                  stage === "extract"
-                    ? `固定街坊资料（尚未正式接触，不代表玩家已经知道）：${JSON.stringify(card)}。实际发生实质来往时沿用此 id 与已定资料用 npc 建卡，不重抽陌生人。`
-                    : `固定街坊资料（尚未正式接触，不代表玩家已经知道）：${formatEverydayCard(card)}。`,
+                  `固定街坊资料（尚未正式接触，不代表玩家已经知道）：${formatEverydayCard(card)}。`,
                 );
               }
             }
           }
           for (const service of row.services) {
             lines.push(
-              stage === "extract"
-                ? `参考服务 ${JSON.stringify(service)}；价格与项目随现场对话确认，谈妥后走 trade，不自动扣款或开启行为芯片。`
-                : `参考服务：${service.subject}（${service.scope}，参考价 ${service.price} 欧元，卖方 ${service.seller}）；价格与项目随现场对话确认，不自动成交或开启行为芯片。`,
+              `参考服务：${service.subject}（${service.scope}，参考价 ${service.price} 欧元，卖方 ${service.seller}）；价格与项目随现场对话确认，不自动成交或开启行为芯片。`,
             );
           }
           lines.push(

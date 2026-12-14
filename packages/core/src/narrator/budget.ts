@@ -8,7 +8,7 @@ import type { Memory } from "./stages";
  * 上下文预算（规格“记忆与上下文”）：按叙事模型方案的 contextWindow 给写正文那一步的各部分分额度，
  * 32K → 128K → 512K 分段线性插值（大上下文窗口延迟历史压缩与摘要裁剪，保护缓存与细节），
  * 32K 以下按比例缩，512K 以上按 512K 档。
- * 含写作预设的最终请求超出时，从低优先级裁起：扩展层 → 【前情】 → 设定资料 → 原文（最少留 MIN_HISTORY 轮）。
+ * 总窗口约束在编译完整消息时检查。分项为可借用的参考值，余量留给操作、预设与消息协议。
  * 必需内容不截断；仍超出时在正文生成前停止本轮，避免发送已知超预算的请求。
  */
 
@@ -33,25 +33,25 @@ export const BUDGET_LABELS: Readonly<Record<BudgetPart, string>> = {
   reply: "留给回复",
 };
 
-/** 规格的表：32K 模型一列、128K 以上一列（token）；14 个常驻规则模块归入静态 system 层走 KV 缓存后，rules 对应调宽 */
+/** 规则、人物和场景均按整份请求核算，明确引用与在场演出卡可借用剩余空间。 */
 const SMALL: Readonly<Record<BudgetPart, number>> = {
-  rules: 10000,
+  rules: 3000,
   world: 2000,
   character: 1500,
-  hot: 4000,
+  hot: 4500,
   expanded: 3000,
   recap: 2000,
   history: 10000,
   reply: 4000,
 };
 const LARGE: Readonly<Record<BudgetPart, number>> = {
-  rules: 12000,
+  rules: 4000,
   world: 6000,
   character: 3000,
-  hot: 12000,
-  expanded: 10000,
+  hot: 13000,
+  expanded: 12000,
   recap: 8000,
-  history: 40000,
+  history: 50000,
   reply: 16000,
 };
 /** 512K–1M 超大窗口档：充分保留近期原文、前情与召回记忆，推迟摘要压缩与前缀滑窗重置 */
@@ -141,6 +141,24 @@ export function contextBudget(window: number = DEFAULT_WINDOW): ContextBudget {
 /** 单轮回复（含思考/思维链 token）在当前上下文窗口下允许的最大预留上限，至少保留 75% 给输入。 */
 export function replyTokenCap(budget: ContextBudget): number {
   return Math.max(budget.parts.reply, Math.min(65_536, Math.floor(budget.window * 0.25)));
+}
+
+/** 初次组装与恢复共享上限和保底，允许用剩余容量承接已冻结的长输入。 */
+export function narrationOutput(
+  budget: ContextBudget,
+  connection?: number,
+  preset?: number,
+  input = 0,
+): number {
+  const requested =
+    connection !== undefined && preset !== undefined
+      ? Math.min(connection, preset)
+      : (connection ?? preset ?? budget.parts.reply);
+  const cap = Math.min(requested, replyTokenCap(budget));
+  return Math.max(
+    1,
+    Math.floor(Math.min(cap, Math.max(budget.parts.reply, budget.window - input))),
+  );
 }
 
 function inputText(input: unknown): string {
@@ -235,6 +253,9 @@ export function fitMemories(
 
 /** 上下文查看器里看的：窗口、各部分占用和额度、原文带了几轮、裁了什么 */
 export interface BudgetTrace {
+  readonly sources?:
+    | readonly { readonly id: string; readonly message: number; readonly reason: string }[]
+    | undefined;
   readonly window: number;
   /** 写正文带了几轮原文 */
   readonly history: number;

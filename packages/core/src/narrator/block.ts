@@ -1,9 +1,7 @@
 import { z } from "zod";
 import { SceneMemoryUpdateSchema, SceneSummaryProposalSchema } from "../systems/memory/schema";
-import { ActionOutcomesSchema } from "./action-preflight";
-import { CashSettlementSchema } from "./cash-settlement";
-import { EventPlanSchema } from "./event-plan";
-import { ObservationSchema } from "./observations";
+import { NarrativeChangeSetSchema } from "./narrative-schema";
+import { jsonSchema, objectOf, wireCodec } from "./semantic/wire-codec";
 
 /** 旧格式的指令块标签：写正文的模型偶尔仍附上，拆分器把它从正文里拿掉 */
 export const STATE_OPEN = "<state>";
@@ -57,88 +55,25 @@ export function normalizeChoiceProposal(raw: unknown): unknown {
 
 export const MAX_CHOICES = 5;
 
-/** ④ 抽取格式：直接按事件分组内嵌 changes / messages，消除手数下标错位，业务字段逐条校验、整组结算。 */
-export const ExtractDocSchema = z.object({
-  events: z
-    .array(EventPlanSchema)
-    .describe(
-      "必填事件清单，按发生顺序；每组直接内嵌同成同撤的 changes（以及可选 messages），依赖事件排在前面。普通现实回合必须至少包含一条会成功结算的 world 事件；只有不结算当前现实且无其他待记事项的闪回才可写 []",
-    ),
-  cashSettlement: CashSettlementSchema,
-  actionOutcomes: ActionOutcomesSchema.optional().describe(
-    "有【动作预检索引】时必须逐项回执；没有预检时省略或 []，不产生额外动作",
-  ),
-  observations: z
-    .array(ObservationSchema)
-    .optional()
-    .describe(
-      "可选的辅助人物观察备注，不参与结算成功判定。encounter 为现场人物，remote 为远程交流，mentioned 为仅提及，background 为背景路人；name 可用上下文称呼，evidence.quote 摘录相关正文。实际出场记账以 events 中的 npc/meet 指令为准",
-    ),
-  choices: z
-    .array(ChoiceProposalSchema)
-    .describe(
-      `玩家角色接下来可采取的 2–4 个不同方向的行动或回应，最多 ${MAX_CHOICES} 个；正常回合（含对话进行中）都应给出，仅在玩家死亡或故事结束时写 []`,
-    ),
-  clutch: z
-    .boolean()
-    .optional()
-    .describe(
-      "正文停在生死瞬间时写 true：标记千钧一发的危机瞬间；只在实际发生危机时标记，不限制次数",
-    ),
-  sceneEnd: z.boolean().optional().describe("一场戏收尾、换地点或跳过一段时间时写 true"),
-  sceneMemory: SceneMemoryUpdateSchema.describe(
-    "每轮更新本场提要与锚点增量，保留事实与未兑现事项；不改写正文",
-  ),
-  summary: SceneSummaryProposalSchema.optional().describe(
-    "收场时给整场摘要，结合此前场景记忆和本轮正文；未收场不写",
-  ),
-  pin: z.boolean().optional().describe("这一轮很重要、以后要记住时写 true"),
-  dropped: z
-    .array(z.string())
-    .describe("考虑过但没抽的，每条写上原因，例如“只是打算，没发生”；没有写 []"),
+/** 提要与选项同次返回，长期事实只在变化集登记一次。 */
+export const NarrativeExtractDocSchema = z.strictObject({
+  narrativeChanges: NarrativeChangeSetSchema,
+  choices: z.array(ChoiceSchema).max(MAX_CHOICES).optional(),
+  sceneMemory: SceneMemoryUpdateSchema.pick({ text: true }).strict().optional(),
+  summary: SceneSummaryProposalSchema.strict().optional(),
+  sceneEnd: z.boolean().optional(),
+  clutch: z.boolean().optional(),
+  pin: z.boolean().optional(),
+  dropped: z.array(z.string()).optional(),
 });
+export type ExtractShape = z.infer<typeof NarrativeExtractDocSchema>;
+export const narrativeContract = wireCodec(jsonSchema(NarrativeExtractDocSchema));
 
-/** 展示、建议与记忆元数据独立于必须原子结算的事件账目请求。 */
-export const ExtractMetadataBatchSchema = ExtractDocSchema.omit({
-  events: true,
-  cashSettlement: true,
-  actionOutcomes: true,
-  dropped: true,
-  sceneEnd: true,
-  pin: true,
-  clutch: true,
-  sceneMemory: true,
-}).strict();
-export type ExtractMetadataBatch = z.infer<typeof ExtractMetadataBatchSchema>;
-
-/**
- * 给 OpenAI 兼容端点发送原生 `json_schema` 时的安全结构：
- * 顶层所有固定字段都受严格 schema 约束，事件内的 `changes` 允许任意带 `type` 字段的指令对象（`additionalProperties: true`）。
- * 注：Gemini 的 `responseSchema` 会把只声明 `{ type }` 的 OBJECT 裁成仅允许 `type` 键，因此 Gemini 对带开放 `additionalProperties` 的 schema 会跳过 `responseSchema` 仅保留 `responseMimeType: "application/json"`。
- */
-export const ExtractWireSchema = ExtractDocSchema.extend({
-  events: z.array(
-    EventPlanSchema.extend({
-      changes: z.array(z.looseObject({ type: z.string() })),
-    }),
-  ),
-});
-
-/** 顶层字段只看类型；choices 与 events 内的每条指令再单独校验 */
-const ExtractShapeSchema = z.object({
-  choices: z.array(z.unknown()).optional().catch(undefined),
-  events: z.unknown().optional(),
-  cashSettlement: z.unknown().optional(),
-  actionOutcomes: z.unknown().optional(),
-  observations: z.unknown().optional(),
-  clutch: z.boolean().optional().catch(undefined),
-  sceneEnd: z.boolean().optional().catch(undefined),
-  sceneMemory: z.unknown().optional(),
-  summary: z.unknown().optional(),
-  pin: z.boolean().optional().catch(undefined),
-  dropped: z.array(z.unknown()).optional().catch(undefined),
-});
-export type ExtractShape = z.infer<typeof ExtractShapeSchema>;
+export function emptyExtract(): ExtractShape {
+  return {
+    narrativeChanges: { updates: [], creates: [], removals: [], facts: [], unresolved: [] },
+  };
+}
 
 /**
  * 流式拆分：<state> 之前的正文边收边放，之后的内容攒起来。
@@ -388,49 +323,33 @@ export const ExtractPatchSchema = z
   .describe("只修复校验报错的字段；path 使用 JSON 字段路径，remove 仅用于删除未知字段");
 export type ExtractPatch = z.infer<typeof ExtractPatchSchema>;
 
+/** 原生结构的可选字段为 null，普通 JSON 可直接省略。须显式交回完整变化集。 */
 export function readExtractShape(value: unknown): ShapeResult {
-  if (typeof value !== "object" || value === null || Array.isArray(value)) {
-    return { ok: false, error: "抽取结果要是一个 JSON 对象" };
+  const input = objectOf(value);
+  if (!input) return { ok: false, error: "抽取结果应为一个 JSON 对象" };
+  const raw = { ...input };
+  if (Array.isArray(raw.choices)) {
+    raw.choices = raw.choices
+      .slice(0, MAX_CHOICES)
+      .map(normalizeChoiceProposal)
+      .filter((item) => ChoiceSchema.safeParse(item).success);
   }
-  // 弱模型偶尔把事件直接写在顶层 changes 数组中，确定性包成单事件外壳（不改任何字段语义）
-  const record = value as Record<string, unknown>;
-  const normalizedValue =
-    !("events" in record) && Array.isArray(record.changes)
-      ? {
-          ...record,
-          events:
-            record.changes.length > 0 ||
-            (Array.isArray(record.messages) && record.messages.length > 0)
-              ? [
-                  {
-                    id: "turn",
-                    requires: [],
-                    changes: record.changes,
-                    ...(Array.isArray(record.messages) && record.messages.length > 0
-                      ? { messages: record.messages }
-                      : {}),
-                  },
-                ]
-              : [],
-        }
-      : value;
+  const changes = objectOf(raw.narrativeChanges);
   if (
-    typeof normalizedValue !== "object" ||
-    normalizedValue === null ||
-    !("events" in normalizedValue) ||
-    !Array.isArray((normalizedValue as { events?: unknown }).events)
+    !changes ||
+    Object.keys(NarrativeChangeSetSchema.shape).some((key) => !Array.isArray(changes[key]))
   ) {
-    return {
-      ok: false,
-      error: "抽取必须明确给出 events 事件数组；普通现实回合至少记一条 world，闪回才可为空",
-    };
+    return { ok: false, error: "缺少完整的正文变化集，五个列表无变化时须明确写 []" };
   }
-  const parsed = ExtractShapeSchema.safeParse(normalizedValue);
+  const native = narrativeContract.schema.safeParse(narrativeContract.normalize(raw));
+  const parsed = NarrativeExtractDocSchema.safeParse(
+    native.success ? narrativeContract.decode(native.data) : raw,
+  );
   return parsed.success
     ? { ok: true, extract: parsed.data }
     : {
         ok: false,
-        error: `抽取字段格式不正确：${issueText(parsed.error)}`,
+        error: `正文变化集格式有误，${issueText(parsed.error)}`,
         issues: parsed.error.issues,
       };
 }

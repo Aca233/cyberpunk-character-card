@@ -1,13 +1,7 @@
 import type { TurnEvent } from "@cp/core";
 import { followLocalTurn } from "./transport";
 
-const TERMINAL: ReadonlySet<string> = new Set([
-  "done",
-  "blocked",
-  "confirmSpend",
-  "stopped",
-  "error",
-]);
+const TERMINAL: ReadonlySet<string> = new Set(["done", "blocked", "stopped", "error"]);
 const isTerminal = (event: TurnEvent) => TERMINAL.has(event.type);
 
 export interface FollowHandlers {

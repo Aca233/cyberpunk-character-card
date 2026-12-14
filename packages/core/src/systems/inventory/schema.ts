@@ -633,9 +633,7 @@ export const TradeCommandSchema = z
       .min(1)
       .max(MONEY_CAP)
       .optional()
-      .describe(
-        "可省略；普通物品与固定服务填写时仅核对最终报价，必须等额，不能改价。favor/info 自由剧情服务可填实际约定金额；引用 offer 时仍须等额",
-      ),
+      .describe("正文成交按有引文的实际金额记账，引用 offer 时须等额。面板交易沿当前报价。"),
     with: z
       .string()
       .min(1)

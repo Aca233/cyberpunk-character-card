@@ -10,7 +10,7 @@ import {
   type MemoryWorkingCommand,
 } from "./schema";
 
-/** 按场次合并：同一场整条替换，其余按场次排好；超出上限删最早的 */
+/** 保留玩家已纠正的内容。普通摘要独立滚动，纠错截止位置持续屏蔽旧来源。 */
 export function applySceneSummary(
   draft: Draft<MemoryState>,
   command: MemorySceneCommand,
@@ -24,7 +24,15 @@ export function applySceneSummary(
   if (old >= 0) draft.scenes[old] = entry;
   else draft.scenes.push(entry);
   draft.scenes.sort((a, b) => a.scene - b.scene);
-  while (draft.scenes.length > MEMORY_KEPT) draft.scenes.shift();
+  const ordinary = draft.scenes.filter(
+    (scene) => draft.corrections[String(scene.scene)]?.action !== "edit",
+  );
+  if (ordinary.length > MEMORY_KEPT) {
+    const expired = new Set(
+      ordinary.slice(0, ordinary.length - MEMORY_KEPT).map((scene) => scene.scene),
+    );
+    draft.scenes = draft.scenes.filter((scene) => !expired.has(scene.scene));
+  }
   if (draft.active?.scene === command.scene) draft.active = null;
   delete draft.pending[String(command.scene)];
   return { ok: true };

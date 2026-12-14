@@ -77,7 +77,7 @@ function buildWireCodec(source: JsonObject): WireCodec {
       schema: source.description ? schema.describe(String(source.description)) : schema,
       decode(value) {
         const option = options.find((candidate) => candidate.schema.safeParse(value).success);
-        if (!option) throw new Error("TurnDelta 联合字段未匹配任何已声明类型");
+        if (!option) throw new Error("正文变化集 联合字段未匹配任何已声明类型");
         return option.decode(value);
       },
       encode(value) {
@@ -89,7 +89,7 @@ function buildWireCodec(source: JsonObject): WireCodec {
             // 原始值只匹配其中一个联合分支，继续核对其余已声明分支。
           }
         }
-        throw new Error("TurnDelta 夹具值未匹配任何已声明联合类型");
+        throw new Error("正文变化集 夹具值未匹配任何已声明联合类型");
       },
       normalize(value) {
         if (schema.safeParse(value).success) return value;
@@ -128,7 +128,7 @@ function buildWireCodec(source: JsonObject): WireCodec {
         encode(value) {
           const record = value as JsonObject;
           if (Object.keys(record).some((key) => !allowed.has(key)))
-            throw new Error("TurnDelta 固定键值表出现未声明的键");
+            throw new Error("正文变化集 固定键值表出现未声明的键");
           return Object.fromEntries(
             keys.map((key) => [key, Object.hasOwn(record, key) ? item.encode(record[key]) : null]),
           );
@@ -154,7 +154,7 @@ function buildWireCodec(source: JsonObject): WireCodec {
         const output: JsonObject = Object.create(null) as JsonObject;
         for (const entry of value as { key: string; value: unknown }[]) {
           if (Object.hasOwn(output, entry.key))
-            throw new Error(`TurnDelta 键值表重复键：${entry.key}`);
+            throw new Error(`正文变化集 键值表重复键：${entry.key}`);
           Object.defineProperty(output, entry.key, {
             value: item.decode(entry.value),
             enumerable: true,
@@ -182,7 +182,7 @@ function buildWireCodec(source: JsonObject): WireCodec {
   }
   if (source.type === "object" || properties) {
     if (source.additionalProperties === true || additional) {
-      throw new Error("TurnDelta 不支持混合固定字段与开放字段；请先定义明确的业务结构");
+      throw new Error("正文变化集 不支持混合固定字段与开放字段；请先定义明确的业务结构");
     }
     const required = new Set(Array.isArray(source.required) ? source.required : []);
     const hidden = new Set(
@@ -191,7 +191,7 @@ function buildWireCodec(source: JsonObject): WireCodec {
         .map(([key]) => key),
     );
     for (const key of hidden) {
-      if (required.has(key)) throw new Error(`TurnDelta 内部字段 ${key} 不能是必填模型输入`);
+      if (required.has(key)) throw new Error(`正文变化集 内部字段 ${key} 不能是必填模型输入`);
     }
     const fields = Object.entries(properties ?? {})
       .filter(([key]) => !hidden.has(key))
@@ -226,7 +226,7 @@ function buildWireCodec(source: JsonObject): WireCodec {
         for (const key of hidden) {
           if (Object.hasOwn(record, key) && record[key] !== undefined)
             throw new Error(
-              `TurnDelta 不接收内部快照或界面字段 ${key}；夹具应通过内容目录提供内部数据，不能混入模型事实`,
+              `正文变化集 不接收内部快照或界面字段 ${key}；夹具应通过内容目录提供内部数据，不能混入模型事实`,
             );
         }
         return Object.fromEntries(
@@ -261,7 +261,7 @@ function buildWireCodec(source: JsonObject): WireCodec {
   }
   if (source.type === "array") {
     const item = objectOf(source.items);
-    if (!item) throw new Error("TurnDelta 数组必须声明元素类型");
+    if (!item) throw new Error("正文变化集 数组必须声明元素类型");
     const codec = wireCodec(item);
     let schema = z.array(codec.schema);
     if (typeof source.minItems === "number") schema = schema.min(source.minItems);
@@ -279,7 +279,7 @@ function buildWireCodec(source: JsonObject): WireCodec {
     };
   }
   if (source.type === undefined && source.const === undefined && source.enum === undefined) {
-    throw new Error("TurnDelta 不允许没有类型声明的开放值");
+    throw new Error("正文变化集 不允许没有类型声明的开放值");
   }
   // 内核默认值只在解码后由原始业务 schema 应用；wire 层不能变成可省略字段。
   const primitive = { ...source };

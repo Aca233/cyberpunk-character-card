@@ -228,6 +228,9 @@ export interface SectionContext {
   readonly input: { readonly text: string };
   /** 人物检索用文本；抽取时可包含定稿正文，不改变其他系统看到的玩家输入。 */
   readonly npcMentionText?: string | undefined;
+  readonly referencedNpcs?: ReadonlySet<string> | undefined;
+  /** 章节只在实际渲染来源时登记，供最终消息定位。 */
+  readonly onSource?: ((id: string, reason: string) => void) | undefined;
   readonly stage?: SectionStage | undefined;
 }
 
@@ -242,6 +245,7 @@ export interface SystemSection {
 /** 拼【当前状态】时系统看到的环境：registry.project 给出的各块玩家投影（键是投影字段名），只读 */
 export interface StatusContext {
   readonly views: Readonly<Record<string, unknown>>;
+  readonly replyTo?: number | undefined;
 }
 
 /** 【当前状态】里的一组行：order 在所有系统里唯一，按它从小到大排；返回空数组时这一轮不写 */

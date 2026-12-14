@@ -7,6 +7,7 @@ import { MemoryStateSchema } from "../../systems/memory";
 import { registry } from "../../systems/registry";
 import { WorldClockStateSchema } from "../../systems/world";
 import { readSceneMemory, summaryFromExtract } from "../scene-memory";
+import { stripSpeechMarks } from "../speech";
 import { buildSummaryPrompt, readSummary } from "../summary";
 import type { PostTurnContext } from "./postturn-context";
 import { addUsage, type Reply } from "./types";
@@ -30,8 +31,14 @@ export function preparePostTurnMemory(ctx: PostTurnContext, applyCtx: ApplyConte
   const after = WorldClockStateSchema.parse(stateOf(settledWorld, "world"));
   // 先在内存预览本轮场景记忆与抽取摘要是否合格，确定是否需要回退发起 ⑦ 整理场景摘要
   const workingMemory =
-    !background && settle && !inFlashback && unsettled === undefined
-      ? readSceneMemory(shape.sceneMemory, world, settledWorld, plan.input, narrative)
+    !background && settle && !inFlashback && unsettled === undefined && shape.sceneMemory
+      ? readSceneMemory(
+          shape.sceneMemory,
+          world,
+          settledWorld,
+          plan.input,
+          stripSpeechMarks(narrative),
+        )
       : undefined;
   const memoryPreviewWorld = workingMemory?.command
     ? registry.applyCommands(settledWorld, [workingMemory.command], applyCtx).world

@@ -32,6 +32,7 @@ export const citySections: readonly SystemSection[] = [
   {
     order: 90,
     title: "街头传闻",
+    stages: ["judge", "narrate"],
     render: ({ world, data }) => {
       const clock = WorldClockStateSchema.parse(stateOf(world, "world"));
       const district =

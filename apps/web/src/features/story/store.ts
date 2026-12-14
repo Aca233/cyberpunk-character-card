@@ -58,14 +58,6 @@ export interface CompletedStage {
   readonly ms: number;
 }
 
-/** 提交前确认：这一轮要一次花掉一大笔钱；确认后带 spendOk 原样重发 */
-export interface Spend {
-  readonly label: string;
-  readonly price: number;
-  readonly eddies: number;
-  readonly input: TurnInput;
-}
-
 interface StoryState {
   readonly phase: "idle" | "submitting" | "streaming";
   readonly stopping: boolean;
@@ -82,14 +74,12 @@ interface StoryState {
   readonly generationSteps: readonly GenerationStep[];
   readonly pending: Pending | null;
   readonly failure: Failure | null;
-  readonly spend: Spend | null;
   /** 输入框：方式和文字；发送成功、这一轮写进存档后才清空 */
   readonly draft: TurnInput;
   setDraft(draft: Partial<TurnInput>): void;
   restoreDraft(saveId: string, draft: TurnInput): void;
   dismiss(): void;
   /** 不花这笔钱：关掉确认框，输入留在输入框里 */
-  cancelSpend(): void;
   enter(saveId: string): void;
   submit(
     saveId: string,
@@ -359,32 +349,6 @@ export const useStory = create<StoryState>()((set, get) => {
             void completeSavedTurn(saveId, refresh, current, submittedDraft);
             return;
           }
-          case "confirmSpend": {
-            finishSteps("complete");
-            const pending = get().pending;
-            finish("confirmSpend");
-            set({
-              phase: "idle",
-              stopping: false,
-              turnId: null,
-              text: "",
-              thought: "",
-              boost: null,
-              stage: null,
-              stageTrace: [],
-              pending: null,
-              spend:
-                pending?.kind === "input"
-                  ? {
-                      label: event.label,
-                      price: event.price,
-                      eddies: event.eddies,
-                      input: pending.input,
-                    }
-                  : null,
-            });
-            return;
-          }
           case "blocked":
             finishSteps("blocked", event.reason);
             playSfx("error");
@@ -495,7 +459,6 @@ export const useStory = create<StoryState>()((set, get) => {
     generationSteps: [],
     pending: null,
     failure: null,
-    spend: null,
     draft: EMPTY_DRAFT,
     setDraft: (draft) =>
       set((s) => {
@@ -511,7 +474,6 @@ export const useStory = create<StoryState>()((set, get) => {
         return { draft: next };
       }),
     dismiss: () => set({ failure: null }),
-    cancelSpend: () => set({ spend: null }),
     enter: (saveId) => {
       if (get().saveId === saveId) return;
       generation += 1;
@@ -533,7 +495,6 @@ export const useStory = create<StoryState>()((set, get) => {
         generationSteps: [],
         pending: null,
         failure: null,
-        spend: null,
         draft: loadSavedDraft(saveId),
       });
     },
@@ -555,14 +516,13 @@ export const useStory = create<StoryState>()((set, get) => {
         stopping: false,
         pending,
         failure: null,
-        spend: null,
         text: "",
         thought: "",
         stage: {
           type: "stage",
-          stage: "judge",
+          stage: "prepare",
           label: "提交行动",
-          detail: "等待后端建立回合",
+          detail: "正在准备上下文",
           startedAt: Date.now(),
           local: true,
         },

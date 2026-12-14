@@ -78,6 +78,7 @@ export const jobsSections: readonly SystemSection[] = [
   {
     order: 20,
     title: "委托",
+    stages: ["judge", "narrate"],
     render: ({ world, data, input, npcMentionText }) => {
       const npcs = NpcStateSchema.parse(stateOf(world, "npc")).npcs;
       const clock = WorldClockStateSchema.parse(stateOf(world, "world"));

@@ -336,43 +336,6 @@ function currentWorlds(initial: WorldState, records: readonly LogRecord[]) {
   return worlds;
 }
 
-function migrateCheckpoint(
-  raw: unknown,
-  legacyBase: WorldState,
-  currentBase: WorldState,
-  version: HistoricalVersion,
-): TurnCheckpoint {
-  const source = z.record(z.string(), z.unknown()).parse(raw);
-  if (
-    version === 2
-      ? source.schemaVersion !== 2
-      : source.schemaVersion !== undefined && source.schemaVersion !== 1
-  ) {
-    throw new Error("旧存档的未完成回合断点结构版本不一致，原始断点未更改");
-  }
-  const extracted = source.extracted;
-  let converted = source;
-  if (extracted !== undefined) {
-    const old = z.record(z.string(), z.unknown()).parse(extracted);
-    const oldWorld = WorldSchema.parse(old.settledWorld);
-    const oldPatches = z.array(z.unknown()).parse(old.settledPatches) as Patches;
-    if (!equal(applyRecordPatches(legacyBase, oldPatches), oldWorld)) {
-      throw new Error("未完成回合的结算补丁与旧世界不一致，原始断点未更改");
-    }
-    const settledWorld = convertWorld(oldWorld, version, currentBase);
-    validateCurrentWorld(settledWorld);
-    converted = {
-      ...source,
-      extracted: { ...old, settledWorld, settledPatches: changes(currentBase, settledWorld) },
-    };
-  }
-  const current = { ...converted, schemaVersion: 3 };
-  const parsed = TurnCheckpointSchema.parse(current);
-  if (!preservesInput(current, parsed))
-    throw new Error("未完成回合的断点含无法保留的字段，原始断点未更改");
-  return parsed;
-}
-
 function validateCheckpoint(checkpoint: TurnCheckpoint, base: WorldState): void {
   if (checkpoint.stage !== "extracted") return;
   const extracted = checkpoint.extracted;
@@ -447,9 +410,9 @@ function prepareBundle(raw: RawSaveBundle): CurrentSaveBundle {
     ) {
       throw new Error("未完成回合的断点版本不在日志范围内，原始断点未更改");
     }
-    checkpoint = migrated
-      ? migrateCheckpoint(raw.checkpoint, oldWorlds[version], worlds[version], historicalVersion)
-      : TurnCheckpointSchema.parse(raw.checkpoint);
+    if (migrated || z.record(z.string(), z.unknown()).parse(raw.checkpoint).schemaVersion !== 5)
+      throw new Error("未完成回合使用旧版记账协议，无法恢复。原始存档和断点已保留。 ");
+    checkpoint = TurnCheckpointSchema.parse(raw.checkpoint);
     validateCheckpoint(checkpoint, worlds[version]);
   }
   return {

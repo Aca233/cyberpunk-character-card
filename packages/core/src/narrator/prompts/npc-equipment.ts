@@ -92,6 +92,7 @@ export function npcEquipmentReference(
   world: WorldState,
   data: Readonly<Record<string, unknown>> | undefined,
   includeIds = false,
+  situation = "",
 ): string | undefined {
   if (!data) return undefined;
   const npcs = Object.values(NpcStateSchema.parse(stateOf(world, "npc") ?? {}).npcs);
@@ -115,8 +116,7 @@ export function npcEquipmentReference(
   const itemsCatalog: ReadonlyMap<string, ItemDef> =
     data.items !== undefined ? itemCatalog(data) : new Map<string, ItemDef>();
 
-  // 抽取阶段系统层已有完整【物品表】与【义体表】，不再重复粘贴 5K 级候选清单，
-  // 仅给出精简建卡原则、常见民用/街头基础义体速查与近期重复型号提醒。
+  // 抽取使用精简建卡原则和常见型号索引。
   if (includeIds) {
     const staples = STAPLE_CHROME_IDS.flatMap((id) => {
       const def = chromeCatalog.get(id);
@@ -135,7 +135,7 @@ export function npcEquipmentReference(
     const repeats = [...repeatedItems, ...repeatedChrome];
     return [
       "【新人物装备选型提示】",
-      "新建人物或定型「还没定」旧识时，直接从系统层【物品表】与【义体表】按身份、生计、财力与现场事实选配 body.gear（合身衣物 + 随身小物/武器，与 outfit 一致）与 body.cyberware（夜之城常态大多常配 1–3 件贴合身份的基础或专业义体，错开部位，不千篇一律只填单一义眼；仅正文明确无植入、信仰排斥或极端拮据者留空）。不朽与独立实物不作普通新人物配装；已有定型人物不借此补装或改配。",
+      "新建或首次定型时按身份、财力和定稿选配 body.gear 和 body.cyberware。复用已有型号，服装与 outfit 一致。已有定型人物沿用实际配置。",
       ...(staples.length > 0 ? [`常见基础/安防义体速查：${staples.join("、")}`] : []),
       ...(repeats.length > 0
         ? [`近期自创人物重复较多型号：${repeats.join("、")}（用途与财力相当时优先错开其他型号）。`]
@@ -225,16 +225,22 @@ export function npcEquipmentReference(
 
   // 按每新增 5 名自创人物才轮换一次分桶代表，避免每轮因游戏分钟变化导致整段参考无谓抖动。
   const seed = `batch:${Math.floor(customMet.length / 5)}`;
-  const clothingPicks = representatives(clothes, gearCounts, seed);
-  const belongingPicks = representatives(belongings, gearCounts, seed);
-  const weaponPicks = representatives(weapons, gearCounts, seed);
-  const chromePicks = representatives(chrome, chromeCounts, seed);
-  for (const stapleId of STAPLE_CHROME_IDS) {
-    const part = chrome.find((entry) => entry.id === stapleId);
-    if (part && !chromePicks.some((entry) => entry.id === part.id)) {
-      chromePicks.push(part);
-    }
-  }
+  const specialist = /医生|技师|黑客|保安|公司|诊所|安保/.test(situation);
+  const score = (entry: Candidate) =>
+    Number(situation.includes(entry.name)) * 10 +
+    Number(situation.includes(entry.group)) * 4 +
+    Number(entry.variant.includes(specialist ? "专业" : "基础")) * 2 +
+    Number(STAPLE_CHROME_IDS.some((id) => entry.id === id));
+  const pick = (items: Candidate[], counts: ReadonlyMap<string, number>, limit: number) =>
+    representatives(items, counts, seed)
+      .sort((a, b) => score(b) - score(a) || rank(seed, a.id) - rank(seed, b.id))
+      .slice(0, limit);
+  const clothingPicks = pick(clothes, gearCounts, 4);
+  const belongingPicks = pick(belongings, gearCounts, 3);
+  const weaponPicks = /持械|保安|守卫|佣兵|枪|刀|帮派/.test(situation)
+    ? pick(weapons, gearCounts, 2)
+    : [];
+  const chromePicks = pick(chrome, chromeCounts, 5);
   const repeated = (candidates: readonly Candidate[], counts: ReadonlyMap<string, number>) =>
     candidates
       .filter((candidate) => (counts.get(candidate.id) ?? 0) >= 2)

@@ -1,4 +1,4 @@
-import { type ActionRecord, effectiveTurns, type LogRecord, voidedSeqs } from "./kernel/turnlog";
+import { type ActionRecord, type LogRecord, storyTimeline, voidedSeqs } from "./kernel/turnlog";
 
 /**
  * 玩家在界面上直接点击完成的、且在游戏世界里真实发生的行为。
@@ -136,17 +136,17 @@ function effectiveUiActions(
 }
 
 /**
- * 上一个有效回合之后、玩家在界面上直接完成的世界内操作（用于下一轮正文续写与防重复记账）。
- * 跳过未定稿草稿回合，避免中断重试时丢失之前的操作。
+ * 只有已提交的现实剧情会承接操作。始终传入完整日志，避免记忆纠错改变操作边界。
  */
-export function pendingUiActions(records: readonly LogRecord[]): readonly UiActionEntry[] {
-  const settledTurns = effectiveTurns(records).filter((t) => t.draft !== true);
-  const lastTurnSeq = settledTurns.at(-1)?.seq ?? -1;
-  return effectiveUiActions(records, lastTurnSeq);
+export function pendingUiActions(
+  records: readonly LogRecord[],
+  afterSeq = storyTimeline(records).lastReality,
+): readonly UiActionEntry[] {
+  return effectiveUiActions(records, afterSeq);
 }
 
 /**
- * 某一个具体回合之前（自上一个非草稿回合以来）发生的界面操作，供 StoryLog 回显。
+ * 某一个具体回合之前（自上一个现实剧情回合以来）发生的界面操作，供 StoryLog 回显。
  */
 export function uiActionsBeforeTurn(
   records: readonly LogRecord[],

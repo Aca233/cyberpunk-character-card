@@ -16,18 +16,24 @@ export const phoneStatus: readonly SystemStatus[] = [
     lines(ctx) {
       const m = messagesOf(ctx);
       if (m.messages.length === 0) return [];
+      const shown = m.messages.filter(
+        (msg, index) => index < PROMPT_MESSAGES || msg.id === ctx.replyTo,
+      );
       return [
-        `消息（最近的在前，未读 ${m.unread} 条）：${m.messages
-          .slice(0, PROMPT_MESSAGES)
+        `消息（最近的在前，未读 ${m.unread} 条）：${shown
           .map((msg) => {
+            const label =
+              msg.id === ctx.replyTo
+                ? `【本轮回复的短信 #${msg.id}，频道 ${msg.from}】`
+                : `#${msg.id}`;
             if (msg.sender === "player") {
-              return `#${msg.id} 你 -> ${msg.name}（${msg.at}）：${msg.text}`;
+              return `${label} 你 -> ${msg.name}（${msg.at}）：${msg.text}`;
             }
             const jobNote =
               msg.job && (msg.job.status === "offered" || msg.job.status === "active")
                 ? `［关联委托 ${msg.job.id}「${msg.job.title}」(${msg.job.statusLabel})］`
                 : "";
-            return `#${msg.id} ${msg.name}（${msg.at}${msg.read ? (msg.replied ? "，已回复" : "") : "，未读"}）${jobNote}：${msg.text}`;
+            return `${label} ${msg.name}（${msg.at}${msg.read ? (msg.replied ? "，已回复" : "") : "，未读"}）${jobNote}：${msg.text}`;
           })
           .join("；")}`,
       ];

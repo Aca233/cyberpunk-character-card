@@ -559,7 +559,6 @@ const TurnBlock = memo(function TurnBlock({
   gearMatcher,
   onGearHover,
   onRegenerate,
-  onRewrite,
   onUndo,
   trailingCount,
   onMark,
@@ -574,8 +573,6 @@ const TurnBlock = memo(function TurnBlock({
   readonly onGearHover: OnGearHover;
   /** 只有最后一轮、没在生成时才有 */
   readonly onRegenerate?: (() => void) | undefined;
-  /** 按账目改写；和重新生成同样只给最后一轮 */
-  readonly onRewrite?: (() => Promise<void>) | undefined;
   /** 删楼：撤回本轮（若为历史楼层则连同其后的楼层一并撤回） */
   readonly onUndo?: (() => Promise<void>) | undefined;
   /** 本楼之后还有多少轮有效正文（0 表示本楼是最后一楼） */
@@ -586,7 +583,6 @@ const TurnBlock = memo(function TurnBlock({
   readonly articleRef?: RefObject<HTMLElement | null> | undefined;
 }) {
   const prefs = useNarrativePrefs();
-  const [rewriting, setRewriting] = useState(false);
   const [undoing, setUndoing] = useState(false);
   const [confirmRegen, setConfirmRegen] = useState(false);
   const [confirmUndo, setConfirmUndo] = useState(false);
@@ -867,27 +863,9 @@ const TurnBlock = memo(function TurnBlock({
       <footer className={styles.turnMeta}>
         {turn.unsettled && (
           <span className={styles.unsettled} title={turn.unsettled}>
-            {turn.draft ? "本轮未完成记账（草稿）" : "本轮叙事和账目对不上"}
+            {turn.draft ? "正文尚未生成完整（草稿）" : "本轮状态同步未完成"}
             <span className={styles.unsettledDetail}>：{turn.unsettled}</span>
           </span>
-        )}
-        {turn.unsettled && !turn.draft && onRegenerate && onRewrite && (
-          <button
-            type="button"
-            className={styles.regenerate}
-            disabled={rewriting}
-            onClick={async () => {
-              setRewriting(true);
-              try {
-                await onRewrite();
-              } finally {
-                setRewriting(false);
-              }
-            }}
-            title="账目不动，只按已记录的变化重写这一轮正文"
-          >
-            {rewriting ? "改写中…" : "按账目改写"}
-          </button>
         )}
         {onRegenerate &&
           (confirmRegen ? (
@@ -1160,7 +1138,6 @@ export function StoryLog({
   view,
   saveId,
   onRegenerate,
-  onRewrite,
   onUndo,
   onMark,
   openingGuide,
@@ -1169,8 +1146,6 @@ export function StoryLog({
   readonly saveId: string;
   /** 重新生成最后一轮；角色死了时不给 */
   readonly onRegenerate?: (() => void) | undefined;
-  /** 按账目改写最后一轮；角色死了时不给 */
-  readonly onRewrite?: (() => Promise<void>) | undefined;
   /** 删楼：删除指定 seq 及之后的所有记录 */
   readonly onUndo?: ((fromSeq: number) => Promise<void>) | undefined;
   /** 点了正文里的人名或地名；正在生成的这一轮还在变，不给点 */
@@ -1492,7 +1467,6 @@ export function StoryLog({
                 gearMatcher={gearMatcher}
                 onGearHover={onGearHover}
                 onRegenerate={trailingCount === 0 && !generating ? onRegenerate : undefined}
-                onRewrite={onRewrite}
                 onUndo={onUndo && !generating ? () => onUndo(t.seq) : undefined}
                 trailingCount={trailingCount}
                 onMark={onMark}
@@ -1541,7 +1515,9 @@ export function StoryLog({
                   onGearHover={onGearHover}
                 />
                 <p className={styles.dim}>
-                  [断点已保存 · {view.checkpoint.completedLabels.join(" / ")}，等待继续完成剩余步骤]
+                  {view.checkpoint.stage === "narrated"
+                    ? "正文已保留，状态待同步"
+                    : "状态已同步，等待保存"}
                 </p>
               </article>
             )}

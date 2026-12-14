@@ -12,8 +12,6 @@ export type ProgressKind = "turn";
 export type EndCategory =
   /** 正常结束 */
   | "ok"
-  /** 要先确认一大笔花销，这一轮没开始写 */
-  | "confirmSpend"
   /** 被安全过滤拦下 */
   | "blocked"
   /** 玩家停止 */

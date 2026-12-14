@@ -298,7 +298,7 @@ export const commerceOperations = defineOperationModule<
     {
       order: 77,
       title: "交易报价",
-      render: ({ world, input, data }) => {
+      render: ({ world, input, data, onSource, referencedNpcs }) => {
         const state = CommerceStateSchema.parse(stateOf(world, "commerce") ?? {});
         const inventory = InventoryStateSchema.parse(stateOf(world, "inventory") ?? {});
         const catalog = itemCatalog(withWorldObjects(data ?? {}, inventory.objects));
@@ -319,7 +319,11 @@ export const commerceOperations = defineOperationModule<
         }
         const people = (stateOf(world, "npc") as NpcState).npcs;
         for (const person of Object.values(people)) {
-          if (person.location === here || input.text.includes(person.name))
+          if (
+            person.location === here ||
+            input.text.includes(person.name) ||
+            referencedNpcs?.has(person.id)
+          )
             localSellers.add(person.id);
         }
         const relevant = quotes.filter(
@@ -332,6 +336,7 @@ export const commerceOperations = defineOperationModule<
         const lines = [
           ...parties.map((p) => `交易对方 ${p.id}：${p.name}，地点 ${p.location}`),
           ...relevant.map((q) => {
+            onSource?.(`quote:${q.id}`, "有效报价");
             const missingItem =
               ((q.kind === "item" && q.action === "buy") ||
                 (q.kind === "gunsmith" && q.action === "install")) &&

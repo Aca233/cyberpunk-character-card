@@ -2,11 +2,25 @@ import { stateOf } from "../../domains";
 import type { WorldState } from "../../kernel/world";
 import { cyberwareCatalog } from "../../systems/cyberware";
 import { InventoryStateSchema, itemCatalog } from "../../systems/inventory";
-import { NPC_UNDECIDED_PREFIX, NpcStateSchema, onStage } from "../../systems/npc";
+import { NPC_UNDECIDED_PREFIX, type Npc, NpcStateSchema, onStage } from "../../systems/npc";
 import { WorldClockStateSchema } from "../../systems/world";
 
-const NEW_NPC_ROLE_HINT =
-  /陌生人|兜帽|摊主|店员|酒保|服务员|保安|守卫|门卫|混混|打手|掮客|线人|接头人|雇主|警员|巡警|黑客|义体医生|技师|司机|前台|接待/;
+const NPC_ROLE_MENTION =
+  /摊主|店员|酒保|服务员|保安|守卫|门卫|混混|打手|掮客|线人|接头人|雇主|警员|巡警|黑客|医生|技师|司机|前台|接待/gu;
+
+/** 职业称呼只有唯一对应既有在场人物时才不提示建卡；陌生与新增身份另行保守放行。 */
+export function hasUnresolvedNpcRole(text: string, present: readonly Npc[]): boolean {
+  return [...new Set(text.match(NPC_ROLE_MENTION) ?? [])].some((role) => {
+    const titles = role === "酒保" ? ["酒保", "调酒师"] : [role];
+    return (
+      present.filter((npc) =>
+        [npc.role, npc.name, npc.alias].some((identity) =>
+          titles.some((title) => identity?.includes(title)),
+        ),
+      ).length !== 1
+    );
+  });
+}
 
 /** 完整物名里的职业词不是人物指代；只供人物检测使用，不遮掉其他领域的真实装备事实。 */
 export function npcReferentText(
@@ -24,7 +38,7 @@ export function npcReferentText(
   ]
     .map((definition) => definition.name)
     .filter((name) => {
-      const role = NEW_NPC_ROLE_HINT.exec(name);
+      const role = name.match(NPC_ROLE_MENTION);
       return role !== null && role[0] !== name;
     })
     .sort((a, b) => b.length - a.length);
@@ -33,22 +47,20 @@ export function npcReferentText(
   return result;
 }
 
-export function hasUndecidedOnStage(world: WorldState, mentionText?: string): boolean {
+function presentNpcs(world: WorldState) {
   const clock = WorldClockStateSchema.parse(stateOf(world, "world"));
-  const stage = { location: clock.location, sceneStartedAt: clock.sceneStartedAt };
-  const undecided = Object.values(NpcStateSchema.parse(stateOf(world, "npc")).npcs).filter(
-    (npc) => npc.alive && onStage(npc, stage) && npc.role.startsWith(NPC_UNDECIDED_PREFIX),
+  return Object.values(NpcStateSchema.parse(stateOf(world, "npc")).npcs).filter((npc) =>
+    onStage(npc, clock),
   );
-  if (undecided.length === 0) return false;
-  if (mentionText === undefined) return true;
-  const onStageAll = Object.values(NpcStateSchema.parse(stateOf(world, "npc")).npcs).filter(
-    (npc) => npc.alive && onStage(npc, stage),
-  );
-  if (onStageAll.length === undecided.length) return true;
+}
+
+export function hasUndecidedOnStage(world: WorldState, mentionText?: string): boolean {
+  const present = presentNpcs(world);
+  const undecided = present.filter((npc) => npc.role.startsWith(NPC_UNDECIDED_PREFIX));
+  if (!undecided.length) return false;
+  if (mentionText === undefined || present.length === undecided.length) return true;
   return undecided.some(
-    (npc) =>
-      mentionText.includes(npc.name) ||
-      (npc.alias !== undefined && npc.alias !== "" && mentionText.includes(npc.alias)),
+    (npc) => mentionText.includes(npc.name) || (npc.alias && mentionText.includes(npc.alias)),
   );
 }
 
@@ -62,14 +74,9 @@ export function narrativeNeedsNpcEquipment(
   if (newNpcLikely || hasUndecidedOnStage(world)) return true;
   const referents = npcReferentText(world, narrative, data);
   if (
-    NEW_NPC_ROLE_HINT.test(referents) ||
+    hasUnresolvedNpcRole(referents, presentNpcs(world)) ||
     /物件的?(?:男人|女人|男子|女子|少年|少女|老者|青年|家伙|主人|人)/u.test(referents)
   )
     return true;
-  const clock = WorldClockStateSchema.parse(stateOf(world, "world"));
-  const stage = { location: clock.location, sceneStartedAt: clock.sceneStartedAt };
-  const anyoneOnStage = Object.values(NpcStateSchema.parse(stateOf(world, "npc")).npcs).some(
-    (npc) => npc.alive && onStage(npc, stage),
-  );
-  return !anyoneOnStage && /[“「]/.test(narrative);
+  return /陌生|兜帽|新面孔|一个男人|一个女人|一名男人|一名女人|自我介绍|新来的/.test(referents);
 }

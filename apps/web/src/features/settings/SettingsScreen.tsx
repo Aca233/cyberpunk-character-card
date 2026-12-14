@@ -582,7 +582,7 @@ function ContextViewer() {
           <EmptyState text="这个存档还没有写进任何一轮" />
         </Panel>
       )}
-      {context.isPending && seq !== null && <p className={styles.dim}>正在重建这一轮的上下文…</p>}
+      {context.isPending && seq !== null && <p className={styles.dim}>正在读取这一轮的上下文…</p>}
       {context.isError && (
         <Panel line="var(--cp-danger)">
           <EmptyState
@@ -973,19 +973,27 @@ function BondMemoriesSection({
   );
 }
 
-function formatUsageSummary(usage: {
-  readonly inputTokens: number;
-  readonly outputTokens: number;
-  readonly cachedInputTokens?: number | undefined;
-  readonly cacheWriteTokens?: number | undefined;
-}): string {
-  const cached = usage.cachedInputTokens ?? 0;
-  const write = usage.cacheWriteTokens ?? 0;
-  const rate = usage.inputTokens > 0 ? Math.round((cached / usage.inputTokens) * 100) : 0;
+function formatUsageSummary(
+  usage: {
+    readonly inputTokens: number;
+    readonly outputTokens: number;
+    readonly cachedInputTokens?: number | undefined;
+    readonly cacheWriteTokens?: number | undefined;
+  },
+  complete = false,
+): string {
+  const cached = usage.cachedInputTokens;
+  const write = usage.cacheWriteTokens;
+  const rate =
+    complete && cached !== undefined && usage.inputTokens > 0
+      ? ` (${Math.round((cached / usage.inputTokens) * 100)}%)`
+      : "";
   const parts = [
     `输入 ${usage.inputTokens.toLocaleString()}`,
-    ...(cached > 0 ? [`缓存命中 ${cached.toLocaleString()} (${rate}%)`] : []),
-    ...(write > 0 ? [`写入缓存 ${write.toLocaleString()}`] : []),
+    cached === undefined
+      ? "缓存命中未报告"
+      : `${complete ? "缓存命中" : "已报告命中"} ${cached.toLocaleString()}${rate}`,
+    ...(write !== undefined ? [`写入缓存 ${write.toLocaleString()}`] : []),
     `输出 ${usage.outputTokens.toLocaleString()} tokens`,
   ];
   return parts.join(" · ");
@@ -1019,12 +1027,15 @@ function ContextDetail({
         </div>
         <div className={styles.factCard}>
           <dt>本轮用量</dt>
-          <dd className="num">{ctx.usage ? formatUsageSummary(ctx.usage) : "没有记录"}</dd>
+          <dd className="num">
+            {ctx.usage ? formatUsageSummary(ctx.usage, ctx.cacheComplete) : "没有记录"}
+          </dd>
         </div>
         <div className={styles.factCard}>
           <dt>存档累计</dt>
           <dd className="num">
-            {ctx.totalUsage.turns} 轮 · {formatUsageSummary(ctx.totalUsage)}
+            {ctx.totalUsage.turns} 轮 ·{" "}
+            {formatUsageSummary(ctx.totalUsage, ctx.totalUsage.cacheComplete)}
           </dd>
         </div>
         <div className={`${styles.factCard} ${styles.factCardWide}`}>
@@ -1112,6 +1123,17 @@ function ContextDetail({
           <p>{ctx.ruling}</p>
         </Section>
       )}
+      {ctx.budget?.sources?.length ? (
+        <Section title={`正文引用来源（${ctx.budget.sources.length}）`} defaultOpen={false}>
+          <ul>
+            {ctx.budget.sources.map((s) => (
+              <li key={`${s.id}-${s.message}`}>
+                消息 {s.message + 1} · {s.reason} · {s.id}
+              </li>
+            ))}
+          </ul>
+        </Section>
+      ) : null}
       {ctx.budget && (
         <Section
           title={`上下文预算（约 ${ctx.budget.total.toLocaleString()} / ${ctx.budget.limit.toLocaleString()} token）`}
@@ -1121,6 +1143,11 @@ function ContextDetail({
             窗口 {ctx.budget.window.toLocaleString()} token · 带了最近 {ctx.budget.history} 轮原文 ·
             前情上限 {ctx.budget.recapTokens.toLocaleString()} token
           </p>
+          {ctx.prefixTokens !== undefined && (
+            <p className={styles.dim}>
+              与上一轮正文请求相同的文本前缀约 {ctx.prefixTokens.toLocaleString()} token（本地估算）
+            </p>
+          )}
           <div className={styles.budgetList}>
             {ctx.budget.parts.map((p) => {
               const denom = p.limit ?? Math.max(ctx.budget?.limit ?? 1, p.tokens, 1);
@@ -1138,7 +1165,7 @@ function ContextDetail({
                         <>
                           约 {p.tokens.toLocaleString()}
                           {p.limit === null ? "（不设上限）" : ` / ${p.limit.toLocaleString()}`}
-                          {over ? " · 超限（必需保留）" : ""}
+                          {over ? " · 超出分项参考值" : ""}
                         </>
                       )}
                     </span>
@@ -1165,7 +1192,7 @@ function ContextDetail({
       )}
       {(ctx.retrieval || (ctx.recalled && ctx.recalled.length > 0)) && (
         <Section title="扩展层（旧记忆）" defaultOpen={false}>
-          {ctx.recalled && ctx.recalled.length > 0 && <p>判断调的：{ctx.recalled.join("；")}</p>}
+          {ctx.recalled && ctx.recalled.length > 0 && <p>直接召回：{ctx.recalled.join("；")}</p>}
           {ctx.retrieval ? (
             <>
               <p>
@@ -1225,7 +1252,7 @@ function ContextDetail({
         </Section>
       )}
       {ctx.offscreenSkip && (
-        <Section title="⑥ 场外推演" defaultOpen={false}>
+        <Section title="场外推演" defaultOpen={false}>
           <p className={styles.dim}>这一轮没跑：{ctx.offscreenSkip}</p>
         </Section>
       )}
@@ -1250,7 +1277,11 @@ function ContextDetail({
           ? [
               {
                 stage: "narrate" as const,
-                label: "③ 写正文",
+                source: "rebuilt" as const,
+                stepId: "history",
+                usage: undefined,
+                estimatedInputTokens: undefined,
+                label: "生成正文",
                 ...ctx.prompt,
                 chars: ctx.prompt.messages.reduce((n, m) => n + m.content.length, 0),
               },
@@ -1258,13 +1289,22 @@ function ContextDetail({
           : [])
       ).map((p) => (
         <Section
-          key={p.stage}
-          title={`${p.label}：${p.messages.length} 条消息 · ${p.chars.toLocaleString()} 字`}
+          key={p.stepId ?? p.stage}
+          title={`${p.label} · ${p.source === "recorded" ? "应用层请求" : "按存档重建"} · ${p.messages.length} 条消息 · ${p.chars.toLocaleString()} 字`}
           defaultOpen={p.stage === "narrate"}
         >
-          <p className={styles.stageModules}>
-            规则模块：{p.modules.length > 0 ? p.modules.join("、") : "无"}
-          </p>
+          {p.source !== "recorded" && (
+            <p className={styles.dim}>重建内容可能缺少当时的预设、世界书、动态选材和协议调整。</p>
+          )}
+          {p.estimatedInputTokens !== undefined && (
+            <p className={styles.dim}>
+              应用层输入估算 {p.estimatedInputTokens.toLocaleString()} token
+              {p.usage ? ` · 上游${formatUsageSummary(p.usage, true)}` : " · 上游用量未报告"}
+            </p>
+          )}
+          {p.modules.length > 0 && (
+            <p className={styles.stageModules}>规则模块：{p.modules.join("、")}</p>
+          )}
           {p.messages.map((m, i) => (
             <details
               // biome-ignore lint/suspicious/noArrayIndexKey: 消息按发送顺序排，角色会重复
@@ -1273,9 +1313,15 @@ function ContextDetail({
               open={p.stage === "narrate" && i === p.messages.length - 1}
             >
               <summary>
-                {m.role} · {m.content.length} 字
+                {i + 1} · {m.role} · {m.content.length} 字
               </summary>
               <pre>{m.content}</pre>
+              {"schemaFallbackContent" in m && typeof m.schemaFallbackContent === "string" && (
+                <details>
+                  <summary>文字协议兜底内容</summary>
+                  <pre>{m.schemaFallbackContent}</pre>
+                </details>
+              )}
             </details>
           ))}
         </Section>

@@ -420,7 +420,7 @@ export function quoteTrade(
   world: WorldReadModel,
   data: Readonly<Record<string, unknown>>,
   request: TradeRequest,
-  options: { checkFunds?: boolean; inCombat?: boolean } = {},
+  options: { checkFunds?: boolean; inCombat?: boolean; narrated?: boolean } = {},
 ): TradeQuote {
   if (
     request.action === "service"
@@ -564,8 +564,7 @@ export function quoteTrade(
       }
     }
   }
-  const customAmount =
-    universalService && request.amount !== undefined ? request.amount : undefined;
+  const customAmount = universalService || options.narrated ? request.amount : undefined;
   if (!match.ok) return match;
   const matchedOffer = match.quote;
   if (request.action === "service" && serviceTarget !== request.service && !matchedOffer)
@@ -742,7 +741,10 @@ export function applyTrade(
   facts: Readonly<Record<string, unknown>> = {},
   options: { readonly recipient?: string } = {},
 ): ApplyOutcome {
-  const quoted = quoteTrade(world, data, command, { inCombat: Boolean(facts.inCombat) });
+  const quoted = quoteTrade(world, data, command, {
+    inCombat: Boolean(facts.inCombat),
+    narrated: typeof facts.tradeNarrative === "string" && facts.tradeQuote !== undefined,
+  });
   if (!quoted.ok) return quoted;
   const recipient = options.recipient
     ? (stateOf(world, "npc") as NpcState).npcs[options.recipient]

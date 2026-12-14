@@ -766,11 +766,11 @@ export function planTrip(
 /** 交给写正文的一步：代码已经定下的出行 */
 export function tripText(trip: PlannedTrip): string {
   const { route, from, to } = trip;
-  const money = route.cost > 0 ? `路费 ${route.cost} 欧元由代码扣` : "不花钱";
+  const money = route.cost > 0 ? `路费 ${route.cost} 欧元` : "不花钱";
   const hazard =
     route.warnings && route.warnings.length > 0 ? `（沿途注意：${route.warnings.join("；")}）` : "";
   const lines = [
-    `【出行】玩家在路线面板确认：${route.label}从${from.name}去${to.name}（${to.district}），路上 ${formatDuration(route.minutes)}，${formatGameTime(trip.arriveAt)}（${PERIOD_LABELS[periodOf(trip.arriveAt)]}）到，${money}，风险${route.riskLabel}${hazard}。时间和地点由代码记，world 里不要再写 location，time 只能写到达以后。`,
+    `【所选路线】${route.label}从${from.name}去${to.name}（${to.district}），路上 ${formatDuration(route.minutes)}，${formatGameTime(trip.arriveAt)}（${PERIOD_LABELS[periodOf(trip.arriveAt)]}）到，${money}，风险${route.riskLabel}${hazard}。按沿途实际经过写明是否抵达${to.name}（${to.id}），出发意图本身不代表已到达。`,
   ];
   // 偶遇是代码抽的素材，合适才写、可以改写或推迟（用户 2026-11-01 定的「全改」第 3 步：模型当主持人，代码只管记账）
   if (trip.encounter) {

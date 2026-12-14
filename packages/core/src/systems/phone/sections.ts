@@ -10,7 +10,7 @@ export const phoneSections: readonly SystemSection[] = [
   {
     order: 145,
     title: "通讯录",
-    stages: ["judge", "narrate", "extract"],
+    stages: ["judge", "narrate"],
     render: ({ world }) => {
       const phone = PhoneStateSchema.parse(stateOf(world, "phone") ?? {});
       const npcs = NpcStateSchema.parse(stateOf(world, "npc")).npcs;

@@ -626,6 +626,7 @@
 .sectionBody > ul {
   margin: 0;
   padding-left: 1.2rem;
+  overflow-wrap: anywhere;
   font-size: var(--fs-label);
   line-height: 1.7;
 }

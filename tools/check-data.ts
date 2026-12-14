@@ -54,7 +54,6 @@ import {
   GlossarySchema,
   hackingRules,
   inventoryRules,
-  JUDGE_STAGE,
   jobsRules,
   loadoutText,
   NARRATE_STAGE,
@@ -326,7 +325,6 @@ if (existsSync(TERMS)) {
 {
   const texts: [string, string][] = [
     ["常驻守则", BASE_RULES],
-    ["判断", JUDGE_STAGE],
     ["抽取", EXTRACT_STAGE],
     ["写正文", NARRATE_STAGE],
     ...consequences.map((entry): [string, string] => [

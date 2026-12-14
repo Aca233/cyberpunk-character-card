@@ -2204,7 +2204,7 @@ function ConnectionForm({
                 </div>
                 <p className={styles.help}>
                   全部可留空。正文按「写作预设指定值 → 连接设置 →
-                  服务商默认」生效；判断、抽取等步骤明确指定的温度优先。
+                  服务商默认」生效；记账、摘要等步骤明确指定的温度优先。
                   {currentType === "anthropic"
                     ? "部分 Claude 型号不接受采样参数，不支持的项目请留空。"
                     : "当前接口不发送 Top K。"}

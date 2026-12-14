@@ -1,6 +1,6 @@
 import { z } from "zod";
 
-/** 场景摘要最多留这么多条，先删最早的；更早的压进章节摘要（M3 后续） */
+/** 普通场景摘要滚动上限，玩家已纠正的正文另行保留。 */
 export const MEMORY_KEPT = 200;
 /** 一条场景摘要最多几个字；规格 100–200 字 */
 export const SUMMARY_CHARS = 200;

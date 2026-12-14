@@ -5,15 +5,13 @@ import type { WorldState } from "../kernel/world";
 import type { GenerationStep } from "../schemas/generation";
 import type { TurnInput, TurnStage } from "../schemas/turn";
 import type { PlannedTrip } from "../systems/travel";
-import type { ActionPreflight } from "./action-preflight";
-import type { Choice, ExtractMetadataBatch, ExtractShape } from "./block";
+import type { Choice, ExtractShape } from "./block";
 import type { BudgetTrace } from "./budget";
 import type { LoreTrace } from "./lore";
-import type { PreparedPurchase } from "./merchant-settlement";
-import type { SaleReconfirmation } from "./pipeline/sale-reconfirmation";
 import type { PresetRegex } from "./preset";
 import type { Expansion } from "./retrieve";
-import type { BigSpend, CounterHackRuling, JudgeRuling, Memory } from "./stages";
+import type { Memory } from "./stages";
+import type { TurnReferences } from "./turn-context";
 
 export type TurnCheckpointStage = "prepared" | "narrated" | "extracted";
 
@@ -27,26 +25,15 @@ export interface TurnDroppedEntry {
 }
 
 export interface PreparedCheckpointData {
+  readonly references?: TurnReferences | undefined;
   readonly liveInput: TurnInput;
   readonly ooc: boolean;
-  readonly read: string | undefined;
-  readonly rulingSpec: JudgeRuling | undefined;
-  readonly counterHackSpec: CounterHackRuling | undefined;
-  readonly ruling: string | undefined;
-  readonly sandevistanBoosted: boolean;
-  readonly actionPreflight?: readonly ActionPreflight[] | undefined;
   readonly activeBoost: { readonly id: string; readonly name: string } | undefined;
   readonly recalled: readonly Memory[];
   readonly expanded: readonly Memory[];
   readonly retrieval: Expansion | undefined;
   readonly trip: PlannedTrip | undefined;
-  readonly purchases: readonly PreparedPurchase[];
-  /** 失败断点中重新核对的出售授权与当前正文报价；实际钱货仍由事件结算。 */
-  readonly saleReconfirmation?: SaleReconfirmation | undefined;
-  readonly confirmation: BigSpend | undefined;
-  readonly spend: BigSpend | undefined;
   readonly decided: readonly string[];
-  readonly extractDecided?: readonly string[] | undefined;
   readonly newNpcLikely?: boolean | undefined;
   readonly loreTrace: LoreTrace | undefined;
   readonly loreSection: string | undefined;
@@ -84,34 +71,19 @@ export interface NarratedCheckpointData {
 
 /** 抽取断点只保存校验过的语义结果，不保存部分世界快照或补丁。 */
 export interface ExtractProgressCheckpoint {
-  readonly protocolVersion: 2;
+  readonly protocolVersion: 3;
   readonly baseVersion: number;
   readonly inputKey: string;
   readonly narrativeFingerprint: string;
-  readonly contractKey: string;
-  readonly requestedDomains: readonly string[];
-  readonly settlement: {
-    readonly facts: unknown[];
-    readonly cashSettlement: unknown;
-    readonly actionOutcomes: unknown[];
-    readonly domainRequests: unknown[];
-    readonly dropped: string[];
-    readonly sceneEnd: boolean;
-    readonly pin: boolean;
-    readonly clutch: boolean;
-    readonly sceneMemory: unknown;
-  };
-  /** 规则结算已明确拒绝这份账目；保留原始片段供下次手动重试校对，不再直接恢复执行。 */
+  readonly shape: ExtractShape;
   readonly settlementFailure?: string | undefined;
-  readonly metadata?: ExtractMetadataBatch | undefined;
-  /** 兼容旧断点字段；完整抽取统一在同一响应内产生元数据。 */
-  readonly metadataAttempted: boolean;
   readonly usage: LlmUsage;
   readonly repairs: number;
   readonly repairUsage: LlmUsage;
 }
 
 export interface ExtractedCheckpointData {
+  readonly narrativeFingerprint: string;
   readonly shape: ExtractShape;
   readonly choices: readonly Choice[];
   readonly accepted: readonly Command[];
@@ -130,7 +102,8 @@ export interface ExtractedCheckpointData {
 
 /** 回合阶段断点：每走完一次关键大模型调用即落盘，后续报错时从断点继续而不必重头再跑 */
 export interface TurnCheckpoint {
-  readonly schemaVersion: 3;
+  readonly schemaVersion: 5;
+  readonly turnId: string;
   readonly saveId: string;
   readonly baseVersion: number;
   readonly input: TurnInput;
@@ -156,9 +129,9 @@ export interface TurnCheckpointSummary {
 }
 
 export const TURN_CHECKPOINT_LABELS: Readonly<Record<TurnCheckpointStage, readonly string[]>> = {
-  prepared: ["① 意图判断与因果裁决"],
-  narrated: ["① 意图判断与因果裁决", "③ 正文生成"],
-  extracted: ["① 意图判断与因果裁决", "③ 正文生成", "④ 抽取状态与记账"],
+  prepared: ["准备上下文"],
+  narrated: ["准备上下文", "生成正文"],
+  extracted: ["准备上下文", "生成正文", "同步状态"],
 };
 
 export function checkpointSummaryOf(cp: TurnCheckpoint): TurnCheckpointSummary {
@@ -176,10 +149,8 @@ export function checkpointSummaryOf(cp: TurnCheckpoint): TurnCheckpointSummary {
   };
 }
 
-/** 计算与花费确认解耦的输入键，确保确认大额花费或重试时命中同一断点 */
 export function turnInputKey(input: TurnInput): string {
-  const { spendOk: _spendOk, ...rest } = input;
-  return JSON.stringify(rest);
+  return JSON.stringify(input);
 }
 
 /** Stable non-cryptographic fingerprint that binds extraction progress to its saved narrative. */
@@ -198,7 +169,7 @@ export function turnNarrativeFingerprint(narrative: string): string {
 export class NarratorStageError extends Error {
   override name = "NarratorStageError";
   constructor(
-    readonly stage: Extract<TurnStage, "judge" | "narrate" | "extract">,
+    readonly stage: Extract<TurnStage, "narrate" | "extract">,
     message: string,
     readonly retryable: boolean,
     readonly savedStage?: TurnCheckpointStage,

@@ -10,7 +10,7 @@ import {
 import { consolidateDomainWorld, stateOf } from "../packages/core/src/domains";
 import { querySnapshot } from "../packages/core/src/kernel/query";
 import { applyEventCommands } from "../packages/core/src/narrator/event-settlement";
-import { preparePurchases } from "../packages/core/src/narrator/merchant-settlement";
+import { purchaseQuote } from "../packages/core/src/narrator/stages";
 
 /** 同一经营者的人员与场所报价必须贯通预检和事件结算，不能在前置校验中再次冲突。 */
 function merchantSettlementIssues(
@@ -59,13 +59,12 @@ function merchantSettlementIssues(
       slices: { ...inputs, commerce, economy },
     });
     const before = JSON.stringify(world);
-    const prepared = preparePurchases(world, data, {
+    const quote = purchaseQuote(world, data, {
       ...intent,
       with: seller,
       offer: id,
       amount: 150,
     });
-    const quote = prepared.purchases[0]?.quote;
     if (!quote?.ok || quote.price !== 150) {
       errors.push(`报价「${seller}」预检失败${quote && !quote.ok ? `：${quote.reason}` : ""}`);
       continue;
@@ -90,7 +89,6 @@ function merchantSettlementIssues(
         },
       ],
       { data, rng: { roll: () => 1 }, facts: { tradeNarrative: narrative } },
-      prepared.purchases,
     );
     const after = economyRules.EconomyStateSchema.parse(stateOf(settled.world, "economy"));
     const used = commerceRules.CommerceStateSchema.parse(stateOf(settled.world, "commerce"));

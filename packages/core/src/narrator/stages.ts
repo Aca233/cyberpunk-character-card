@@ -25,14 +25,8 @@ import { membershipBlock, quoteTraumaMembership, TraumaStateSchema } from "../sy
 import { TravelStateSchema } from "../systems/travel/schema";
 import { quoteVehicleSale, vehicleCatalog } from "../systems/travel/vehicles";
 import { formatGameTime } from "../systems/world";
-import { ActionIntentsSchema } from "./action-preflight";
 
-/**
- * 一轮核心流程：① 判断（记忆调度与定性物理/社会裁决）→ ② 拼上下文 → ③ 写正文 → ④ 抽取。
- * 这里放 ① 的 JSON 结构、大额消费确认；定性物理硬约束校验在 pipeline.ts
- */
-
-/** 判断只识别玩家明确授权的交易，价格由共同报价函数计算。 */
+/** 从正文账目核对交易对象、价格和实际交付条件。 */
 export const BuyProposalSchema = z
   .object({
     item: z
@@ -108,7 +102,7 @@ export const BuyProposalSchema = z
       .max(MONEY_CAP)
       .optional()
       .describe(
-        "可省略；普通物品与固定服务填写时仅核对最终报价，必须等额，不能改价。favor/info 自由剧情服务可填实际约定金额；引用 offer 时仍须等额。义体、枪匠、车辆和会籍不填",
+        "普通交易和服务按本轮正文实际成交金额填写。沿用已有 offer 时金额须与对应条款一致。",
       ),
     gunsmith: z
       .enum(["install", "detach", "convert"])
@@ -214,262 +208,7 @@ export const BuyProposalSchema = z
   );
 export type BuyProposal = z.infer<typeof BuyProposalSchema>;
 
-/** 一项代表一次单件交易；多笔或多件按玩家授权的实际顺序逐项列出。 */
-export const TransactionIntentSchema = z.union([
-  BuyProposalSchema,
-  z.array(BuyProposalSchema).min(1),
-]);
-export type TransactionIntent = z.infer<typeof TransactionIntentSchema>;
-
-/** ① 判断里的定性物理与社会因果裁决；日常闲聊写 null */
-export const JudgeRulingSchema = z.object({
-  kind: z
-    .enum(["possible", "costly", "blocked"])
-    .describe(
-      "possible 条件充分可顺畅做成；costly 做得到但要付出代价/受挫/引发冲突；blocked 受物理、权限、气隙、装备或现实常识阻断而做不到",
-    ),
-  outcome: z
-    .string()
-    .trim()
-    .min(1)
-    .max(200)
-    .describe("一句话定性写明这一轮现实会怎么回应：怎么成、付出什么代价，或被什么具体阻拦卡住"),
-  harm: z
-    .enum(["none", "graze", "heavy", "lethal"])
-    .describe(
-      "玩家角色本轮客观面临的最高身体伤害风险：none 无伤，graze 擦伤磕碰，heavy 重击/中枪，lethal 致命绝境",
-    ),
-  condition: z
-    .enum(["down", "dying", "dead"])
-    .optional()
-    .describe(
-      "仅在明确因果确认本轮发生玩家生命状态后果时填写：down 失能倒下但可稳定救治，dying 可抢救的濒死，dead 无救援化解且已确定的死亡。dying/dead 需要 harm:lethal；仅有风险或时间经过不代表死亡。无变化不写",
-    ),
-  npcDeaths: z
-    .array(z.string().min(1))
-    .optional()
-    .describe(
-      "本轮依据各自处境、明确致命事件和救援条件确认死亡的 NPC 稳定 id；与主角 harm 独立。只受伤、可能阵亡、威胁或假设不列入，无则省略",
-    ),
-  limb: z
-    .boolean()
-    .optional()
-    .describe("仅在刀刃、霰弹枪、爆炸、重型机械等真可能当场断肢的致命场面写 true；其余不写"),
-  reason: z
-    .string()
-    .trim()
-    .min(1)
-    .max(200)
-    .describe(
-      "定性因果依据：基于哪些在场装备、伤势、地形、目击者、权限或人物立场作出此裁决，不写数字",
-    ),
-});
-export type JudgeRuling = z.infer<typeof JudgeRulingSchema>;
-
-/** 敌方网络黑客对玩家反制破解的独立裁决；没有敌方黑客反制时写 null */
-export const CounterHackRulingSchema = z.object({
-  outcome: z
-    .string()
-    .trim()
-    .min(1)
-    .max(200)
-    .describe("敌方黑客这次反制或快速破解的结果：穿过防线、被自我 ICE 挡下还是被切断链路"),
-  harm: z
-    .enum(["none", "graze", "heavy", "lethal"])
-    .describe("敌方这次快速破解对玩家造成的真实神经伤害档位；被挡下或未受伤写 none"),
-  reason: z
-    .string()
-    .trim()
-    .min(1)
-    .max(200)
-    .describe("基于双方接入仓档次、完好自我 ICE、链路距离与现场干扰的定性依据"),
-});
-export type CounterHackRuling = z.infer<typeof CounterHackRulingSchema>;
-
-/** ① 判断的格式，同时用于原生 JSON Schema 约束与说明生成；ruling 和 buy 另外逐条校验 */
-export const JudgeDocSchema = z.object({
-  read: z
-    .string()
-    .nullable()
-    .describe("一句话说出你对玩家意图的理解，用“你想……”开头；场外提问写 null"),
-  ooc: z
-    .boolean()
-    .describe("玩家跳出角色在场外提问（问规则、问可行性、问现状），不是让角色行动时写 true"),
-  ruling: JudgeRulingSchema.nullable().describe(
-    "平时日常对话、吃喝赶路、普通观察写 null；发生物理碰撞、潜入越界、黑客入侵、武装冲突、违背常识阻断，或现有伤情造成失能/濒死/死亡等实际后果时给定性裁决",
-  ),
-  counterHack: CounterHackRulingSchema.nullable()
-    .optional()
-    .describe(
-      "仅当在场敌方网络黑客本轮对玩家发起攻击或控制破解时填写（独立裁决是否穿过自我 ICE 与造成的真实神经伤害）；没有敌方黑客反制时写 null",
-    ),
-  buy: TransactionIntentSchema.nullable().describe(
-    "仅填写玩家明确授权当前成交的买卖、付费服务、义体交易、还款或既有服务订单操作；财物的使用、丢弃、损毁、沉海、偷取或无偿转交不属于交易，写 null；混合行动只列真实交易。一笔写对象，多笔或多件按实际顺序逐件列数组。普通商品和固定服务的 amount 仅核对最终报价，favor/info 可按 amount 规则记约定金额。询价、砍价或未同意成交写 null",
-  ),
-  actionIntents: ActionIntentsSchema.optional().describe(
-    "按玩家明确授权顺序识别用掉物品、启动加速义体、快速破解/入侵、进入受安检地点；每项逐字引用输入 evidence，只提出意图供代码只读预演，不代表已成功。物品写实物/目录 id，医疗针写 maxdoc，抑制剂写 suppressant；普通拿取、穿戴、提问不列入。无则 []",
-  ),
-  recall: z
-    .array(z.string())
-    .describe(
-      "从【可调的旧记忆】里复制本轮用得上条目的首段标识（第一个竖线“｜”前的稳定 id；没有 id 时抄完整标题），最多 3 条，按从旧到新排；没有列出或用不上写 []",
-    ),
-  foes: z
-    .string()
-    .nullable()
-    .describe(
-      "在场的对手或防备你的人（敌人、安保、黑客、要应付或试探的人）这一轮打算干什么、会怎么反制玩家，一句话，只给写正文的一步看；没有对手写 null",
-    ),
-  npcPulse: z
-    .string()
-    .max(220)
-    .nullable()
-    .optional()
-    .describe(
-      "幕后导演便笺（只给写正文一步看）：一两句话点出本轮哪位在场人物的哪条诉求、底线、人情债、旧事或隐藏秘密被玩家触动及潜台词算盘，帮助正文写活人物但不直接说破秘密；无在场人物或普通赶路写 null",
-    ),
-  beat: z
-    .string()
-    .max(180)
-    .nullable()
-    .optional()
-    .describe(
-      "本轮回应的事实落点与玩家下一次决定之前的停笔边界；只回应已有意图，不替玩家选择后续行动，不强加悬念、文风、篇幅或节奏；无特别落点写 null",
-    ),
-  voiceCues: z
-    .array(z.string().trim().min(1).max(120))
-    .max(4)
-    .optional()
-    .describe(
-      "最多 4 条本轮相关人物的辨识线索，每条含姓名与已有人物卡里的说话特点、小动作或被触动的心事；只选贴合本轮的既有特点，不捏造新习惯、不要求机械重复口癖；无则 []",
-    ),
-  continuityPins: z
-    .array(z.string().trim().min(1).max(160))
-    .max(3)
-    .optional()
-    .describe(
-      "最多 3 条本轮必须守住的既定连续性事实，如当前持械、创口、现场破损、物品归属与未兑现承诺；必须来自当前状态或已有原文，不创造事实，不把念头变台词；无则 []",
-    ),
-  newNpcLikely: z
-    .boolean()
-    .optional()
-    .describe(
-      "本轮是否可能引入尚未建卡的新人物（如搭讪陌生人、新店员/保安/线人、闯入陌生据点）或首次定型「还没定」的旧识；仅老熟人对话、独处、常规交易或既有敌人交火写 false",
-    ),
-});
-
-/** 闲聊只调度意图与人物记忆；任何需要裁决的线索都交回完整判断，不在轻量结构里猜结果。 */
-export const FastJudgeDocSchema = JudgeDocSchema.pick({
-  read: true,
-  ooc: true,
-  recall: true,
-  foes: true,
-  npcPulse: true,
-  beat: true,
-  voiceCues: true,
-  continuityPins: true,
-  newNpcLikely: true,
-})
-  .required()
-  .extend({
-    needsFullJudge: z
-      .boolean()
-      .describe(
-        "只在无实际行动、无物理阻碍、无交易且不触及人物利益或底线的日常交流时写 false；当前状态、近期原文或本轮语义涉及代价、安保、伤情恶化、武装冲突、黑客反制、实际交易、移动或对抗时写 true，交完整判断裁决。拿不准也写 true",
-      ),
-  })
-  .strict();
-
-const JudgeShapeSchema = z.object({
-  read: z.string().nullable().optional().catch(undefined),
-  ooc: z.boolean().optional().catch(undefined),
-  ruling: z.unknown().optional(),
-  counterHack: z.unknown().optional(),
-  buy: z.unknown().optional(),
-  actionIntents: z.unknown().optional(),
-  recall: z.array(z.unknown()).optional().catch(undefined),
-  foes: z.string().nullable().optional().catch(undefined),
-  npcPulse: z.string().nullable().optional().catch(undefined),
-  beat: z.string().nullable().optional().catch(undefined),
-  voiceCues: z.array(z.string()).optional().catch(undefined),
-  continuityPins: z.array(z.string()).optional().catch(undefined),
-  newNpcLikely: z.boolean().optional().catch(undefined),
-});
-export type JudgeShape = z.infer<typeof JudgeShapeSchema>;
-
-export type JudgeShapeResult =
-  | { readonly ok: true; readonly judge: JudgeShape }
-  | { readonly ok: false; readonly error: string };
-
-export function readJudgeShape(value: unknown): JudgeShapeResult {
-  if (typeof value !== "object" || value === null || Array.isArray(value)) {
-    return { ok: false, error: "判断要是一个 JSON 对象" };
-  }
-  // 缺少关键控制字段不能按“没有风险/没有交易”处理，也不能把修复出的空对象当成功。
-  // 仅对明确语义等价的纯格式写法做无损规整：如 "ooc":"false" 或 "ruling":"none"/"null"、"" → null。
-  const raw = value as Record<string, unknown>;
-  const coerceBool = (v: unknown): unknown => (v === "true" ? true : v === "false" ? false : v);
-  const coerceEmptyNull = (v: unknown): unknown => {
-    if (v === null) return null;
-    if (typeof v === "string") {
-      const t = v.trim().toLowerCase();
-      if (t === "" || t === "null" || t === "none" || t === "无") return null;
-    }
-    return v;
-  };
-  const normalized: Record<string, unknown> = {
-    ...raw,
-    ...("ooc" in raw ? { ooc: coerceBool(raw.ooc) } : {}),
-    ...("ruling" in raw ? { ruling: coerceEmptyNull(raw.ruling) } : {}),
-    ...("counterHack" in raw ? { counterHack: coerceEmptyNull(raw.counterHack) } : {}),
-    ...("buy" in raw ? { buy: coerceEmptyNull(raw.buy) } : {}),
-    ...("newNpcLikely" in raw ? { newNpcLikely: coerceBool(raw.newNpcLikely) } : {}),
-  };
-  if (
-    !("ooc" in normalized) ||
-    typeof normalized.ooc !== "boolean" ||
-    !("ruling" in normalized) ||
-    normalized.ruling === undefined ||
-    !("buy" in normalized) ||
-    normalized.buy === undefined
-  ) {
-    return { ok: false, error: "判断必须明确给出 ooc（布尔值）、ruling 和 buy（无则写 null）" };
-  }
-  const parsed = JudgeShapeSchema.safeParse(normalized);
-  return parsed.success ? { ok: true, judge: parsed.data } : { ok: false, error: "字段类型不对" };
-}
-
 export const MAX_RECALL = 3;
-/** 判断提示展示与召回校验共用同一候选范围。 */
-export const JUDGE_RECALL_CANDIDATES = 24;
-
-export function rulingText(ruling: JudgeRuling): string {
-  const lead =
-    ruling.kind === "blocked"
-      ? "【物理/现实阻断】这条路现在走不通"
-      : ruling.kind === "costly"
-        ? "【条件与代价】做得到，但有硬代价或冲突"
-        : "【物理可行】条件到位，可以直接发生";
-  const harm =
-    ruling.harm === "none"
-      ? "（无身体创伤）"
-      : `（可能身体受损档位：${ruling.harm}${ruling.limb ? "，存在断肢风险" : ""}）`;
-  const condition = ruling.condition
-    ? `玩家实际生命状态后果：${{ down: "倒下失能", dying: "濒死待救", dead: "已确定死亡" }[ruling.condition]}。`
-    : "";
-  const npcDeaths = ruling.npcDeaths?.length
-    ? `独立确认死亡的人物：${ruling.npcDeaths.join("、")}，按各自致命事件落笔。`
-    : "";
-  return `${lead}${harm}：${ruling.outcome}（依据：${ruling.reason}）。${condition}${npcDeaths}按现实因果照写，不提数值和规则词。`;
-}
-
-export function counterHackText(counterHack: CounterHackRuling): string {
-  const harm =
-    counterHack.harm === "none"
-      ? "（未造成神经损伤）"
-      : `（真实神经伤害档位：${counterHack.harm}）`;
-  return `【敌方黑客反制】${harm}：${counterHack.outcome}（依据：${counterHack.reason}）。按此独立裁决落笔，不改写玩家主行动裁决。`;
-}
 
 /** 要玩家先确认的大额花费 */
 export interface BigSpend {
@@ -498,6 +237,7 @@ export function purchaseQuote(
   world: WorldState,
   data: Readonly<Record<string, unknown>>,
   buy: BuyProposal,
+  options: { narrated?: boolean } = {},
 ): PurchaseQuote {
   if (buy.action === "sell" && buy.item !== undefined) {
     const vehicle = TravelStateSchema.parse(stateOf(world, "travel")).vehicles.find(
@@ -785,15 +525,20 @@ export function purchaseQuote(
   const action = buy.service ? "service" : (buy.action ?? "buy");
   const q =
     aliasedTrade ??
-    quoteTrade(world, data, {
-      action,
-      item: buy.item,
-      service: buy.service,
-      serviceTarget: buy.serviceTarget,
-      with: buy.with,
-      offer: buy.offer,
-      amount: buy.amount,
-    });
+    quoteTrade(
+      world,
+      data,
+      {
+        action,
+        item: buy.item,
+        service: buy.service,
+        serviceTarget: buy.serviceTarget,
+        with: buy.with,
+        offer: buy.offer,
+        amount: buy.amount,
+      },
+      options,
+    );
   if (!q.ok) return q;
   return {
     ok: true,
@@ -836,7 +581,7 @@ export function bigSpend(
 
 /** 一条旧记忆：检索候选用稳定 id 召回，标题与正文给叙事；预算拟合后的扩展片段可仅保留标题与正文。 */
 export interface Memory {
-  readonly id?: string;
+  readonly id?: string | undefined;
   readonly title: string;
   readonly text: string;
 }

@@ -13,28 +13,32 @@ import {
   boardStart,
   buildExtractPrompt,
   buildImageSceneContext,
-  buildJudgePrompt,
   buildLedger,
   buildNarratorPrompt,
-  buildRewritePrompt,
   type Clock,
   characterRules,
   checkpointSummaryOf,
   cityRules,
   collectPresentedContentMedia,
   commerceRules,
+  contextBudget,
   type Embedder,
   effectiveTurns,
+  estimateTokens,
   extractThoughtFromText,
   type GenerationStep,
   HISTORY_TURNS,
-  judgeCandidates,
+  historyMaxFor,
+  historyStrideFor,
+  historyTurns,
   LEDGER_TURNS,
   type LlmMessage,
   type LogRecord,
   loadoutText,
   logVersion,
+  memoryDocument,
   memoryPool,
+  memoryRules,
   NarratorAbortedError,
   NarratorBlockedError,
   NarratorContextError,
@@ -57,9 +61,7 @@ import {
   pickStartLocation,
   projectState,
   type Rng,
-  registry,
   replay,
-  rewriteNarrative,
   runNarratorTurn,
   runPhoneChat,
   type SaveMeta,
@@ -69,6 +71,7 @@ import {
   safehouseRules,
   sandevistanBlock,
   saveCharacter,
+  sceneMemoryContext,
   sceneStartSeq,
   serializeRecord,
   stateOf,
@@ -286,12 +289,6 @@ export class GameService {
   /** 后台异步向量预热的取消句柄：新一轮提交时立即中止，避免争抢资源或阻塞 */
   private readonly prewarmControllers = new Map<string, AbortController>();
   private readonly backgroundWorker: BackgroundWorldWorker;
-  /** 确认绑定本次输入、存档版本和完整报价；重启或状态改变后需重新确认。 */
-  private readonly pendingSpends = new Map<
-    string,
-    { version: number; input: string; quoteKey: string }
-  >();
-
   constructor(private readonly deps: GameDeps) {
     this.backgroundWorker = new BackgroundWorldWorker({
       saves: deps.saves,
@@ -356,7 +353,6 @@ export class GameService {
       }
       const removed = await this.deps.saves.remove(saveId);
       if (!removed) return { status: 404, body: { error: "没有这个存档" } };
-      this.pendingSpends.delete(saveId);
       this.backgroundWorker.forget(saveId);
       await Promise.all([
         this.deps.checkpoints?.clear(saveId).catch(() => undefined),
@@ -612,7 +608,7 @@ export class GameService {
     });
   }
 
-  /** 主动放弃当前存档尚未完成的回合断点，下一次提交将从第 ① 步重新开始 */
+  /** 主动放弃当前存档尚未完成的回合断点，下一次提交将重新准备上下文 */
   clearCheckpoint(id: string): Promise<Reply> {
     return this.locks.run(id, async (): Promise<Reply> => {
       if (this.deps.hub.running(id)) {
@@ -671,6 +667,16 @@ export class GameService {
           return { status: 409, body: { error: checkpointError, code: "checkpoint_corrupt" } };
         }
         const inputKey = turnInputKey(request.input);
+        if (storedCheckpoint?.baseVersion === version && storedCheckpoint.inputKey !== inputKey) {
+          return {
+            status: 409,
+            body: {
+              error: "已有未完成的回合，请继续该回合或先清除断点再提交新输入。",
+              code: "checkpoint_pending",
+              version,
+            },
+          };
+        }
         const checkpoint =
           storedCheckpoint &&
           storedCheckpoint.baseVersion === version &&
@@ -937,6 +943,8 @@ export class GameService {
         if (!backgroundVersionCompatible(records, request.baseVersion)) {
           return { status: 409, body: { error: "存档已经更新过，请刷新后再操作", version } };
         }
+        const checkpointBlock = await this.checkpointWriteBlock(id, version);
+        if (checkpointBlock) return checkpointBlock;
         if (projectState(world, records, runtime.data).death) {
           return { status: 409, body: { error: "角色已经死了，不能重新生成", version } };
         }
@@ -999,6 +1007,8 @@ export class GameService {
         if (!backgroundVersionCompatible(records, request.baseVersion)) {
           return { status: 409, body: { error: "存档已经更新过，请刷新后再操作", version } };
         }
+        const checkpointBlock = await this.checkpointWriteBlock(id, version);
+        if (checkpointBlock) return checkpointBlock;
         const view = projectState(world, records, runtime.data);
         if (view.ended && !view.death) {
           return { status: 409, body: { error: "这个角色的故事已经结束，不能删楼", version } };
@@ -1052,132 +1062,6 @@ export class GameService {
       .finally(() => this.backgroundWorker.schedule(id));
   }
 
-  /**
-   * 按账目改写最后一轮：只按已经结算的账目重写正文，不改状态。
-   * 和回合一样：锁里校验 → 锁外调叙事模型 → 锁里确认存档没动过再追加；
-   * 追加的回合照抄指令和状态变化，只换正文，用 replaces 一行替换掉原来那一轮
-   */
-  rewrite(id: string, request: z.output<typeof RegenerateRequestSchema>): Promise<Reply> {
-    return this.backgroundWorker.withPaused(id, () => this.executeRewrite(id, request));
-  }
-
-  private async executeRewrite(
-    id: string,
-    request: z.output<typeof RegenerateRequestSchema>,
-  ): Promise<Reply> {
-    const checked = await this.locks.run(
-      id,
-      async (): Promise<{ reply: Reply } | { last: TurnRecord; version: number }> => {
-        const { meta, world, records } = await this.load(id);
-        const runtime = this.runtime(meta);
-        const version = logVersion(records);
-        const refuse = (error: string): { reply: Reply } => ({
-          reply: { status: 409, body: { error, version } },
-        });
-        if (this.deps.hub.running(id)) return refuse("这一轮还在生成，等它结束再操作");
-        if (!backgroundVersionCompatible(records, request.baseVersion))
-          return refuse("存档已经更新过，请刷新后再操作");
-        if (projectState(world, records, runtime.data).death)
-          return refuse("角色已经死了，不能改写");
-        const voided = voidedSeqs(records);
-        const last = records.findLast(
-          (r) => r.kind !== "void" && r.kind !== "background" && !voided.has(r.seq),
-        );
-        if (last?.kind !== "turn") {
-          return refuse("最后一步不是可以改写的回合（之后可能有别的操作）");
-        }
-        if (last.unsettled === undefined) return refuse("这一轮的正文和账目对得上，不用改写");
-        if (last.draft)
-          return refuse(
-            "这一轮是尚未完成生成或记账的草稿，请使用重新生成；没有已结算账目可供改写。",
-          );
-        return { last, version };
-      },
-    );
-    if ("reply" in checked) return checked.reply;
-    const { last, version } = checked;
-    const unavailable = await this.llmUnavailable();
-    if (unavailable) return unavailable;
-    const redact = await this.deps.config.redactor();
-    let result: Awaited<ReturnType<typeof rewriteNarrative>>;
-    try {
-      result = await rewriteNarrative(this.deps.llm, last, AbortSignal.timeout(REWRITE_TIMEOUT_MS));
-    } catch (error) {
-      const message = error instanceof Error ? error.message : String(error);
-      return {
-        status: 502,
-        body: { error: `改写失败：${redact(message)}；原来的正文保留`, version },
-      };
-    }
-    if (!result.ok) return { status: 502, body: { error: redact(result.error), version } };
-    const text = result.text;
-    const usage = result.usage;
-    return this.locks.run(id, async (): Promise<Reply> => {
-      const { records } = await this.load(id);
-      const now = logVersion(records);
-      if (now !== version || this.deps.hub.running(id)) {
-        return {
-          status: 409,
-          body: {
-            error: "改写期间存档有了新的变化，这次改写没有写进去，原来的正文保留",
-            version: now,
-          },
-        };
-      }
-      // 改写后的正文不能沿用旧正文调用的过程记录；若原 unsettled 回合缺失场景记忆提要，则以改写后正文补同步。
-      const { unsettled: _unsettled, generationSteps: _generationSteps, ...kept } = last;
-      let rewritePatches = [...last.patches];
-      const touchedMemory = rewritePatches.some(
-        (p) => Array.isArray(p.path) && p.path[0] === "slices" && p.path[1] === "memory",
-      );
-      if (!touchedMemory && !last.ooc) {
-        const { world: latestWorld, meta: latestMeta } = await this.load(id);
-        const latestRuntime = this.runtime(latestMeta);
-        const clock = worldRules.WorldClockStateSchema.parse(stateOf(latestWorld, "world"));
-        const flatText = text.replace(/\s+/g, " ").trim().slice(0, 220);
-        if (flatText.length > 0) {
-          const synced = registry.applyCommands(
-            latestWorld,
-            [
-              {
-                type: "memory.working",
-                scene: clock.scene,
-                place: clock.location,
-                text: flatText,
-                anchors: [],
-                resolve: [],
-              },
-            ],
-            { rng: this.deps.rng, data: latestRuntime.data },
-          );
-          if (synced.patches.length > 0) {
-            rewritePatches = [...rewritePatches, ...synced.patches];
-          }
-        }
-      }
-      const record: TurnRecord = {
-        ...kept,
-        seq: version,
-        at: this.deps.clock.now().toISOString(),
-        requestId: `${last.requestId}.rewrite`,
-        baseVersion: version,
-        text,
-        patches: rewritePatches,
-        replaces: last.seq,
-        ...(usage ? { usage } : {}),
-      };
-      try {
-        // 写回前核对（第 4 项）：条数对不上就什么都不写，不自动重试
-        await this.deps.saves.appendAt(id, version, serializeRecord(record));
-      } catch (error) {
-        if (!(error instanceof SaveMovedError)) throw error;
-        return { status: 409, body: { error: error.message, version: error.actual } };
-      }
-      await this.clearCheckpointBestEffort(id);
-      return { status: 200, body: { version: version + 1, replaced: last.seq } };
-    });
-  }
-
   stop(id: string, turnId: string): Reply {
     const run = this.deps.hub.get(id, turnId);
     if (!run) return { status: 404, body: { error: "没有这一轮，可能已经过期" } };
@@ -1198,7 +1082,7 @@ export class GameService {
 
   /**
    * 上下文查看器：第 seq 轮的规则模块、被丢弃的指令、token 用量，
-   * 以及按回合日志重建的这一轮发给叙事模型的内容（不含格式修复的那次调用）
+   * 优先读取生成时保存的脱敏应用层请求，旧回合才按日志重建。
    */
   context(id: string, seq: number): Promise<Reply> {
     return this.locks.run(id, async (): Promise<Reply> => {
@@ -1213,153 +1097,19 @@ export class GameService {
       const upto = records.slice(0, seq + 1);
       const world = await this.worldAt(id, meta, before);
       const input = TurnInputSchema.safeParse(record.input);
-      let prompts: StagePrompt[] = [];
-      let rebuildError: string | null = null;
-      try {
-        if (record.replaces !== undefined) {
-          const previous = records[record.replaces];
-          if (previous?.kind !== "turn") throw new Error("改写前的回合记录不存在");
-          const messages = buildRewritePrompt(previous);
-          prompts.push({
-            stage: "narrate",
-            label: "③ 按账目改写",
-            messages,
-            modules: [],
-            chars: messages.reduce((n, message) => n + message.content.length, 0),
-          });
-        } else {
-          if (!input.success) throw new Error("这一轮的玩家输入格式不对");
-          const plan: NarratorPlan = { kind: "action", input: input.data };
-          const extras = {
-            data: runtime.data,
-            opening: openingPremise(
-              meta.opening,
-              meta.startLocation,
-              openingContextOf(world, meta.startTime),
-            ),
-            startTime: meta.startTime,
-          };
-          const stage = (
-            id: StagePrompt["stage"],
-            label: string,
-            built: { messages: readonly LlmMessage[]; modules: readonly string[] },
-          ): StagePrompt => ({
-            stage: id,
-            label,
-            messages: [...built.messages],
-            modules: [...built.modules],
-            chars: built.messages.reduce((n, m) => n + m.content.length, 0),
-          });
-          // ① 判断：确认检定的那一轮、场外提问的旧存档没有这一步
-          if (plan.kind === "action" && input.data.mode !== "ooc") {
-            const lately = effectiveTurns(before)
-              .slice(-2)
-              .map((t) => t.text)
-              .join("\n");
-            const pool = memoryPool(
-              world,
-              before,
-              record.budget?.history ?? HISTORY_TURNS,
-              record.budget?.recapTokens,
-            );
-            const memories = judgeCandidates(pool, world, {
-              input: input.data.text,
-              context: lately,
-            });
-            prompts.push(
-              stage("judge", "① 判断", buildJudgePrompt(world, before, plan, extras, memories)),
-            );
-          }
-          const boosted = record.commands.some(
-            (c) =>
-              typeof c === "object" &&
-              c !== null &&
-              (c as { type?: unknown }).type === "cyberware.boost",
-          );
-          const livePlan: NarratorPlan =
-            plan.kind === "action" && boosted && plan.input.sandevistan !== true
-              ? { ...plan, input: { ...plan.input, sandevistan: true } }
-              : plan;
-          prompts.push(
-            stage(
-              "narrate",
-              record.decided === undefined
-                ? "③ 写正文（旧存档没记已定的事，只是大致还原）"
-                : "③ 写正文",
-              buildNarratorPrompt(world, before, livePlan, {
-                ...extras,
-                decided: record.decided,
-                recalled: [...(record.recalled ?? []), ...(record.expanded ?? [])],
-                lore: record.lore?.section,
-                history: record.budget?.history,
-                recapTokens: record.budget?.recapTokens,
-              }),
-            ),
-          );
-          // ④ 抽取：场外提问和等检定的轮次不抽
-          if (record.ooc !== true) {
-            prompts.push(
-              stage(
-                "extract",
-                "④ 抽取",
-                buildExtractPrompt(
-                  world,
-                  before,
-                  livePlan,
-                  { ...extras, decided: record.decided },
-                  record.text,
-                ),
-              ),
-            );
-          }
-          // ⑥ 场外推演：发出的内容和回复是记下来的，不用重建
-          if (record.offscreen) {
-            prompts.push(
-              stage("offscreen", "⑥ 场外推演", {
-                messages: [
-                  { role: "system", content: OFFSCREEN_SYSTEM },
-                  { role: "user", content: record.offscreen.prompt },
-                  { role: "assistant", content: record.offscreen.reply },
-                ],
-                modules: [],
-              }),
-            );
-          }
-          // ⑦ 场景摘要：同样是记下来的
-          if (record.summary) {
-            prompts.push(
-              stage("summary", "⑦ 场景摘要", {
-                messages: [
-                  { role: "system", content: SUMMARY_SYSTEM },
-                  { role: "user", content: record.summary.prompt },
-                  { role: "assistant", content: record.summary.reply },
-                ],
-                modules: [],
-              }),
-            );
-          }
-        }
-      } catch (error) {
-        prompts = [];
-        rebuildError = error instanceof Error ? error.message : String(error);
-      }
-      const narrate = prompts.find((p) => p.stage === "narrate");
+      const { prompts, rebuildError } = turnPrompts(record, records, world, meta, runtime.data);
+      const previous = effectiveTurns(before).at(-1);
+      const prior = previous && recordedPrompts(previous).findLast((p) => p.stage === "narrate");
+      const current = prompts.findLast((p) => p.stage === "narrate" && p.source === "recorded");
+      const prefixTokens =
+        prior && current ? sharedPrefixTokens(prior.messages, current.messages) : undefined;
+      const narrate = prompts.findLast((p) => p.stage === "narrate");
       const prompt = narrate ? { messages: narrate.messages, modules: narrate.modules } : null;
-      const total = {
-        inputTokens: 0,
-        outputTokens: 0,
-        cachedInputTokens: 0,
-        cacheWriteTokens: 0,
-        turns: 0,
-      };
-      for (const turn of effectiveTurns(records)) {
-        if (!turn.usage) continue;
-        total.inputTokens += turn.usage.inputTokens;
-        total.outputTokens += turn.usage.outputTokens;
-        total.cachedInputTokens += turn.usage.cachedInputTokens ?? 0;
-        total.cacheWriteTokens += turn.usage.cacheWriteTokens ?? 0;
-        total.turns += 1;
-      }
+      const usageTurns = effectiveTurns(records).filter((t) => t.usage);
+      const total = usageTurns.reduce<TurnUsage | undefined>(
+        (sum, t) => (t.usage ? addUsage(sum, t.usage) : sum),
+        undefined,
+      );
       return {
         status: 200,
         body: {
@@ -1382,7 +1132,7 @@ export class GameService {
             : null,
           recalled: (record.recalled ?? []).map((m) => m.title),
           // 上下文预算：窗口、带了几轮原文、各部分用量对上限、为了塞进窗口砍掉了什么；旧记录没有
-          budget: record.budget ?? null,
+          budget: record.replaces === undefined ? (record.budget ?? null) : null,
           // 设定库：检索词、挑中的原作资料和分数、没给的原因；没接文本库或旧记录时为 null
           lore: record.lore
             ? {
@@ -1392,7 +1142,7 @@ export class GameService {
                 note: record.lore.note ?? null,
               }
             : null,
-          // ⑥ 没跑的原因：收场时记下的，其余按这一轮的情况推
+          // 没跑的原因：收场时记下的，其余按这一轮的情况推
           offscreenSkip:
             record.replaces !== undefined
               ? "按账目改写只修改正文，不执行场外推演"
@@ -1426,7 +1176,15 @@ export class GameService {
           unsettled: record.unsettled ?? null,
           choices: record.choices ?? [],
           usage: record.usage ?? null,
-          totalUsage: total,
+          totalUsage: {
+            inputTokens: 0,
+            outputTokens: 0,
+            ...total,
+            turns: usageTurns.length,
+            cacheComplete: usageTurns.length > 0 && usageTurns.every(cacheComplete),
+          },
+          cacheComplete: cacheComplete(record),
+          prefixTokens,
           prompt,
           prompts,
           rebuildError,
@@ -1604,140 +1362,15 @@ export class GameService {
       let promptRebuildError: string | null = null;
       const lastTurn = slicedTurns[slicedTurns.length - 1];
       if (includePrompt && lastTurn) {
-        const lastSeq = seqMap.get(lastTurn);
-        const parsedInput = TurnInputSchema.safeParse(lastTurn.input);
-        if (lastSeq !== undefined && parsedInput.success) {
-          try {
-            if (lastTurn.replaces !== undefined) {
-              const previous = records[lastTurn.replaces];
-              if (previous?.kind !== "turn") throw new Error("改写前的回合记录不存在");
-              const messages = buildRewritePrompt(previous);
-              lastTurnStages = [
-                {
-                  stage: "narrate",
-                  label: "③ 按账目改写",
-                  messages,
-                  modules: [],
-                  chars: messages.reduce((n, message) => n + message.content.length, 0),
-                },
-              ];
-              lastTurnMessages = messages;
-            } else {
-              const before = records.slice(0, lastSeq);
-              const beforeWorld = await this.worldAt(id, meta, before);
-              const plan: NarratorPlan = { kind: "action", input: parsedInput.data };
-              const extras = {
-                data: runtime.data,
-                startTime: meta.startTime,
-                opening: openingPremise(
-                  meta.opening,
-                  meta.startLocation,
-                  openingContextOf(beforeWorld, meta.startTime),
-                ),
-              };
-              const stage = (
-                stageId: StagePrompt["stage"],
-                label: string,
-                built: { messages: readonly LlmMessage[]; modules: readonly string[] },
-              ): StagePrompt => ({
-                stage: stageId,
-                label,
-                messages: [...built.messages],
-                modules: [...built.modules],
-                chars: built.messages.reduce((n, m) => n + m.content.length, 0),
-              });
-              const stages: StagePrompt[] = [];
-              if (parsedInput.data.mode !== "ooc") {
-                const lately = effectiveTurns(before)
-                  .slice(-2)
-                  .map((t) => t.text)
-                  .join("\n");
-                const pool = memoryPool(
-                  beforeWorld,
-                  before,
-                  lastTurn.budget?.history ?? HISTORY_TURNS,
-                  lastTurn.budget?.recapTokens,
-                );
-                const memories = judgeCandidates(pool, beforeWorld, {
-                  input: parsedInput.data.text,
-                  context: lately,
-                });
-                stages.push(
-                  stage(
-                    "judge",
-                    "① 判断",
-                    buildJudgePrompt(beforeWorld, before, plan, extras, memories),
-                  ),
-                );
-              }
-              const boosted = lastTurn.commands.some(
-                (c) =>
-                  typeof c === "object" &&
-                  c !== null &&
-                  (c as { type?: unknown }).type === "cyberware.boost",
-              );
-              const livePlan: NarratorPlan =
-                boosted && plan.input.sandevistan !== true
-                  ? { ...plan, input: { ...plan.input, sandevistan: true } }
-                  : plan;
-              const narrateStage = stage(
-                "narrate",
-                "③ 写正文",
-                buildNarratorPrompt(beforeWorld, before, livePlan, {
-                  ...extras,
-                  decided: lastTurn.decided,
-                  recalled: [...(lastTurn.recalled ?? []), ...(lastTurn.expanded ?? [])],
-                  lore: lastTurn.lore?.section,
-                  history: lastTurn.budget?.history,
-                  recapTokens: lastTurn.budget?.recapTokens,
-                }),
-              );
-              stages.push(narrateStage);
-              if (lastTurn.ooc !== true) {
-                stages.push(
-                  stage(
-                    "extract",
-                    "④ 抽取",
-                    buildExtractPrompt(
-                      beforeWorld,
-                      before,
-                      livePlan,
-                      { ...extras, decided: lastTurn.decided },
-                      lastTurn.text,
-                    ),
-                  ),
-                );
-              }
-              if (lastTurn.offscreen) {
-                stages.push(
-                  stage("offscreen", "⑥ 场外推演", {
-                    messages: [
-                      { role: "system", content: OFFSCREEN_SYSTEM },
-                      { role: "user", content: lastTurn.offscreen.prompt },
-                      { role: "assistant", content: lastTurn.offscreen.reply },
-                    ],
-                    modules: [],
-                  }),
-                );
-              }
-              if (lastTurn.summary) {
-                stages.push(
-                  stage("summary", "⑦ 场景摘要", {
-                    messages: [
-                      { role: "system", content: SUMMARY_SYSTEM },
-                      { role: "user", content: lastTurn.summary.prompt },
-                      { role: "assistant", content: lastTurn.summary.reply },
-                    ],
-                    modules: [],
-                  }),
-                );
-              }
-              lastTurnStages = stages;
-              lastTurnMessages = narrateStage.messages;
-            }
-          } catch (error) {
-            promptRebuildError = error instanceof Error ? error.message : String(error);
-          }
+        try {
+          const before = records.slice(0, originalTurnSeq(lastTurn, records));
+          const previous = await this.worldAt(id, meta, before);
+          const result = turnPrompts(lastTurn, records, previous, meta, runtime.data);
+          lastTurnStages = result.prompts;
+          lastTurnMessages = result.prompts.findLast((p) => p.stage === "narrate")?.messages;
+          promptRebuildError = result.rebuildError;
+        } catch (error) {
+          promptRebuildError = error instanceof Error ? error.message : String(error);
         }
       }
 
@@ -1854,6 +1487,7 @@ export class GameService {
           if (
             !stored ||
             stored.baseVersion !== run.baseVersion ||
+            stored.turnId !== latestCheckpoint?.turnId ||
             stored.inputKey !== latestCheckpoint?.inputKey ||
             stored.updatedAt !== latestCheckpoint?.updatedAt
           )
@@ -1900,16 +1534,6 @@ export class GameService {
         trace.snapshot({ ...step, ...(model ? { model } : {}) });
       };
       for (const step of checkpoint?.generationSteps ?? []) snapshot(step);
-      const inputKey = turnInputKey(plan.input);
-      const pendingSpend = this.pendingSpends.get(run.saveId);
-      const approvedSpend =
-        plan.input.spendOk &&
-        pendingSpend?.version === run.baseVersion &&
-        pendingSpend.input === inputKey
-          ? pendingSpend.quoteKey
-          : plan.input.spendOk
-            ? checkpoint?.prepared.confirmation?.quoteKey
-            : undefined;
       const [embedder, reranker] = await Promise.all([
         this.deps.llm.resolveEmbedder((msg) => this.deps.log(msg), {
           saveId: run.saveId,
@@ -1931,7 +1555,7 @@ export class GameService {
           maxOutputTokens: resolved.profile.maxOutputTokens,
           auxContextWindow: aux.ok ? aux.profile.contextWindow : undefined,
           auxMaxOutputTokens: aux.ok ? aux.profile.maxOutputTokens : undefined,
-          approvedSpend,
+          turnId: run.turnId,
           rng: this.deps.rng,
           data,
           opening: openingPremise(opening, startLocation, openingContextOf(world, startTime)),
@@ -1982,34 +1606,23 @@ export class GameService {
         hub.push(run, { type: "blocked", reason: redact(result.reason) });
         return;
       }
-      if (result.kind === "confirmSpend") {
-        const { label, price, eddies } = result;
-        this.pendingSpends.set(run.saveId, {
-          version: run.baseVersion,
-          input: inputKey,
-          quoteKey: result.quoteKey,
-        });
-        hub.push(run, { type: "confirmSpend", label, price, eddies });
-        return;
-      }
       const { turn } = result;
       const usage = addUsage(addUsage(turn.usage, turn.auxUsage), turn.repairUsage);
       hub.push(run, {
         type: "stage",
         stage: "commit",
-        label: "⑤ 写入回合日志",
+        label: "写入回合日志",
         detail: "保存世界状态与快照",
       });
       const commitStep: GenerationStep = {
         id: `commit-${run.turnId}`,
         stage: "commit",
-        label: "⑤ 写入回合日志",
+        label: "写入回合日志",
         status: "running",
         startedAt: Date.now(),
       };
       trace.snapshot(commitStep);
       const saved = await this.commit(run, plan, turn, usage, world, data, trace);
-      this.pendingSpends.delete(run.saveId);
       if (turn.repairs > 0) {
         this.deps.log(`存档 ${run.saveId} 第 ${saved.seq} 轮修了 ${turn.repairs} 次指令格式`);
       }
@@ -2027,7 +1640,13 @@ export class GameService {
         ...(usage ? { usage } : {}),
       });
       if (embedder && !turn.draft && !turn.ooc) {
-        void this.prewarmEmbeddings(run.saveId, embedder, turn.world, [...records, saved.record]);
+        void this.prewarmEmbeddings(
+          run.saveId,
+          embedder,
+          turn.world,
+          [...records, saved.record],
+          turn.budget.window,
+        );
       }
     } catch (error) {
       trace.finish(
@@ -2040,7 +1659,7 @@ export class GameService {
       );
       await preserveTrace();
       const savedHint = latestCheckpoint
-        ? `（最近成功保存：${latestCheckpoint.stage === "extracted" ? "抽取结算" : latestCheckpoint.stage === "narrated" ? "完整正文" : "判断与上下文"}阶段；可从该断点继续）`
+        ? `（最近成功保存：${latestCheckpoint.stage === "extracted" ? "同步状态" : latestCheckpoint.stage === "narrated" ? "完整正文" : "准备上下文"}阶段；可从该断点继续）`
         : "";
       if (
         !signal.aborted &&
@@ -2093,7 +1712,7 @@ export class GameService {
       } else if (error instanceof UpstreamError) {
         hub.push(run, {
           type: "error",
-          message: `${run.lastStage === "extract" ? "④ 抽取状态与记账失败：" : ""}${redact(error.message)}${savedHint}`,
+          message: `${run.lastStage === "extract" ? "同步状态失败：" : ""}${redact(error.message)}${savedHint}`,
           retryable: error.retryable,
         });
       } else if (error instanceof VersionMovedError || error instanceof SaveMovedError) {
@@ -2187,10 +1806,10 @@ export class GameService {
         ...(turn.background ? { background: turn.background } : {}),
         ...(turn.decided.length > 0 ? { decided: [...turn.decided] } : {}),
         ...(turn.recalled.length > 0
-          ? { recalled: turn.recalled.map((m) => ({ title: m.title, text: m.text })) }
+          ? { recalled: turn.recalled.map((m) => ({ id: m.id, title: m.title, text: m.text })) }
           : {}),
         ...(turn.expanded.length > 0
-          ? { expanded: turn.expanded.map((m) => ({ title: m.title, text: m.text })) }
+          ? { expanded: turn.expanded.map((m) => ({ id: m.id, title: m.title, text: m.text })) }
           : {}),
         ...(turn.retrieval !== undefined
           ? {
@@ -2214,6 +1833,7 @@ export class GameService {
           : {}),
         budget: {
           ...turn.budget,
+          sources: turn.budget.sources?.map((source) => ({ ...source })),
           parts: turn.budget.parts.map((p) => ({ ...p })),
           cuts: [...turn.budget.cuts],
         },
@@ -2290,14 +1910,29 @@ export class GameService {
     embedder: Embedder,
     world: WorldState,
     records: readonly LogRecord[],
+    window: number,
   ): Promise<void> {
     this.cancelPrewarm(saveId);
     const controller = new AbortController();
     this.prewarmControllers.set(saveId, controller);
     try {
-      const pool = memoryPool(world, records, HISTORY_TURNS);
+      const budget = contextBudget(window);
+      const hot = historyTurns(
+        memoryRules.memoryRecords(world, records),
+        budget.parts.history,
+        historyMaxFor(window, HISTORY_TURNS),
+        historyStrideFor(window),
+      );
+      const pool = memoryPool(
+        world,
+        records,
+        hot,
+        budget.parts.recap,
+        "",
+        sceneMemoryContext(world)?.covered,
+      );
       if (pool.length === 0 || controller.signal.aborted) return;
-      const docTexts = pool.map((e) => `${e.title}\n${e.text}`.slice(0, 600));
+      const docTexts = pool.map(memoryDocument);
       await embedder.embed(docTexts, { task: "document", signal: controller.signal });
     } catch {
       // 后台预热完全尽力而为，取消或失败静默忽略，不影响玩家体验
@@ -2333,18 +1968,171 @@ export class GameService {
 /** 上下文查看器里一步的提示词 */
 interface StagePrompt {
   readonly stage: "judge" | "narrate" | "extract" | "offscreen" | "summary";
+  readonly source: "recorded" | "rebuilt";
+  readonly stepId?: string;
+  readonly usage?: TurnUsage | undefined;
+  readonly estimatedInputTokens?: number | undefined;
   readonly label: string;
   readonly messages: LlmMessage[];
   readonly modules: string[];
   readonly chars: number;
 }
 
+const recordedMessage = z.object({
+  role: z.enum(["system", "user", "assistant"]),
+  content: z.string(),
+  schemaFallbackContent: z.string().optional(),
+  contextSource: z.enum(["builtin-recap", "builtin-recent"]).optional(),
+});
+
+function recordedPrompts(turn: TurnRecord): StagePrompt[] {
+  const prompts: StagePrompt[] = [];
+  for (const step of turn.generationSteps ?? []) {
+    const stage = step.stage;
+    if (
+      !step.input ||
+      (stage !== "narrate" && stage !== "extract" && stage !== "offscreen" && stage !== "summary")
+    )
+      continue;
+    try {
+      const parsed = z
+        .object({ messages: z.array(recordedMessage).min(1) })
+        .safeParse(JSON.parse(step.input));
+      if (!parsed.success) continue;
+      const messages = parsed.data.messages.map(
+        ({ role, content, contextSource, schemaFallbackContent }) => ({
+          role,
+          content,
+          ...(contextSource ? { contextSource } : {}),
+          ...(schemaFallbackContent !== undefined ? { schemaFallbackContent } : {}),
+        }),
+      );
+      prompts.push({
+        stage,
+        source: "recorded",
+        stepId: step.id,
+        label: step.label,
+        messages,
+        modules: stage === "narrate" ? (turn.modules ?? []) : [],
+        chars: messages.reduce((sum, m) => sum + m.content.length, 0),
+        usage: step.usage,
+        estimatedInputTokens: step.estimatedInputTokens,
+      });
+    } catch {
+      // 旧步骤可能只存了文字说明。缺失的阶段另行标明重建来源。
+    }
+  }
+  return prompts;
+}
+
+function turnPrompts(
+  turn: TurnRecord,
+  records: readonly LogRecord[],
+  world: WorldState,
+  meta: SaveMeta,
+  data: Readonly<Record<string, unknown>>,
+) {
+  const prompts = recordedPrompts(turn);
+  const missing = (stage: StagePrompt["stage"]) => !prompts.some((p) => p.stage === stage);
+  const add = (
+    stage: StagePrompt["stage"],
+    label: string,
+    built: { messages: readonly LlmMessage[]; modules: readonly string[] },
+  ) => {
+    const item: StagePrompt = {
+      stage,
+      label,
+      source: "rebuilt",
+      messages: [...built.messages],
+      modules: [...built.modules],
+      chars: built.messages.reduce((n, m) => n + m.content.length, 0),
+    };
+    if (stage === "narrate") prompts.unshift(item);
+    else prompts.push(item);
+  };
+  let rebuildError: string | null = null;
+  try {
+    if (turn.replaces !== undefined) {
+      const previous = records[turn.replaces];
+      if (previous?.kind !== "turn") throw new Error("改写前的回合记录不存在");
+      if (missing("narrate")) rebuildError = "这条历史改写没有保存原始提示词。";
+    } else {
+      const before = records.slice(0, turn.seq);
+      const plan: NarratorPlan = { kind: "action", input: TurnInputSchema.parse(turn.input) };
+      const extras = {
+        data,
+        startTime: meta.startTime,
+        decided: turn.decided,
+        recalled: [...(turn.recalled ?? []), ...(turn.expanded ?? [])],
+      };
+      if (missing("narrate"))
+        add(
+          "narrate",
+          "生成正文",
+          buildNarratorPrompt(world, before, plan, {
+            ...extras,
+            opening: openingPremise(
+              meta.opening,
+              meta.startLocation,
+              openingContextOf(world, meta.startTime),
+            ),
+            lore: turn.lore?.section,
+            history: turn.budget?.history,
+            recapTokens: turn.budget?.recapTokens,
+          }),
+        );
+      if (!turn.ooc && !turn.draft && missing("extract"))
+        add("extract", "同步状态", buildExtractPrompt(world, before, plan, extras, turn.text));
+      for (const stage of ["offscreen", "summary"] as const) {
+        const saved = turn[stage];
+        if (!saved || !missing(stage)) continue;
+        add(stage, stage === "summary" ? "场景摘要" : "场外推演", {
+          messages: [
+            { role: "system", content: stage === "summary" ? SUMMARY_SYSTEM : OFFSCREEN_SYSTEM },
+            { role: "user", content: saved.prompt },
+            { role: "assistant", content: saved.reply },
+          ],
+          modules: [],
+        });
+      }
+    }
+  } catch (error) {
+    rebuildError = error instanceof Error ? error.message : String(error);
+  }
+  return { prompts, rebuildError };
+}
+
+function cacheComplete(turn: TurnRecord): boolean {
+  const calls = turn.generationSteps?.filter(
+    (step) =>
+      step.input && ["narrate", "extract", "repair", "summary", "offscreen"].includes(step.stage),
+  );
+  return !!calls?.length && calls.every((step) => step.usage?.cachedInputTokens !== undefined);
+}
+
+function sharedPrefixTokens(
+  previous: readonly LlmMessage[],
+  current: readonly LlmMessage[],
+): number {
+  let tokens = 0;
+  for (const [i, message] of current.entries()) {
+    const prior = previous[i];
+    if (!prior || message.role !== prior.role) break;
+    if (message.content !== prior.content) {
+      let at = 0;
+      while (at < message.content.length && message.content[at] === prior.content[at]) at++;
+      tokens += estimateTokens(message.content.slice(0, at));
+      break;
+    }
+    tokens += estimateTokens(message.content);
+  }
+  return tokens;
+}
+
 /** 夜之城难度死亡后重来：基于哪个日志版本 */
 export const RestartRequestSchema = z.object({ baseVersion: z.number().int().min(0) });
 
 /** 重新生成最后一轮：基于哪个日志版本 */
-/** 按账目改写最多等这么久 */
-const REWRITE_TIMEOUT_MS = 120_000;
 /** 手机私信直聊最多等这么久 */
 const PHONE_CHAT_TIMEOUT_MS = 45_000;
 

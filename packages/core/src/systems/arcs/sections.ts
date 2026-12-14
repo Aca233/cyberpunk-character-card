@@ -10,6 +10,7 @@ export const arcsSections: readonly SystemSection[] = [
   {
     order: 130,
     title: "心事",
+    stages: ["judge", "narrate"],
     render: ({ world, data, stage }) => {
       const clock = WorldClockStateSchema.parse(stateOf(world, "world"));
       const npcs = NpcStateSchema.parse(stateOf(world, "npc"));

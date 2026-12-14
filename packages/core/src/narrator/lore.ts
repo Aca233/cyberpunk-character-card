@@ -1,12 +1,11 @@
 import { stateOf } from "../domains";
 import { effectiveTurns, type LogRecord } from "../kernel/turnlog";
 import type { WorldState } from "../kernel/world";
-import { type Npc, NpcStateSchema } from "../systems/npc";
+import { mentionedNpcs, type Npc, NpcStateSchema, npcNamesOf } from "../systems/npc";
 import { withSavedPlaces } from "../systems/world/places";
 import { locationCatalog, WorldClockStateSchema } from "../systems/world/schema";
 import { presentNpcs } from "./offscreen";
 import { estimateTokens } from "./prompts/layers";
-import { mentioned, namesOf } from "./retrieve";
 
 /**
  * 设定库（规格“官方文本库”第 7 条）：每轮按地点、在场人物和输入里的专有名词，
@@ -95,11 +94,10 @@ export function loreQuery(
   // 只用全名、名字和外号：单独一个姓（琼斯、阿尔瓦雷兹）在原作里常是别人
   const lookupNames = (n: Npc) => {
     const parts = n.name.split(/[·・\s]/);
-    return namesOf(n).filter((s) => parts.length < 2 || s !== parts.at(-1));
+    return npcNamesOf(n).filter((s) => parts.length < 2 || s !== parts.at(-1));
   };
-  for (const id of mentioned(input, npcs)) {
-    const n = npcs.find((x) => x.id === id);
-    if (n) for (const name of lookupNames(n)) add(name, "input", `npc:${n.id}`);
+  for (const n of mentionedNpcs(input, npcs)) {
+    for (const name of lookupNames(n)) add(name, "input", `npc:${n.id}`);
   }
   const present = presentNpcs(world, world);
   for (const n of npcs) {
@@ -174,14 +172,18 @@ export function scoreLore(hit: LoreHit): number {
 
 /** 截到 max 字：从第一个命中词前面一点开始，前后被截掉的地方加省略号 */
 export function clipAround(text: string, terms: readonly string[], max = LORE_CHARS): string {
-  const all = [...text];
-  if (all.length <= max) return text;
   const at = terms
     .map((t) => text.indexOf(t))
     .filter((i) => i >= 0)
     .sort((a, b) => a - b)[0];
-  // indexOf 按 UTF-16 算，换成按字算的位置
-  const first = at === undefined ? 0 : [...text.slice(0, at)].length;
+  return clipAt(text, at ?? 0, max);
+}
+
+/** 传入已核对词边界的 UTF-16 偏移，按完整字符截取。 */
+export function clipAt(text: string, at: number, max: number): string {
+  const all = [...text];
+  if (all.length <= max) return text;
+  const first = [...text.slice(0, at)].length;
   const start = Math.max(0, Math.min(first - 40, all.length - (max - 2)));
   const body = all.slice(start, start + max - (start > 0 ? 2 : 1)).join("");
   return `${start > 0 ? "…" : ""}${body}…`;

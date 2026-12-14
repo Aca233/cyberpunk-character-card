@@ -3,15 +3,11 @@ import { validateDomainWorld } from "../domains";
 import type { LlmMessage } from "../kernel/ports";
 import { GenerationStepSchema } from "../schemas/generation";
 import { TurnInputSchema } from "../schemas/turn";
-import { QuoteTermsSchema } from "../systems/commerce/schema";
 import { ImportanceSchema } from "../systems/memory/schema";
-import { registry } from "../systems/registry";
 import { validateThreadCityReferences } from "../systems/threads";
 import { EncounterDefSchema, RiskSchema, TravelModeSchema } from "../systems/travel/schema";
 import { LocationDefSchema } from "../systems/world/schema";
-import { ActionOutcomesSchema, ActionPreflightSchema } from "./action-preflight";
-import { ChoiceSchema, ExtractDocSchema, ExtractMetadataBatchSchema } from "./block";
-import { CashSettlementSchema } from "./cash-settlement";
+import { ChoiceSchema, NarrativeExtractDocSchema } from "./block";
 import {
   type ExtractedCheckpointData,
   type NarratedCheckpointData,
@@ -20,13 +16,6 @@ import {
   turnInputKey,
   turnNarrativeFingerprint,
 } from "./checkpoint";
-import { readEventPlan } from "./event-plan";
-import { evidenceMatches } from "./evidence";
-import {
-  SaleReconfirmationSchema,
-  saleReconfirmationEvidenceIssue,
-} from "./pipeline/sale-reconfirmation";
-import { BuyProposalSchema, CounterHackRulingSchema, JudgeRulingSchema } from "./stages";
 
 const count = z.number().int().nonnegative();
 const strings = z.array(z.string());
@@ -43,7 +32,11 @@ const DroppedSchema = z.strictObject({
   stage: z.enum(["format", "verify", "rules"]),
 });
 // 调出的记忆可直接引用完整 MemoryEntry；标题/正文之外的检索信息原样保留。
-const MemorySchema = z.looseObject({ title: z.string(), text: z.string() });
+const MemorySchema = z.looseObject({
+  id: z.string().min(1).optional(),
+  title: z.string(),
+  text: z.string(),
+});
 const MemoryEntrySchema = MemorySchema.extend({
   id: z.string(),
   kind: z.enum(["turn", "scene", "bond", "city", "anchor", "pending"]),
@@ -78,6 +71,9 @@ const LoreTraceSchema = z.strictObject({
   section: z.string().optional(),
 });
 const BudgetTraceSchema = z.strictObject({
+  sources: z
+    .array(z.strictObject({ id: z.string().min(1), message: count, reason: z.string().min(1) }))
+    .optional(),
   window: z.number().positive(),
   history: count,
   recapTokens: count,
@@ -93,76 +89,6 @@ const BudgetTraceSchema = z.strictObject({
   limit: z.number().nonnegative(),
   cuts: strings,
 });
-const BigSpendSchema = z.strictObject({
-  label: z.string(),
-  price: count,
-  eddies: count,
-  quoteKey: z.string().min(1),
-});
-const NarratedPurchaseSchema = QuoteTermsSchema.pick({
-  seller: true,
-  kind: true,
-  target: true,
-  service: true,
-  replace: true,
-  part: true,
-  disposition: true,
-})
-  .extend({
-    action: z.string(),
-    price: count,
-    tradeIn: z.boolean().optional(),
-    cash: count.optional(),
-    credit: count.optional(),
-    creditAllowed: z.boolean().optional(),
-    armSide: z.enum(["left", "right", "both"]).optional(),
-    startsAt: z.number().int().optional(),
-    endsAt: z.number().int().optional(),
-    provider: z.string().optional(),
-    stockRevision: count.optional(),
-    serviceOrder: z.string().optional(),
-    debtDue: z.number().int().nullable().optional(),
-    weapon: z.string().optional(),
-    mod: z.string().optional(),
-    source: z.enum(["shelf", "backpack"]).optional(),
-    slot: z.string().optional(),
-    conversion: z.enum(["smart-link", "precision-lock"]).optional(),
-    lock: z.boolean().optional(),
-  })
-  .strict();
-const PurchaseQuoteSchema = z.discriminatedUnion("ok", [
-  z
-    .strictObject({
-      ok: z.literal(true),
-      label: z.string(),
-      price: count,
-      quoteKey: z.string().min(1),
-      detail: z.string(),
-      income: count.optional(),
-      settlement: NarratedPurchaseSchema.optional(),
-    })
-    .transform(({ settlement, income, ...quote }) => ({
-      ...quote,
-      ...(income !== undefined ? { income } : {}),
-      ...(settlement !== undefined ? { settlement } : {}),
-    })),
-  z.strictObject({
-    ok: z.literal(false),
-    reason: z.string(),
-    invalid: z.literal(true).optional(),
-    recoverable: z.literal(true).optional(),
-  }),
-]);
-const PreparedPurchaseSchema = z
-  .strictObject({
-    proposal: BuyProposalSchema.strict(),
-    quote: PurchaseQuoteSchema,
-    journey: z.string().optional(),
-  })
-  .transform(({ journey, ...purchase }) => ({
-    ...purchase,
-    ...(journey !== undefined ? { journey } : {}),
-  }));
 const RouteSchema = z
   .strictObject({
     mode: TravelModeSchema,
@@ -223,25 +149,22 @@ const SamplingSchema = z
 
 const PreparedSchema: z.ZodType<PreparedCheckpointData> = z
   .strictObject({
+    references: z
+      .strictObject({
+        actions: z.array(count),
+        anchors: strings,
+        npcs: strings,
+        replyTo: z.number().int().positive().optional(),
+      })
+      .optional(),
     liveInput: TurnInputSchema,
     ooc: z.boolean(),
-    read: z.string().optional(),
-    rulingSpec: JudgeRulingSchema.strict().optional(),
-    counterHackSpec: CounterHackRulingSchema.strict().optional(),
-    ruling: z.string().optional(),
-    sandevistanBoosted: z.boolean(),
-    actionPreflight: z.array(ActionPreflightSchema).optional(),
     activeBoost: z.strictObject({ id: z.string(), name: z.string() }).optional(),
     recalled: z.array(MemorySchema),
     expanded: z.array(MemorySchema),
     retrieval: ExpansionSchema.optional(),
     trip: PlannedTripSchema.optional(),
-    purchases: z.array(PreparedPurchaseSchema),
-    saleReconfirmation: SaleReconfirmationSchema.optional(),
-    confirmation: BigSpendSchema.optional(),
-    spend: BigSpendSchema.optional(),
     decided: strings,
-    extractDecided: strings.optional(),
     newNpcLikely: z.boolean().optional(),
     loreTrace: LoreTraceSchema.optional(),
     loreSection: z.string().optional(),
@@ -274,27 +197,11 @@ const PreparedSchema: z.ZodType<PreparedCheckpointData> = z
     dropped: z.array(DroppedSchema),
     flags: strings,
   })
-  .superRefine((prepared, ctx) => {
-    prepared.purchases.forEach(({ quote }, index) => {
-      if (!quote.ok && quote.invalid && !quote.recoverable)
-        ctx.addIssue({
-          code: "custom",
-          path: ["purchases", index, "quote"],
-          message: `交易信息校验未通过，不能恢复正文生成：${quote.reason}`,
-        });
-    });
-  })
   .transform((prepared) => ({
     ...prepared,
-    read: prepared.read,
-    rulingSpec: prepared.rulingSpec,
-    counterHackSpec: prepared.counterHackSpec,
-    ruling: prepared.ruling,
     activeBoost: prepared.activeBoost,
     retrieval: prepared.retrieval,
     trip: prepared.trip,
-    confirmation: prepared.confirmation,
-    spend: prepared.spend,
     loreTrace: prepared.loreTrace,
     loreSection: prepared.loreSection,
     presetName: prepared.presetName,
@@ -308,42 +215,12 @@ const NarratedSchema: z.ZodType<NarratedCheckpointData> = z
     dropped: z.array(DroppedSchema),
     extractProgress: z
       .strictObject({
-        protocolVersion: z.literal(2),
+        protocolVersion: z.literal(3),
         baseVersion: count,
         inputKey: z.string().min(1),
         narrativeFingerprint: z.string().min(1),
-        contractKey: z.string().min(1),
-        requestedDomains: strings,
-        settlement: z
-          .strictObject({
-            facts: z.array(z.unknown()),
-            cashSettlement: z.unknown(),
-            actionOutcomes: ActionOutcomesSchema,
-            domainRequests: z.array(z.unknown()),
-            dropped: strings,
-            sceneEnd: z.boolean(),
-            pin: z.boolean(),
-            clutch: z.boolean(),
-            sceneMemory: ExtractDocSchema.shape.sceneMemory,
-          })
-          .superRefine((settlement, ctx) => {
-            const cash = CashSettlementSchema.safeParse(settlement.cashSettlement);
-            if (!cash.success)
-              ctx.addIssue({
-                code: "custom",
-                path: ["cashSettlement"],
-                message: "现金核对结构无效",
-              });
-            if (settlement.domainRequests.length > 0)
-              ctx.addIssue({
-                code: "custom",
-                path: ["domainRequests"],
-                message: "未补齐领域的账目不能作为已完成批次恢复",
-              });
-          }),
+        shape: NarrativeExtractDocSchema,
         settlementFailure: z.string().min(1).optional(),
-        metadata: ExtractMetadataBatchSchema.optional(),
-        metadataAttempted: z.boolean(),
         usage: UsageSchema,
         repairs: count,
         repairUsage: UsageSchema,
@@ -352,10 +229,6 @@ const NarratedSchema: z.ZodType<NarratedCheckpointData> = z
   })
   .transform((narrated) => ({ ...narrated, usage: narrated.usage }));
 
-const CommandSchema = z.looseObject({ type: z.string().min(1) }).superRefine((command, ctx) => {
-  const result = registry.parseInternal(command);
-  if (!result.ok) ctx.addIssue({ code: "custom", message: "已结算指令不符合当前规则结构" });
-});
 const PatchSchema = z.discriminatedUnion("op", [
   z.strictObject({
     op: z.literal("remove"),
@@ -392,23 +265,12 @@ const WorldSchema = z
       });
     }
   });
-// 原始候选可能包含已被逐条拒绝的条目，不能要求它们再次全部通过业务 schema。
-const ExtractShapeSchema = ExtractDocSchema.partial()
-  .extend({
-    choices: z.array(z.unknown()).optional(),
-    events: z.unknown().optional(),
-    cashSettlement: z.unknown().optional(),
-    observations: z.unknown().optional(),
-    sceneMemory: z.unknown().optional(),
-    summary: z.unknown().optional(),
-    dropped: z.array(z.unknown()).optional(),
-  })
-  .strict();
 const ExtractedSchema: z.ZodType<ExtractedCheckpointData> = z
   .strictObject({
-    shape: ExtractShapeSchema,
+    shape: NarrativeExtractDocSchema,
+    narrativeFingerprint: z.string().min(1),
     choices: z.array(ChoiceSchema),
-    accepted: z.array(CommandSchema),
+    accepted: z.array(z.looseObject({ type: z.string().min(1) })),
     considered: strings,
     settledWorld: WorldSchema,
     settledPatches: z.array(PatchSchema),
@@ -428,7 +290,8 @@ const ExtractedSchema: z.ZodType<ExtractedCheckpointData> = z
   }));
 
 const base = {
-  schemaVersion: z.literal(3),
+  schemaVersion: z.literal(5),
+  turnId: z.string().min(1),
   generationSteps: z.array(GenerationStepSchema).optional(),
   saveId: z.string().regex(/^[a-z0-9][a-z0-9-]{0,63}$/),
   baseVersion: count,
@@ -461,31 +324,27 @@ export const TurnCheckpointSchema: z.ZodType<TurnCheckpoint> = z
     }),
   ])
   .superRefine((checkpoint, ctx) => {
-    const reconfirmed = checkpoint.prepared.saleReconfirmation;
-    for (const [index, sale] of (reconfirmed?.sales ?? []).entries()) {
-      const narrative = checkpoint.narrated?.narrative ?? "";
-      const purchase = checkpoint.prepared.purchases.find(
-        (row) =>
-          row.proposal.action === "sell" &&
-          row.proposal.item === sale.item &&
-          row.proposal.with === sale.with &&
-          row.proposal.offer === sale.offerId,
-      );
-      if (
-        saleReconfirmationEvidenceIssue(sale, checkpoint.input.text, narrative) !== undefined ||
-        !purchase?.quote.ok ||
-        purchase.quote.settlement?.price !== sale.price ||
-        purchase.quote.settlement.seller !== sale.with ||
-        purchase.quote.settlement.kind !== "item" ||
-        purchase.quote.settlement.action !== "sell" ||
-        purchase.quote.settlement.target !== sale.item
+    const refs = checkpoint.prepared.references;
+    if (
+      refs &&
+      (refs.replyTo !== checkpoint.input.replyTo ||
+        refs.actions.some((seq) => seq >= checkpoint.baseVersion))
+    )
+      ctx.addIssue({
+        code: "custom",
+        path: ["prepared", "references"],
+        message: "回合引用与消息目标或日志版本不一致",
+      });
+    if (
+      checkpoint.prepared.budgetTrace.sources?.some(
+        (source) => source.message >= checkpoint.prepared.narrateMessages.length,
       )
-        ctx.addIssue({
-          code: "custom",
-          path: ["prepared", "saleReconfirmation", "sales", index],
-          message: "出售复核必须同时匹配玩家授权、正文成交及交付证据与保存报价",
-        });
-    }
+    )
+      ctx.addIssue({
+        code: "custom",
+        path: ["prepared", "budgetTrace", "sources"],
+        message: "引用位置超出冻结消息范围",
+      });
     if (checkpoint.inputKey !== turnInputKey(checkpoint.input))
       ctx.addIssue({ code: "custom", path: ["inputKey"], message: "断点输入键与原始输入不一致" });
     const extractProgress = checkpoint.narrated?.extractProgress;
@@ -512,55 +371,29 @@ export const TurnCheckpointSchema: z.ZodType<TurnCheckpoint> = z
           message: "抽取批次与已保存正文不一致",
         });
     }
-    // 自动追加加速标志后仍按输入 schema 排序，避免 JSON 键顺序被误判成行动变化。
-    const liveInput = TurnInputSchema.parse(
-      checkpoint.prepared.sandevistanBoosted
-        ? { ...checkpoint.input, sandevistan: true }
-        : checkpoint.input,
-    );
-    if (turnInputKey(checkpoint.prepared.liveInput) !== turnInputKey(liveInput))
+    if (turnInputKey(checkpoint.prepared.liveInput) !== turnInputKey(checkpoint.input))
       ctx.addIssue({
         code: "custom",
         path: ["prepared", "liveInput"],
         message: "已准备的行动与断点原始输入不一致",
       });
-    if (checkpoint.prepared.sandevistanBoosted && !checkpoint.prepared.activeBoost)
+    if (
+      checkpoint.stage === "extracted" &&
+      (extractProgress ||
+        checkpoint.extracted.narrativeFingerprint !==
+          turnNarrativeFingerprint(checkpoint.narrated.narrative))
+    ) {
       ctx.addIssue({
         code: "custom",
-        path: ["prepared", "activeBoost"],
-        message: "已启用加速但缺少对应设备",
+        path: ["extracted", "narrativeFingerprint"],
+        message: "已完成的状态同步与定稿正文不一致",
       });
-    for (const [index, row] of (checkpoint.prepared.actionPreflight ?? []).entries()) {
-      if (!evidenceMatches(checkpoint.input.text, row.intent.evidence))
-        ctx.addIssue({
-          code: "custom",
-          path: ["prepared", "actionPreflight", index, "intent", "evidence"],
-          message: "动作预检授权引文与原始输入不一致",
-        });
-      if (row.command && !registry.parseInternal(row.command).ok)
-        ctx.addIssue({
-          code: "custom",
-          path: ["prepared", "actionPreflight", index, "command"],
-          message: "预检命令不符合当前内核规则",
-        });
-      if (
-        row.intent.kind === "boost" &&
-        row.command &&
-        row.command.id !== checkpoint.prepared.activeBoost?.id
-      )
-        ctx.addIssue({
-          code: "custom",
-          path: ["prepared", "actionPreflight", index, "command", "id"],
-          message: "加速预检设备与本轮已核对设备不一致",
-        });
     }
-    if (checkpoint.stage === "extracted" && !checkpoint.prepared.ooc) {
-      const plan = readEventPlan(checkpoint.extracted.shape.events);
-      if (!plan.ok)
-        ctx.addIssue({
-          code: "custom",
-          path: ["extracted", "shape", "events"],
-          message: "已完成抽取的事件因果清单不符合当前结构",
-        });
+    if (checkpoint.input.mode === "ooc" && !checkpoint.prepared.ooc) {
+      ctx.addIssue({
+        code: "custom",
+        path: ["prepared", "ooc"],
+        message: "场外问答断点模式不一致",
+      });
     }
   });

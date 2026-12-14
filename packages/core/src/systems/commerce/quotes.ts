@@ -68,7 +68,7 @@ export interface NarratedPurchase {
   readonly lock?: boolean | undefined;
 }
 
-/** 正文开始前已给出的交易不能在抽取时换对象或改价；未形成报价时只能继续商谈。 */
+/** 核对正文账目与实际交付使用的同一组条款。 */
 export function checkNarratedPurchase(
   facts: Readonly<Record<string, unknown>>,
   actual: NarratedPurchase,
@@ -108,7 +108,7 @@ export function checkNarratedPurchase(
     expected.conversion !== actual.conversion ||
     (expected.lock ?? false) !== (actual.lock ?? false)
   )
-    return "成交对象、金额或旧件条件与正文前确认的报价不同，需要重新确认";
+    return "成交对象、金额或旧件条件与本笔交易核对的条款不同，需要重新确认";
   return undefined;
 }
 

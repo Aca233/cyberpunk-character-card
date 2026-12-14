@@ -6,13 +6,13 @@ import type { WorldState } from "../../kernel/world";
 import { resolveDynamicWordCountBudget } from "../../physics";
 import { CARRY_AND_WEAPON_RULES } from "../../systems/inventory/prompt";
 import { InventoryStateSchema } from "../../systems/inventory/schema";
-import { memoryRecords } from "../../systems/memory";
 import { NpcStateSchema } from "../../systems/npc/schema";
 import { registry } from "../../systems/registry";
 import { examplesSection } from "../examples";
-import { sceneMemoryContext } from "../scene-memory";
+import { anchorIdOf } from "../scene-memory";
 import { stripSpeechMarks } from "../speech";
 import type { Memory } from "../stages";
+import { turnContext } from "../turn-context";
 import {
   activeOpening,
   boostNote,
@@ -38,14 +38,16 @@ import {
 import { npcEquipmentReference } from "./npc-equipment";
 
 /**
- * ③ 写正文：纯文本，边收边放。
+ * 写正文：纯文本，边收边放。
  * - 当玩家启用酒馆预设时，文风、段落与篇幅完全服从预设；未启用时按场景烈度给出柔性节律引导。
  * - 系统层保持静态可缓存前缀，变动的节奏引导放在本轮用户输入尾端。
  */
 
 /** L1：正文阶段的事实、权限与协议要求，和文风预设职责分开；只陈述一次核心边界，不叠加冲突禁令。 */
 export const NARRATE_STAGE = `【这一步：写正文】
-硬约束（【本轮已定的事】与【物理与安防现状】）必须落地，交易核验通过且玩家付款时当轮干脆成交；人物口吻、台词样本、诉求与底线保持鲜明，不因文风趋同；【上一轮之后玩家刚刚在界面完成的操作】自然衔接入正文，不用系统词；尊重等待/睡眠/长途移动的时间流逝；场外提问客观短答不推剧情。`;
+根据当前局面、人物各自的诉求与已知信息，直接在正文中决定行动成败、对方反应、代价与后果。意图和路线只说明玩家想做什么，写清尝试实际进行到哪一步。已在界面完成的操作自然承接；等待、睡眠、远行要体现时间经过。
+交易时区分询价、还价、接受与实际交付。商品和普通服务的标价供商谈参考，既有承诺按原条件履行或明确重谈。成交时自然交代实收实付金额、钱货去向与尚欠的部分。玩家尚未接受的条件留给玩家决定。
+玩家明确跳出角色询问设定、规则或现状时，以【场外回答】开头直接作答，停在当前时刻。角色在剧情内提问照常演出。`;
 
 /** 未启用写作预设时才添加；不把本作默认文风叠到用户预设上。 */
 export const DEFAULT_NARRATE_STYLE = `【默认正文表达】
@@ -57,7 +59,7 @@ export const DEFAULT_NARRATE_STYLE = `【默认正文表达】
  * 标记协议放这里而不是 L1：启用酒馆预设时 coreRules 会丢掉默认表达与示例，只有 L3 始终在场。
  */
 export const NARRATE_OUTPUT = `【输出】
-只输出正文本身：纯文本，不加标题（包括“### 正文”等 Markdown 标题）、标签、JSON 和编号选项。
+剧情回合只输出纯文本正文，不加标题（包括“### 正文”等 Markdown 标题）、标签、JSON 和编号选项。
 
 【说话标记】
 凡是人物说出口的话，都用 ⟦说话人|渠道⟧ 开头、⟧ 结尾包起来；旁白、动作和心理活动不要包。
@@ -197,13 +199,13 @@ export function proseHabits(
   return lines.join("\n");
 }
 
-/** ① 判断调出的旧记忆，单独一栏 */
+/** 检索召回的旧记忆，单独一栏 */
 function recalledSection(recalled: readonly Memory[] | undefined): string | undefined {
   if (!recalled || recalled.length === 0) return undefined;
   return `【调出的旧记忆】\n${recalled.map((m) => `- ${m.title}\n  ${m.text}`).join("\n")}`;
 }
 
-/** ③ 写正文：最近几轮原文作对话历史，最后一条消息按 L2 槽位放局面、本轮已定的事和玩家输入 */
+/** 写正文：最近几轮原文作对话历史，最后一条消息按 L2 槽位放局面、本轮操作与条件和玩家输入 */
 export function buildNarratorPrompt(
   world: WorldState,
   records: readonly LogRecord[],
@@ -211,8 +213,8 @@ export function buildNarratorPrompt(
   extras: PromptExtras = {},
 ): NarratorPrompt {
   const opening = activeOpening(records, extras.opening);
-  records = memoryRecords(world, records);
-  const view = projectState(world, records, extras.data);
+  const context = extras.context ?? turnContext(world, records, plan.input);
+  const view = projectState(world, context.promptRecords, extras.data);
   const modules = stageModules(world, plan.input, extras);
   // 系统层放跨回合不变的静态核心规则 + 常驻规则模块（非 OOC）；正文无需全城英文地点 ID 表，
   // 动态激活的场景模块放进本轮用户消息，最大化前缀缓存命中率并减少机制噪声对正文文风的干扰。
@@ -232,18 +234,18 @@ export function buildNarratorPrompt(
     : [extras.worldbookStaticBefore, baseSystem, extras.worldbookStaticAfter]
         .filter((part): part is string => part !== undefined && part !== "")
         .join("\n\n");
-  const hasHardRuling =
-    extras.decided?.some(
-      (line) => line.startsWith("【条件与代价】") || line.startsWith("【物理/现实阻断】"),
-    ) ?? false;
   const dramaTables =
-    !extras.hasPreset &&
-    plan.input.mode !== "ooc" &&
-    (extras.intensity === "climax" || hasHardRuling)
+    !extras.hasPreset && plan.input.mode !== "ooc" && extras.intensity === "climax"
       ? narrateTablesOf(view, extras)
       : [];
   const hot = extras.history ?? HISTORY_TURNS;
-  const recap = recapFor(world, records, hot, extras.recapTokens);
+  const recap = recapFor(
+    world,
+    context.promptRecords,
+    hot,
+    extras.recapTokens,
+    context.scene?.covered,
+  );
   // 【前情】仅在收场或滑窗跨场时变动，独立置为第二条 system 消息放在对话历史之前，
   // 使其随历史前缀一起命中各家 KV 缓存（不再埋在每轮变化的最后一条 user 消息中）。
   const messages: LlmMessage[] = [{ role: "system", content: system }];
@@ -274,24 +276,32 @@ export function buildNarratorPrompt(
         : [],
     ),
   ].filter((n) => n !== "");
-  const scene = situation(world, records, view, plan, { ...extras, opening }, "narrate");
-  const visibleAnchorIds = sceneMemoryContext(world, plan.input.text)?.visibleAnchorIds;
+  const sceneSources: { id: string; reason: string }[] = [];
+  const scene = situation(
+    world,
+    records,
+    view,
+    plan,
+    { ...extras, opening, context, onSource: (id, reason) => sceneSources.push({ id, reason }) },
+    "narrate",
+  );
   const recalled = extras.recalled?.filter((memory) => {
-    if (!visibleAnchorIds || visibleAnchorIds.size === 0) return true;
-    const id = memory.id?.startsWith("anchor:")
-      ? memory.id.slice("anchor:".length)
-      : /^记忆锚点 ([a-z0-9][a-z0-9-]*)：/.exec(memory.title)?.[1];
-    return id === undefined || !visibleAnchorIds.has(id);
+    const id = anchorIdOf(memory);
+    return !context.scene?.covered.has(memory.id ?? `anchor:${id}`);
   });
   const recall = recalledSection(recalled);
   const pacingHint = extras.hasPreset
     ? ""
     : resolveDynamicWordCountBudget(extras.intensity ?? "dialogue").directive.replace(/^- /, "");
-  // 新人物装备创作参考默认关闭：仅在 turn 判断预判新人物或明确涉及未定型旧识时显式开启，
-  // 避免常规对话/离线调用把 3K+ 装备目录词表塞在玩家输入之后干扰叙事焦点。
+  // 创作参考只在引入新人物或首次给旧识定型时按场景选取。
   const equipment =
     extras.includeNpcEquipment === true && plan.input.mode !== "ooc"
-      ? npcEquipmentReference(world, extras.data)
+      ? npcEquipmentReference(
+          world,
+          extras.data,
+          false,
+          `${plan.input.text} ${view.location ?? ""}`,
+        )
       : undefined;
   const content = userMessage({
     modules: activeModulesText,
@@ -325,6 +335,7 @@ export function buildNarratorPrompt(
     history,
     recap: tokens(recap),
     hot: hotTokens,
+    equipment: tokens(equipment),
     expanded: tokens(recall),
     world: tokens(extras.lore),
     worldbook: wbStaticTokens + wbDynamicTokens,
@@ -333,12 +344,14 @@ export function buildNarratorPrompt(
       tokens(content) -
         moduleTokens -
         hotTokens -
+        tokens(equipment) -
         tokens(recall) -
         tokens(extras.lore) -
         wbDynamicTokens,
     ),
   };
   return {
+    sceneSources,
     messages,
     modules: modules.map((m) => m.id),
     rules: staticRules.length + (activeModulesText?.length ?? 0),

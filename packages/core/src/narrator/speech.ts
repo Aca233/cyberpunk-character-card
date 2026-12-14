@@ -27,11 +27,6 @@ export type SpeechChannel = "现场" | "电话" | "消息";
 
 const CHANNELS: readonly SpeechChannel[] = ["现场", "电话", "消息"];
 
-/** 渠道没写或写了不认识的词，一律按现场处理 */
-function toChannel(raw: string): SpeechChannel {
-  return CHANNELS.find((c) => c === raw.trim()) ?? "现场";
-}
-
 /** 一张说话卡片 */
 export interface SpeechBlock {
   readonly kind: "speech";
@@ -89,43 +84,42 @@ function unwrapQuotes(body: string): string {
 export function parseSpeechBlocks(text: string): StoryBlock[] {
   const blocks: StoryBlock[] = [];
   let cursor = 0;
-
-  while (cursor < text.length) {
-    const openAt = text.indexOf(SPEECH_OPEN, cursor);
-    if (openAt < 0) {
-      pushNarration(blocks, text.slice(cursor));
-      break;
-    }
-    pushNarration(blocks, text.slice(cursor, openAt));
-
-    const headMatch = OPEN_HEAD_RE.exec(text.slice(openAt));
-    if (!headMatch) {
-      // 半个开标记：流式还没写完，等后续 token
-      break;
-    }
-    const [rawSpeaker = "", rawChannel = ""] = (headMatch[1] ?? "").split("|");
-    const speaker = rawSpeaker.trim();
-    const bodyStart = openAt + headMatch[0].length;
-    if (speaker === "") {
-      // 模型写了个空说话人：头部当没写，正文照常读（落单的闭标记由 pushNarration 去掉）
-      cursor = bodyStart;
-      continue;
-    }
-
-    // 说话内容到下一个闭标记为止；没闭合就看是不是又来了一个新标记，再没有就到文末
-    const closeAt = text.indexOf(SPEECH_CLOSE, bodyStart);
-    const nextOpenAt = text.indexOf(SPEECH_OPEN, bodyStart);
-    const closed = closeAt >= 0 && (nextOpenAt < 0 || closeAt < nextOpenAt);
-    const end = closed ? closeAt : nextOpenAt >= 0 ? nextOpenAt : text.length;
-
-    const body = unwrapQuotes(text.slice(bodyStart, end));
-    if (body !== "") {
-      blocks.push({ kind: "speech", speaker, channel: toChannel(rawChannel), text: body });
-    }
-    cursor = closed ? end + SPEECH_CLOSE.length : end;
+  for (const segment of speechSegments(text)) {
+    pushNarration(blocks, text.slice(cursor, segment.open));
+    const body = unwrapQuotes(segment.body);
+    if (!segment.speaker) pushNarration(blocks, segment.body);
+    else if (body)
+      blocks.push({
+        kind: "speech",
+        speaker: segment.speaker,
+        channel: segment.channel ?? "现场",
+        text: body,
+      });
+    cursor = segment.after;
   }
-
+  const tail = text.slice(cursor);
+  pushNarration(blocks, tail.split(SPEECH_OPEN)[0] ?? "");
   return blocks;
+}
+
+/** 流式显示与抽取共用分段边界。原始渠道缺失时仅界面补默认值。 */
+function* speechSegments(text: string) {
+  for (const match of text.matchAll(new RegExp(OPEN_HEAD_RE.source, "g"))) {
+    const [rawSpeaker, rawChannel, extra] = (match[1] ?? "").split("|");
+    const start = match.index + match[0].length;
+    const close = text.indexOf(SPEECH_CLOSE, start);
+    const next = text.indexOf(SPEECH_OPEN, start);
+    const closed = close >= 0 && (next < 0 || close < next);
+    const end = closed ? close : next < 0 ? text.length : next;
+    yield {
+      open: match.index,
+      after: closed ? end + 1 : end,
+      speaker: rawSpeaker?.trim() ?? "",
+      channel: CHANNELS.find((value) => value === rawChannel?.trim()),
+      body: text.slice(start, end),
+      valid: closed && extra === undefined,
+    };
+  }
 }
 
 /**
@@ -146,4 +140,40 @@ export function stripSpeechMarks(text: string): string {
 /** 正文里有没有说话标记（判断这一轮能不能上卡片） */
 export function hasSpeechMarks(text: string): boolean {
   return OPEN_HEAD_RE.test(text);
+}
+
+/** 保留核验用的原句。段号区分相同台词，缺损标记不能采用界面的默认渠道。 */
+export function extractSpeech(text: string, roster: Readonly<Record<string, unknown>>) {
+  const rows: string[] = [];
+  const speakers = new Set<string>();
+  let newSpeaker = false;
+  for (const segment of speechSegments(text)) {
+    const { speaker, channel } = segment;
+    const body = segment.body.trim();
+    const valid = segment.valid && channel && speaker && body;
+    const known = Object.hasOwn(roster, speaker);
+    if (valid && known) speakers.add(speaker);
+    if (
+      valid &&
+      !known &&
+      speaker !== PLAYER_SPEAKER_ID &&
+      !/^(广播|扩音器|路人|系统)$/.test(speaker)
+    )
+      newSpeaker = true;
+    const who =
+      known || speaker === PLAYER_SPEAKER_ID ? speaker : `称呼 ${speaker || "未知"}（身份待核对）`;
+    rows.push(
+      `${rows.length + 1}. ${who} · ${channel ?? "渠道未知"}${valid ? "" : "（标记待核对）"} ${body.slice(0, 40)}${body.length > 40 ? "…" : ""}`,
+    );
+  }
+  const incomplete = text.split(SPEECH_OPEN).length - 1 > rows.length;
+  if (incomplete) rows.push("存在残缺的发言标记，归属待核对。");
+  return {
+    narrative: stripSpeechMarks(text),
+    speakers,
+    newSpeaker,
+    attribution: rows.length
+      ? `【发言归属，按正文顺序】\n仅用于核对身份与渠道，消息或电话不代表在场。证据逐字摘自定稿正文。\n${rows.join("\n")}`
+      : undefined,
+  };
 }

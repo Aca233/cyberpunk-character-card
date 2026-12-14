@@ -1,0 +1,251 @@
+import type { Rng } from "../kernel/ports";
+import type { WorldState } from "../kernel/world";
+import type { TurnInput } from "../schemas/turn";
+import { applyFlashback, tickFlashback } from "../systems/character/flashback";
+import { PAST_FACTS_MAX } from "../systems/character/schema";
+import { MEMORY_ANCHOR_CHARS, MemoryAnchorSchema } from "../systems/memory/schema";
+import { endScene } from "../systems/world/apply";
+import { createPlace, markVisit, resolveLocation } from "../systems/world/places";
+import { applyAssets } from "./narrative-assets";
+import { NarrativeChangeConflictError, NarrativeDraft, requireState } from "./narrative-draft";
+import { applyBody, applyPeople } from "./narrative-people";
+import { NarrativeChangeSetSchema } from "./narrative-schema";
+import { applySociety } from "./narrative-society";
+
+export { NarrativeChangeConflictError } from "./narrative-draft";
+export {
+  type NarrativeChangeSet,
+  NarrativeChangeSetSchema,
+  type NarrativeChangeTarget,
+} from "./narrative-schema";
+
+export interface ApplyNarrativeChangeSetOptions {
+  readonly turnId?: string | undefined;
+  readonly saveId?: string | undefined;
+  readonly baseVersion?: number | undefined;
+  readonly rng?: Rng;
+  readonly data?: Readonly<Record<string, unknown>> | undefined;
+  readonly input?: TurnInput | undefined;
+  readonly sceneEnd?: boolean | undefined;
+}
+
+function bindEntities(d: NarrativeDraft) {
+  for (const { localId, value } of d.creates("npc")) {
+    if (value.existingCard) d.bind("npc", localId, value.existingCard);
+  }
+  for (const { localId, value } of d.creates("place")) {
+    const clock = d.edit("world");
+    const previous = clock.location;
+    const visits = new Map(clock.places.map((p) => [p.id, p.visitedAt]));
+    const result = createPlace(clock, value, d.data, d.time);
+    if (!result.ok) throw new NarrativeChangeConflictError(result.reason);
+    const id = requireState(clock.location, value.name);
+    const place = clock.places.find((p) => p.id === id);
+    if (place) place.visitedAt = visits.get(id) ?? null;
+    d.bind("place", localId, id);
+    clock.location = previous;
+  }
+}
+
+function flashback(d: NarrativeDraft, sceneEnd: boolean) {
+  const character = d.edit("character");
+  const [update] = d.updates("character");
+  if (!character.flashback && !update) return false;
+  if (
+    sceneEnd ||
+    d.changes.updates.some((row) => row.target.kind !== "character") ||
+    d.changes.creates.length ||
+    d.changes.removals.length ||
+    d.changes.facts.length ||
+    d.changes.unresolved.length
+  )
+    throw new NarrativeChangeConflictError("闪回只能记录过往，不能同时改写现实状态");
+  const { flashback: action, pastFact } = update?.set ?? {};
+  if (action) {
+    const command =
+      action === "end"
+        ? {
+            type: "flashback" as const,
+            action: "end" as const,
+            ...(pastFact ? { fact: pastFact } : {}),
+          }
+        : { type: "flashback" as const, action: "start" as const, past: action };
+    const result = applyFlashback(character, command, d.time);
+    if (!result.ok) throw new NarrativeChangeConflictError(result.reason);
+    d.records.push(command);
+  }
+  if (action !== "end") {
+    const { past } = requireState(character.flashback, "进行中的闪回");
+    if (pastFact) {
+      character.pastFacts.push({ past, text: pastFact });
+      character.pastFacts = character.pastFacts.slice(-PAST_FACTS_MAX);
+    }
+    tickFlashback(character);
+  }
+  return true;
+}
+
+function applyWorld(d: NarrativeDraft) {
+  const clock = d.edit("world");
+  for (const { set } of d.updates("world", () => d.base.time)) {
+    if (set.time !== undefined) {
+      if (set.time < d.base.time) throw new NarrativeChangeConflictError("现实时间不能倒退");
+      d.time = set.time;
+    }
+    for (const { id } of d.creates("place")) {
+      const place = clock.places.find((p) => p.id === id);
+      if (place && !d.original("world").places.some((p) => p.id === id)) place.firstSeenAt = d.time;
+    }
+    if (set.location) {
+      const result = resolveLocation(clock, d.place(set.location), d.data, d.time);
+      if (!result.ok) throw new NarrativeChangeConflictError(result.reason);
+      clock.location = result.id;
+      markVisit(clock, result.id, d.time);
+    }
+  }
+  for (const { id, value } of d.creates("deadline")) {
+    clock.deadlines.push({ ...value, id, handledAt: null });
+  }
+  for (const { id, set } of d.updates("deadline")) {
+    const entry = requireState(
+      clock.deadlines.find((row) => row.id === id),
+      `期限 ${id}`,
+    );
+    if (set.due !== undefined) entry.due = set.due;
+    if (set.handled !== undefined) entry.handledAt = set.handled ? d.time : null;
+  }
+  for (const { id, set } of d.updates("site")) {
+    const sites = d.edit("stealth").sites;
+    const location = d.place(id);
+    const level = requireState(set.alert, "警戒度");
+    sites[location] = {
+      level,
+      peak: Math.max(sites[location]?.peak ?? 0, level),
+      updatedAt: d.time,
+    };
+  }
+}
+
+function applyCash(d: NarrativeDraft, input?: TurnInput) {
+  for (const { set } of d.updates("economy", () => d.original("economy").eddies)) {
+    const economy = d.edit("economy");
+    const balance = requireState(set.eddies, "现金余额");
+    const limit = input?.text.match(
+      /(?:消费上限|花费上限|预算上限|最多(?:只)?(?:花|付|出|给)|(?:花费|付款|支付)(?:不能|不得|不)超过)\s*[：:]?\s*(?:€\$|\$)?\s*(\d[\d,]*)/,
+    );
+    if (limit?.[1]) {
+      const cap = Number(limit[1].replaceAll(",", ""));
+      const spent = Math.max(economy.eddies - balance, d.expenses);
+      if (spent > cap)
+        throw new NarrativeChangeConflictError(`正文支出 ${spent} 超过玩家明确上限 ${cap}`);
+    }
+    economy.eddies = balance;
+    if (balance !== d.original("economy").eddies)
+      d.notes.push(`现金 ${d.original("economy").eddies} → ${balance} 欧元`);
+  }
+}
+
+function applyFacts(d: NarrativeDraft) {
+  const rows = d.changes.facts;
+  if (!rows.length) return;
+  const { anchors } = d.edit("memory");
+  const { scene, location: place } = d.edit("world");
+  const written = new Set<string>();
+  for (const row of rows) {
+    const id = d.resolve("fact", row.action === "create" ? `new:${row.localId}` : row.id);
+    if (written.has(id)) throw new NarrativeChangeConflictError(`事实 ${id} 出现多个最终版本`);
+    written.add(id);
+    const previous = anchors[id];
+    const evidence = row.value.evidence ?? { source: "narrative" as const, quote: row.value.text };
+    if (
+      evidence.source === "input" &&
+      (row.action === "resolve" ||
+        (row.action === "create" ? row.value.kind : previous?.kind) === "fact")
+    )
+      throw new NarrativeChangeConflictError(`事实 ${id} 不能仅凭输入意图确认发生或兑现`);
+    if (row.action !== "create") {
+      requireState(previous, `事实 ${id}`);
+      if (previous?.resolution) throw new NarrativeChangeConflictError(`事实 ${id} 已核销`);
+    } else if (previous) throw new NarrativeChangeConflictError(`事实 ${id} 已存在`);
+    if (row.action === "resolve") {
+      requireState(previous, id).resolution = { ...row.value, evidence, at: d.time, scene };
+    } else {
+      const people =
+        row.value.people?.map((ref) => (ref === "player" ? ref : d.person(ref).id)) ??
+        previous?.people ??
+        [];
+      const keywords = row.value.keywords ?? previous?.keywords ?? [];
+      anchors[id] = MemoryAnchorSchema.parse({
+        scene,
+        place,
+        at: d.time,
+        resolution: null,
+        ...previous,
+        ...row.value,
+        id,
+        people,
+        keywords,
+        evidence,
+      });
+    }
+    d.records.push({ type: "narrative.fact", ...row, id });
+  }
+}
+
+/** 只有定稿正文的变化能进入本轮草稿。所有引用和数值一起校验，日志仅保存结果。 */
+export function applyNarrativeChangeSet(
+  world: WorldState,
+  raw: unknown,
+  options: ApplyNarrativeChangeSetOptions,
+) {
+  const parsed = NarrativeChangeSetSchema.safeParse(raw);
+  if (!parsed.success)
+    throw new NarrativeChangeConflictError(`正文变化格式无效：${parsed.error.message}`);
+  const changes = parsed.data;
+  for (const [index, entry] of changes.unresolved.entries()) {
+    if (entry.kind !== "unmodeled_detail")
+      throw new NarrativeChangeConflictError(`${entry.target?.id ?? "正文"}：${entry.reason}`);
+    const detail = entry.reason;
+    for (let start = 0; start < detail.length; start += MEMORY_ANCHOR_CHARS) {
+      changes.facts.push({
+        action: "create",
+        localId: `detail-${index}-${start}`,
+        value: {
+          kind: "fact",
+          text: detail.slice(start, start + MEMORY_ANCHOR_CHARS),
+          ...(entry.evidence?.[0]
+            ? { evidence: { source: "narrative", quote: entry.evidence[0].slice(0, 240) } }
+            : {}),
+        },
+      });
+    }
+  }
+  const turnId = options.turnId ?? JSON.stringify([options.saveId, options.baseVersion]);
+  const d = new NarrativeDraft(world, changes, options.data ?? {}, turnId);
+  bindEntities(d);
+  d.groupUpdates();
+  if (!flashback(d, !!options.sceneEnd)) {
+    applyWorld(d);
+    applyCash(d, options.input);
+    applyPeople(d);
+    applyBody(d);
+    applyAssets(d);
+    applySociety(d, options.input);
+    applyFacts(d);
+    if (options.sceneEnd) {
+      endScene(d.edit("world"), d.time);
+      d.records.push({ type: "world.endScene" });
+    }
+  }
+  for (const row of changes.creates)
+    d.records.push({ type: "narrative.create", ...row, id: d.localIds[row.localId] });
+  for (const row of changes.removals) d.records.push({ type: "narrative.remove", ...row });
+  return {
+    ...d.commit(),
+    records: d.records,
+    notes: d.notes,
+    localIds: d.localIds,
+    unresolved: changes.unresolved,
+  };
+}
+export type AppliedNarrativeChangeSet = ReturnType<typeof applyNarrativeChangeSet>;

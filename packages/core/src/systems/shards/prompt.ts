@@ -206,9 +206,7 @@ function carrierLines(
         if (part.media?.length && context.stage === "extract")
           lines.push(`  同段媒体元数据：${JSON.stringify(part.media)}`);
       } else if (context.stage === "narrate" && decrypting && selected && !readable) {
-        lines.push(
-          `  【仅当本轮裁决允许破译成功时可见的密文；若裁决为 blocked 或本轮未破译，严禁在正文泄露】${part.text}`,
-        );
+        lines.push(`  【只有实际破译成功后角色才能读取以下内容，失败或未尝试时保密】${part.text}`);
       }
     }
   }

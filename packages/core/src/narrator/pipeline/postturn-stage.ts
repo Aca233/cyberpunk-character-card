@@ -7,6 +7,7 @@ import { CityStateSchema } from "../../systems/city";
 import { withWorldObjects } from "../../systems/inventory/apply";
 import { InventoryStateSchema } from "../../systems/inventory/schema";
 import { PhoneStateSchema } from "../../systems/phone";
+import { emptyExtract } from "../block";
 import { offscreenSkipReason } from "../offscreen";
 import { TurnBuilder } from "./builder";
 import type { PostTurnContext, PostTurnResult } from "./postturn-context";
@@ -21,6 +22,20 @@ export type { PostTurnContext, PostTurnResult } from "./postturn-context";
 /** ⑥ 场外演化（宏观 + 社交）与 ⑦ 场景记忆/摘要收尾；支持 deferOffscreen 延迟到后台异步执行 */
 export async function runPostTurnStage(ctx: PostTurnContext): Promise<PostTurnResult> {
   const { deps, extractedData, inFlashback } = ctx;
+  if (!ctx.settle || inFlashback) {
+    return {
+      world: extractedData.settledWorld,
+      offscreenPatches: [],
+      memoryPatches: [],
+      considered: extractedData.considered,
+      offscreenTrace: undefined,
+      offscreenSkip: inFlashback ? "闪回中，现实暂停" : "场外提问",
+      summaryTrace: undefined,
+      remaining: { macro: false, social: false, summary: false, offscreenEvery: null },
+      errors: [],
+      blocked: false,
+    };
+  }
   const applyCtx = {
     rng: deps.rng,
     facts: { ...extractedData.facts },
@@ -124,7 +139,7 @@ export async function runDeferredWorldTasks(
     plan: { kind: "action", input },
     extras: { data: deps.data, startTime: deps.startTime },
     extractedData: {
-      shape: {},
+      shape: emptyExtract(),
       accepted: latest.commands.filter(
         (command): command is Command =>
           typeof command === "object" &&

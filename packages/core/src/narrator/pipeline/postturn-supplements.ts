@@ -26,13 +26,13 @@ export async function requestPostTurnSupplements(
     if ((macroReady || socialReady) && summaryReady) {
       deps.onStage?.({
         stage: "offscreen",
-        label: "⑥+⑦ 场外演化与场景摘要",
+        label: "场外演化与场景摘要",
         detail: "并行推演世界局势并归档本场摘要",
       });
     } else if (macroReady || socialReady) {
       deps.onStage?.({
         stage: "offscreen",
-        label: "⑥ 场外世界推演",
+        label: "场外世界推演",
         detail:
           macroReady && socialReady
             ? "并行推演宏观局势与人物社交"
@@ -43,7 +43,7 @@ export async function requestPostTurnSupplements(
     } else {
       deps.onStage?.({
         stage: "summary",
-        label: "⑦ 整理场景摘要",
+        label: "整理场景摘要",
         detail: "归档本场记忆与锚点",
       });
     }

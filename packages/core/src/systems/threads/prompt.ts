@@ -137,6 +137,7 @@ export const threadSections: readonly SystemSection[] = [
   {
     order: 110.5,
     title: "城中远方脉动",
+    stages: ["judge", "narrate"],
     render: (ctx) => {
       const state = projectedThreads(ctx.world);
       if (ctx.stage === "extract") {

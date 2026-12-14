@@ -7,6 +7,7 @@ import type { NarratorDeps } from "./types";
 
 export interface ExtractStageContext {
   readonly deps: NarratorDeps;
+  readonly turnId: string;
   readonly world: WorldState;
   readonly records: readonly LogRecord[];
   readonly plan: NarratorPlan;

@@ -3,7 +3,7 @@ import { stateOf } from "../../domains";
 import type { PlayerView } from "../../game";
 import type { LlmMessage } from "../../kernel/ports";
 import type { RuleModule, SectionStage } from "../../kernel/system";
-import { effectiveTurns, type LogRecord } from "../../kernel/turnlog";
+import { type LogRecord, storyTimeline } from "../../kernel/turnlog";
 import type { WorldState } from "../../kernel/world";
 import { evaluatePhysicsBoundaries, type NarrativeIntensity } from "../../physics";
 import type { TurnInput } from "../../schemas/turn";
@@ -53,12 +53,13 @@ import { registry } from "../../systems/registry";
 import { SafehouseStateSchema } from "../../systems/safehouse/schema";
 import { currentTension } from "../../systems/tension";
 import { locationCatalog, WorldClockStateSchema, withSavedPlaces } from "../../systems/world";
-import { pendingUiActions } from "../../ui-actions";
+import { pendingUiActions, type UiActionEntry } from "../../ui-actions";
 import { canonSection } from "../canon";
 import { twistSection } from "../examples";
 import { merchantContext } from "../merchant-context";
-import { sceneMemorySection } from "../scene-memory";
+import { hotScenes } from "../retrieve";
 import type { Memory } from "../stages";
+import { type TurnContext, turnContext } from "../turn-context";
 
 /**
  * 各步共用的材料：当前状态、人物、委托、近期后果、到期事件、物理与安防约束、物品与地点表、玩家输入的写法。
@@ -73,7 +74,7 @@ export function activeOpening(
   records: readonly LogRecord[],
   opening: string | undefined,
 ): string | undefined {
-  return effectiveTurns(records).some((turn) => turn.draft !== true) ? undefined : opening;
+  return storyTimeline(records).lastReality >= 0 ? undefined : opening;
 }
 
 /** 【前情】：已经收场、原文不在最近 hot 轮里的场景摘要；没有时为 undefined。maxTokens 是预算给的额度 */
@@ -82,17 +83,14 @@ export function recapFor(
   records: readonly LogRecord[],
   hot: number,
   maxTokens?: number,
+  covered?: ReadonlySet<string>,
 ): string | undefined {
-  const turns = effectiveTurns(memoryRecords(world, records));
-  const shown = new Set(
-    (hot > 0 ? turns.slice(-hot) : [])
-      .map((t) => t.scene)
-      .filter((s): s is number => s !== undefined),
-  );
+  const shown = hotScenes(memoryRecords(world, records), hot);
   const text = recapSection(
     MemoryStateSchema.parse(stateOf(world, "memory") ?? {}),
     shown,
     maxTokens,
+    covered,
   );
   return text === undefined ? undefined : `【前情】\n${text}`;
 }
@@ -152,13 +150,15 @@ export { catalogSection } from "../../systems/inventory";
 
 /** 提示词里随存档而定、但不在世界状态里的东西 */
 export interface PromptExtras {
+  readonly context?: TurnContext | undefined;
+  readonly onSource?: ((id: string, reason: string) => void) | undefined;
   /** 静态数据表；带物品表时写进系统提示词 */
   readonly data?: Readonly<Record<string, unknown>> | undefined;
   /** 这个存档的开场设定；故事还没开始时放进最后一条消息 */
   readonly opening?: string | undefined;
-  /** 写正文之前代码已经定下的事：场外提问、物理定性裁决、出行耗时 */
+  /** 本轮已知的操作与条件：场外提问、所选路线与设备状态 */
   readonly decided?: readonly string[] | undefined;
-  /** ① 判断调出的旧记忆；写正文时单独放一栏 */
+  /** 检索召回的旧记忆；写正文时单独放一栏 */
   readonly recalled?: readonly Memory[] | undefined;
   /** 设定库查到的原作资料，已经拼成单独的引用块；只给写正文那一步 */
   readonly lore?: string | undefined;
@@ -178,8 +178,7 @@ export interface PromptExtras {
   readonly intensity?: NarrativeIntensity | undefined;
   /** 可选的新人物装备参考；超出输入预算时先撤下，不挤占记忆与历史。 */
   readonly includeNpcEquipment?: boolean | undefined;
-  /** 可选的抽取期长能力展开块；窗口紧张时可撤下，本轮相关实体索引仍保留。 */
-  readonly includeCatalogDetails?: boolean | undefined;
+  readonly compactCatalogs?: boolean | undefined;
 }
 
 const EMPTY_SUMMARY_DATA: Readonly<Record<string, unknown>> = Object.freeze({});
@@ -192,7 +191,12 @@ export function stateSummary(
   world: WorldState,
   records: readonly LogRecord[],
   data: Readonly<Record<string, unknown>> = EMPTY_SUMMARY_DATA,
+  replyTo?: number,
 ): string {
+  if (replyTo !== undefined)
+    return registry
+      .status({ views: registry.project({ world, records, data }), replyTo })
+      .join("\n");
   const hit = stateSummaryCache.get(world)?.get(records)?.get(data);
   if (hit !== undefined) return hit;
   // 各系统交自己的几行，按 order 穿插排好；这里只负责投影和拼接
@@ -221,6 +225,7 @@ export function formatInput(input: TurnInput): string {
 }
 
 export interface NarratorPrompt {
+  readonly sceneSources?: readonly { id: string; reason: string }[];
   readonly messages: readonly LlmMessage[];
   /** 本轮带上的规则模块 id，记进回合日志，上下文查看器用 */
   readonly modules: readonly string[];
@@ -229,9 +234,6 @@ export interface NarratorPrompt {
   /** 写正文那一步各部分粗估多少 token（上下文预算用）；别的步骤没有 */
   readonly parts?: Readonly<Record<string, number>> | undefined;
 }
-
-/** 判断只看最近几轮的原文 */
-export const JUDGE_TURNS = 4;
 
 /** 委托类型模板（1.2K）：仅在输入/正文出现派单或委托语境时动态挂载给抽取，避免常态占满系统缓存。 */
 export function jobTemplatesForExtract(
@@ -399,31 +401,6 @@ function buildWeaponAdvisories(
     advisories.push(`已装改装能力（只对所列那把武器生效）：${modNotes.join("；")}`);
   }
   return advisories;
-}
-
-/** 判断玩家在没有完好网络接入仓时是否主动尝试发起黑客破解/入侵，返回代码级硬阻断理由 */
-export function hardHackBlockReason(
-  world: WorldState,
-  data: Readonly<Record<string, unknown>> | undefined,
-  text: string,
-): string | undefined {
-  if (!attemptsHacking(text)) return undefined;
-  const safeData = data ?? {};
-  const cyber = CyberwareStateSchema.safeParse(stateOf(world, "cyberware") ?? {});
-  const health = HealthStateSchema.safeParse(stateOf(world, "health") ?? {});
-  const hacking = HackingStateSchema.safeParse(stateOf(world, "hacking") ?? {});
-  const installed = cyber.success ? cyber.data.installed : [];
-  const brokenChrome = health.success ? health.data.brokenChrome : [];
-  const deckInfo = deckOf(installed, safeData, brokenChrome);
-  const hasCyberdeck = deckInfo
-    ? deckInfo.deck !== null
-    : hacking.success && hacking.data.deck !== null && !brokenChrome.includes(hacking.data.deck);
-  if (hasCyberdeck) return undefined;
-  const result = evaluatePhysicsBoundaries({
-    currentEddies: 0,
-    hackCheck: { vector: "wireless", hasCyberdeck: false },
-  });
-  return result.blocked ? result.directives[0] : undefined;
 }
 
 /** 计算当前局面客观触发的物理与安防约束（余额、高安区明火武器/高档场所门禁、无接入仓与物理网络拓扑） */
@@ -679,7 +656,7 @@ export function physicsSection(
       weaponAdvisories.push(
         `接入仓现状：${playerDeckTier ?? "未分档"}；当前热负荷 ${thermalLevel}。连续上传与强行超载按实际程序负荷结算，不因有仓而保证上传成功。`,
       );
-    // 展示层只对可直接核对的硬件事实给硬阻断；路径、接线与同轮破冰由语义预检及实际事件核对。
+    // 展示层只对可直接核对的硬件事实给硬阻断；路径、接线与同轮破冰按正文及实际事件核对。
     if (!hasCyberdeck || targetUnchromed || missingProgramName)
       hackCheck = {
         vector: "wireless",
@@ -717,12 +694,12 @@ export function physicsSection(
 export function uiActionsSection(
   records: readonly LogRecord[],
   stage: SectionStage,
+  actions: readonly UiActionEntry[] = pendingUiActions(records),
 ): string | undefined {
-  const actions = pendingUiActions(records);
   if (actions.length === 0) return undefined;
-  const lines = actions.map((a) => `- ${a.summary}`).join("\n");
+  const lines = actions.map((a) => `- [action:${a.seq}] ${a.summary}`).join("\n");
   if (stage === "extract") {
-    return `【上一轮之后已在界面完成并结算的操作（严禁重复记账）】\n以下操作在玩家发本轮消息前已经通过界面直接扣款、交付或改好状态并写入【当前状态】，本轮正文只是把它们自然写进故事里。绝不要为以下事项再发 trade、item、money、cyberware、gunsmith、jobAccept、vehicle、safehouse、heal、suppressant 等重复指令（但若因刚叠装高压义体等在正文实际引发了新的神经排异症状，humanity affect 仍需照实记账）：\n${lines}`;
+    return `【上一轮之后已在界面完成并结算的操作（严禁重复记账）】\n以下操作已经写入快照。正文再次提及只作承接，仅记录新增后果。\n${lines}`;
   }
   if (stage === "judge") {
     return `【上一轮之后玩家刚刚在界面完成的操作（已实际生效）】\n以下事在玩家输入本轮行动之前已经完成并结算，相关物品、义体、资金与状态都已更新到【当前状态】；不要把这些已完成的操作再次当成本轮新的购买意图（buy）：\n${lines}`;
@@ -741,22 +718,31 @@ export function situation(
   npcMentionText?: string,
 ): string[] {
   const input = plan.kind === "action" ? { text: plan.input.text } : { text: "" };
+  const context = extras.context ?? turnContext(world, records, plan.input);
   const parts = [
-    `【当前状态】\n${stateSummary(world, records, extras.data)}`,
-    ...registry.sections({ world, data: extras.data, input, stage, npcMentionText }),
+    `【当前状态】\n${stateSummary(world, context.promptRecords, extras.data, plan.input.replyTo)}`,
+    ...registry.sections({
+      world,
+      data: extras.data,
+      input,
+      stage,
+      npcMentionText,
+      referencedNpcs: context.mentioned,
+      onSource: extras.onSource,
+    }),
   ];
-  const uiActions = plan.input.mode === "ooc" ? undefined : uiActionsSection(records, stage);
+  const uiActions = uiActionsSection(records, stage, context.actions);
   if (uiActions) parts.push(uiActions);
-  const sceneMemory = sceneMemorySection(world, input.text);
+  const sceneMemory = context.scene?.text;
   const market = merchantContext(view, input.text);
   if (market) parts.push(market);
   if (sceneMemory) parts.push(sceneMemory);
-  // 物理与安防约束给判断和正文落地；抽取以【本轮已定的事】与定稿正文为准，不重复带长段武器战术建议
+  // 物理与安防约束给正文参考；抽取以【本轮操作与条件】与定稿正文为准，不重复带长段武器战术建议
   if (stage !== "extract") {
     const physics = physicsSection(world, extras.data, input.text);
     if (physics) parts.push(`【物理与安防现状】\n${physics}`);
   }
-  // 2077 世界时间线是背景创作参考，只在写正文阶段按城区与输入相关性提供；判断步专注物理/社会裁决，抽取步只认定稿正文
+  // 2077 世界时间线是背景创作参考，只在写正文阶段按城区与输入相关性提供，抽取只认定稿正文
   if (stage === "narrate") {
     const clock = WorldClockStateSchema.parse(stateOf(world, "world"));
     const hereDistrict = clock.location
@@ -770,8 +756,25 @@ export function situation(
     );
     if (canon) parts.push(`【2077 世界时间线】\n${canon}`);
   }
-  if (stage !== "extract" && extras.opening && view.totalTurns === 0)
+  if (
+    stage !== "extract" &&
+    extras.opening &&
+    context.timeline.lastReality < 0 &&
+    !context.flashback
+  )
     parts.push(`【开场】\n${extras.opening}`);
+  if (context.flashback)
+    parts.push(
+      `【历史时段】当前演出「${context.flashback.past}」的回忆，现实人物与账本仅供区分时段。`,
+    );
+  if (
+    context.questions.length &&
+    (plan.input.mode === "ooc" || /场外|出戏|\booc\b|上个问题|刚才的回答/i.test(plan.input.text))
+  ) {
+    parts.push(
+      `【场外追问参考，假设不进入剧情】\n${context.questions.map((turn) => `${(turn.input as { text?: string } | null)?.text ?? ""}\n${turn.text}`).join("\n")}`,
+    );
+  }
   return parts;
 }
 

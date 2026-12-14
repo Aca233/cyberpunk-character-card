@@ -19,6 +19,7 @@ import { formatGameTime } from "../systems/world/apply";
 import { WorldClockStateSchema } from "../systems/world/schema";
 import { issueText } from "./block";
 import { evidenceMatches } from "./evidence";
+import type { Memory } from "./stages";
 
 const ANCHORS_SHOWN = 8;
 const SECTION_CHARS = 2_000;
@@ -52,10 +53,21 @@ export function memoryAnchorText(anchor: MemoryAnchor): string {
 export interface SceneMemoryContext {
   readonly text: string;
   readonly visibleAnchorIds: ReadonlySet<string>;
+  readonly covered: ReadonlySet<string>;
+}
+
+export function anchorIdOf(memory: Memory): string | undefined {
+  return memory.id?.startsWith("anchor:")
+    ? memory.id.slice(7)
+    : /^记忆锚点 ([a-z0-9][a-z0-9-]*)：/.exec(memory.title)?.[1];
 }
 
 /** 主线和抽取共用同一小块记忆；未展示的锚点仍留在持久库与检索候选池里。 */
-export function sceneMemoryContext(world: WorldState, input = ""): SceneMemoryContext | undefined {
+export function sceneMemoryContext(
+  world: WorldState,
+  input = "",
+  required: ReadonlySet<string> = new Set(),
+): SceneMemoryContext | undefined {
   const memory = MemoryStateSchema.parse(stateOf(world, "memory") ?? {});
   const scene = WorldClockStateSchema.parse(stateOf(world, "world")).scene;
   const active = memory.active?.scene === scene ? memory.active : null;
@@ -74,22 +86,31 @@ export function sceneMemoryContext(world: WorldState, input = ""): SceneMemoryCo
     )
     .slice(0, 2);
   const roster = NpcStateSchema.parse(stateOf(world, "npc")).npcs;
+  const words = new Set(input.toLowerCase().match(/[a-z0-9][a-z0-9_-]+/gi) ?? []);
+  const matches = (term: string) =>
+    /^[a-z0-9_-]+$/i.test(term) ? words.has(term.toLowerCase()) : input.includes(term);
   const score = (anchor: MemoryAnchor) => {
     const terms = [
       anchor.id,
       ...anchor.keywords,
       ...anchor.people.flatMap((id) => [id, roster[id]?.name ?? ""]),
     ];
-    const mentioned = terms.some((term) => term.length >= 2 && input.includes(term));
+    const mentioned = terms.some((term) => term.length >= 2 && matches(term));
     return (
       Number(mentioned) * 8 +
       Number(unresolvedMemoryAnchor(anchor)) * 4 +
       Number(anchor.scene === scene) * 2
     );
   };
-  const anchors = Object.values(memory.anchors).sort(
-    (a, b) => score(b) - score(a) || a.at - b.at || a.id.localeCompare(b.id),
-  );
+  const anchors = Object.values(memory.anchors)
+    .map((anchor) => ({ anchor, score: score(anchor), pinned: required.has(anchor.id) }))
+    .sort(
+      (a, b) =>
+        Number(b.pinned) - Number(a.pinned) ||
+        b.score - a.score ||
+        a.anchor.at - b.anchor.at ||
+        a.anchor.id.localeCompare(b.anchor.id),
+    );
   if (!active && !pending && anchors.length === 0 && corrected.length === 0) return undefined;
   const lines = [
     "【场景记忆与未完事项】",
@@ -103,12 +124,17 @@ export function sceneMemoryContext(world: WorldState, input = ""): SceneMemoryCo
   let size = lines.join("\n").length;
   let shown = 0;
   const visibleAnchorIds = new Set<string>();
-  for (const anchor of anchors) {
-    if (shown >= ANCHORS_SHOWN) break;
-    const line = `- ${anchor.id}｜${memoryAnchorText(anchor)}`;
-    if (size + line.length + 65 > SECTION_CHARS) continue;
+  const covered = new Set(corrected.map((entry) => `scene:${entry.scene}`));
+  if (active) covered.add(`active:${active.scene}`);
+  if (pending) covered.add(`pending:${pending.scene}`);
+  for (const { anchor, pinned, score } of anchors) {
+    const extraMention = required.size > 0 && score >= 8;
+    if (!pinned && !extraMention && shown >= ANCHORS_SHOWN) break;
+    const line = `- ${anchor.id}｜${memoryAnchorText(anchor)}〔来源：${anchor.evidence.source === "input" ? "玩家输入" : "定稿正文"}〕`;
+    if (!pinned && !extraMention && size + line.length + 65 > SECTION_CHARS) continue;
     lines.push(line);
     visibleAnchorIds.add(anchor.id);
+    covered.add(`anchor:${anchor.id}`);
     size += line.length + 1;
     shown++;
   }
@@ -116,7 +142,7 @@ export function sceneMemoryContext(world: WorldState, input = ""): SceneMemoryCo
     lines.push(
       `另有 ${anchors.length - shown} 条已保存锚点，可从旧记忆检索；本轮没提及的保持原样。`,
     );
-  return { text: lines.join("\n"), visibleAnchorIds };
+  return { text: lines.join("\n"), visibleAnchorIds, covered };
 }
 
 export function sceneMemorySection(world: WorldState, input = ""): string | undefined {

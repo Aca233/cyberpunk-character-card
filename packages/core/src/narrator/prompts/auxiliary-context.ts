@@ -48,16 +48,10 @@ import {
 } from "../../systems/world";
 import { catalogNameAliases, foldEntityAlias } from "../entity-aliases";
 import { merchantContext } from "../merchant-context";
-import { canUseFastJudge } from "../pipeline/router";
-import { sceneMemorySection } from "../scene-memory";
+import { sceneMemoryContext } from "../scene-memory";
+import { turnContext } from "../turn-context";
 import { extractCatalogData } from "./catalogs";
-import {
-  type NarratorPlan,
-  type PromptExtras,
-  physicsSection,
-  stateSummary,
-  uiActionsSection,
-} from "./context";
+import { type NarratorPlan, type PromptExtras, uiActionsSection } from "./context";
 
 /** 辅助阶段共用的身份预算；不把全目录当作当前持有、在场或玩家已知。 */
 export const AUXILIARY_ENTITY_LIMIT = 30;
@@ -95,6 +89,7 @@ export function auxiliaryEntityCandidates(
   view: PlayerView,
   data: Readonly<Record<string, unknown>>,
   text: string,
+  referencedNpcs: ReadonlySet<string> = new Set(),
 ): readonly AuxiliaryEntityCandidate[] {
   const query = foldEntityAlias(text);
   const inventory = InventoryStateSchema.parse(stateOf(world, "inventory"));
@@ -116,7 +111,10 @@ export function auxiliaryEntityCandidates(
     facts: readonly string[] = [],
     aliases: readonly string[] = catalogNameAliases(name),
   ) => {
-    const priority = Math.min(relevance, mentionPriority(query, id, name, aliases));
+    const priority =
+      kind === "npc" && referencedNpcs.has(id)
+        ? 0
+        : Math.min(relevance, mentionPriority(query, id, name, aliases));
     if (!Number.isFinite(priority)) return;
     const key = `${kind}:${id}`;
     const prior = candidates.get(key);
@@ -151,7 +149,12 @@ export function auxiliaryEntityCandidates(
       ],
       npcNamesOf(npc).filter((name) => name !== npc.name),
     );
-    if (!here && mentionPriority(query, npc.id, npc.name, npcNamesOf(npc)) > 1) continue;
+    if (
+      !here &&
+      !referencedNpcs.has(npc.id) &&
+      mentionPriority(query, npc.id, npc.name, npcNamesOf(npc)) > 1
+    )
+      continue;
     for (const id of npc.body?.gear ?? []) {
       npcGear.add(id);
       factsByItem.set(id, [...(factsByItem.get(id) ?? []), `人物 ${npc.id} 持有`]);
@@ -256,11 +259,11 @@ export function auxiliaryEntityCandidates(
   for (const place of locationCatalog(withSavedPlaces(data, world)).values()) {
     add("place", place.id, place.name, place.id === clock.location ? 5 : Number.POSITIVE_INFINITY);
   }
-  return [...candidates.values()]
-    .sort(
-      (a, b) => a.priority - b.priority || a.kind.localeCompare(b.kind) || a.id.localeCompare(b.id),
-    )
-    .slice(0, AUXILIARY_ENTITY_LIMIT);
+  const ordered = [...candidates.values()].sort(
+    (a, b) => a.priority - b.priority || a.kind.localeCompare(b.kind) || a.id.localeCompare(b.id),
+  );
+  const required = ordered.filter((c) => c.priority <= 1);
+  return ordered.slice(0, required.length + AUXILIARY_ENTITY_LIMIT);
 }
 
 function cardIdentity(npc: NpcCard): string {
@@ -316,42 +319,42 @@ function entityRows(candidates: readonly AuxiliaryEntityCandidate[]): string {
     .join("\n");
 }
 
-/** 仅在原有保守 gate 已确认平常交流时使用；不形成第二套放宽准入的规则。 */
-function fastState(world: WorldState, view: PlayerView, npcs: readonly Npc[]): string {
-  const clock = WorldClockStateSchema.parse(stateOf(world, "world"));
-  const factions = new Set(npcs.map((npc) => npc.faction));
-  return [
-    `时间：${formatGameTime(world.time)}；地点：${clock.location ?? "未知"}；场景 ${clock.scene}`,
-    `玩家：${view.character.name ?? "未建档"}${view.character.brief ? `；${view.character.brief}` : ""}`,
-    `旁人所见：${view.perceived}`,
-    ...(view.ripperdocDebts.length ? [`已存财务债务：${JSON.stringify(view.ripperdocDebts)}`] : []),
-    `相关势力：${JSON.stringify({
-      membership: view.factions.membership,
-      list: view.factions.list
-        .filter((faction) => factions.has(faction.id) || faction.here)
-        .map((faction) => ({
-          id: faction.id,
-          name: faction.name,
-          attitude: faction.attitude,
-          reason: faction.reason,
-          wings: faction.wings.map((wing) => ({
-            id: wing.id,
-            name: wing.name,
-            ...(wing.leaders.some((leader) => npcs.some((npc) => npc.id === leader.id))
-              ? {
-                  leaders: wing.leaders,
-                  ruling: wing.ruling,
-                  vacant: wing.vacant,
-                  playerSide: wing.playerSide,
-                }
-              : {}),
-          })),
-          rulingWingName: faction.rulingWingName,
-          playerWingName: faction.playerWingName,
-        })),
-    })}`,
-    "代码已按当前世界核验为平常交流；这不豁免人物底线、知识边界或输入中遗漏的真实风险，发现须裁决的事实就 needsFullJudge:true。",
-  ].join("\n");
+/** 明确缺失身份时只补查原始基线，保留同名候选供模型结合定稿区分。 */
+export function missingEntityContext(
+  world: WorldState,
+  view: PlayerView,
+  data: Readonly<Record<string, unknown>>,
+  query: string,
+) {
+  const candidates = auxiliaryEntityCandidates(world, view, data, query).filter(
+    (row) => row.priority <= 1,
+  );
+  const people = NpcStateSchema.parse(stateOf(world, "npc")).npcs;
+  const entries = candidates.slice(0, 12).map(({ kind, id, name, facts }) => {
+    const npc = kind === "npc" ? people[id] : undefined;
+    return {
+      kind,
+      id,
+      name,
+      facts,
+      ...(npc ? { role: npc.role, met: npc.met, location: npc.location } : {}),
+    };
+  });
+  const terms = foldEntityAlias(query);
+  const matches = (id: string, label: string) =>
+    terms.includes(foldEntityAlias(id)) || terms.includes(foldEntityAlias(label));
+  const jobs = JobsStateSchema.parse(stateOf(world, "jobs"))
+    .jobs.filter((row) => matches(row.id, row.title))
+    .slice(0, 6);
+  const deadlines = WorldClockStateSchema.parse(stateOf(world, "world"))
+    .deadlines.filter((row) => matches(row.id, row.label))
+    .slice(0, 6);
+  if (!entries.length && !jobs.length && !deadlines.length) return undefined;
+  return JSON.stringify({
+    entries,
+    jobs: jobs.map(({ id, title, status, paid }) => ({ id, title, status, paid })),
+    deadlines,
+  });
 }
 
 type Facts = Readonly<Record<string, unknown>>;
@@ -373,7 +376,7 @@ function pickFacts(value: unknown, keys: readonly string[]): Facts {
 /**
  * 抽取是核验已发生事实，不是另一次叙事。这里保留当前原始账目、状态和本轮引用的旧记录，
  * 不重复 UI 文案、整城地点/商家目录、人物演出资料或内部全历史去重数组。
- * 关闭的命令不妨碍读取已有活跃事实；补域后按同一套相关性重新提供该域的核验账本。
+ * 模块只影响只读上下文选取，字段写入范围由统一变化协议声明。
  */
 function settlementFacts(
   world: WorldState,
@@ -382,7 +385,7 @@ function settlementFacts(
   text: string,
   candidates: readonly AuxiliaryEntityCandidate[],
   replyTo: number | undefined,
-  commands?: ReadonlySet<string>,
+  modules?: ReadonlySet<string>,
 ): string {
   const query = foldEntityAlias(text);
   const ids = new Set(candidates.map((candidate) => candidate.id));
@@ -407,11 +410,7 @@ function settlementFacts(
       "model",
     ].some((key) => mentioned(row[key]));
   };
-  const enabled = (id: string) =>
-    commands === undefined ||
-    registry.rules.some(
-      (module) => module.id === id && module.commands?.some((command) => commands.has(command)),
-    );
+  const enabled = (id: string) => modules === undefined || modules.has(id);
   const read = (id: Parameters<typeof stateOf>[1]) => factsOf(stateOf(world, id));
   const clock = WorldClockStateSchema.parse(stateOf(world, "world"));
   const inventory = InventoryStateSchema.parse(stateOf(world, "inventory"));
@@ -554,7 +553,7 @@ function settlementFacts(
   const quotes = Object.values(commerce.quotes).filter(
     (quote) =>
       related(quote) ||
-      (quote.status === "offered" && (quote.expiresAt === null || quote.expiresAt >= world.time)),
+      (quote.status === "offered" && (quote.expiresAt === null || quote.expiresAt > world.time)),
   );
   if (quotes.length) result.quotes = quotes;
   const sessions = Object.values(commerce.sessions).filter(
@@ -656,13 +655,12 @@ function settlementFacts(
   return JSON.stringify(result);
 }
 
-/** fast 保留社会因果和知识边界；extract 保留当前核验账目，不把后台动机变成事实。 */
+/** 仅展开核验所需的当前账目，不把幕后动机当成已发生事实。 */
 function npcFacts(
   npc: Npc,
   all: Readonly<Record<string, Npc>>,
   world: WorldState,
   data: Readonly<Record<string, unknown>>,
-  stage: "judge" | "extract",
 ): string {
   const clock = WorldClockStateSchema.parse(stateOf(world, "world"));
   const vitals = currentVitals(npc, data, world.time);
@@ -678,36 +676,13 @@ function npcFacts(
   lines.push(
     `  位置：实际 ${npc.location ?? "未知"}（后台，不自动公开）；玩家最后确认 ${npc.lastKnownLocation ?? "未知"}`,
   );
-  if (stage === "judge") {
-    lines.push(`  幕后诉求：${npc.want}`, `  幕后底线：${npc.limit}`);
-    if (npc.secret)
-      lines.push(`  幕后秘密（不等于玩家或其他 NPC 已知，无目击/消息来源不得公开）：${npc.secret}`);
-    const temperaments = Array.isArray(data.fixerTemperaments)
-      ? (data.fixerTemperaments as readonly {
-          readonly id: string;
-          readonly preferredStyle: string;
-          readonly taboo: string;
-        }[])
-      : [];
-    const temperament = temperaments.find(
-      (entry) => entry.id === npc.id || (npc.id === "mr-hands" && entry.id === "hands"),
-    );
-    if (temperament)
-      lines.push(
-        `  中间人做派：偏好「${temperament.preferredStyle}」；忌讳「${temperament.taboo}」`,
-      );
-  }
-  if (stage === "extract") {
-    const outfit = currentOutfit(npc);
-    if (outfit) lines.push(`  当前穿着：${outfit}`);
-    if (
-      !npc.canon &&
-      (npc.look.startsWith(NPC_UNDECIDED_PREFIX) || npc.voice.startsWith(NPC_UNDECIDED_PREFIX))
-    ) {
-      lines.push(
-        "  档案未定型：实际正式出场时用 npcUpdate 定型；本轮没有该字段则申请 npcs，不另建卡。",
-      );
-    }
+  const outfit = currentOutfit(npc);
+  if (outfit) lines.push(`  当前穿着：${outfit}`);
+  if (
+    !npc.canon &&
+    (npc.look.startsWith(NPC_UNDECIDED_PREFIX) || npc.voice.startsWith(NPC_UNDECIDED_PREFIX))
+  ) {
+    lines.push("  档案未定型：本轮正式出场时按实际表现更新原人物字段。");
   }
   // 不展开物品/义体能力长文；currentVitals 同原人物卡按现在时刻排除已康复创口。
   lines.push(
@@ -751,8 +726,6 @@ function npcFacts(
 
 /**
  * extract 用原始相关账本替代叙事/UI 状态长文，保留进行中事实、引用旧记录、已结算操作、锚点与报价。
- * fast 仅在原 gate 通过时用身份/地点/相关势力与债务短态，省略远方任务/心事/风声与物理长文；
- * 未通过 gate 时仍保留完整状态和物理门禁，不声称本轮已核验安全。
  * 替换：旁白全人物列表/固定街坊演出卡 → 本轮 ≤30 身份及相关人物核验字段。
  * 省略：表演长相/口吻/样本/生平、非相关人物、物件能力展开；narrate 仍走原 situation。
  */
@@ -762,17 +735,20 @@ export function auxiliaryContext(
   view: PlayerView,
   plan: NarratorPlan,
   extras: PromptExtras,
-  stage: "judge" | "extract",
   text = plan.input.text,
   includeNpcProfiles = false,
-  commands?: ReadonlySet<string>,
-  forceFast?: boolean,
+  modules?: ReadonlySet<string>,
+  speakers: ReadonlySet<string> = new Set(),
 ): string[] {
   const data = extras.data ?? {};
-  const fast = stage === "judge" && (forceFast ?? canUseFastJudge(world, plan.input, extras.data));
-  const candidates = auxiliaryEntityCandidates(world, view, data, text).filter(
-    (candidate) =>
-      !fast || candidate.kind === "npc" || candidate.kind === "place" || candidate.priority <= 1,
+  const context = extras.context ?? turnContext(world, records, plan.input);
+  const referenced = new Set([...context.mentioned, ...speakers]);
+  const candidates = auxiliaryEntityCandidates(
+    world,
+    view,
+    data,
+    text,
+    new Set([...context.referenced, ...speakers]),
   );
   const npcs = NpcStateSchema.parse(stateOf(world, "npc")).npcs;
   const fixed = NpcCardSchema.array().safeParse(data.everydayPeople);
@@ -781,93 +757,44 @@ export function auxiliaryContext(
     : new Map<string, NpcCard>();
   const clock = WorldClockStateSchema.parse(stateOf(world, "world"));
   const query = foldEntityAlias(text);
-  const focused = candidates.some((candidate) => {
-    const card = npcs[candidate.id] ?? cards.get(candidate.id);
-    return candidate.kind === "npc" && card !== undefined && addressed(query, card);
-  });
   const people = candidates
     .filter((candidate) => candidate.kind === "npc")
     .flatMap((candidate) => {
       const npc = npcs[candidate.id];
       if (npc) {
         const involved =
+          referenced.has(npc.id) ||
           addressed(query, npc) ||
           (npc.following && npc.alive) ||
-          (npc.met && npc.lastSeenAt !== null && npc.lastSeenAt >= clock.sceneStartedAt) ||
-          (stage === "judge" && !focused && onStage(npc, clock));
-        return involved ? [npcFacts(npc, npcs, world, data, stage)] : [];
+          (npc.met && npc.lastSeenAt !== null && npc.lastSeenAt >= clock.sceneStartedAt);
+        return involved ? [npcFacts(npc, npcs, world, data)] : [];
       }
       const card = cards.get(candidate.id);
       if (!card || !addressed(query, card)) return [];
-      if (stage === "extract" && includeNpcProfiles) {
+      if (includeNpcProfiles) {
         return [
-          `- 固定街坊建卡资料（尚未正式接触，不代表玩家已知；实质来往沿用 id，不重抽）：${JSON.stringify(card)}`,
+          `- 固定街坊建卡资料（尚未正式接触，不代表玩家已知；实质来往用 existingCard 引入原卡）：${JSON.stringify(card)}`,
         ];
       }
       return [
-        `- ${cardIdentity(card)}；固定街坊，尚未建卡，不代表在场或玩家已认识。${stage === "judge" ? `\n  幕后诉求：${card.want}\n  幕后底线：${card.limit}${card.secret ? `\n  幕后秘密（不等于玩家或其他 NPC 已知）：${card.secret}` : ""}` : "实际需要建卡资料时申请 npcs。"}`,
+        `- ${cardIdentity(card)}；固定街坊，尚未建卡，不代表在场或玩家已认识。实际出场用 existingCard 引入原卡。`,
       ];
     });
   const parts = [
-    `【${stage === "extract" ? "结算前快照" : "当前状态"}】\n${
-      fast
-        ? fastState(
-            world,
-            view,
-            candidates.flatMap((candidate) =>
-              npcs[candidate.id] ? [npcs[candidate.id] as Npc] : [],
-            ),
-          )
-        : stage === "extract"
-          ? settlementFacts(world, view, data, text, candidates, plan.input.replyTo, commands)
-          : stateSummary(world, records, extras.data)
-    }`,
-    ...registry
-      .sections({
-        world,
-        data: extras.data,
-        input: { text: plan.input.text },
-        stage,
-        npcMentionText: text,
-      })
-      .filter(
-        (part) =>
-          !part.startsWith("【人物】\n") &&
-          !part.startsWith("【街坊与日常来往】\n") &&
-          (stage !== "extract" ||
-            ![
-              "地点",
-              "相关经营入口",
-              "委托",
-              "通讯录",
-              "全息电话",
-              "心事",
-              "城里的动静",
-              "街头传闻",
-              "传闻里的你",
-              "眼前与本区实时风声",
-              "城中远方脉动",
-            ].some((title) => part.startsWith(`【${title}】\n`))) &&
-          (!fast ||
-            ![
-              "委托",
-              "心事",
-              "经营入口",
-              "相关经营入口",
-              "地点",
-              "城里的动静",
-              "街头传闻",
-              "传闻里的你",
-              "眼前与本区实时风声",
-              "城中远方脉动",
-            ].some((title) => part.startsWith(`【${title}】\n`))),
-      ),
-    `【本轮已有实体候选（最多 ${AUXILIARY_ENTITY_LIMIT} 项）】\n仅身份索引；未列≠不存在，不证明持有/在场/知情/成交。\n${
+    `【结算前快照】\n${settlementFacts(world, view, data, text, candidates, plan.input.replyTo, modules)}`,
+    ...registry.sections({
+      world,
+      data: extras.data,
+      input: { text: plan.input.text },
+      stage: "extract",
+      npcMentionText: text,
+    }),
+    `【本轮已有实体候选（明确引用及最多 ${AUXILIARY_ENTITY_LIMIT} 项补充）】\n仅身份索引；未列≠不存在，不证明持有/在场/知情/成交。\n${
       entityRows(candidates) || "（没有相关候选）"
     }`,
     ...(people.length
       ? [
-          `【辅助人物核验】\n仅展开本轮点名/称呼、同行与本场实际来往的人；身份索引里的其他人不代表消失。关系并非情报渠道；后台位置/近况/死亡/身份不自动公开。${stage === "judge" ? "若涉及未展开人物的利益或底线，写 needsFullJudge:true。" : "已有身份沿用，不因未展开而另建卡。"}\n${people.join("\n")}`,
+          `【辅助人物核验】\n仅展开本轮点名/称呼、同行与本场实际来往的人；身份索引里的其他人不代表消失。关系并非情报渠道；后台位置/近况/死亡/身份不自动公开。已有身份沿用，不因未展开而另建卡。\n${people.join("\n")}`,
         ]
       : []),
   ];
@@ -891,16 +818,15 @@ export function auxiliaryContext(
     parts.push(
       `【相关街坊与参考服务】\n${JSON.stringify(localServices)}\n仅参考，不代表当前成交、扣款或行为芯片已开启。`,
     );
-  const ui = plan.input.mode === "ooc" ? undefined : uiActionsSection(records, stage);
+  const ui = uiActionsSection(records, "extract", context.actions);
   if (ui) parts.push(ui);
   const market = merchantContext(view, text);
   if (market) parts.push(market);
-  const memory = sceneMemorySection(world, text);
+  const memory = sceneMemoryContext(
+    world,
+    text,
+    context.requiredAnchors(extras.recalled ?? []),
+  )?.text;
   if (memory) parts.push(memory);
-  if (stage === "judge") {
-    const physics = fast ? undefined : physicsSection(world, extras.data, plan.input.text);
-    if (physics) parts.push(`【物理与安防现状】\n${physics}`);
-    if (extras.opening && view.totalTurns === 0) parts.push(`【开场】\n${extras.opening}`);
-  }
   return parts;
 }

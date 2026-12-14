@@ -4,12 +4,7 @@ import { jsonSchemaOf, schemaDoc } from "./doc";
 import { estimateTokens } from "./prompts/layers";
 import { alignRepairContainerValue, type RepairPath } from "./repair-preservation";
 
-export type RepairStage =
-  | "judge"
-  | "extract"
-  | "extract-rules"
-  | "offscreen-macro"
-  | "offscreen-social";
+export type RepairStage = "extract" | "offscreen-macro" | "offscreen-social";
 export const REPAIR_INPUT_TOKENS = 8_000;
 export const REPAIR_OUTPUT_TOKENS = 2_048;
 

@@ -35,13 +35,7 @@ export interface TurnRun {
   finishedAt: number | null;
 }
 
-type RunOutcome =
-  | TurnCompletionOutcome
-  | "blocked"
-  | "confirmSpend"
-  | "stopped"
-  | "error"
-  | "inProgress";
+type RunOutcome = TurnCompletionOutcome | "blocked" | "stopped" | "error" | "inProgress";
 
 function runOutcome(run: TurnRun): RunOutcome {
   const terminal = run.events.at(-1);
@@ -157,7 +151,6 @@ export class TurnHub {
       unsettled: 0,
       ooc: 0,
       blocked: 0,
-      confirmSpend: 0,
       stopped: 0,
       error: 0,
       inProgress: 0,

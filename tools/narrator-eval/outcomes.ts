@@ -1,12 +1,5 @@
 /** 这里只衡量叙事管线的结果，不代表 GameService 已提交存档。 */
-export type EvalOutcome =
-  | "complete"
-  | "ooc"
-  | "draft"
-  | "unsettled"
-  | "blocked"
-  | "confirmSpend"
-  | "error";
+export type EvalOutcome = "complete" | "ooc" | "draft" | "unsettled" | "blocked" | "error";
 
 interface Usage {
   readonly inputTokens: number;
@@ -61,7 +54,6 @@ export function summarizeOutcomes(runs: readonly OutcomeRun[]): OutcomeSummary {
     draft: 0,
     unsettled: 0,
     blocked: 0,
-    confirmSpend: 0,
     error: 0,
   };
   const knownGenerationUsage = { inputTokens: 0, outputTokens: 0 };

@@ -19,11 +19,12 @@ export function recapSection(
   state: MemoryState,
   shown: ReadonlySet<number>,
   maxTokens?: number,
+  covered?: ReadonlySet<string>,
 ): string | undefined {
-  const scenes = recapScenes(state, shown, maxTokens);
+  const scenes = recapScenes(state, shown, maxTokens, covered);
   if (scenes.length === 0) return undefined;
   return [
-    "更早几场的摘要：都是已经发生的事，原文不再给；正文和判断要和这些前后一致。",
+    "更早几场的摘要：原文可能仅保留一部分，按时间理解经过，当前状态以账本为准。",
     ...scenes.map(recapLine),
   ].join("\n");
 }
@@ -41,9 +42,12 @@ export function recapScenes(
   state: MemoryState,
   shown: ReadonlySet<number>,
   maxTokens?: number,
+  covered?: ReadonlySet<string>,
 ): SceneSummary[] {
   const eligible = state.scenes.filter(
-    (s) => !shown.has(s.scene) || state.corrections[String(s.scene)]?.action === "edit",
+    (s) =>
+      !covered?.has(`scene:${s.scene}`) &&
+      (!shown.has(s.scene) || state.corrections[String(s.scene)]?.action === "edit"),
   );
   const recent = eligible.slice(-RECAP_RECENT);
   const older = eligible

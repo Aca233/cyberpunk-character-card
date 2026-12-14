@@ -634,10 +634,7 @@ export function FeedbackPanel({ initialSaveId }: { readonly initialSaveId?: stri
               disabled={!selectedSaveId}
               onChange={(e) => setIncludePrompt(e.target.checked)}
             />
-            <span>
-              附带最后一轮全阶段完整提示词（①判断 / ③正文 / ④抽取 /
-              ⑥场外，可直接还原发给模型的上下文）
-            </span>
+            <span>附带最后一轮的正文、记账和场外推演提示词</span>
           </label>
         </div>
 

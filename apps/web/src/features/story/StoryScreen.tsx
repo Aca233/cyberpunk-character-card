@@ -167,7 +167,6 @@ export function StoryScreen() {
       boost: s.boost,
       pending: s.pending,
       failure: s.failure,
-      spend: s.spend,
       draft: s.draft,
       enter: s.enter,
       submit: s.submit,
@@ -175,7 +174,6 @@ export function StoryScreen() {
       setDraft: s.setDraft,
       restoreDraft: s.restoreDraft,
       dismiss: s.dismiss,
-      cancelSpend: s.cancelSpend,
     })),
   );
   const {
@@ -1031,16 +1029,6 @@ export function StoryScreen() {
     [saveId, saveContext, version, cancelTurnImagesFrom, restoreDraft, refresh, warn],
   );
 
-  // 按账目改写最后一轮：只换正文，不改状态
-  const rewrite = useCallback(async () => {
-    try {
-      await api.rewrite(saveId, version);
-    } catch (error) {
-      warn("rewrite", error);
-    }
-    await refresh();
-  }, [saveId, version, refresh, warn]);
-
   // 展开右下角装备块；再次按 O 或点击时若已在随身视图就收起，否则切回随身。
   const showGear = useCallback(
     (target: InventoryViewKey = "carried") => {
@@ -1265,17 +1253,16 @@ export function StoryScreen() {
 
   const send = useCallback(
     (input: TurnInput) => {
-      if (!view) return;
+      if (!view || view.checkpointError || view.checkpoint?.baseVersion === version) return;
       void submitStory(saveId, version, { kind: "input", input }, refreshTurn);
     },
     [submitStory, saveId, version, view, refreshTurn],
   );
   const retry = useCallback(() => {
     const pending =
-      story.pending ??
-      (view?.checkpoint && view.checkpoint.baseVersion === version
+      view?.checkpoint && view.checkpoint.baseVersion === version
         ? ({ kind: "input", input: view.checkpoint.input } as const)
-        : null);
+        : story.pending;
     dismissStory();
     if (pending) void submitStory(saveId, version, pending, refreshTurn);
   }, [story.pending, dismissStory, submitStory, saveId, version, refreshTurn, view?.checkpoint]);
@@ -1363,7 +1350,7 @@ export function StoryScreen() {
     const onKey = (e: KeyboardEvent) => {
       if (e.ctrlKey || e.metaKey || e.altKey || isTyping(e.target)) return;
       // 钉住的展开层在栈顶时照常响应，商店、确认框这类层开着时不响应
-      if ((layerOpen() && !peekOnTop()) || story.spend) return;
+      if (layerOpen() && !peekOnTop()) return;
       if (e.key === "Tab") {
         // 展开面板内保留 Tab 焦点导航，避免键盘无法访问物品和操作按钮。
         if (
@@ -1435,7 +1422,6 @@ export function StoryScreen() {
     scan,
     toggleScan,
     story.failure,
-    story.spend,
     showGear,
     pinBlock,
     openMap,
@@ -1467,6 +1453,7 @@ export function StoryScreen() {
   const failure = story.failure;
   const activeCheckpoint =
     view.checkpoint && view.checkpoint.baseVersion === version ? view.checkpoint : undefined;
+  const pendingTurn = !busy && Boolean(activeCheckpoint || view.checkpointError);
 
   // 钉住块时块里放的完整内容：页签放进 BioMonitor 展开顶栏，不再上下叠两道标题
   const effectiveBioTab: BioTab = bioTab === "deck" && !view.hacking ? "character" : bioTab;
@@ -2048,9 +2035,10 @@ export function StoryScreen() {
           <StoryLog
             view={view}
             saveId={saveId}
-            onRegenerate={view.death || view.ended ? undefined : () => void regenerate()}
-            onRewrite={view.death || view.ended ? undefined : rewrite}
-            onUndo={view.ended && !view.death ? undefined : undoTurn}
+            onRegenerate={
+              pendingTurn || view.death || view.ended ? undefined : () => void regenerate()
+            }
+            onUndo={pendingTurn || (view.ended && !view.death) ? undefined : undoTurn}
             onMark={onMark}
             openingGuide={{
               onSendPrompt:
@@ -2102,7 +2090,12 @@ export function StoryScreen() {
           {!busy && !failure && activeCheckpoint && (
             <div className={styles.notice} data-kind="stopped" role="status">
               <span>
-                检测到未完成回合（已保存：{activeCheckpoint.completedLabels.join("、")}）·「
+                {activeCheckpoint.stage === "narrated"
+                  ? "正文已保留，状态待同步"
+                  : activeCheckpoint.stage === "extracted"
+                    ? "状态已同步，等待保存"
+                    : "上下文已保存，等待生成正文"}{" "}
+                ·「
                 {activeCheckpoint.input.text.length > 36
                   ? `${activeCheckpoint.input.text.slice(0, 36)}…`
                   : activeCheckpoint.input.text}
@@ -2119,7 +2112,7 @@ export function StoryScreen() {
                   )
                 }
               >
-                从断点继续
+                {activeCheckpoint.stage === "narrated" ? "继续同步" : "从断点继续"}
               </Button>
               <Button onClick={() => void clearCheckpoint()}>丢弃断点</Button>
             </div>
@@ -2131,9 +2124,13 @@ export function StoryScreen() {
               keyboardInset > 0 ? { paddingBottom: `calc(1.9rem + ${keyboardInset}px)` } : undefined
             }
           >
-            {view.offers.choices.length > 0 && !busy && !view.death && !view.ended && (
-              <ChoiceList choices={view.offers.choices} locked={false} onChoose={choose} />
-            )}
+            {view.offers.choices.length > 0 &&
+              !busy &&
+              !pendingTurn &&
+              !view.death &&
+              !view.ended && (
+                <ChoiceList choices={view.offers.choices} locked={false} onChoose={choose} />
+              )}
             {view.death && (
               <div className={styles.notice} data-kind="dead" role="alert">
                 <span>
@@ -2171,13 +2168,15 @@ export function StoryScreen() {
               busy={busy}
               streaming={story.phase === "streaming"}
               stopping={story.stopping}
-              disabled={view.death !== null || view.ended !== null}
+              disabled={pendingTurn || view.death !== null || view.ended !== null}
               reason={
                 view.death !== null
                   ? "角色已经死亡"
                   : view.ended !== null
                     ? "这个角色的故事已经结束"
-                    : undefined
+                    : pendingTurn
+                      ? "请先继续或丢弃未完成的回合"
+                      : undefined
               }
               draft={story.draft}
               onDraft={story.setDraft}
@@ -2518,34 +2517,6 @@ export function StoryScreen() {
         {settled[0] && <SettlementCard job={settled[0]} onClose={closeSettlement} />}
         {!settled[0] && rivalsDone[0] && (
           <NemesisSettlementCard nemesis={rivalsDone[0]} onClose={closeRival} />
-        )}
-        {story.spend && (
-          <Dialog
-            title={`花一大笔钱：${story.spend.label}`}
-            tone="info"
-            onClose={story.cancelSpend}
-            actions={
-              <>
-                <Button
-                  primary
-                  onClick={() => {
-                    const spend = story.spend;
-                    if (spend) send({ ...spend.input, spendOk: true });
-                  }}
-                >
-                  花这笔钱
-                </Button>
-                <Button onClick={story.cancelSpend}>再想想</Button>
-              </>
-            }
-          >
-            <p>
-              要花 {story.spend.price.toLocaleString("en-US")} 欧元，身上有{" "}
-              {story.spend.eddies.toLocaleString("en-US")} 欧元，花完剩{" "}
-              {(story.spend.eddies - story.spend.price).toLocaleString("en-US")}。
-            </p>
-            <p>取消不算一轮，输入还留在输入框里。</p>
-          </Dialog>
         )}
         {failure?.kind === "blocked" && (
           <Dialog

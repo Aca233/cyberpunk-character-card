@@ -1,56 +1,52 @@
+import { sandevistanOf } from "../../systems/cyberware";
+import { type PlannedTrip, tripText } from "../../systems/travel";
 import type { PreparedCheckpointData } from "../checkpoint";
-import type { JudgeShape } from "../stages";
-import { runJudgeStage } from "./judge-stage";
-import { prepareTurnFacts, validatePreparedActions } from "./prepare-actions";
+import { preflightTravel } from "./preflight-stage";
+import { narrativeNeedsNpcEquipment } from "./prepare-equipment";
 import { expandPreparationMemories, retrievePreparationMemories } from "./prepare-memory";
 import { buildPreparedNarration } from "./prepare-prompt";
-import type { PrepareStageContext, PrepareStageResult } from "./prepare-types";
+import type { PrepareStageContext } from "./prepare-types";
 
 export { hasUndecidedOnStage, narrativeNeedsNpcEquipment } from "./prepare-equipment";
 export { refreshPreparedBudget } from "./prepare-prompt";
-export type { PrepareStageContext, PrepareStageResult } from "./prepare-types";
+export type { PrepareStageContext } from "./prepare-types";
 
-/** 判断、只读行动核验、记忆扩展与正文拼装分别拥有边界；断点格式不变。 */
-export async function runPrepareStage(ctx: PrepareStageContext): Promise<PrepareStageResult> {
-  const { deps, world, records, plan, extras, inFlashback, legacyOoc, b } = ctx;
+/** 只组装存档事实、检索结果和玩家选定的操作。行动结果由正文首次给出。 */
+export async function runPrepareStage(ctx: PrepareStageContext): Promise<PreparedCheckpointData> {
+  const { deps, world, plan, inFlashback, legacyOoc: ooc, b } = ctx;
+  const label = "准备上下文";
+  deps.onStage?.({ stage: "prepare", label, detail: "整理当前局面、人物与记忆" });
+  const prepareStep = b.beginStep("prepare", label);
   const search = await retrievePreparationMemories(ctx);
-  const { memories } = search;
-  let judge: JudgeShape = {};
-  if (plan.kind === "action" && !legacyOoc) {
-    const result = await runJudgeStage({
-      deps,
-      world,
-      records,
-      plan,
-      extras,
-      memories,
-      allowFast: !inFlashback,
-      b,
-    });
-    if (result.kind === "blocked") return result;
-    judge = result.judge;
+  const memory = expandPreparationMemories(ctx, search);
+  const decided: string[] = [];
+  let trip: PlannedTrip | undefined;
+  const activeBoost =
+    !ooc && !inFlashback && plan.input.sandevistan
+      ? sandevistanOf(world, deps.data ?? {})
+      : undefined;
+  if (ooc) decided.push("场外提问，直接回答玩家，不推进剧情。");
+  if (!ooc && !inFlashback) {
+    if (plan.input.sandevistan && !activeBoost) decided.push("当前没有已安装且完好的加速义体。");
+    if (plan.input.travel) {
+      const route = preflightTravel(world, deps.data ?? {}, plan.input.travel, {
+        rng: deps.rng,
+        factor: deps.encounters ?? 1,
+      });
+      if (route.ok) {
+        trip = route.trip;
+        decided.push(tripText(trip));
+      } else {
+        decided.push(`【所选路线的限制】${route.reason}`);
+      }
+    }
   }
-
-  const ooc = legacyOoc || (plan.kind === "action" && judge.ooc === true);
-  const actions = await validatePreparedActions(ctx, judge, ooc);
-  const memory = expandPreparationMemories(ctx, search, judge, ooc, actions.read);
-  const preparedFacts = prepareTurnFacts(ctx, judge, ooc, actions);
-  const facts = preparedFacts.data;
-  const narration = buildPreparedNarration(ctx, actions, facts, search, memory, ooc);
-  const { live, read, counterHackSpec, sandevistanBoosted, actionPreflight, activeBoost } = actions;
+  const newNpcLikely =
+    !ooc && !inFlashback && narrativeNeedsNpcEquipment(world, false, plan.input.text, deps.data);
+  const narration = buildPreparedNarration(ctx, { trip, decided, newNpcLikely }, search, memory);
   const {
-    rulingSpec,
-    ruling,
-    trip,
-    prepared,
-    confirmation,
-    decided,
-    extractDecided,
-    newNpcLikely,
-    prepareStep,
-  } = facts;
-  const { recalled, retrieval } = memory;
-  const {
+    recalled,
+    retrieval,
     expanded,
     loreTrace,
     loreSection,
@@ -62,29 +58,20 @@ export async function runPrepareStage(ctx: PrepareStageContext): Promise<Prepare
     preset,
   } = narration;
   const data: PreparedCheckpointData = {
-    liveInput: live.input,
+    references: search.context.references([...recalled, ...expanded]),
+    liveInput: plan.input,
     ooc,
-    read,
-    rulingSpec,
-    counterHackSpec,
-    ruling,
-    sandevistanBoosted,
-    actionPreflight,
     activeBoost: activeBoost ? { id: activeBoost.id, name: activeBoost.name } : undefined,
     recalled,
     expanded,
     retrieval,
     trip,
-    purchases: prepared.purchases,
-    confirmation,
-    spend: prepared.spend,
     decided,
-    extractDecided,
     newNpcLikely,
     loreTrace,
     loreSection,
     budgetTrace,
-    promptModules: promptModules,
+    promptModules,
     narrateMessages,
     maxOutputTokens,
     sampling: {
@@ -108,14 +95,12 @@ export async function runPrepareStage(ctx: PrepareStageContext): Promise<Prepare
     dropped: [...b.dropped],
     flags: [...b.flags],
   };
-  if (facts.needsConfirmSpend && confirmation) {
-    b.finishStep(prepareStep, "complete", {
-      result: `等待确认花费：${confirmation.label}（${confirmation.price} 欧元）`,
-    });
-    return { kind: "confirmSpend", ...confirmation, prepared: data };
-  }
   b.finishStep(prepareStep, "complete", {
-    result: JSON.stringify({ decided, modules: promptModules, budget: budgetTrace }, null, 2),
+    result: JSON.stringify(
+      { decided, modules: promptModules, references: data.references, budget: budgetTrace },
+      null,
+      2,
+    ),
   });
-  return { kind: "prepared", data };
+  return data;
 }

@@ -1,5 +1,5 @@
 import { stateOf } from "../../domains";
-import type { LogRecord } from "../../kernel/turnlog";
+import { type LogRecord, storyTimeline } from "../../kernel/turnlog";
 import type { WorldState } from "../../kernel/world";
 import { MemoryStateSchema } from "./schema";
 
@@ -11,9 +11,11 @@ export function memoryRecords(world: WorldState, records: readonly LogRecord[]):
   const hit = byRecords?.get(records);
   if (hit !== undefined) return hit;
   const corrections = MemoryStateSchema.parse(stateOf(world, "memory") ?? {}).corrections;
+  const { voided, reality, flashback } = storyTimeline(records);
   const filtered = records.filter((record) => {
+    if (voided.has(record.seq)) return false;
     if (record.kind !== "turn") return true;
-    if (record.draft === true || record.unsettled !== undefined) return false;
+    if (!reality.has(record.seq) && !flashback.has(record.seq)) return false;
     const correction = record.scene === undefined ? undefined : corrections[String(record.scene)];
     return correction === undefined || record.seq > correction.through;
   });
@@ -23,5 +25,6 @@ export function memoryRecords(world: WorldState, records: readonly LogRecord[]):
     memoryRecordsCache.set(world, map);
   }
   map.set(records, filtered);
+  map.set(filtered, filtered);
   return filtered;
 }

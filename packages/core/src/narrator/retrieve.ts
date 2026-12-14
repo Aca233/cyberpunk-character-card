@@ -1,19 +1,26 @@
 import { stateOf } from "../domains";
 import { effectiveTurns, type LogRecord } from "../kernel/turnlog";
 import type { WorldState } from "../kernel/world";
-import { TurnInputSchema } from "../schemas/turn";
 import { CityStateSchema, listCityEvents } from "../systems/city";
-import { type Importance, MemoryStateSchema, memoryRecords, recapScenes } from "../systems/memory";
+import {
+  EditMemoryActionSchema,
+  type Importance,
+  MemoryEditCommandSchema,
+  MemoryStateSchema,
+  memoryRecords,
+  recapScenes,
+} from "../systems/memory";
 import { type Npc, NpcStateSchema, npcNamesOf, onStage } from "../systems/npc";
 import { withSavedPlaces } from "../systems/world/places";
 import { locationCatalog, WorldClockStateSchema } from "../systems/world/schema";
+import { clipAt } from "./lore";
 import { presentNpcs } from "./offscreen";
 import { memoryAnchorText, unresolvedMemoryAnchor } from "./scene-memory";
 import type { Memory } from "./stages";
 
 /**
  * 扩展层：热层以外的旧记忆，覆盖不够时按分数补几条。
- * 条目有四种：掉出窗口的旧轮次、【前情】没带的场景摘要、热层没带的共同记忆、已经结束的城里的动静
+ * 来源包括旧轮次、未在前情中展示的摘要、人物共同记忆、城里旧闻、锚点与待整理提要。
  */
 export type MemoryKind = "turn" | "scene" | "bond" | "city" | "anchor" | "pending";
 
@@ -32,10 +39,42 @@ export interface MemoryEntry extends Memory {
   readonly activity?: string | undefined;
 }
 
-/** 给判断看的候选最多这么多条；长局检索池上限 240 轮，避免 40 轮外记忆断崖遗忘 */
-export const MAX_CANDIDATES = 40;
+/** 相关度检索的原文上限。精确引用可越过此界线。 */
 export const MAX_TURN_POOL = 240;
 const MEMORY_CHARS = 400;
+
+const WORD = /[a-z0-9][a-z0-9_-]+/gi;
+
+/** 普通金额、日期、英文虚词仍参与相关度计算，只保护完整代号和明确引用的短语。 */
+function referenceMatcher(input: string) {
+  const terms = new Set(
+    [...input.matchAll(WORD)]
+      .map((match) => match[0])
+      .filter((term) => /[a-z]/i.test(term) && (/[0-9_-]/.test(term) || /^[A-Z]{3,}$/.test(term)))
+      .map((term) => term.toLowerCase()),
+  );
+  const phrases = [...input.matchAll(/[「“《]([^」”》\n]{2,80})[」”》]/gu)]
+    .map((match) => match[1] ?? "")
+    .filter((phrase) => /[㐀-鿿\s]/u.test(phrase));
+  if (/^[㐀-鿿]{3,24}$/u.test(input)) phrases.push(input);
+  return (text: string) => {
+    const hits: { term: string; index: number }[] = [];
+    if (terms.size)
+      for (const match of text.matchAll(WORD)) {
+        const term = match[0].toLowerCase();
+        if (terms.has(term)) hits.push({ term, index: match.index });
+      }
+    for (const term of phrases) {
+      const index = text.indexOf(term);
+      if (index >= 0) hits.push({ term, index });
+    }
+    return hits;
+  };
+}
+
+export function memoryDocument(entry: MemoryEntry): string {
+  return `${entry.title}\n${entry.text}`.slice(0, 600);
+}
 
 function oneLine(text: string, max: number): string {
   const flat = text.replace(/\s+/g, " ").trim();
@@ -52,14 +91,18 @@ export function mentioned(text: string, npcs: readonly Npc[]): string[] {
   return npcs.filter((n) => namesOf(n).some((name) => text.includes(name))).map((n) => n.id);
 }
 
-/** 原文在最近 hot 轮里的场次 */
+/** 只有原文完整落在窗口内的场次才算覆盖。 */
 export function hotScenes(records: readonly LogRecord[], hot: number): Set<number> {
   const turns = effectiveTurns(records);
-  return new Set(
+  const shown = new Set(
     (hot > 0 ? turns.slice(-hot) : [])
       .map((t) => t.scene)
       .filter((s): s is number => s !== undefined),
   );
+  for (const turn of turns.slice(0, Math.max(0, turns.length - hot))) {
+    if (turn.scene !== undefined) shown.delete(turn.scene);
+  }
+  return shown;
 }
 
 function worldMetaOf(commands: readonly unknown[]): {
@@ -96,6 +139,9 @@ export function memoryPool(
   records: readonly LogRecord[],
   hot: number,
   recapTokens?: number,
+  input = "",
+  covered: ReadonlySet<string> = new Set(),
+  reportMissing?: (scene: number) => void,
 ): MemoryEntry[] {
   records = memoryRecords(world, records);
   const npcs = Object.values(NpcStateSchema.parse(stateOf(world, "npc")).npcs);
@@ -104,26 +150,35 @@ export function memoryPool(
 
   // 掉出窗口的旧轮次；场外提问和未定稿的不算
   const allTurns = effectiveTurns(records);
-  // 热层按完整历史（含 OOC）取窗口，不能先删 OOC 再按数量排除游戏轮次。
-  const hotSeqs = new Set((hot > 0 ? allTurns.slice(-hot) : []).map((t) => t.seq));
-  const turns = allTurns.filter((t) => {
-    if (hotSeqs.has(t.seq)) return false;
-    if (t.ooc === true || t.unsettled !== undefined) return false;
-    const input = TurnInputSchema.safeParse(t.input);
-    return !(input.success && input.data.mode === "ooc");
-  });
-  for (const t of turns.slice(-MAX_TURN_POOL)) {
+  const matches = referenceMatcher(input);
+  const turns = allTurns.slice(0, Math.max(0, allTurns.length - hot));
+  for (const [index, t] of turns.entries()) {
+    const recent = index >= turns.length - MAX_TURN_POOL;
+    const said =
+      typeof t.input === "object" &&
+      t.input &&
+      "text" in t.input &&
+      typeof t.input.text === "string"
+        ? t.input.text
+        : "";
+    const inputHits = matches(said);
+    const bodyHits = matches(t.text);
+    if (!recent && !inputHits.length && !bodyHits.length) continue;
     const meta = worldMetaOf(t.commands);
+    const body = bodyHits[0]
+      ? clipAt(t.text, bodyHits[0].index, MEMORY_CHARS)
+      : oneLine(t.text, MEMORY_CHARS);
+    const excerpt = inputHits[0] ? clipAt(said, inputHits[0].index, 180) : oneLine(said, 120);
     out.push({
       id: `turn:${t.seq}`,
       kind: "turn",
       title: `第 ${t.seq} 轮${t.title ? ` ${t.title}` : ""}：${oneLine(t.read ?? t.text, 24)}`,
-      text: oneLine(t.text, MEMORY_CHARS),
+      text: excerpt ? `玩家原话（意图或自述）：${excerpt}\n定稿：${body}` : body,
       people: mentioned(t.text, npcs),
       place: meta.place,
       at: meta.at,
       importance: "normal",
-      keywords: [],
+      keywords: [...new Set([...inputHits, ...bodyHits].map((hit) => hit.term))],
       activity: meta.activity,
     });
   }
@@ -135,6 +190,7 @@ export function memoryPool(
   if (memory.active && memory.active.scene !== clock.scene)
     pending.set(memory.active.scene, memory.active);
   for (const entry of pending.values()) {
+    if (covered.has(`pending:${entry.scene}`)) continue;
     out.push({
       id: `pending:${entry.scene}`,
       kind: "pending",
@@ -149,10 +205,11 @@ export function memoryPool(
   }
   // 锚点不随滚动提要覆盖或收场消失；未兑现事项保留状态后独立参与检索。
   for (const anchor of Object.values(memory.anchors)) {
+    if (covered.has(`anchor:${anchor.id}`)) continue;
     out.push({
       id: `anchor:${anchor.id}`,
       kind: "anchor",
-      title: `记忆锚点 ${anchor.id}：${oneLine(anchor.text, 24)}`,
+      title: `记忆锚点 ${anchor.id}：${anchor.evidence.source === "input" ? "玩家输入" : "定稿正文"}`,
       text: memoryAnchorText(anchor),
       people: anchor.people,
       place: anchor.place,
@@ -161,13 +218,13 @@ export function memoryPool(
       keywords: anchor.keywords,
     });
   }
-  const recapped = new Set(recapScenes(memory, shown, recapTokens).map((s) => s.scene));
+  const recapped = new Set(recapScenes(memory, shown, recapTokens, covered).map((s) => s.scene));
   for (const s of memory.scenes) {
-    if (shown.has(s.scene) || recapped.has(s.scene)) continue;
+    if (covered.has(`scene:${s.scene}`) || shown.has(s.scene) || recapped.has(s.scene)) continue;
     out.push({
       id: `scene:${s.scene}`,
       kind: "scene",
-      title: `第 ${s.scene + 1} 场「${s.title}」`,
+      title: `第 ${s.scene + 1} 场「${s.title}」${s.edited ? "（玩家修订）" : ""}`,
       text: s.text,
       people: s.people,
       place: s.place,
@@ -175,6 +232,50 @@ export function memoryPool(
       importance: s.importance,
       keywords: s.keywords,
     });
+  }
+
+  // 已被旧版滚动窗口淘汰的更正，从对应有效操作恢复。删除和被撤回的编辑永不复活。
+  const available = new Set(memory.scenes.map((scene) => scene.scene));
+  const missing = new Set(
+    Object.entries(memory.corrections)
+      .filter(([id, c]) => c.action === "edit" && !available.has(Number(id)))
+      .map(([id]) => Number(id)),
+  );
+  if (missing.size) {
+    for (let i = records.length - 1; i >= 0 && missing.size; i--) {
+      const action = records[i];
+      if (action?.kind !== "action") continue;
+      const raw = EditMemoryActionSchema.safeParse(action.action);
+      const fallback =
+        raw.success && raw.data.what === "scene" ? [{ ...raw.data, type: "memory.edit" }] : [];
+      for (const cmd of [...action.commands, ...fallback]) {
+        const edit = MemoryEditCommandSchema.safeParse(cmd);
+        if (!edit.success || !missing.has(edit.data.scene)) continue;
+        const { scene, text, before } = edit.data;
+        const correction = memory.corrections[String(scene)];
+        if (
+          !correction ||
+          action.seq !== correction.through + 1 ||
+          edit.data.action !== "edit" ||
+          !text ||
+          text === before
+        )
+          continue;
+        out.push({
+          id: `scene:${scene}`,
+          kind: "scene",
+          title: `玩家已纠正第 ${scene + 1} 场`,
+          text,
+          people: mentioned(text, npcs),
+          place: null,
+          at: correction.at,
+          importance: "key",
+          keywords: [],
+        });
+        missing.delete(scene);
+      }
+    }
+    for (const scene of missing) reportMissing?.(scene);
   }
 
   // 与人物提示词使用同一在场判定；完整在场卡已包含全部共同记忆。
@@ -297,7 +398,8 @@ function overlap(query: ReadonlySet<string>, text: string): number {
   if (query.size === 0) return 0;
   const lower = text.toLowerCase();
   let hits = 0;
-  for (const g of query) if (lower.includes(g)) hits += 1;
+  const terms = new Set(lower.match(WORD) ?? []);
+  for (const g of query) if (HAN.test(g) ? lower.includes(g) : terms.has(g)) hits += 1;
   return hits / query.size;
 }
 
@@ -312,6 +414,8 @@ export interface ScoredMemory {
   readonly score: number;
   /** 各路得分，给上下文查看器看 */
   readonly parts: string;
+  readonly exact: boolean;
+  readonly references: readonly string[];
 }
 
 const r2 = (n: number) => Math.round(n * 100) / 100;
@@ -332,6 +436,8 @@ export function scoreMemories(
   const back = DAY_WORDS.find(([re]) => re.test(query.input))?.[1];
   const day = back === undefined ? undefined : Math.floor(world.time / 1440) - back;
   const q = grams(query.input);
+  const terms = new Set(query.input.toLowerCase().match(WORD) ?? []);
+  const matches = referenceMatcher(query.input);
   return pool
     .map((entry) => {
       const sim = query.vectorScores?.get(entry.id) ?? 0;
@@ -347,30 +453,30 @@ export function scoreMemories(
         day !== undefined && entry.at !== null && Math.floor(entry.at / 1440) === day
           ? WEIGHT.time
           : 0;
+      const references = matches(`${entry.title}\n${entry.text}`).map((hit) => hit.term);
+      const reference = references.length > 0;
       const kw =
         entry.keywords.length > 0
-          ? entry.keywords.filter((k) => query.input.includes(k)).length / entry.keywords.length
+          ? entry.keywords.filter((k) =>
+              /^[a-z0-9_-]+$/i.test(k) ? terms.has(k.toLowerCase()) : query.input.includes(k),
+            ).length / entry.keywords.length
           : 0;
       const keyword = WEIGHT.keyword * Math.max(kw, overlap(q, `${entry.title}${entry.text}`));
       const bias = intent !== undefined && intentMatches(intent, entry) ? WEIGHT.intent : 0;
       const exact = entry.people.some((p) => named.has(p)) ? EXACT_BONUS : 0;
       const times = IMPORTANCE_WEIGHT[entry.importance];
-      const score = (rerank + vector + person + time + keyword + bias) * times + exact;
+      const score =
+        (rerank + vector + person + time + keyword + bias) * times + exact + (reference ? 1 : 0);
       const parts = `${rerank > 0 ? `重排 ${r2(rerank)}、` : ""}${vector > 0 ? `向量 ${r2(vector)}、` : ""}人物 ${r2(person)}、时间 ${r2(time)}、关键词 ${r2(keyword)}、意图 ${r2(bias)}，×${times}${exact > 0 ? `，点名 +${EXACT_BONUS}` : ""}`;
-      return { entry, score: r2(score), parts };
+      return {
+        entry,
+        score: r2(score),
+        parts: reference ? `精确引用、${parts}` : parts,
+        exact: reference,
+        references,
+      };
     })
-    .sort((a, b) => b.score - a.score);
-}
-
-/** 给判断看的【可调的旧记忆】：按这一轮的输入排好，最多 MAX_CANDIDATES 条 */
-export function judgeCandidates(
-  pool: readonly MemoryEntry[],
-  world: WorldState,
-  query: MemoryQuery,
-): MemoryEntry[] {
-  return scoreMemories(pool, world, query)
-    .slice(0, MAX_CANDIDATES)
-    .map((s) => s.entry);
+    .sort((a, b) => Number(b.exact) - Number(a.exact) || b.score - a.score);
 }
 
 /** 扩展层每轮按分数补几条、够多少分才补、热层里相关的不到几条算覆盖不够；查看器列前几名 */
@@ -382,7 +488,7 @@ const TOP_SHOWN = 8;
 export interface Expansion {
   /** 为什么要补（覆盖不够的原因）；为空时没检索 */
   readonly triggers: readonly string[];
-  /** 补进来的条目，不含判断调的 */
+  /** 补进来的条目，不含直接召回的 */
   readonly picked: readonly MemoryEntry[];
   /** 分数前几名，给上下文查看器看 */
   readonly top: readonly {
@@ -396,8 +502,8 @@ export interface Expansion {
 }
 
 /**
- * 扩展层：覆盖不够时（判断调了旧记忆、输入提到热层里没有的人或地点、热层里相关的不到 COVERAGE_MIN 条）
- * 按分数补前 EXPAND_TOP 条；判断调过的不重复；什么都没够分时依次退回同地点的场景摘要、同城区的城里的动静、只用热层
+ * 扩展层：覆盖不够时（已有直接召回结果、输入提到热层里没有的人或地点、热层里相关的不到 COVERAGE_MIN 条）
+ * 按分数补前 EXPAND_TOP 条；已召回的不重复；什么都没够分时依次退回同地点的场景摘要、同城区的城里的动静、只用热层
  */
 export function expandMemories(
   pool: readonly MemoryEntry[],
@@ -407,6 +513,7 @@ export function expandMemories(
   query: MemoryQuery,
   recalled: readonly Memory[],
   data: Readonly<Record<string, unknown>>,
+  scored: readonly ScoredMemory[] = scoreMemories(pool, world, query),
 ): Expansion {
   const npcs = Object.values(NpcStateSchema.parse(stateOf(world, "npc")).npcs);
   const present = presentNpcs(world, world);
@@ -414,7 +521,7 @@ export function expandMemories(
   // 存档记下的地点并进地点表，输入提到这些地方也算"别的地点"
   const places = locationCatalog(withSavedPlaces(data, world));
   const triggers: string[] = [];
-  if (recalled.length > 0) triggers.push(`判断调了 ${recalled.length} 条旧记忆`);
+  if (recalled.length > 0) triggers.push(`召回 ${recalled.length} 条相关记忆`);
   const named = mentioned(query.input, npcs);
   const absent = npcs.filter((n) => named.includes(n.id) && !present.has(n.id));
   if (absent.length > 0)
@@ -433,10 +540,9 @@ export function expandMemories(
   if (relevant < COVERAGE_MIN) triggers.push(`热层里相关的只有 ${relevant} 条`);
   if (triggers.length === 0) return { triggers, picked: [], top: [], fallback: [] };
 
-  const scored = scoreMemories(pool, world, query);
-  const taken = new Set(recalled.map((m) => m.title));
+  const taken = new Set(recalled.map((m) => m.id ?? m.title));
   const picked = scored
-    .filter((s) => s.score >= MIN_SCORE && !taken.has(s.entry.title))
+    .filter((s) => s.score >= MIN_SCORE && !taken.has(s.entry.id) && !taken.has(s.entry.title))
     .slice(0, EXPAND_TOP)
     .map((s) => s.entry);
   const fallback: string[] = [];

@@ -8,6 +8,7 @@ import {
   type LogRecord,
   logVersion,
   restartedScenes,
+  storyTimeline,
   voidedSeqs,
 } from "./kernel/turnlog";
 import type { WorldState } from "./kernel/world";
@@ -706,6 +707,13 @@ function computePlayerView(
   const clock = WorldClockStateSchema.parse(stateOf(world, "world"));
   const health = HealthStateSchema.parse(stateOf(world, "health"));
   const turns = effectiveTurns(records);
+  const timeline = storyTimeline(records);
+  const priorReality = new Map<number, number>();
+  let lastReality = -1;
+  for (const seq of timeline.reality) {
+    priorReality.set(seq, lastReality);
+    lastReality = seq;
+  }
   const voided = voidedSeqs(records);
   const activeRecords = records.filter(
     (record) => record.kind !== "void" && !voided.has(record.seq),
@@ -884,12 +892,13 @@ function computePlayerView(
     /** 别人眼里的你：交给叙事模型，NPC 的第一反应照这一行写 */
     perceived: views.perceived as ReturnType<typeof perceivedView>,
     /** 上一轮之后玩家在界面直接完成、待写进下一条正文的操作 */
-    pendingUiActions: pendingUiActions(records),
+    pendingUiActions: pendingUiActions(records, timeline.lastReality),
     totalTurns: turns.length,
     turns: turns.slice(-VIEW_TURNS).map((t, i, shown) => {
       const input = turnInput(t.input);
-      const prevTurnSeq = turns[turns.length - shown.length + i - 1]?.seq ?? -1;
-      const uiActions = uiActionsBeforeTurn(records, t.seq, prevTurnSeq);
+      const prevTurnSeq = priorReality.get(t.seq);
+      const uiActions =
+        prevTurnSeq === undefined ? [] : uiActionsBeforeTurn(records, t.seq, prevTurnSeq);
       const boosted = t.commands.some(
         (c) =>
           typeof c === "object" &&

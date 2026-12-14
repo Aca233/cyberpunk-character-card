@@ -19,7 +19,7 @@ import type { TurnCheckpoint } from "../checkpoint";
 import type { LoreSource, LoreTrace } from "../lore";
 import type { TavernPreset } from "../preset";
 import type { Expansion } from "../retrieve";
-import type { BigSpend, Memory } from "../stages";
+import type { Memory } from "../stages";
 import type { ActiveWorldbook } from "../worldbook";
 
 export interface Dropped {
@@ -34,60 +34,6 @@ export interface Dropped {
 /** 同一句提示一轮只记一次 */
 export function noteOnce(notes: string[], note: string): void {
   if (!notes.includes(note)) notes.push(note);
-}
-
-/** 关键条目：被拒、被丢或规则拦截时，这一轮正文标为未定稿 */
-export const KEY_ITEMS: Readonly<Record<string, string>> = {
-  combat: "战斗后果",
-  hack: "快速破解",
-  deckLoad: "程序芯片插拔",
-  breach: "入侵协议",
-  dive: "潜网行动",
-  npcHack: "快速破解",
-  damage: "伤害",
-  healthCondition: "生命状态",
-  "health.limb": "断肢",
-  "health.die": "死亡",
-  trauma: "创伤小组服务",
-  npcDeath: "人物死亡",
-  money: "欧元",
-  trade: "买卖",
-  gunsmith: "枪匠改装",
-  cyberware: "义体交易",
-  "cyberware.service": "义体服务",
-  "cyberware.part": "义体实物",
-  "cyberware.supply": "诊所供货",
-  "cyberware.clinic": "诊所经营",
-  shopOrder: "商店订货",
-  shopBusiness: "商店经营",
-  "logistics.route": "供货路况",
-  vehicle: "车辆变更",
-  itemPlace: "物品留置",
-  home: "住所变更",
-  "commerce.offer": "交易报价",
-  "commerce.withdraw": "报价撤回",
-  loot: "零钱",
-  item: "物品",
-  jobEnd: "委托结局",
-  jobPayment: "委托到账",
-  "phone.receive": "收到的消息",
-  "phone.reply": "回复的消息",
-};
-
-/** 正文和账目对不上的原因；没有关键条目出问题时为 undefined */
-export function unsettledReason(dropped: readonly Dropped[]): string | undefined {
-  for (const d of dropped) {
-    if (d.where === "抽取") return "这一轮的记账没完整抽出来，正文尚未定稿";
-    if (d.stage === "format" && /^(changes|messages)\[/.test(d.where))
-      return `本轮事实尚未完整记账：${d.reason}`;
-    const raw = d.raw;
-    if (typeof raw !== "object" || raw === null) continue;
-    const type = (raw as { type?: unknown }).type;
-    if (typeof type !== "string") continue;
-    const label = type === "world" && "location" in raw ? "移动" : KEY_ITEMS[type];
-    if (label) return `${label}没有记上：${d.reason}`;
-  }
-  return undefined;
 }
 
 export interface NarratorTurn {
@@ -114,7 +60,7 @@ export interface NarratorTurn {
   readonly draft?: true;
   /** 抽取考虑过但没抽的，和原因 */
   readonly considered: readonly string[];
-  /** 判断给出物理与社会因果裁决时留档的摘要，只供剧透视图 */
+  /** 历史回合裁决摘要，只供剧透视图 */
   readonly ruling: string | undefined;
   /** ⑥ 场外推演跑了时：发出的用户消息和原始回复，只供剧透视图 */
   readonly offscreen: { readonly prompt: string; readonly reply: string } | undefined;
@@ -138,22 +84,22 @@ export interface NarratorTurn {
   readonly title: string | undefined;
   /** @deprecated 特写弹窗已退役，恒为 undefined */
   readonly closeup: undefined;
-  /** 判断认为这次是场外提问：不改状态，也不顶掉上一轮的选项 */
+  /** 场外提问：不改状态，也不顶掉上一轮的选项 */
   readonly ooc: boolean;
   /** 叙事模型的用量（写正文） */
   readonly usage: LlmUsage | undefined;
-  /** 辅助模型的用量（判断、抽取、场外推演和场景摘要） */
+  /** 辅助模型的用量（抽取、场外推演和场景摘要） */
   readonly auxUsage: LlmUsage;
   /** 修格式用的辅助模型调用次数和用量 */
   readonly repairs: number;
   readonly repairUsage: LlmUsage;
   /** 写正文时发给叙事模型的消息，上下文查看器和测评用 */
   readonly messages: readonly LlmMessage[];
-  /** 写正文之前代码定下的事，记进回合日志，上下文查看器重建写正文那一步用 */
+  /** 正文生成时的操作与条件，记进回合日志，上下文查看器重建写正文那一步用 */
   readonly decided: readonly string[];
-  /** 判断调出的旧记忆 */
+  /** 直接召回的旧记忆 */
   readonly recalled: readonly Memory[];
-  /** 扩展层按分数补进来的旧记忆（不含判断调的） */
+  /** 扩展层按分数补进来的旧记忆（不含直接召回的） */
   readonly expanded: readonly Memory[];
   /** 扩展层为什么检索、前几名的分数和退回原因；没检索时为 undefined，只供剧透视图 */
   readonly retrieval: Expansion | undefined;
@@ -165,9 +111,7 @@ export interface NarratorTurn {
 
 export type NarratorResult =
   | { readonly kind: "done"; readonly turn: NarratorTurn }
-  | { readonly kind: "blocked"; readonly reason: string }
-  /** 提交前确认：这一轮要一次花掉一大笔钱，先问玩家；什么都没写，取消不算一轮 */
-  | ({ readonly kind: "confirmSpend" } & BigSpend);
+  | { readonly kind: "blocked"; readonly reason: string };
 
 export interface TurnStageInfo {
   readonly stage: TurnStage;
@@ -176,8 +120,7 @@ export interface TurnStageInfo {
 }
 
 export interface NarratorDeps {
-  /** 服务端曾展示且玩家确认的具体报价；单独的 spendOk 不能授权不同交易。 */
-  readonly approvedSpend?: string | undefined;
+  readonly turnId?: string | undefined;
   readonly llm: LlmClient;
   /** 可选向量嵌入客户端：用于旧记忆语义检索，未配置或失败时自动退化为规则检索 */
   readonly embedder?: Embedder | undefined;
@@ -200,7 +143,7 @@ export interface NarratorDeps {
   /** 一次阶段开始或结束时发送完整快照；增量文字通过独立回调发送。 */
   readonly onGenerationStep?: (step: GenerationStep) => void;
   readonly onGenerationDelta?: (delta: GenerationStepDelta) => void;
-  /** 判断或前端触发了斯安威斯坦时，在正文流式输出前通知前端激活超频特效 */
+  /** 玩家在面板启用斯安威斯坦时，在正文流式输出前通知前端激活超频特效 */
   readonly onBoost?: (boost: { readonly id: string; readonly name: string }) => void;
   /** 场外推演隔几场跑一次；null 是关掉，没写按默认 3 场 */
   readonly offscreen?: number | null | undefined;
@@ -217,7 +160,7 @@ export interface NarratorDeps {
   readonly auxMaxOutputTokens?: number | undefined;
   /**
    * 玩家导入并启用的酒馆预设（用户定的）：只给写正文那一步，条目叠在本作提示词前面、本作规则在后，
-   * 采样参数和正则也只用在这一步；判断、抽取、核对、修复、场外推演、摘要都不套
+   * 采样参数和正则也只用在这一步；抽取、核对、修复、场外推演、摘要都不套
    */
   readonly preset?: TavernPreset | undefined;
   /**
@@ -280,11 +223,3 @@ export type Reply =
       readonly generationStepId: string;
     }
   | { readonly blocked: string; readonly generationStepId: string };
-
-/** 一条等核对的提议：抽取的 changes 或 messages，格式已经校验过 */
-export interface Proposal {
-  readonly where: string;
-  readonly kind: "change" | "message";
-  value: Record<string, unknown>;
-  readonly parse: (value: unknown) => Command | undefined;
-}

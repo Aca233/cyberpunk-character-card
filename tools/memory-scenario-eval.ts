@@ -1,24 +1,47 @@
-import { DEFAULT_LOADOUT, DEFAULT_OPENING, gameContent, gameData } from "@cp/content";
+import {
+  DEFAULT_LOADOUT,
+  DEFAULT_OPENING,
+  gameContent,
+  gameData,
+  openingPremise,
+} from "@cp/content";
 import {
   applyDomainEvents,
+  buildExtractPrompt,
   buildNarratorPrompt,
   eventsForOperation,
+  type LlmRequest,
+  type LogRecord,
+  LogRecordSchema,
+  MIN_SCORE,
   memoryPool,
   type NarratorDeps,
   newGameWorld,
+  npcRules,
+  phoneRules,
+  readTavernPreset,
+  readTavernWorldbook,
   registry,
+  requestInputTokens,
+  runNarratorTurn,
+  scoreMemories,
   stateOf,
+  type TurnCheckpoint,
+  TurnCheckpointSchema,
   TurnInputSchema,
   type TurnRecord,
   type WorldState,
+  worldRules,
 } from "@cp/core";
 import { TurnBuilder } from "../packages/core/src/narrator/pipeline/builder";
 import {
   expandPreparationMemories,
   retrievePreparationMemories,
 } from "../packages/core/src/narrator/pipeline/prepare-memory";
+import { runPrepareStage } from "../packages/core/src/narrator/pipeline/prepare-stage";
 import type { PrepareStageContext } from "../packages/core/src/narrator/pipeline/prepare-types";
 import { readSceneMemory, sceneMemoryContext } from "../packages/core/src/narrator/scene-memory";
+import { extractSpeech } from "../packages/core/src/narrator/speech";
 import type { MemoryAnchor, MemoryState } from "../packages/core/src/systems/memory/schema";
 
 /**
@@ -85,10 +108,506 @@ function actionInput(text: string) {
   return TurnInputSchema.parse({ text });
 }
 
+const at = new Date(0).toISOString();
+function turn(seq: number, text: string, properties: Partial<TurnRecord> = {}): TurnRecord {
+  return {
+    kind: "turn",
+    seq,
+    at,
+    requestId: `fixture-${seq}`,
+    baseVersion: seq,
+    input: actionInput("继续。"),
+    commands: [],
+    dropped: [],
+    patches: [],
+    scene: 0,
+    text,
+    ...properties,
+  };
+}
+
+function prepare(
+  text: string,
+  records: readonly LogRecord[],
+  world = world0,
+  options: Partial<NarratorDeps> = {},
+) {
+  const deps: NarratorDeps = {
+    llm: {
+      stream() {
+        throw new Error("准备阶段不应生成正文");
+      },
+    },
+    rng: { roll: () => 1 },
+    data: gameData,
+    contextWindow: 32_000,
+    ...options,
+  };
+  return runPrepareStage({
+    deps,
+    world,
+    records,
+    plan: { kind: "action", input: actionInput(text) },
+    extras: { data: gameData, startTime: world.time },
+    inFlashback: false,
+    legacyOoc: false,
+    b: new TurnBuilder(deps),
+  });
+}
+
+function preset(size: number) {
+  return {
+    name: "预算压力",
+    entries: [
+      {
+        id: "one",
+        name: "style",
+        enabled: true,
+        role: "system" as const,
+        depth: null,
+        content: "风".repeat(size),
+      },
+    ],
+    regex: [],
+    sampling: {},
+  };
+}
+
+async function longHistoryChecks() {
+  const history = Array.from({ length: 300 }, (_, seq) => turn(seq, "雨还在下。"));
+  history[0] = turn(0, "纸条上的旧柜号为 EQ-010。");
+  history[127] = turn(127, "纸条上的旧柜号为 EQ-127。");
+  history[200] = turn(200, "你收好纸条。", { input: actionInput("这是门牌号码 EQ-200。") });
+  history[220] = turn(220, `K-12。${"雨".repeat(500)}纸条上的旧柜号为 EQ-220。旁边写着 K-1。`);
+  const errands = Array.from({ length: 10 }, (_, i) => ({
+    ...factAnchor(`errand-${i + 1}`, `代领钟塔街第${i + 1}号包裹。`),
+    kind: "promise" as const,
+    keywords: ["钟塔街"],
+    at: world0.time - 20 + i,
+  }));
+  const district = withMemory(world0, {
+    ...memory0,
+    anchors: Object.fromEntries(errands.map((e) => [e.id, e])),
+  });
+  for (const contextWindow of [32_000, 128_000, 512_000]) {
+    const opts = { contextWindow };
+    for (const [query, seq, needle] of [
+      ["EQ-010", 0, "旧柜号为 EQ-010"],
+      ["EQ-127", 127, "旧柜号为 EQ-127"],
+      ["我之前记下的 EQ-127 是在哪张纸上？", 127, "旧柜号为 EQ-127"],
+      ["EQ-200", 200, "玩家原话（意图或自述）：这是门牌号码 EQ-200"],
+      ["EQ-220", 220, "旧柜号为 EQ-220"],
+      ["k-1", 220, "旁边写着 K-1"],
+    ] as const) {
+      const prepared = await prepare(query, history, world0, opts);
+      const hit = prepared.budgetTrace.sources?.find((s) => s.id === `turn:${seq}`);
+      check(
+        `${contextWindow} 窗口，300 轮内追溯 ${query}`,
+        !!hit && prepared.narrateMessages[hit.message]?.content.includes(needle) === true,
+        "定位或原文片段不匹配",
+      );
+    }
+    const prepared = await prepare("钟塔街", [], district, opts);
+    const final = prepared.narrateMessages.map((m) => m.content).join("\n");
+    check(
+      `${contextWindow} 窗口，十条承诺各出现一次`,
+      errands.every((e) => final.split(e.text).length === 2) &&
+        prepared.references?.anchors.length === 10,
+      "同主题来源占用重复名额",
+    );
+  }
+  const pressure = Array.from({ length: 20 }, (_, seq) =>
+    turn(seq, `${seq === 8 ? "D47-XR。" : ""}${"雨".repeat(780)}`),
+  );
+  const style = readTavernPreset(
+    {
+      prompts: [
+        { identifier: "style", content: "风".repeat(11000) },
+        {
+          identifier: "pre",
+          role: "assistant",
+          content: "预填 {{roll:1d6}}",
+          injection_position: 1,
+          injection_depth: 0,
+        },
+        { identifier: "head", role: "user", content: "世界书同文" },
+      ],
+      prompt_order: [
+        { order: [{ identifier: "head" }, { identifier: "style" }, { identifier: "pre" }] },
+      ],
+    },
+    "裁剪",
+  );
+  const book = readTavernWorldbook(
+    {
+      entries: [
+        { id: "depth", content: "世界书同文", constant: true, position: 4, depth: 0, role: 2 },
+        { id: "ghost", content: "问题假设触发了世界书", key: ["紫色钟塔"] },
+      ],
+    },
+    "顺序",
+  );
+  if (!book.ok || !style.ok) throw new Error("合成预设或世界书格式错误");
+  let rolls = 0;
+  const options = {
+    preset: style.preset,
+    worldbooks: [{ ...book.worldbook, id: "wb" }],
+    rng: { roll: () => ++rolls },
+  };
+  const prepared = await prepare("D47-XR", pressure, world0, options);
+  const messages = prepared.narrateMessages;
+  check(
+    "历史裁至 8 轮，重新选中 turn:8",
+    prepared.budgetTrace.history === 8 &&
+      prepared.recalled.some((m) => m.id === "turn:8" && m.text.includes("D47-XR")) &&
+      prepared.budgetTrace.total <= prepared.budgetTrace.limit,
+    JSON.stringify(prepared.budgetTrace.cuts),
+  );
+  check(
+    "裁剪复用一次宏，保留预设顺序、深度条目、助手预填与正确来源",
+    rolls === 1 &&
+      messages[0]?.role === "user" &&
+      messages[1]?.content.startsWith("风") === true &&
+      messages.at(-2)?.content === "预填 1" &&
+      messages.at(-3)?.role === "assistant" &&
+      prepared.budgetTrace.sources?.some(
+        (s) => s.id === "worldbook:wb:depth" && s.message === messages.length - 3,
+      ) === true,
+    "消息位置或掷骰次数错误",
+  );
+  const ooc = await prepare("继续。", [turn(0, "【场外回答】紫色钟塔", { ooc: true })], world0, {
+    worldbooks: options.worldbooks,
+  });
+  check(
+    "仅自由场外回答出现的词不进剧情历史或触发世界书",
+    !ooc.narrateMessages.some(
+      (m) => m.content.includes("紫色钟塔") || m.content.includes("问题假设触发了世界书"),
+    ),
+    "场外假设进入剧情",
+  );
+  return errands;
+}
+
+/** 正常回合入口，保存每一步真实请求，使用固定的本地正文和账目。 */
+async function scriptedTurn(
+  text: string,
+  narrative: string,
+  options: {
+    world?: WorldState;
+    records?: readonly LogRecord[];
+    replyTo?: number;
+    deps?: Partial<NarratorDeps>;
+    resolveId?: string;
+  } = {},
+) {
+  const { world = world0, records = [], replyTo, resolveId } = options;
+  const calls: LlmRequest[] = [];
+  const checkpoints: TurnCheckpoint[] = [];
+  const input = TurnInputSchema.parse({ text, replyTo });
+  const clean = extractSpeech(narrative, {}).narrative;
+  const extract = {
+    narrativeChanges: {
+      updates: replyTo
+        ? [{ target: { kind: "message", id: String(replyTo) }, set: { reply: text } }]
+        : [],
+      creates: [],
+      removals: [],
+      facts: resolveId
+        ? [
+            {
+              action: "resolve",
+              id: resolveId,
+              value: {
+                outcome: "fulfilled",
+                text: "信封已归还。",
+                evidence: { source: "narrative", quote: clean },
+              },
+            },
+          ]
+        : [],
+      unresolved: [],
+    },
+    choices: [],
+    sceneMemory: { text: "已核对本轮经过。" },
+    sceneEnd: false,
+    pin: false,
+    clutch: false,
+    dropped: [],
+  };
+  const result = await runNarratorTurn(
+    {
+      llm: {
+        async *stream(request) {
+          calls.push(request);
+          if (calls.length > 2) throw new Error("出现预期外的额外请求");
+          yield {
+            type: "text",
+            text: request.purpose === "narrator" ? narrative : JSON.stringify(extract),
+          };
+          yield { type: "done", finishReason: "stop" };
+        },
+      },
+      rng: { roll: () => 1 },
+      data: gameData,
+      contextWindow: 32_000,
+      auxContextWindow: 32_000,
+      startTime: world.time,
+      saveId: "offline",
+      baseVersion: records.length,
+      onCheckpoint: async (cp) => {
+        checkpoints.push(TurnCheckpointSchema.parse(JSON.parse(JSON.stringify(cp))));
+      },
+      ...options.deps,
+    },
+    world,
+    records,
+    { kind: "action", input },
+  );
+  if (result.kind !== "done" || result.turn.draft) throw new Error(`未完成脚本回合 ${text}`);
+  return {
+    calls,
+    checkpoints,
+    turn: result.turn,
+    requests: calls.map((request) => request.messages.map((m) => m.content).join("\n")),
+  };
+}
+
+async function crossStageChecks(errands: readonly MemoryAnchor[]) {
+  const old = phoneRules.PhoneStateSchema.parse(stateOf(world0, "phone"));
+  const original = "只在西区的铜钟下见面。";
+  const messages = Array.from({ length: 7 }, (_, i) => ({
+    id: i + 1,
+    from: "yoko-tsuru",
+    name: "洋子",
+    sender: "npc" as const,
+    text: i ? `后续来信 ${i}` : original,
+    at: world0.time - 10 + i,
+    read: true,
+    replied: false,
+  }));
+  const phone = applyDomainEvents(
+    world0,
+    eventsForOperation("phone", old, { ...old, messages, nextId: 8 }),
+  ).world;
+  const reply = await scriptedTurn("好，我会准时到。", "你发出了确认消息。", {
+    world: phone,
+    replyTo: 1,
+  });
+  check(
+    "回复七条消息中的第一条，正文与抽取各收到一次原话",
+    phoneRules.PhoneStateSchema.parse(stateOf(reply.turn.world, "phone")).messages[0]?.reply ===
+      "好，我会准时到。" &&
+      reply.requests.length === 2 &&
+      reply.requests.every((r) => r.split(original).length === 2 && r.includes("yoko-tsuru")),
+    "旧消息丢失或重复",
+  );
+  const envelope = {
+    ...factAnchor("keep-envelope", "青色信封，日落归还。"),
+    kind: "promise" as const,
+  };
+  const pending = withMemory(world0, {
+    ...memory0,
+    anchors: Object.fromEntries([...errands.slice(0, 8), envelope].map((e) => [e.id, e])),
+  });
+  const fulfilled = await scriptedTurn("青色信封", "你把青色信封递还给他。", {
+    world: pending,
+    resolveId: envelope.id,
+  });
+  const next = await prepare("青色信封", [], fulfilled.turn.world);
+  check(
+    "第九条承诺跨阶段保留原 ID，核销后下轮显示结果",
+    fulfilled.requests.every((r) => r.includes(envelope.id)) &&
+      next.narrateMessages.some((m) => m.content.includes("已兑现：信封已归还")),
+    JSON.stringify({
+      visible: fulfilled.requests.map((r) => r.includes(envelope.id)),
+      state: stateOf<MemoryState>(fulfilled.turn.world, "memory").anchors[envelope.id],
+      notes: fulfilled.turn.notes,
+      selected: next.references,
+    }),
+  );
+  const narrated = fulfilled.checkpoints.find(
+    (cp) => cp.stage === "narrated" && !cp.narrated?.extractProgress,
+  );
+  if (!narrated) throw new Error("缺少定稿断点");
+  const retry = await scriptedTurn("青色信封", "你把青色信封递还给他。", {
+    world: pending,
+    resolveId: envelope.id,
+    deps: { checkpoint: narrated },
+  });
+  check(
+    "定稿断点只续跑抽取并按原承诺结清",
+    retry.calls.length === 1 &&
+      retry.calls[0]?.purpose === "aux" &&
+      retry.requests[0] === fulfilled.requests[1] &&
+      stateOf<MemoryState>(retry.turn.world, "memory").anchors[envelope.id]?.resolution?.outcome ===
+        "fulfilled",
+    "续跑时丢失引用或再次生成正文",
+  );
+  let rejected = false;
+  try {
+    await scriptedTurn("青色信封", "你把青色信封递还给他。", { deps: { checkpoint: narrated } });
+  } catch (error) {
+    rejected = error instanceof Error && error.message.includes("引用与当前回合不一致");
+  }
+  check("同版号但引用对象已变的断点在请求前拒绝恢复", rejected, "沿用了失效的承诺");
+  const speech = "“明晚八点，老地方。”";
+  const first = await scriptedTurn("核对时间。", `⟦yoko-tsuru|现场⟧${speech}⟧`);
+  const second = await scriptedTurn("核对时间。", `⟦cheri-nowlin|消息⟧${speech}⟧`);
+  check(
+    "同句不同说话人和渠道的归属可追溯，干净引文一致",
+    first.requests[1]?.includes("yoko-tsuru · 现场") === true &&
+      second.requests[1]?.includes("cheri-nowlin · 消息") === true &&
+      [first, second].every((row) => row.requests[1]?.includes(`【本轮定稿正文】\n${speech}`)),
+    "归属或定稿引文错误",
+  );
+  const damaged = extractSpeech(`⟦甲|未知⟧${speech}⟧⟦乙|现场⟧${speech}`, {});
+  check(
+    "残缺标记保留相同原话并标为待核对",
+    damaged.narrative === speech + speech &&
+      damaged.attribution?.includes("渠道未知") === true &&
+      damaged.attribution.includes("2. 称呼 乙") &&
+      !damaged.newSpeaker,
+    "误认渠道或身份",
+  );
+  const action = LogRecordSchema.parse({
+    kind: "action",
+    seq: 1,
+    requestId: "costume",
+    at,
+    commands: [],
+    notes: ["换上夹克KZ-901。"],
+    patches: [],
+    action: { type: "equipItem", id: "shirt" },
+  });
+  const records = [
+    turn(0, "回到公寓。"),
+    action,
+    turn(2, "【场外回答】紫色钟塔只是猜测。", { ooc: true }),
+  ];
+  const carried = await scriptedTurn("继续。", "你整理了衣领。", { records });
+  const corrected = withMemory(world0, {
+    ...memory0,
+    corrections: { "0": { action: "edit", through: 3, at: world0.time } },
+    scenes: [
+      {
+        scene: 0,
+        text: "修正后的雨夜。",
+        title: "雨夜",
+        at: world0.time,
+        importance: "normal",
+        people: [],
+        keywords: [],
+        place: null,
+        edited: true,
+      },
+    ],
+  });
+  const later = await scriptedTurn("继续。", "你推开窗户。", {
+    world: corrected,
+    records: [...records, turn(3, "你整理了衣领。")],
+    deps: { opening: "重放开场" },
+  });
+  check(
+    "场外问答后承接操作，纠正后旧操作和开场不重放",
+    carried.requests.every((r) => r.split("KZ-901").length === 2 && !r.includes("紫色钟塔")) &&
+      later.requests.every(
+        (r) =>
+          !r.includes("KZ-901") &&
+          !r.includes("重放开场") &&
+          r.split("修正后的雨夜。").length === 2,
+      ),
+    "回执丢失、复活或纠正重复",
+  );
+  const opening = openingPremise(DEFAULT_OPENING);
+  const plain = await scriptedTurn("晚安。", "你说了声晚安。", { deps: { opening } });
+  const quoted = await scriptedTurn("“晚安。”", "你说了声晚安。", { deps: { opening } });
+  check(
+    "普通引号不触发整套建卡及肖像资料",
+    quoted.calls.every(
+      (call, i) =>
+        Math.abs(requestInputTokens(call) - requestInputTokens(plain.calls[i] as LlmRequest)) < 10,
+    ),
+    "加引号改变了路由",
+  );
+  const npcState = npcRules.NpcStateSchema.parse(stateOf(world0, "npc"));
+  const clock = worldRules.WorldClockStateSchema.parse(stateOf(world0, "world"));
+  for (const count of [3, 5]) {
+    const onstage = Object.values(npcState.npcs)
+      .filter((npc) => npc.alive)
+      .slice(0, count)
+      .map((npc, i) => ({
+        ...npc,
+        role: i === 0 ? "店员" : "顾客",
+        met: true,
+        lastSeenAt: world0.time,
+        location: clock.location,
+      }));
+    const updated = {
+      ...npcState,
+      npcs: { ...npcState.npcs, ...Object.fromEntries(onstage.map((npc) => [npc.id, npc])) },
+    };
+    const crowded = applyDomainEvents(world0, eventsForOperation("npc", npcState, updated)).world;
+    const cards = await prepare("朝店员点点头。", [], crowded);
+    const last = cards.narrateMessages.at(-1)?.content ?? "";
+    check(
+      `${count} 人在场时保留口吻和样本，唯一已有店员沿用原卡`,
+      onstage.length === count &&
+        onstage.every(
+          (npc) => last.includes(npc.voice) && npc.samples.every((sample) => last.includes(sample)),
+        ) &&
+        !cards.newNpcLikely,
+      "人物资料缺失或重复建卡",
+    );
+  }
+  const surprise = buildExtractPrompt(
+    world0,
+    [],
+    { kind: "action", input: actionInput("点点头。") },
+    { data: gameData },
+    "⟦雨衣客|现场⟧“回见。”⟧",
+  );
+  check(
+    "定稿出现新身份时保留建卡协议及配图兜底",
+    surprise.messages.some((m) => m.schemaFallbackContent?.includes("portraitId")) &&
+      surprise.messages.some((m) => m.content.includes("notify.inventory")),
+    "缺少建卡字段或合法配图提示",
+  );
+  const price = await scriptedTurn(
+    "去柜台找店员问一瓶水多少钱，只问价。",
+    "店员说：“十欧元。”你还没有付款。",
+    { deps: { opening, contextWindow: 128_000, auxMaxOutputTokens: 16000 } },
+  );
+  check(
+    "正文 128K、辅助 32K 预留 16K，询价可完成同步",
+    !!price.calls[1] && requestInputTokens(price.calls[1]) <= 16000,
+    "抽取超窗",
+  );
+  const stress = Array.from({ length: 3 }, (_, seq) => turn(seq, "雨".repeat(800)));
+  const deps = { preset: preset(15300), maxOutputTokens: 8000 };
+  const originalTurn = await scriptedTurn("继续。", "你抬头看雨。", { records: stress, deps });
+  const checkpoint = originalTurn.checkpoints[0];
+  if (!checkpoint) throw new Error("缺少准备断点");
+  const resumed = await scriptedTurn("继续。", "你抬头看雨。", {
+    records: stress,
+    deps: { ...deps, checkpoint },
+  });
+  check(
+    "超长预设的准备断点经 JSON 往返后沿用可发送上限",
+    checkpoint.stage === "prepared" &&
+      checkpoint.prepared.maxOutputTokens < 8000 &&
+      resumed.calls[0]?.maxOutputTokens === checkpoint.prepared.maxOutputTokens &&
+      resumed.requests[0] === originalTurn.requests[0],
+    "同配置恢复改变了请求",
+  );
+  console.log(
+    `完整请求估算，晚安 ${plain.calls.map(requestInputTokens).join("/")}，引号 ${quoted.calls.map(requestInputTokens).join("/")}，询价 ${price.calls.map(requestInputTokens).join("/")}，恢复 ${checkpoint.prepared.budgetTrace.total}+${checkpoint.prepared.maxOutputTokens}`,
+  );
+}
+
 function promptText(
   world: WorldState,
   text: string,
-  recalled: readonly { id?: string; title: string; text: string }[] = [],
+  recalled: readonly { id?: string | undefined; title: string; text: string }[] = [],
 ) {
   return buildNarratorPrompt(
     world,
@@ -101,6 +620,8 @@ function promptText(
 }
 
 async function main(): Promise<number> {
+  const errands = await longHistoryChecks();
+  await crossStageChecks(errands);
   const history: TurnRecord[] = Array.from({ length: 6 }, (_, seq) => ({
     kind: "turn",
     seq,
@@ -422,17 +943,33 @@ async function main(): Promise<number> {
       b: new TurnBuilder(deps),
     };
     const search = await retrievePreparationMemories(ctx);
-    const expanded = expandPreparationMemories(ctx, search, {}, false, undefined);
+    const expanded = expandPreparationMemories(ctx, search);
     const titles = new Set(expanded.expanded.map((entry) => entry.title));
     const picked = (expanded.retrieval?.picked ?? []).filter((entry) => titles.has(entry.title));
-    const actualIds = new Set(picked.map((entry) => entry.id));
+    const actualIds = new Set(
+      [...expanded.recalled, ...picked].flatMap((entry) => (entry.id ? [entry.id] : [])),
+    );
+    const all = memoryPool(memoryWorld, [], 0, 0);
+    const visible = all.filter((entry) => search.context.scene?.covered.has(entry.id));
+    for (const row of scoreMemories(visible, memoryWorld, search.query)) {
+      if (row.score >= MIN_SCORE) actualIds.add(row.entry.id);
+    }
+    const final = promptText(memoryWorld, fixture.input, [
+      ...expanded.recalled,
+      ...expanded.expanded,
+    ]);
+    check(
+      `最终消息按来源去重：${fixture.input}`,
+      fixture.expected.every(
+        (id) => final.split(anchors[id.slice(7)]?.text ?? "missing").length === 2,
+      ) && !search.pool.some((e) => search.context.scene?.covered.has(e.id)),
+      "候选重复或最终证据缺失",
+    );
     const expectedIds = new Set(fixture.expected);
     expectedTotal += expectedIds.size;
     pickedTotal += actualIds.size;
     correctTotal += [...actualIds].filter((id) => expectedIds.has(id)).length;
-    traceableTotal += [...actualIds].filter((id) =>
-      search.pool.some((entry) => entry.id === id),
-    ).length;
+    traceableTotal += [...actualIds].filter((id) => all.some((entry) => entry.id === id)).length;
     check(
       `固定召回：${fixture.input}`,
       actualIds.size === expectedIds.size && [...expectedIds].every((id) => actualIds.has(id)),

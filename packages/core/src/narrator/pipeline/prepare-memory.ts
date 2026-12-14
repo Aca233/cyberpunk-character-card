@@ -1,6 +1,5 @@
 import type { AbortSignalLike, Embedder, Reranker } from "../../kernel/ports";
 import { effectiveTurns } from "../../kernel/turnlog";
-import { memoryRecords } from "../../systems/memory";
 import {
   contextBudget,
   fitMemories,
@@ -13,14 +12,16 @@ import { HISTORY_TURNS } from "../prompts";
 import {
   cosineSimilarity,
   expandMemories,
-  judgeCandidates,
   type MemoryEntry,
+  MIN_SCORE,
+  memoryDocument,
   memoryPool,
   scoreMemories,
 } from "../retrieve";
-import { JUDGE_RECALL_CANDIDATES, type JudgeShape, MAX_RECALL, type Memory } from "../stages";
+import { MAX_RECALL, type Memory } from "../stages";
+import { turnContext } from "../turn-context";
 import type { PrepareStageContext } from "./prepare-types";
-import { NarratorAbortedError } from "./types";
+import { NarratorAbortedError, noteOnce } from "./types";
 
 const RERANK_TOP_K = 20;
 
@@ -32,7 +33,7 @@ async function computeVectorScores(
 ): Promise<ReadonlyMap<string, number> | undefined> {
   if (signal?.aborted) throw new NarratorAbortedError("已停止生成");
   if (!embedder || pool.length === 0 || queryText.trim() === "") return undefined;
-  const docTexts = pool.map((e) => `${e.title}\n${e.text}`.slice(0, 600));
+  const docTexts = pool.map(memoryDocument);
   let qVectors: readonly (readonly number[])[];
   let docVectors: readonly (readonly number[])[];
   try {
@@ -65,7 +66,7 @@ async function computeRerankScores(
 ): Promise<ReadonlyMap<string, number> | undefined> {
   if (signal?.aborted) throw new NarratorAbortedError("已停止生成");
   if (!reranker || candidates.length === 0 || queryText.trim() === "") return undefined;
-  const docs = candidates.map((e) => `${e.title}\n${e.text}`.slice(0, 600));
+  const docs = candidates.map(memoryDocument);
   let ranked: readonly { readonly index: number; readonly score: number }[];
   try {
     ranked = await reranker.rerank(queryText, docs, { signal });
@@ -90,11 +91,24 @@ export async function retrievePreparationMemories(ctx: PrepareStageContext) {
   const budget = contextBudget(deps.contextWindow);
   const historyStride = historyStrideFor(budget.window);
   const historyMax = historyMaxFor(budget.window, HISTORY_TURNS);
-  const promptRecords = memoryRecords(world, records);
+  const context = turnContext(world, records, plan.input);
+  const { promptRecords } = context;
   const hot = historyTurns(promptRecords, budget.parts.history, historyMax, historyStride);
   const recapTokens = budget.parts.recap;
-  const pool =
-    plan.kind === "action" && !legacyOoc ? memoryPool(world, records, hot, recapTokens) : [];
+  const poolFor = (history: number, recap: number) =>
+    legacyOoc
+      ? []
+      : memoryPool(
+          world,
+          promptRecords,
+          history,
+          recap,
+          plan.input.text,
+          context.scene?.covered,
+          (scene) =>
+            noteOnce(b.notes, `第 ${scene + 1} 场的纠正内容缺少有效编辑记录，旧原文仍已排除`),
+        );
+  const pool = poolFor(hot, recapTokens);
   const lately = effectiveTurns(promptRecords)
     .slice(-2)
     .map((t) => t.text)
@@ -144,17 +158,30 @@ export async function retrievePreparationMemories(ctx: PrepareStageContext) {
         : "未获得有效重排相关度，保留原有检索排序",
     });
   }
-  const memories: Memory[] =
-    plan.kind === "action"
-      ? judgeCandidates(pool, world, {
-          input: plan.input.text,
-          context: lately,
-          vectorScores,
-          rerankScores,
-        })
-      : [];
+  const query = { input: plan.input.text, context: lately, vectorScores, rerankScores };
+  const ranked = scoreMemories(pool, world, query);
+  const memories = ranked.filter(({ score }) => score >= MIN_SCORE).map(({ entry }) => entry);
+  const prior = new Map(ranked.map((row) => [row.entry.id, row]));
+  const candidatesFor = (history: number, recap: number) => {
+    if (history === hot && recap === recapTokens) return { pool, ranked };
+    const next = poolFor(history, recap);
+    const added = scoreMemories(
+      next.filter((entry) => !prior.has(entry.id)),
+      world,
+      query,
+    );
+    for (const row of added) prior.set(row.entry.id, row);
+    const updated = next.flatMap((entry) => prior.get(entry.id) ?? []);
+    return {
+      pool: next,
+      ranked: updated.sort((a, b) => Number(b.exact) - Number(a.exact) || b.score - a.score),
+    };
+  };
 
   return {
+    context,
+    candidatesFor,
+    query,
     budget,
     historyStride,
     promptRecords,
@@ -170,77 +197,53 @@ export async function retrievePreparationMemories(ctx: PrepareStageContext) {
 
 export type PreparedMemorySearch = Awaited<ReturnType<typeof retrievePreparationMemories>>;
 
-/** 只接纳实际展示候选的唯一标识或完整标题，再按扩展预算补入相关事实。 */
+/** 按相关度保留核心记忆，再在剩余额度内补充场景与关联线索。 */
 export function expandPreparationMemories(
   ctx: PrepareStageContext,
   search: PreparedMemorySearch,
-  judge: JudgeShape,
-  ooc: boolean,
-  read: string | undefined,
+  hot = search.hot,
+  recap = search.recapTokens,
+  omitted: ReadonlySet<string> = new Set(),
 ) {
-  const { deps, world, plan, b } = ctx;
-  const { budget, promptRecords, hot, pool, lately, vectorScores, rerankScores, memories } = search;
-  const candidates = memories.slice(0, JUDGE_RECALL_CANDIDATES);
-  const recalled: Memory[] = [];
-  if (!ooc) {
-    for (const [i, raw] of (judge.recall ?? []).entries()) {
-      const where = `recall[${i}]`;
-      const text = typeof raw === "string" ? raw.trim() : "";
-      const matches =
-        text !== ""
-          ? candidates.filter((memory) => {
-              const references = [memory.title];
-              if (memory.id) references.push(memory.id);
-              if (memory.id?.startsWith("anchor:")) {
-                const anchorId = memory.id.slice("anchor:".length);
-                references.push(anchorId, `记忆锚点 ${anchorId}`);
-              }
-              return references.some(
-                (reference) => text === reference || text.startsWith(`${reference}｜`),
-              );
-            })
-          : [];
-      const hit = matches.length === 1 ? matches[0] : undefined;
-      if (!hit)
-        b.drop(
-          where,
-          raw,
-          matches.length > 1 ? "旧记忆引用有歧义，请使用候选的稳定 id" : "不在可调的旧记忆里",
-          "rules",
-        );
-      else if (recalled.includes(hit)) continue;
-      else if (recalled.length >= MAX_RECALL)
-        b.drop(where, raw, `一轮最多调 ${MAX_RECALL} 条旧记忆`, "rules");
-      else recalled.push(hit);
-    }
-  }
-  const retrieval =
-    plan.kind === "action" && !ooc
-      ? expandMemories(
-          pool,
-          world,
-          promptRecords,
-          hot,
-          {
-            input: [plan.input.text, read ?? ""].join("\n"),
-            context: lately,
-            vectorScores,
-            rerankScores,
-          },
-          recalled,
-          deps.data ?? {},
-        )
-      : undefined;
+  const { deps, world, legacyOoc: ooc } = ctx;
+  const { budget, promptRecords, query } = search;
+  const candidates = search.candidatesFor(hot, recap);
+  const pool = candidates.pool.filter((entry) => !omitted.has(entry.id));
+  const ranked = candidates.ranked.filter((row) => !omitted.has(row.entry.id));
+  const eligible = ranked.filter((s) => s.score >= MIN_SCORE);
+  // 每个精确引用至少保留一条可核验来源。同一代号的其余记录参与常规排序。
+  const coveredTerms = new Set<string>();
+  const required = eligible
+    .filter((row) => {
+      if (!row.references.some((term) => !coveredTerms.has(term))) return false;
+      for (const term of row.references) coveredTerms.add(term);
+      return true;
+    })
+    .map((row) => row.entry);
+  const exact = new Set(required.map((entry) => entry.id));
+  const remaining =
+    budget.parts.expanded - required.reduce((sum, entry) => sum + memoryTokens(entry), 0);
+  const selected = fitMemories(
+    eligible.filter((row) => !exact.has(row.entry.id)).map((s) => s.entry),
+    remaining,
+  );
+  const recalled = [
+    ...required,
+    ...selected.kept.slice(0, Math.max(0, MAX_RECALL - required.length)),
+  ];
+  const retrieval = !ooc
+    ? expandMemories(pool, world, promptRecords, hot, query, recalled, deps.data ?? {}, ranked)
+    : undefined;
   const cuts: string[] = [];
   const recalledTokens = recalled.reduce((n, m) => n + memoryTokens(m), 0);
   const fitted = fitMemories(
-    (retrieval?.picked ?? []).map((m) => ({ title: m.title, text: m.text })),
+    retrieval?.picked ?? [],
     Math.max(0, budget.parts.expanded - recalledTokens),
   );
   const expanded: Memory[] = fitted.kept;
   if (fitted.dropped > 0) cuts.push(`扩展层超额，少补 ${fitted.dropped} 条`);
 
-  return { recalled, retrieval, expanded, cuts };
+  return { recalled, retrieval, expanded, cuts, exact };
 }
 
 export type PreparedMemoryExpansion = ReturnType<typeof expandPreparationMemories>;

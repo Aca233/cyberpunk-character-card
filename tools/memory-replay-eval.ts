@@ -15,6 +15,7 @@ import {
   type LlmRequest,
   type LogRecord,
   LogRecordSchema,
+  memoryPool,
   memoryRules,
   newGameWorld,
   parseLog,
@@ -198,10 +199,78 @@ function replayChecks(): void {
   }
 }
 
+function archivalChecks() {
+  const { corrected, records } = editedFixture("edit");
+  const memory = memoryRules.MemoryStateSchema.parse(stateOf(corrected, "memory"));
+  const snapshots = Array.from({ length: memoryRules.MEMORY_KEPT }, (_, i) => ({
+    scene: i + 1,
+    title: "雨夜",
+    text: `雨夜里的第 ${i + 1} 次记录。`,
+    people: [],
+    place: null,
+    importance: "normal" as const,
+    keywords: [],
+    at: initial.time,
+  }));
+  const full = structuredClone({ ...memory, scenes: [...memory.scenes, ...snapshots] });
+  const saved = memoryRules.applySceneSummary(
+    full,
+    {
+      type: "memory.scene",
+      scene: 201,
+      title: "雨停",
+      text: "雨停了。",
+      people: [],
+      place: null,
+      importance: "normal",
+      keywords: [],
+    },
+    initial.time + 1,
+  );
+  check(
+    "超过 200 条普通摘要后仍保留更正文",
+    saved.ok &&
+      full.scenes.length === 201 &&
+      full.scenes[0]?.text === "纠正后的摘要" &&
+      full.scenes[1]?.scene === 2,
+  );
+  const evicted = applyDomainEvents(
+    corrected,
+    eventsForOperation("memory", memory, { ...memory, scenes: [] }),
+  ).world;
+  const pool = memoryPool(evicted, records, 0, 0, "纠正后的摘要");
+  check(
+    "从有效编辑记录恢复已被淘汰的更正，原文继续失效",
+    pool.some((row) => row.id === "scene:0" && row.text === "纠正后的摘要") &&
+      !pool.some((row) => row.id === "turn:0"),
+  );
+  const missing: number[] = [];
+  memoryPool(evicted, records.slice(0, 1), 0, 0, "", new Set(), (scene) => missing.push(scene));
+  check("缺少编辑来源时明确报告受影响场次", equal(missing, [0]));
+  const late = LogRecordSchema.parse({
+    kind: "background",
+    seq: 1,
+    sourceSeq: 0,
+    at,
+    sceneId: "0",
+    task: "summary",
+    payload: {},
+    patches: [],
+  });
+  const undo = LogRecordSchema.parse({ kind: "void", seq: 2, at, target: 0, reason: "undo" });
+  check(
+    "撤回来源使后台结果和旧正文同时失效",
+    memoryRecords(initial, [...records.slice(0, 1), late, undo]).every(
+      (row) => row.kind === "void",
+    ),
+  );
+}
+
 function preparedCheckpoint(): TurnCheckpoint {
   const input = { text: "继续检查桌面" };
   return TurnCheckpointSchema.parse({
-    schemaVersion: 3,
+    schemaVersion: 5,
+    turnId: "memory-eval-turn",
     saveId: "memory-eval",
     baseVersion: 0,
     input,
@@ -211,10 +280,8 @@ function preparedCheckpoint(): TurnCheckpoint {
     prepared: {
       liveInput: input,
       ooc: false,
-      sandevistanBoosted: false,
       recalled: [{ id: "anchor:frozen-fact", title: "冻结的记忆", text: "准备时门卡在桌上。" }],
       expanded: [],
-      purchases: [],
       decided: ["只检查桌面，不拿取物品。"],
       budgetTrace: {
         window: 32_768,
@@ -261,17 +328,17 @@ async function checkpointChecks(): Promise<void> {
   const stages: string[] = [];
   const narrative = "你花了一分钟检查桌面，没有带走任何物件。";
   const extract = {
-    facts: [
-      {
-        evidence: narrative,
-        world: { advance: [{ activity: "observe", time: initial.time + 1 }] },
-      },
-    ],
-    cashSettlement: null,
-    actionOutcomes: [],
-    domainRequests: [],
     choices: [],
-    sceneMemory: { text: "你检查了桌面，没有带走任何物件。", anchors: [], resolve: [] },
+    narrativeChanges: {
+      updates: [
+        { target: { kind: "world", id: "world" }, delta: { time: 1 }, evidence: [narrative] },
+      ],
+      creates: [],
+      removals: [],
+      facts: [],
+      unresolved: [],
+    },
+    sceneMemory: { text: "你检查了桌面，没有带走任何物件。" },
     sceneEnd: false,
     pin: false,
     clutch: false,
@@ -388,6 +455,7 @@ async function checkpointChecks(): Promise<void> {
 
 async function main(): Promise<void> {
   replayChecks();
+  archivalChecks();
   await checkpointChecks();
   console.log(`\n记忆回放与断点评估：${assertions - failures.length}/${assertions} 项通过。`);
   console.log("本工具验证确定性保存/重放/恢复契约，不评判模型对人物知情边界或来源冲突的语义遵守。");

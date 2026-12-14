@@ -201,6 +201,6 @@ export function merchantContext(view: PlayerView, input: string): string | undef
     }
   }
   return lines.length
-    ? `【相关商品实际报价】\n${lines.join("\n")}\n报价本身不代表成交；最终按实际货源、已接受条件和交付核验。`
+    ? `【相关商品参考价与库存】\n${lines.join("\n")}\n按实际货源、玩家接受的条件和交付结果写明最终成交金额。`
     : undefined;
 }

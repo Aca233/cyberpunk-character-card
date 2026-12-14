@@ -824,6 +824,11 @@ export interface TurnContext {
   } | null;
   /** 上下文预算：窗口、带了几轮原文、各部分用量对上限、砍掉了什么；旧记录为 null，旧后端没有 */
   readonly budget?: {
+    readonly sources?: readonly {
+      readonly id: string;
+      readonly message: number;
+      readonly reason: string;
+    }[];
     readonly window: number;
     readonly history: number;
     readonly recapTokens: number;
@@ -848,20 +853,30 @@ export interface TurnContext {
   readonly dice: readonly unknown[];
   readonly resolves: string | null;
   readonly usage: TurnUsage | null;
-  readonly totalUsage: TurnUsage & { readonly turns: number };
+  readonly totalUsage: TurnUsage & { readonly turns: number; readonly cacheComplete?: boolean };
+  readonly cacheComplete?: boolean;
+  readonly prefixTokens?: number;
   readonly prompt: {
     readonly messages: readonly { readonly role: string; readonly content: string }[];
     readonly modules: readonly string[];
   } | null;
-  /** 按阶段重建的提示词：① 判断、③ 写正文、④ 抽取（没有这一步的轮次不列） */
+  /** 优先使用生成步骤保存的应用层请求。 */
   readonly prompts?: readonly StagePrompt[];
   readonly rebuildError: string | null;
 }
 
 export interface StagePrompt {
+  readonly source?: "recorded" | "rebuilt";
+  readonly stepId?: string;
+  readonly usage?: TurnUsage;
+  readonly estimatedInputTokens?: number;
   readonly stage: "judge" | "narrate" | "extract" | "offscreen" | "summary";
   readonly label: string;
-  readonly messages: readonly { readonly role: string; readonly content: string }[];
+  readonly messages: readonly {
+    readonly role: string;
+    readonly content: string;
+    readonly schemaFallbackContent?: string;
+  }[];
   readonly modules: readonly string[];
   readonly chars: number;
 }
@@ -1328,11 +1343,6 @@ export const api = {
       `/saves/${saveId}/regenerate`,
       { baseVersion },
     ),
-  /** 按账目改写最后一轮（未定稿的）：只换正文，账目不动；要等模型写完才返回 */
-  rewrite: (saveId: string, baseVersion: number) =>
-    request<{ version: number; replaced: number }>("POST", `/saves/${saveId}/rewrite`, {
-      baseVersion,
-    }),
   undoTurn: (saveId: string, baseVersion: number, fromSeq?: number) =>
     request<{ version: number; voided: number; fromSeq: number; input?: TurnInput }>(
       "POST",

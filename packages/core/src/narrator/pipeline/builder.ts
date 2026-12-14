@@ -19,7 +19,7 @@ import {
 import { NarratorStageError } from "../checkpoint";
 import { completeFinish, incompleteFinishDetail, isLengthFinish } from "../completion";
 import { responseJsonSchema, schemaDoc } from "../doc";
-import { JudgeDocSchema, type JudgeShape, readJudgeShape } from "../stages";
+import { preservesRepairContainerValue } from "../repair-preservation";
 import {
   REPAIR_OUTPUT_TOKENS,
   RepairBudget,
@@ -27,7 +27,6 @@ import {
   type ValidationEntry,
   validateEntries,
 } from "../validation";
-import { planRootDomainRepair, preservesExtractPatchValue } from "./extract-repair";
 import {
   addUsage,
   type Dropped,
@@ -49,6 +48,12 @@ type JsonPathPart = string | number;
 interface RepairPath {
   readonly path: JsonPathPart[];
   readonly removable: boolean;
+}
+
+function preservesExtractPatchValue(before: unknown, after: unknown): boolean {
+  return (
+    before === null || typeof before !== "object" || preservesRepairContainerValue(before, after)
+  );
 }
 
 function issuePaths(issues: readonly z.ZodIssue[]): RepairPath[] | undefined {
@@ -197,21 +202,19 @@ export function generationError(error: unknown): string {
 
 export function generationCallStage(request: LlmRequest): { stage: TurnStage; label: string } {
   switch (request.responseFormat?.name) {
-    case "judge":
-      return { stage: "judge", label: "① 意图判断与因果裁决" };
     case "extract":
-      return { stage: "extract", label: "④ 状态抽取与记账" };
+      return { stage: "extract", label: "同步状态" };
     case "repair":
       return { stage: "repair", label: "结构化输出修复" };
     case "offscreen_macro":
-      return { stage: "offscreen", label: "⑥ 宏观局势推演" };
+      return { stage: "offscreen", label: "宏观局势推演" };
     case "offscreen_social":
-      return { stage: "offscreen", label: "⑥ 人物社交推演" };
+      return { stage: "offscreen", label: "人物社交推演" };
     case "summary":
-      return { stage: "summary", label: "⑦ 场景摘要" };
+      return { stage: "summary", label: "场景摘要" };
     default:
       return request.purpose === "narrator"
-        ? { stage: "narrate", label: "③ 正文生成" }
+        ? { stage: "narrate", label: "生成正文" }
         : { stage: "extract", label: "辅助模型调用" };
   }
 }
@@ -223,7 +226,7 @@ export class TurnBuilder {
   private readonly repairSteps = new Map<RepairStage, string>();
   readonly dropped: Dropped[] = [];
   readonly notes: string[] = [];
-  /** ⑤ 审守则的提醒，只供剧透视图 */
+  /** 审守则的提醒，只供剧透视图 */
   readonly flags: string[] = [];
   repairs = 0;
   repairUsage: LlmUsage = ZERO_USAGE;
@@ -392,11 +395,7 @@ export class TurnBuilder {
       else if (!prior) {
         const id = this.beginStep(
           error.stage,
-          error.stage === "extract"
-            ? "④ 状态抽取与记账"
-            : error.stage === "judge"
-              ? "① 意图判断与因果裁决"
-              : "③ 正文生成",
+          error.stage === "extract" ? "同步状态" : "生成正文",
           "阶段在发送模型请求前停止，未收到本次模型输出。",
         );
         this.failStep(id, error);
@@ -435,7 +434,7 @@ export class TurnBuilder {
   async call(request: LlmRequest, trace?: { stage: TurnStage; label: string }): Promise<Reply> {
     this.checkAborted();
     const auxWindow = this.deps.auxContextWindow ?? this.deps.contextWindow ?? DEFAULT_WINDOW;
-    // 判断等辅助调用也可能把思考计入输出；未配置时与抽取共用窗口比例，避免固定 4K 提前截断。
+    // 辅助调用也可能把思考计入输出；未配置时与抽取共用窗口比例，避免固定 4K 提前截断。
     const output =
       request.maxOutputTokens ??
       this.deps.auxMaxOutputTokens ??
@@ -446,13 +445,11 @@ export class TurnBuilder {
       estimatedInputTokens: requestInputTokens(request),
     });
     const label =
-      request.responseFormat?.name === "judge"
-        ? "① 判断阶段"
-        : request.responseFormat?.name === "repair"
-          ? "格式修复阶段"
-          : request.responseFormat?.name === "summary"
-            ? "场景摘要阶段"
-            : "辅助阶段";
+      request.responseFormat?.name === "repair"
+        ? "格式修复阶段"
+        : request.responseFormat?.name === "summary"
+          ? "场景摘要阶段"
+          : "辅助阶段";
     try {
       assertRequestBudget(request, auxWindow, output, label);
       let text = "";
@@ -542,17 +539,8 @@ export class TurnBuilder {
   ): Promise<unknown> {
     this.repairSteps.delete(stage);
     const stageLabel =
-      stage === "judge"
-        ? "判断"
-        : stage === "extract"
-          ? "抽取"
-          : stage === "extract-rules"
-            ? "实体ID"
-            : stage === "offscreen-macro"
-              ? "宏观推演"
-              : "人物推演";
-    const grounding =
-      stage === "extract" || stage === "extract-rules" ? this.extractRepairContext : undefined;
+      stage === "extract" ? "抽取" : stage === "offscreen-macro" ? "宏观推演" : "人物推演";
+    const grounding = stage === "extract" ? this.extractRepairContext : undefined;
     const renderContent = (doc?: string) =>
       [
         grounding,
@@ -581,9 +569,8 @@ export class TurnBuilder {
     this.repairs += 1;
     this.deps.onStage?.({
       stage: "repair",
-      label: stage === "extract-rules" ? "实体 ID 自动修正" : `格式修复（${stageLabel}）`,
-      detail:
-        stage === "extract-rules" ? "核对并修正引用错误的人物或目录 ID" : "修正结构化 JSON 输出",
+      label: `格式修复（${stageLabel}）`,
+      detail: "修正结构化 JSON 输出",
     });
     const request: LlmRequest = {
       purpose: "aux",
@@ -604,7 +591,7 @@ export class TurnBuilder {
         },
       ],
     };
-    const required = stage === "judge" || stage === "extract" || stage === "extract-rules";
+    const required = stage === "extract";
     const trace = { stage: "repair" as const, label: `格式修复（${stageLabel}）` };
     const reply = required
       ? await this.call(request, trace)
@@ -666,52 +653,20 @@ export class TurnBuilder {
     return result.values;
   }
 
-  /** ① 判断的顶层结构；有限修复仍失败时交给调用处停止本轮。 */
-  async readJudge(text: string): Promise<JudgeShape> {
-    const json = parseModelJson(text);
-    const shape = json.ok ? readJudgeShape(json.value) : undefined;
-    if (shape?.ok) {
-      this.stageResult("judge", JSON.stringify(shape.judge, null, 2));
-      return shape.judge;
-    }
-    const reason = shape ? shape.error : json.ok ? "" : `不是合法的 JSON：${json.error}`;
-    this.stageResult("judge", `原始判断格式不合格：${reason}`, false);
-    const fixed = await this.repair(
-      "judge",
-      `下面的判断解析不了（${reason}）。修成一个 JSON 对象，格式：${schemaDoc(JudgeDocSchema)}`,
-      text,
-    );
-    const second = fixed === undefined ? undefined : readJudgeShape(fixed);
-    this.repairResult(
-      "judge",
-      second?.ok ? "修复后的判断通过结构校验，已采用" : "修复后的判断仍不符合结构，未采用",
-      second?.ok === true,
-    );
-    if (second?.ok) {
-      this.notes.push("判断的格式已自动修正");
-      return second.judge;
-    }
-    this.drop("判断", text, `${reason}；有限修复未解决，不能确认本轮行动条件`, "format");
-    return {};
-  }
-
-  /** ④ 抽取的顶层结构；有限修复仍失败则不接收模型账目，正文标为未定稿。 */
+  /** 抽取的顶层结构；有限修复仍失败则不接收模型账目，正文标为未定稿。 */
   async readExtract(
     text: string,
     contract: {
       readonly doc: string;
       readonly schema: z.ZodType;
       readonly decode: (value: unknown) => ShapeResult;
-      readonly normalize?: (value: unknown) => unknown;
-      /** Only domains that may safely become independent tail facts. */
-      readonly factDomains?: readonly string[];
     },
-  ): Promise<ExtractShape> {
+  ): Promise<ExtractShape | undefined> {
     const json = parseModelJson(text);
-    const value = json.ok ? (contract.normalize?.(json.value) ?? json.value) : undefined;
+    const value = json.ok ? json.value : undefined;
     const shape = json.ok ? contract.decode(value) : undefined;
     if (shape?.ok) {
-      this.stageResult("extract", "抽取顶层结构可解析，正在校验事件与指令");
+      this.stageResult("extract", "已收到正文变化集，正在核对字段与引用");
       return shape.extract;
     }
     const reason = shape ? shape.error : json.ok ? "" : `不是合法的 JSON：${json.error}`;
@@ -719,43 +674,6 @@ export class TurnBuilder {
     if (json.ok && shape?.issues) {
       const paths = issuePaths(shape.issues);
       if (paths) {
-        const structural =
-          contract.normalize && contract.factDomains
-            ? planRootDomainRepair(value, paths, contract.factDomains, contract.normalize)
-            : undefined;
-        if (structural) {
-          const fixed = await this.repair(
-            "extract",
-            `下面的抽取把领域容器 ${structural.domains.join("、")} 错放在根对象。按完整 schema 修复层级和列出的错误，不通过删除非空领域丢弃账目。
-- 原有 facts 保持原索引、内容和依赖，只修改错误明细明确报错的字段；不得在其前面或中间插入事实。
-- 每个错位领域对象原样搬入 facts 末尾新增的一项，领域操作放在领域容器内，evidence 与领域容器同级；只可补 schema 所需的空值，不改领域 payload。
-- 新增项为独立事实：causedBy 写 []，dependsOnMainAction、afterPrevious、atomicWithPrevious 均为 false；evidence 逐字引用该内容对应的本轮正文原句。不得添加其他领域变化或消息。
-- 其余元数据、选项、金额、证据及顺序保持不变；只修 sceneMemory 报错的枚举叶子，不把 notes 的合法 hook 改成记忆类型。无法完整保留时 value 写 null。
-错误明细：${JSON.stringify(shape.issues)}`,
-            JSON.stringify(value),
-            contract,
-          );
-          const normalized = fixed === undefined ? undefined : contract.normalize?.(fixed);
-          const preserved = normalized !== undefined && structural.accepts(normalized);
-          const repaired = preserved ? contract.decode(normalized) : undefined;
-          const finalReason =
-            repaired && !repaired.ok
-              ? repaired.error
-              : "结构修复未完整保留原有事实、错位领域内容或未报错字段";
-          this.repairResult(
-            "extract",
-            repaired?.ok
-              ? "领域容器已按完整格式归位，原有账目与顺序保持不变"
-              : `结构修复未采用：${finalReason}`,
-            repaired?.ok === true,
-          );
-          if (repaired?.ok) {
-            this.notes.push("抽取的错位领域已归入独立事实，原有账目和依赖保持原样");
-            return repaired.extract;
-          }
-          this.drop("抽取", text, `${reason}；${finalReason}，这一轮只保留正文`, "format");
-          return {};
-        }
         const patchTask = `下面的抽取 JSON 只有指定字段格式不符合 schema。只输出局部补丁，不要重写完整对象：
 - 只允许修改这些 JSON 路径：${JSON.stringify(paths.map(({ path }) => path))}
 - 每个补丁写 {"path":[...],"value":...}；仅空的未知字段（null、[]、{}）可写 {"path":[...],"remove":true}；未知字段含非空内容时无法用删除修复，返回 null
@@ -777,7 +695,7 @@ export class TurnBuilder {
           return patched.extract;
         }
         this.drop("抽取", text, `${reason}；局部格式修复未解决，这一轮只保留正文`, "format");
-        return {};
+        return undefined;
       }
     }
     if (json.ok) {
@@ -787,11 +705,11 @@ export class TurnBuilder {
         `${reason}；错误没有可安全修复的字段路径，不能重写或删减已声明账目，这一轮只保留正文`,
         "format",
       );
-      return {};
+      return undefined;
     }
     const fixed = await this.repair(
       "extract",
-      `下面的抽取结果解析不了（${reason}）。只按本轮 TurnDelta 格式修正事实，不改写为内核事件或指令，不删真实账目。每个 facts 项以领域名为容器，操作字段放进领域对象，evidence 与领域容器同级；纯环境描写且无领域变化的空项归入 sceneMemory，保留真实账目的证据、顺序与依赖。`,
+      `下面的 JSON 无法解析（${reason}）。只修复 JSON 语法，保留 narrativeChanges 的全部字段、金额、来源和次序，不能增删事项。`,
       text,
       contract,
     );
@@ -809,7 +727,7 @@ export class TurnBuilder {
       return second.extract;
     }
     this.drop("抽取", text, `${finalReason}；有限修复未解决，这一轮只保留正文`, "format");
-    return {};
+    return undefined;
   }
 }
 

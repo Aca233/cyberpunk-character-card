@@ -25,7 +25,7 @@ export type NarrateStageResult =
       readonly reason: string;
     };
 
-/** ③ 写正文：流式生成、思考分离、酒馆预设正则清洗与完整性判定 */
+/** 写正文：流式生成、思考分离、酒馆预设正则清洗与完整性判定 */
 export async function runNarrateStage(
   deps: NarratorDeps,
   preparedData: PreparedCheckpointData,
@@ -60,7 +60,7 @@ export async function runNarrateStage(
     maxOutputTokens,
     ...(deps.saveId ? { cacheKey: `cp:${deps.saveId}:narrate` } : {}),
   };
-  const narrativeStep = b.beginStep("narrate", "③ 正文生成", generationInput(narrativeRequest), {
+  const narrativeStep = b.beginStep("narrate", "生成正文", generationInput(narrativeRequest), {
     estimatedInputTokens: requestInputTokens(narrativeRequest),
   });
   const emitBodyChunk = (chunk: string) => {
@@ -78,7 +78,7 @@ export async function runNarrateStage(
   b.checkAborted();
   deps.onStage?.({
     stage: "narrate",
-    label: "③ 正在写正文",
+    label: "生成正文",
     detail: presetName ? `流式生成（预设「${presetName}」）` : "流式生成剧情",
   });
   try {
@@ -86,7 +86,7 @@ export async function runNarrateStage(
       narrativeRequest,
       deps.contextWindow ?? DEFAULT_WINDOW,
       maxOutputTokens,
-      "③ 正文阶段",
+      "正文阶段",
     );
     for await (const event of deps.llm.stream(narrativeRequest, deps.signal)) {
       b.checkAborted();

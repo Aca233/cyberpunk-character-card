@@ -3,7 +3,6 @@ import type { RuleModule } from "../../kernel/system";
 import type { WorldState } from "../../kernel/world";
 import type { TurnInput } from "../../schemas/turn";
 import { ArcsStateSchema } from "../../systems/arcs";
-import { BraindanceStateSchema } from "../../systems/braindance";
 import { CombatStateSchema, mentionsCombat } from "../../systems/combat";
 import { CommerceStateSchema } from "../../systems/commerce/schema";
 import {
@@ -13,21 +12,15 @@ import {
 } from "../../systems/cyberware";
 import { HackingStateSchema, mentionsHacking } from "../../systems/hacking";
 import { HealthStateSchema } from "../../systems/health";
-import { HeatStateSchema } from "../../systems/heat";
 import { HumanityStateSchema } from "../../systems/humanity";
 import { JobsStateSchema } from "../../systems/jobs";
-import { NPC_UNDECIDED_PREFIX, type Npc, NpcStateSchema, onStage } from "../../systems/npc";
+import { NPC_UNDECIDED_PREFIX, NpcStateSchema, onStage } from "../../systems/npc";
 import { PsychosisStateSchema } from "../../systems/psychosis";
 import { registry } from "../../systems/registry";
 import { SafehouseStateSchema } from "../../systems/safehouse";
-import { StealthStateSchema } from "../../systems/stealth";
-import { currentTension, TensionStateSchema } from "../../systems/tension";
-import { TravelStateSchema } from "../../systems/travel/schema";
-import { vehicleCatalog } from "../../systems/travel/vehicles";
+import { TensionStateSchema } from "../../systems/tension";
 import { WorldClockStateSchema } from "../../systems/world";
-import type { PreparedPurchase } from "../merchant-settlement";
-import { selectExtractCommands } from "./extract-commands";
-import { npcReferentText } from "./prepare-equipment";
+import { hasUnresolvedNpcRole, npcReferentText } from "./prepare-equipment";
 
 /** 抽取的稳定核心；准常驻模块按正文和状态放进 user 层，不改变其结算权限。 */
 export const EXTRACT_CORE_MODULE_IDS: ReadonlySet<string> = new Set([
@@ -36,17 +29,6 @@ export const EXTRACT_CORE_MODULE_IDS: ReadonlySet<string> = new Set([
   "npcs",
   "notes",
   "phone",
-]);
-
-export const NPC_CREATION_COMMANDS: ReadonlySet<string> = new Set(["npc", "npcUpdate"]);
-export const NPC_BODY_COMMANDS: ReadonlySet<string> = new Set([
-  "npcDeath",
-  "npcHurt",
-  "npcHeal",
-  "npcGear",
-  "npcChrome",
-  "npcHumanity",
-  "npcScan",
 ]);
 
 const HINTS = {
@@ -80,16 +62,13 @@ const HINTS = {
   tension: /安保|增援|支援|警报|僵持|对峙|埋伏|潜入|交火|黑冰|门禁|警戒/,
   shards: /芯片|分离|破译|解密|读写器|拷贝|烧录/,
   commerce:
-    /买(?!卖)|(?<!买)卖|买卖(?:(?:已(?:经)?|终于|刚刚|刚才|就|也)\s*)?(?:成了|谈妥|谈成|谈好|谈拢|成交|成功|完成|做成|定了|敲定|落定|不做|取消|作废|告吹|破裂|停了)|做(?:了|成)?(?:一笔|这笔|笔)?买卖|购买|出售|价钱|价格|报价|成交|折扣|还价|砍价|议价|赊账|欠款|欠账|付钱|付款|支付|收款|退款|到账|账单|交付|结账|消费|服务|预约|定金|订金|撤回报价/,
+    /买(?!卖)|(?<!买)卖|买卖(?:(?:已(?:经)?|终于|刚刚|刚才|就|也)\s*)?(?:成了|谈妥|谈成|谈好|谈拢|成交|成功|完成|做成|定了|敲定|落定|不做|取消|作废|告吹|破裂|停了)|做(?:了|成)?(?:一笔|这笔|笔)?买卖|购买|出售|价钱|价格|报价|成交|折扣|还价|砍价|议价|赊账|欠款|欠账|付钱|付款|支付|收款|扣款|转账|欧元|欧币|退款|到账|账单|交付|结账|消费|服务|预约|定金|订金|撤回报价/,
   gunsmith: /枪匠|改枪|改装|配件|消音|瞄准镜|枪管|弹匣|枪托|武器改造/,
   parts: /零件|拆解|拆废|回收|废料|制作|工艺|组装|修造/,
   suppressant: /压制剂|抑制剂|阻断剂|吃药|打药|注射|药片|戒断/,
   heat: /NCPD|通缉|悬赏|警方|搜捕|逮捕|消案|赎金|贿赂|保释/,
   "adult-services": /性偶|玩偶|云顶|丽姿|扭扭街|成人服务|性工作|行为芯片|安全词|芯片接管|亲密|预约/,
 } as const;
-
-const NPC_ROLE_MENTION =
-  /摊主|店员|酒保|服务员|保安|守卫|门卫|混混|打手|掮客|线人|接头人|雇主|警员|巡警|黑客|医生|技师|司机|前台|接待/gu;
 
 const PRUNABLE_MODULE_IDS: ReadonlySet<string> = new Set([
   "factions",
@@ -105,67 +84,11 @@ const PRUNABLE_MODULE_IDS: ReadonlySet<string> = new Set([
   "merchant",
 ]);
 
-/** 模型可申请补开的抽取模块；调用方须校验正文证据后，至多扩域重抽一次。 */
-export const EXTRACT_ROUTABLE_MODULE_IDS: ReadonlySet<string> = new Set(
-  registry.rules.map((module) => module.id),
-);
-
 export interface ExtractRoutePlan {
   readonly modules: readonly RuleModule[];
-  readonly commandTypes: readonly string[];
   readonly includeNpcCreate: boolean;
   readonly includeNpcProfile: boolean;
-  readonly includeNpcBody: boolean;
   readonly includeCatalogLookup: boolean;
-}
-
-const SMALL_TALK =
-  /^(?:你好[啊呀吗]?|您好|早[安啊呀]?|早上好|上午好|中午好|下午好|晚上好|晚安|好久不见|最近(?:怎么样|还好|好吗)|今天(?:怎么样|过得怎么样)|还好吗|谢谢(?:你|您)?|多谢|不用谢|不客气|我(?:还|挺)?(?:很好|不错|好)|还不错|挺好的?|嗯|好的?|是啊|是的|没事|问好|打招呼)$/;
-
-function withoutSpeakers(text: string, names: readonly string[]): string {
-  let result = text;
-  for (const name of [...names].sort((a, b) => b.length - a.length)) {
-    if (name.trim()) result = result.split(name).join("");
-  }
-  return result;
-}
-
-/** 只识别有限的寒暄，用于快判断的正向准入。 */
-function smallTalk(text: string, names: readonly string[]): boolean {
-  const words = withoutSpeakers(text, names)
-    .replace(/^[“「『"]|[”」』"]$/g, "")
-    .split(/[\s，。！？、：；,.!?:;…]+/)
-    .filter(Boolean);
-  return words.length > 0 && words.every((word) => SMALL_TALK.test(word));
-}
-
-/** 短肯定词可能是在接受尚未成交的价格；保留完整交易判断。 */
-function isBareAcknowledgement(text: string): boolean {
-  const words = (boundedDialogue(text)?.line ?? text)
-    .trim()
-    .replace(/^[“「『"]|[”」』"]$/g, "")
-    .split(/[\s，。！？、：；,.!?:;…]+/)
-    .filter(Boolean);
-  return (
-    words.length > 0 &&
-    words.every((word) =>
-      /^(?:嗯|好[的啊呀吧嘞]?|是|是啊|是的|可以|行|没事|没问题|就这样)$/u.test(word),
-    )
-  );
-}
-
-/** 职业称呼只有唯一对应既有在场人物时才不提示建卡；陌生与新增身份另行保守放行。 */
-function hasUnresolvedNpcRole(text: string, present: readonly Npc[]): boolean {
-  return [...new Set(text.match(NPC_ROLE_MENTION) ?? [])].some((role) => {
-    const titles = role === "酒保" ? ["酒保", "调酒师"] : [role];
-    return (
-      present.filter((npc) =>
-        [npc.role, npc.name, npc.alias].some((identity) =>
-          titles.some((title) => identity?.includes(title)),
-        ),
-      ).length !== 1
-    );
-  });
 }
 
 /** 已发生的定向注意可把无名现场人物变成行动目标；远程材料与打算不作建卡依据。 */
@@ -204,7 +127,7 @@ function extractMentionsHacking(text: string): boolean {
   return mentionsHacking(referents) || /黑入/u.test(text);
 }
 
-/** 状态与正文共同激活抽取域；未识别事实通过 domainRequests 申请补域，不把全部领域常态塞回窗口。 */
+/** 仅按状态和定稿正文选择相关上下文，字段协议始终完整。 */
 export function routeExtractDomains(
   world: WorldState,
   input: TurnInput,
@@ -213,10 +136,6 @@ export function routeExtractDomains(
   options: {
     readonly data?: Readonly<Record<string, unknown>> | undefined;
     readonly newNpcLikely?: boolean | undefined;
-    readonly hasTradePlans?: boolean | undefined;
-    readonly purchases?: readonly PreparedPurchase[] | undefined;
-    readonly hackingAction?: boolean | undefined;
-    readonly requestedDomains?: readonly string[] | undefined;
   } = {},
 ): ExtractRoutePlan {
   const text = `${input.text}\n${narrative}`;
@@ -241,32 +160,9 @@ export function routeExtractDomains(
     hacking.data.traceAlert !== null ||
     hacking.data.breachedTargets.length > 0 ||
     hacking.data.thermal.heat > 0;
-  if (options.hackingAction || activeHacking || extractMentionsHacking(text)) {
+  if (activeHacking || extractMentionsHacking(text)) {
     activeIds.add("hacking");
     activeIds.add("events");
-  }
-  if (options.hasTradePlans === true) {
-    activeIds.add("commerce");
-    // 无明细时保持保守完整路由；已核对的普通服务不借交易二字开启手术和进货协议。
-    if (!options.purchases?.length) {
-      activeIds.add("cyberware");
-      activeIds.add("merchant");
-    }
-    for (const { proposal, quote } of options.purchases ?? []) {
-      if (proposal.cyberware || proposal.operation || proposal.serviceOrder)
-        activeIds.add("cyberware");
-      if (proposal.gunsmith) activeIds.add("gunsmith");
-      if (proposal.trauma) activeIds.add("trauma");
-      if (
-        (proposal.item !== undefined && vehicleCatalog(options.data ?? {}).has(proposal.item)) ||
-        (proposal.action === "sell" &&
-          TravelStateSchema.parse(stateOf(world, "travel")).vehicles.some(
-            (vehicle) => vehicle.id === proposal.item,
-          )) ||
-        (quote.ok && !quote.settlement)
-      )
-        activeIds.add("travel");
-    }
   }
   const jobs = JobsStateSchema.safeParse(stateOf(world, "jobs"));
   if (
@@ -355,24 +251,17 @@ export function routeExtractDomains(
     )
   )
     activeIds.add("commerce");
-  for (const domain of options.requestedDomains ?? []) {
-    if (EXTRACT_ROUTABLE_MODULE_IDS.has(domain)) activeIds.add(domain);
-  }
-  const forceNpcCommands = options.requestedDomains?.includes("npcs") === true;
   const hasUndecidedPresent = present.some((npc) => npc.role.startsWith(NPC_UNDECIDED_PREFIX));
   const includeNpcCreate =
-    forceNpcCommands ||
     options.newNpcLikely === true ||
     !npcs.success ||
     hasUndecidedPresent ||
     hasDirectedNpcAttention(npcReferentText(world, narrative, options.data)) ||
     HINTS.newNpc.test(npcText) ||
     /物件的?(?:男人|女人|男子|女子|少年|少女|老者|青年|家伙|主人|人)/u.test(npcText) ||
-    hasUnresolvedNpcRole(npcText, present) ||
-    (present.length === 0 && /[“「『"]/.test(narrative));
-  const includeNpcProfile = hasUndecidedPresent || forceNpcCommands;
+    hasUnresolvedNpcRole(npcText, present);
+  const includeNpcProfile = hasUndecidedPresent;
   const includeNpcBody =
-    forceNpcCommands ||
     !npcs.success ||
     inCombat ||
     activeIds.has("combat") ||
@@ -393,24 +282,11 @@ export function routeExtractDomains(
     ...registry.rules.filter((module) => activeIds.has(module.id)),
     ...baseModules.filter((module) => !knownIds.has(module.id)),
   ];
-  const requestedDomains = (options.requestedDomains ?? []).filter((domain) =>
-    EXTRACT_ROUTABLE_MODULE_IDS.has(domain),
-  );
   return {
     modules,
-    commandTypes: selectExtractCommands(world, modules, text, {
-      includeNpcCreate,
-      includeNpcProfile,
-      includeNpcBody,
-      catalogFacts: HINTS.catalog.test(text) || options.hasTradePlans === true,
-      tradeFacts: HINTS.commerce.test(text) || options.hasTradePlans === true,
-      requestedDomains,
-    }),
     includeNpcCreate,
     includeNpcProfile,
-    includeNpcBody,
     includeCatalogLookup:
-      options.hasTradePlans === true ||
       includeNpcCreate ||
       includeNpcBody ||
       activeIds.has("cyberware") ||
@@ -418,223 +294,4 @@ export function routeExtractDomains(
       activeIds.has("shards") ||
       HINTS.catalog.test(text),
   };
-}
-
-const FULL_JUDGE_HINT =
-  /买|卖|付|钱|欧元|交易|成交|下单|结账|打点|手术|义体|义眼|校准|改装|配件|租|创伤|枪|射|打|砍|揍|捅|刺|踢|踹|推|掐|勒|拳|耳光|掌掴|扼|攻击|偷袭|干掉|杀|弄死|宰了|要你的命|潜入|潜行|溜进|翻墙|撬锁|躲藏|跟踪|监控|安检|黑入|骇入|破冰|破解|接入仓|子网|内网|超梦|芯片|读取|插入|破译|解密|驾驶|开车|骑|去|前往|离开|赶往|出发|斯安威斯坦|狂暴|加速|威胁|勒索|抢|偷|砸|绑架|审讯|逼问|急救|止血|治疗|药|针|压制剂|黑蕾丝|喝|吃|拿|给|递|换|穿|脱|装|拆|放|扔|丢|搜|捡|取|躺|睡|休息|等|等待|伤|疼|痛|死|晕|耳鸣|幻听|失控|鼻血|累|疲惫|热|钥匙|门|车|任务|委托|行动|合约|答应|同意|接受|拒绝|承诺|保证/;
-
-/** 包装里的目标只能是有限称呼或真实在场人物名，不能把动作句吞作人物。 */
-const DIALOGUE_ADDRESSEES: ReadonlySet<string> = new Set([
-  "酒保",
-  "调酒师",
-  "店员",
-  "店主",
-  "老板",
-  "摊主",
-  "服务员",
-  "朋友",
-  "熟人",
-  "对方",
-  "他",
-  "她",
-]);
-
-const BOUNDED_DIALOGUE_LINE =
-  /^(?:“(?<curly>[^”\n]{1,180})”|「(?<corner>[^」\n]{1,180})」|『(?<doubleCorner>[^』\n]{1,180})』|"(?<straight>[^"\n]{1,180})")\s*[。！？.!?]?$/u;
-
-/**
- * 只接收明确限定的中性叙述包装：有限的问候手势/说话动词，至多再加一句短寒暄。
- * 不把任意引号前的动作句当作安全包装。
- */
-const BOUNDED_DIALOGUE_WRAPPER =
-  /^(?:(?:我)?向(?<person>[\p{Script=Han}\p{L}\d·_-]{1,12}?)(?:点点头|点头|微笑)|(?:我)?(?:说|问|回答|回应)(?:道)?)(?:[，,:：]\s*(?:(?:随口)?(?:聊两句|寒暄几句|问候)))?[，,:：]\s*(?:“(?<wrappedCurly>[^”\n]{1,180})”|「(?<wrappedCorner>[^」\n]{1,180})」|『(?<wrappedDoubleCorner>[^』\n]{1,180})』|"(?<wrappedStraight>[^"\n]{1,180})")\s*[。！？.!?]?$/u;
-
-const DIRECTIVE_DIALOGUE_HINT =
-  /跟我(?:走|来)|跟上|跟着我|过来|来这边|走吧|回去吧?|回家|带路|带我|帮我|替我|告诉我|别动|不许|不准|命令你|保护我|守着|去做|把.{0,12}(?:给我|递给我|交给我|放到)|给我(?:拿|递|带|买|找|开|关|把)|上酒|上菜|来一杯|来一瓶|我要/u;
-
-function boundedDialogue(text: string): { line: string; person: string | undefined } | undefined {
-  const trimmed = text.trim();
-  const standalone = BOUNDED_DIALOGUE_LINE.exec(trimmed);
-  const wrapped = BOUNDED_DIALOGUE_WRAPPER.exec(trimmed);
-  if (!standalone && !wrapped) return undefined;
-
-  const line = standalone
-    ? (standalone.groups?.curly ??
-      standalone.groups?.corner ??
-      standalone.groups?.doubleCorner ??
-      standalone.groups?.straight)
-    : (wrapped?.groups?.wrappedCurly ??
-      wrapped?.groups?.wrappedCorner ??
-      wrapped?.groups?.wrappedDoubleCorner ??
-      wrapped?.groups?.wrappedStraight);
-  return line ? { line, person: wrapped?.groups?.person } : undefined;
-}
-
-/** 快路径只接收明确寒暄或受限格式的无害台词；其余输入交给完整判断。 */
-function isDialogueInput(input: TurnInput): boolean {
-  if (smallTalk(input.text, [])) return true;
-  const dialogue = boundedDialogue(input.text);
-  return (
-    dialogue !== undefined &&
-    (smallTalk(dialogue.line, []) || !FULL_JUDGE_HINT.test(dialogue.line)) &&
-    !DIRECTIVE_DIALOGUE_HINT.test(dialogue.line) &&
-    (dialogue.person === undefined || !FULL_JUDGE_HINT.test(dialogue.person))
-  );
-}
-
-export function canUseFastJudge(
-  world: WorldState,
-  input: TurnInput,
-  data: Readonly<Record<string, unknown>> | undefined,
-): boolean {
-  if (input.mode === "ooc" || input.mode === "do" || input.mode === "think") return false;
-  if (input.travel !== undefined || input.sandevistan === true || input.spendOk === true)
-    return false;
-  if (input.text.length > 240) return false;
-  // 完整词组命中的白名单寒暄（包括“打招呼”）优先于粗粒度子串词表；
-  // 其他短引语仍要避开高风险内容，并通过受限叙述格式才进入快判断。
-  const safeSmallTalk = smallTalk(boundedDialogue(input.text)?.line ?? input.text, []);
-  if (!isDialogueInput(input) || (!safeSmallTalk && FULL_JUDGE_HINT.test(input.text))) return false;
-
-  const clock = WorldClockStateSchema.safeParse(stateOf(world, "world"));
-  const tension = TensionStateSchema.safeParse(stateOf(world, "tension"));
-  const stealth = StealthStateSchema.safeParse(stateOf(world, "stealth"));
-  const combat = CombatStateSchema.safeParse(stateOf(world, "combat"));
-  const health = HealthStateSchema.safeParse(stateOf(world, "health"));
-  const hacking = HackingStateSchema.safeParse(stateOf(world, "hacking"));
-  const cyber = CyberwareStateSchema.safeParse(stateOf(world, "cyberware"));
-  const humanity = HumanityStateSchema.safeParse(stateOf(world, "humanity"));
-  const psychosis = PsychosisStateSchema.safeParse(stateOf(world, "psychosis"));
-  const jobs = JobsStateSchema.safeParse(stateOf(world, "jobs"));
-  const braindance = BraindanceStateSchema.safeParse(stateOf(world, "braindance"));
-  const commerce = CommerceStateSchema.safeParse(stateOf(world, "commerce"));
-  const heat = HeatStateSchema.safeParse(stateOf(world, "heat"));
-  const npcs = NpcStateSchema.safeParse(stateOf(world, "npc"));
-  if (
-    !clock.success ||
-    !tension.success ||
-    !stealth.success ||
-    !combat.success ||
-    !health.success ||
-    !hacking.success ||
-    !cyber.success ||
-    !humanity.success ||
-    !psychosis.success ||
-    !jobs.success ||
-    !braindance.success ||
-    !commerce.success ||
-    !heat.success ||
-    !npcs.success
-  )
-    return false;
-  if (
-    isBareAcknowledgement(input.text) &&
-    Object.values(commerce.data.quotes).some(
-      (quote) =>
-        quote.status === "offered" && (quote.expiresAt === null || quote.expiresAt > world.time),
-    )
-  )
-    return false;
-
-  const site = currentTension(world);
-  if (
-    site.active ||
-    site.exposure !== "hidden" ||
-    site.backupEtaMinutes !== null ||
-    site.backupArrived
-  )
-    return false;
-  if ((stealth.data.sites[clock.data.location ?? "unlocated"]?.level ?? 0) > 0) return false;
-  if (combat.data.active !== null || heat.data.stars > 0) return false;
-  if (
-    health.data.condition !== "up" ||
-    health.data.injuries.length > 0 ||
-    health.data.lostLimbs.length > 0 ||
-    health.data.brokenChrome.length > 0
-  )
-    return false;
-  if (
-    hacking.data.dive !== null ||
-    hacking.data.thermal.heat > 0 ||
-    hacking.data.traceAlert !== null ||
-    hacking.data.activeEffects.length > 0 ||
-    hacking.data.breachedTargets.length > 0
-  )
-    return false;
-  if (
-    humanity.data.symptoms.length > 0 ||
-    psychosis.data.episodeScene !== null ||
-    psychosis.data.doses.length > 0 ||
-    psychosis.data.blackouts.some((entry) => entry.to === null)
-  )
-    return false;
-  if (
-    jobs.data.jobs.some((job) => job.status === "active" || job.status === "offered") ||
-    braindance.data.active !== null
-  )
-    return false;
-  if (
-    Object.values(commerce.data.sessions).some(
-      (session) => session.status === "active" || session.status === "paused",
-    )
-  )
-    return false;
-  if (
-    Object.values(cyber.data.services).some(
-      (service) => service.status !== "completed" && service.status !== "cancelled",
-    )
-  )
-    return false;
-  if (
-    clock.data.phasesAwake >= 4 ||
-    (clock.data.blackLaceActiveUntil ?? -1) >= world.time ||
-    (cyber.data.boost !== null && world.time - cyber.data.boost.lastAt <= 30)
-  )
-    return false;
-
-  if (cyber.data.installed.length > 0) {
-    if (!data) return false;
-    const catalog = cyberwareCatalog(data);
-    const installed = cyber.data.installed.flatMap((part) => {
-      const definition = catalog.get(part.id);
-      return definition ? [definition] : [];
-    });
-    if (installed.length !== cyber.data.installed.length) return false;
-    const load = cyberwareLoadProfile(installed);
-    if (load.tier === "heavy" || load.tier === "extreme" || load.dualCore || load.fullBorg)
-      return false;
-  }
-  const stage = { location: clock.data.location, sceneStartedAt: clock.data.sceneStartedAt };
-  if (
-    Object.values(npcs.data.npcs).some(
-      (npc) =>
-        !npc.alive &&
-        npc.location === clock.data.location &&
-        npc.lastSeenAt !== null &&
-        npc.lastSeenAt >= stage.sceneStartedAt,
-    )
-  ) {
-    return false;
-  }
-  const present = Object.values(npcs.data.npcs).filter((npc) => onStage(npc, stage));
-  const addressee = boundedDialogue(input.text)?.person;
-  if (
-    addressee !== undefined &&
-    !DIALOGUE_ADDRESSEES.has(addressee) &&
-    !present.some((npc) => npc.name === addressee || npc.alias === addressee)
-  )
-    return false;
-  return (
-    clock.data.location !== null &&
-    present.length > 0 &&
-    present.every(
-      (npc) =>
-        npc.alive &&
-        !npc.role.startsWith(NPC_UNDECIDED_PREFIX) &&
-        (npc.vitals === null ||
-          (npc.vitals.condition === "up" &&
-            npc.vitals.injuries.length === 0 &&
-            npc.vitals.symptoms.length === 0)),
-    )
-  );
 }

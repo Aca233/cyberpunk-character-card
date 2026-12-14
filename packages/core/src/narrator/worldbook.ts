@@ -526,6 +526,7 @@ export function worldbookDynamicSection(entries: readonly WorldbookHit[]): strin
 export function applyWorldbookDepth(
   messages: readonly LlmMessage[],
   atDepth: readonly WorldbookHit[],
+  positions?: Map<WorldbookHit, LlmMessage>,
 ): LlmMessage[] {
   if (atDepth.length === 0) return [...messages];
   const out = [...messages];
@@ -534,7 +535,9 @@ export function applyWorldbookDepth(
   const minIndex = firstNonSystem >= 0 ? firstNonSystem : out.length - 1;
   for (const item of sorted) {
     const at = Math.max(minIndex, out.length - 1 - item.depth);
-    out.splice(at, 0, { role: item.role, content: item.content });
+    const message = { role: item.role, content: item.content };
+    positions?.set(item, message);
+    out.splice(at, 0, message);
   }
   return out;
 }

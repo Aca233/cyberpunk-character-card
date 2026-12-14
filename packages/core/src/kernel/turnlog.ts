@@ -100,9 +100,13 @@ const TurnRecordSchema = z.strictObject({
   /** 写正文之前代码定下的事；旧存档没有，上下文查看器重建时用 */
   decided: z.array(z.string()).optional(),
   /** 判断调出的旧记忆：标题和当时的正文 */
-  recalled: z.array(z.object({ title: z.string(), text: z.string() })).optional(),
+  recalled: z
+    .array(z.object({ id: z.string().optional(), title: z.string(), text: z.string() }))
+    .optional(),
   /** 扩展层按分数补进来的旧记忆：标题和当时的正文 */
-  expanded: z.array(z.object({ title: z.string(), text: z.string() })).optional(),
+  expanded: z
+    .array(z.object({ id: z.string().optional(), title: z.string(), text: z.string() }))
+    .optional(),
   /** 扩展层为什么检索、前几名的分数和退回原因；只供剧透视图 */
   retrieval: z
     .object({
@@ -134,6 +138,9 @@ const TurnRecordSchema = z.strictObject({
   /** 上下文预算：窗口、写正文带了几轮原文、【前情】额度、各部分占用和额度、裁了什么；重建写正文时照它带原文和【前情】 */
   budget: z
     .object({
+      sources: z
+        .array(z.strictObject({ id: z.string().min(1), message: seq, reason: z.string().min(1) }))
+        .optional(),
       window: z.number().int().min(0),
       history: z.number().int().min(0),
       recapTokens: z.number().int().min(0),
@@ -348,6 +355,58 @@ export function restartedScenes(records: readonly LogRecord[]): ReadonlySet<numb
 export function effectiveTurns(records: readonly LogRecord[]): readonly TurnRecord[] {
   const voided = voidedSeqs(records);
   return records.filter((r): r is TurnRecord => r.kind === "turn" && !voided.has(r.seq));
+}
+
+export function isOutOfCharacter(turn: TurnRecord): boolean {
+  return turn.ooc === true || (turn.input as { mode?: unknown } | null)?.mode === "ooc";
+}
+
+const timelines = new WeakMap<
+  readonly LogRecord[],
+  {
+    voided: ReadonlySet<number>;
+    reality: ReadonlySet<number>;
+    lastReality: number;
+    flashback: ReadonlySet<number>;
+    questions: readonly TurnRecord[];
+    length: number;
+  }
+>();
+
+/** 先按完整日志处理撤回和替换，再划分现实与闪回。纠错仅影响可读原文。 */
+export function storyTimeline(records: readonly LogRecord[]) {
+  const saved = timelines.get(records);
+  if (saved?.length === records.length) return saved;
+  const voided = voidedSeqs(records);
+  const reality = new Set<number>();
+  const flashback = new Set<number>();
+  const questions: TurnRecord[] = [];
+  let lastReality = -1;
+  for (const turn of records) {
+    if (turn.kind !== "turn" || voided.has(turn.seq) || turn.draft || turn.unsettled !== undefined)
+      continue;
+    if (isOutOfCharacter(turn)) {
+      questions.push(turn);
+      continue;
+    }
+    const transition = turn.commands.find(
+      (command): command is { type: "flashback"; action?: string } =>
+        typeof command === "object" &&
+        command !== null &&
+        "type" in command &&
+        command.type === "flashback",
+    );
+    if (transition || flashback.size > 0) {
+      if (transition?.action === "end") flashback.clear();
+      else flashback.add(turn.seq);
+      continue;
+    }
+    reality.add(turn.seq);
+    lastReality = turn.seq;
+  }
+  const timeline = { voided, reality, lastReality, flashback, questions, length: records.length };
+  timelines.set(records, timeline);
+  return timeline;
 }
 
 /** 快照之后追加的作废记录如果指向快照已经算进去的记录，这个快照就失效了 */

@@ -124,12 +124,6 @@ export function saveRoutes(game: GameService, hub: TurnHub): Hono {
     return reply(c, await game.regenerate(c.req.param("id"), parsed.value));
   });
 
-  app.post("/:id/rewrite", async (c) => {
-    const parsed = await body(c, RegenerateRequestSchema);
-    if (!parsed.ok) return c.json({ error: "提交的内容不对", details: parsed.errors }, 400);
-    return reply(c, await game.rewrite(c.req.param("id"), parsed.value));
-  });
-
   app.post("/:id/undo", async (c) => {
     const parsed = await body(c, UndoTurnRequestSchema);
     if (!parsed.ok) return c.json({ error: "提交的内容不对", details: parsed.errors }, 400);

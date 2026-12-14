@@ -4,7 +4,6 @@ import { parseArgs } from "node:util";
 import { gameData } from "@cp/content";
 import {
   buildExtractPrompt,
-  buildJudgePrompt,
   buildNarratorPrompt,
   estimateTokens,
   type LlmClient,
@@ -175,8 +174,8 @@ const rate = (s: Pick<CaseSummary, "passed" | "runs">) => (s.runs === 0 ? 0 : s.
 
 function offline(cases: readonly EvalCase[], scenarios: ReadonlyMap<string, Scenario>): number {
   let failed = 0;
-  const peak = { judge: 0, narrate: 0, extract: 0 };
-  const peakCase = { judge: "", narrate: "", extract: "" };
+  const peak = { narrate: 0, extract: 0 };
+  const peakCase = { narrate: "", extract: "" };
   for (const c of cases) {
     const scenario = scenarios.get(c.id) as Scenario;
     const extras = { data: gameData, opening: scenario.opening };
@@ -197,7 +196,6 @@ function offline(cases: readonly EvalCase[], scenarios: ReadonlyMap<string, Scen
         peakCase[stage] = c.id;
       }
     };
-    if (plan.kind === "action") layer("judge", buildJudgePrompt(world, records, plan, extras, []));
     layer("narrate", prompt);
     layer("extract", buildExtractPrompt(world, records, plan, extras, "（正文）"));
     console.log(
@@ -205,9 +203,9 @@ function offline(cases: readonly EvalCase[], scenarios: ReadonlyMap<string, Scen
     );
   }
   console.log(`\n${cases.length} 条用例搭建成功，${failed} 条的规则模块不符合期望`);
-  const labels = { judge: "① 判断", narrate: "③ 写正文", extract: "④ 抽取" } as const;
+  const labels = { narrate: "生成正文", extract: "同步状态" } as const;
   console.log(`\n规则层（粗估 token，汉字按 1 个算；32K 模型的预算约 ${RULE_BUDGET_TOKENS}）：`);
-  for (const stage of ["judge", "narrate", "extract"] as const) {
+  for (const stage of ["narrate", "extract"] as const) {
     const over = peak[stage] > RULE_BUDGET_TOKENS;
     console.log(
       `${over ? "!" : "✓"} ${labels[stage]} 最多约 ${peak[stage]}（${peakCase[stage]}）${over ? "  超出预算，只是提醒" : ""}`,
@@ -305,21 +303,6 @@ async function main(): Promise<number> {
           outcome: "blocked",
           ok: false,
           findings: [{ name: "管线拦截", ok: false, detail: redact(result.reason) }],
-          scores: [],
-          ms: Date.now() - started,
-        };
-      } else if (result.kind === "confirmSpend") {
-        run = {
-          rep,
-          outcome: "confirmSpend",
-          ok: false,
-          findings: [
-            {
-              name: "提交前确认",
-              ok: false,
-              detail: `停在大额花费确认：${result.label} ${result.price} 欧元；用例的输入要带 spendOk`,
-            },
-          ],
           scores: [],
           ms: Date.now() - started,
         };
@@ -447,7 +430,7 @@ async function main(): Promise<number> {
   console.log(`\n用例行为验证通过 ${passed}/${runs} 次`);
   const outcomes = reliability.outcomes;
   console.log(
-    `管线结果：完整结算 ${outcomes.complete}，完整场外问答 ${outcomes.ooc}，草稿 ${outcomes.draft}，未定稿 ${outcomes.unsettled}，拦截 ${outcomes.blocked}，待确认 ${outcomes.confirmSpend}，错误 ${outcomes.error}；总尝试 ${reliability.attempts}`,
+    `管线结果：完整结算 ${outcomes.complete}，完整场外问答 ${outcomes.ooc}，草稿 ${outcomes.draft}，未定稿 ${outcomes.unsettled}，拦截 ${outcomes.blocked}，错误 ${outcomes.error}；总尝试 ${reliability.attempts}`,
   );
   console.log(
     `同时通过用例验证的完整输出 ${reliability.verifiedCompleteOutputs}/${reliability.attempts} 次，其中正常完整结算 ${reliability.verifiedCompleteSettlements} 次；预期规则拦截不计完整成功`,

@@ -3,14 +3,15 @@ import { join } from "node:path";
 import { DEFAULT_LOADOUT, DEFAULT_OPENING, gameContent, gameData } from "@cp/content";
 import {
   applyDomainEvents,
-  buildNarratorPrompt,
   eventsForOperation,
   type LlmUsage,
   type LogRecord,
   memoryRules,
+  type NarratorDeps,
   type NarratorPlan,
   newGameWorld,
   npcRules,
+  seededRng,
   stateOf,
   TurnInputSchema,
   type WorldState,
@@ -18,6 +19,8 @@ import {
 } from "@cp/core";
 import { configAt, LlmRouter } from "@cp/runtime/llm";
 import { completeFinish } from "../packages/core/src/narrator/completion";
+import { TurnBuilder } from "../packages/core/src/narrator/pipeline/builder";
+import { runPrepareStage } from "../packages/core/src/narrator/pipeline/prepare-stage";
 
 /**
  * Small real-model memory behavior review. Synthetic fixtures only. Uses the selected narrator
@@ -316,6 +319,8 @@ interface Run {
   readonly repetition: number;
   readonly status: "complete" | "blocked" | "incomplete" | "error";
   readonly ms: number;
+  readonly firstTextMs?: number;
+  readonly estimatedInputTokens?: number;
   readonly text: string;
   readonly finishReason?: string;
   readonly usage?: LlmUsage;
@@ -391,16 +396,40 @@ async function main(): Promise<number> {
       let finishReason: string | undefined;
       let usage: LlmUsage | undefined;
       let failure: string | undefined;
+      let firstTextMs: number | undefined;
+      let estimatedInputTokens: number | undefined;
       try {
-        const prompt = buildNarratorPrompt(fixture.world, fixture.records, fixture.plan, {
+        const deps: NarratorDeps = {
+          llm: router,
+          rng: seededRng(repetition),
+          contextWindow: resolved.profile.contextWindow,
+          maxOutputTokens,
           data: gameData,
+          signal: abort.signal,
+        };
+        const prompt = await runPrepareStage({
+          deps,
+          world: fixture.world,
+          records: fixture.records,
+          plan: fixture.plan,
+          extras: { data: gameData },
+          inFlashback: false,
+          legacyOoc: false,
+          b: new TurnBuilder(deps),
         });
+        estimatedInputTokens = prompt.budgetTrace.total;
         for await (const event of router.stream(
-          { purpose: "narrator", messages: prompt.messages, maxOutputTokens },
+          {
+            purpose: "narrator",
+            messages: prompt.narrateMessages,
+            maxOutputTokens: prompt.maxOutputTokens,
+          },
           abort.signal,
         )) {
-          if (event.type === "text") text += event.text;
-          else if (event.type === "blocked") blocked = event.reason;
+          if (event.type === "text") {
+            if (event.text) firstTextMs ??= Date.now() - start;
+            text += event.text;
+          } else if (event.type === "blocked") blocked = event.reason;
           else if (event.type === "done") {
             finishReason = event.finishReason;
             usage = event.usage;
@@ -422,6 +451,8 @@ async function main(): Promise<number> {
             : "incomplete";
       report.runs.push({
         caseId: fixture.id,
+        ...(firstTextMs !== undefined ? { firstTextMs } : {}),
+        ...(estimatedInputTokens !== undefined ? { estimatedInputTokens } : {}),
         repetition,
         status,
         ms: Date.now() - start,

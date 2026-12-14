@@ -2,7 +2,7 @@ import type { RuleModule } from "../../kernel/system";
 import { behaviorChipLines, cyberwareCatalog } from "../cyberware";
 import { formatGameTime } from "../world";
 import { currentOutfit } from "./apply";
-import { bodyLine, scanTacticalProfile, woundNote } from "./body";
+import { bodyLine, scanTacticalProfile } from "./body";
 import { isNpcOnStage } from "./presence";
 import {
   KNOWN_SOURCE_LABELS,
@@ -14,11 +14,8 @@ import {
   type NpcState,
 } from "./schema";
 
-/** 不在场的人最多列这么多个，最近出场的优先（压缩远方噪声，被点名的人仍由 POINTED_LISTED 单独补全） */
+/** 不在场的背景人物按最近出场排序，明确点名的另行补全。 */
 export const OFFSTAGE_LISTED = 8;
-
-/** 本轮输入点到、但上面几组都没列出来的人：最多再补这么多个 */
-export const POINTED_LISTED = 8;
 
 /**
  * 一个人在正文里可能被叫的名字：全名、名字的每一段（朱迪·阿尔瓦雷兹 → 朱迪、阿尔瓦雷兹）、外号。
@@ -128,6 +125,7 @@ export interface Stage {
   readonly input?: string | undefined;
   /** 补列已有卡人物时检索的文本；未提供时只检索玩家输入。 */
   readonly mentionText?: string | undefined;
+  readonly referencedNpcs?: ReadonlySet<string> | undefined;
   /** 当前提示词阶段；非 extract 时不输出指令名 */
   readonly stage?: "judge" | "narrate" | "extract" | undefined;
   /**
@@ -259,7 +257,7 @@ function fullCard(npc: Npc, stage: Stage, npcs: NpcState["npcs"] = {}): string {
   // 幕后秘密仅提供给判断（潜台词/泄密裁决）与正文（人物演出）；抽取阶段隐藏，彻底杜绝把未揭露秘密错记为玩家已知
   if (!isExtract && npc.secret) {
     lines.push(
-      `  幕后秘密（仅幕后参考，不等于玩家或其他 NPC 已知；无目击/证据/对方主动吐露绝不公开）：${npc.secret}`,
+      `  ${npc.name}私有动机与秘密（仅供本人演出，玩家与他人须有目击或转告依据）：${npc.secret}`,
     );
   }
 
@@ -300,22 +298,25 @@ function fullCard(npc: Npc, stage: Stage, npcs: NpcState["npcs"] = {}): string {
     );
   }
   if (npc.memories.length > 0) lines.push(`  共同记忆：${npc.memories.join("；")}`);
-  if (npc.doing) lines.push(`  最近：${npc.doing.text}`);
+  if (npc.doing) lines.push(`  ${npc.name}幕后近况：${npc.doing.text}`);
+  if (npc.knownDoing) lines.push(`  玩家最后确认：${npc.knownDoing.text}`);
   if (isNarrate) {
     const earlier = npc.timeline.slice(0, -1).map((t) => t.text);
     if (npc.past || earlier.length > 0) {
       lines.push(
-        `  这段时间的经历：${[...(npc.past ? [npc.past.text] : []), ...earlier].join("；")}`,
+        `  ${npc.name}个人经历（幕后）：${[...(npc.past ? [npc.past.text] : []), ...earlier].join("；")}`,
       );
     }
   }
   return lines.join("\n");
 }
 
-function oneLine(npc: Npc, stage: Stage): string {
+function oneLine(npc: Npc, stage: Stage, referenced: boolean): string {
   if (!npc.alive) {
     const off = npc.offscreenDeath;
     if (off !== null && off.knownAt === null) {
+      if (!referenced && stage.stage === "narrate")
+        return `- ${label(npc, stage)} ${npc.role}；玩家尚无确切近况，不能安排出场`;
       const tail =
         stage.stage === "extract"
           ? "正文里让玩家听说死讯或发现死亡时写 learn（death:true）"
@@ -333,15 +334,10 @@ function oneLine(npc: Npc, stage: Stage): string {
       ? "；【档案未定型：正式出场时需 npcUpdate 补全外貌、代词、口吻与 body】"
       : "；【外貌与说话口吻尚未定型，首次照面时按身份与经历自然定下来】";
   if (!npc.met) {
-    return `- ${label(npc, stage)} ${npc.role}；还没见过${npc.location ? `，常在 ${npc.location}` : ""}${unfinalizedTag}`;
+    return `- ${label(npc, stage)} ${npc.role}；还没见过${npc.home ? `，常在 ${npc.home}` : ""}${unfinalizedTag}`;
   }
-  const wound =
-    stage.data !== undefined && stage.now !== undefined
-      ? woundNote(npc, stage.data, stage.now)
-      : undefined;
-  const hurt = wound ? `；${wound}` : "";
-  const doing = npc.doing ? `；最近：${npc.doing.text}` : "";
-  return `- ${label(npc, stage)} ${npc.role}；关系：${relationBrief(npc)}${npc.location ? `，最后在 ${npc.location}` : ""}${hurt}${doing}${unfinalizedTag}`;
+  const doing = npc.knownDoing ? `；玩家最后确认：${npc.knownDoing.text}` : "";
+  return `- ${label(npc, stage)} ${npc.role}；关系：${relationBrief(npc)}${npc.lastKnownLocation ? `，最后确认在 ${npc.lastKnownLocation}` : ""}${doing}${unfinalizedTag}`;
 }
 
 /** 玩家角色所在的城区；不在地点表里、或者没传 districtOf 时是 undefined */
@@ -381,10 +377,15 @@ export function castSection(state: NpcState, stage: Stage): string {
   // 输入或定稿正文里点到的人补列出来：卡池很大时不在场的人会被截断，漏列会让模型给已有卡的人另建卡，
   // 建卡撞 id 让整场事件连坐回滚（用户 2026-11-28："事件 jackie-holo-call 未生效：已经有 id 为 jackie 的人物卡"）
   const listed = new Set([...here, ...locals, ...away].map((n) => n.id));
-  const pointed = mentionedNpcs(stage.mentionText ?? stage.input ?? "", all)
-    .filter((n) => !listed.has(n.id))
-    .slice(0, POINTED_LISTED);
-  const line = (n: Npc) => oneLine(n, stage);
+  const named =
+    stage.referencedNpcs ??
+    new Set(mentionedNpcs(stage.mentionText ?? stage.input ?? "", all).map((n) => n.id));
+  const pointed = all.filter((n) => named.has(n.id) && !listed.has(n.id));
+  const line = (n: Npc) => {
+    const brief = oneLine(n, stage, named.has(n.id));
+    if (!named.has(n.id) || !n.alive || stage.stage !== "narrate") return brief;
+    return `${brief}\n  远程或被提及，沿用声线：${n.voice}；样本：${n.samples.join(" / ")}；诉求：${n.want}；底线：${n.limit}`;
+  };
   const parts: string[] = [];
   parts.push(
     here.length > 0
@@ -398,9 +399,7 @@ export function castSection(state: NpcState, stage: Stage): string {
   }
   if (away.length > 0) parts.push(`不在场：\n${away.map(line).join("\n")}`);
   if (pointed.length > 0) {
-    parts.push(
-      `本轮点到的人（都已有卡，出场写 meet，不要再 npc 建卡）：\n${pointed.map(line).join("\n")}`,
-    );
+    parts.push(`本轮点到的已有卡人物（尚未确认在场）：\n${pointed.map(line).join("\n")}`);
   }
   return parts.join("\n");
 }
