@@ -1,4 +1,5 @@
 import type { LlmMessage } from "../kernel/ports";
+import { hasSpeechMarks, stripSpeechMarks } from "./speech";
 
 /**
  * 酒馆（SillyTavern）聊天补全预设的导入（用户定的）：
@@ -326,16 +327,29 @@ export function applyExpandedPreset(
   return out;
 }
 
-/** 预设正则用在模型输出上：本作存下的正文照这个改；跳过 HTML/JS 界面美化脚本和坏掉的正则 */
-export function applyPresetRegex(input: string, preset: Pick<TavernPreset, "regex">): string {
+/** promptOnly 只处理发回叙事模型的历史副本，定稿与状态抽取共用原始发言归属。 */
+export function applyPresetRegex(
+  input: string,
+  preset: Pick<TavernPreset, "regex">,
+  target: "narrative" | "history" = "narrative",
+): string {
   let out = input;
   for (const r of preset.regex) {
-    if (!r.enabled || isHtmlUiRegex(r)) continue;
+    if (!r.enabled || r.promptOnly !== (target === "history") || isHtmlUiRegex(r)) continue;
     try {
       out = out.replace(new RegExp(r.find, r.flags), r.replace.replace(/\{\{match\}\}/gi, "$&"));
     } catch {
       // 读预设时已经试过一遍，这里兜底
     }
+  }
+  // 清洗只去掉了发言标记时，保留说话人和渠道。被删改的台词不能从原文补回。
+  if (target === "narrative" && out !== input && hasSpeechMarks(input) && !hasSpeechMarks(out)) {
+    const marked = sanitizePresetNarrative(input);
+    if (
+      hasSpeechMarks(marked) &&
+      stripSpeechMarks(marked) === stripSpeechMarks(sanitizePresetNarrative(out))
+    )
+      return marked;
   }
   return out;
 }

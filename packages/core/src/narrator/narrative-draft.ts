@@ -9,8 +9,18 @@ import {
 import { equalDomainValue } from "../domains/values";
 import type { Command } from "../kernel/system";
 import type { WorldState } from "../kernel/world";
+import { containerHolderTag, parseContainerHolder } from "../shared/containers";
+import {
+  formatAmbiguousPersonError,
+  type PersonRefCandidate,
+  playerPersonCandidate,
+  resolvePersonRef,
+} from "../shared/entity-ref";
 import { normalizeEvidenceText } from "../shared/evidence";
+import { factionCatalog } from "../systems/factions/apply";
+import { NO_FACTION, NO_FACTION_LABEL, NpcCardSchema } from "../systems/npc/schema";
 import { locationForTravel } from "../systems/world/places";
+import { locationCatalog } from "../systems/world/schema";
 import { turnNarrativeFingerprint } from "./checkpoint";
 import type { NarrativeChangeSet, NarrativeChangeTarget } from "./narrative-schema";
 
@@ -71,6 +81,12 @@ export class NarrativeDraft {
     return stateOf(this.base, key);
   }
 
+  private current<K extends OperationStateId>(key: K): Operation<K> {
+    return (
+      this.operations.has(key) ? this.operations.get(key) : stateOf(this.base, key)
+    ) as Operation<K>;
+  }
+
   edit<K extends OperationStateId>(key: K): Operation<K> {
     if (!this.operations.has(key))
       this.operations.set(key, operationStateSchemas[key].parse(stateOf(this.base, key)));
@@ -82,30 +98,162 @@ export class NarrativeDraft {
     this.localIds[localId] = id;
   }
 
+  private personCandidates(options?: {
+    readonly includePlayer?: boolean;
+    readonly includeFixers?: boolean;
+  }): PersonRefCandidate[] {
+    const candidates: PersonRefCandidate[] = [];
+    const { npcs } = this.current("npc");
+    for (const npc of Object.values(npcs)) {
+      candidates.push({ id: npc.id, name: npc.name, alias: npc.alias });
+    }
+    const hasExistingCard = this.changes.creates.some(
+      (row) => row.kind === "npc" && row.value.existingCard,
+    );
+    const everyday = hasExistingCard
+      ? NpcCardSchema.array().safeParse(this.data.everydayPeople)
+      : undefined;
+    const presetById = everyday?.success
+      ? new Map(everyday.data.map((card) => [card.id, card] as const))
+      : undefined;
+    for (const { id, value } of this.creates("npc")) {
+      if (Object.hasOwn(npcs, id)) continue;
+      const preset = value.existingCard ? presetById?.get(value.existingCard) : undefined;
+      candidates.push({
+        id,
+        name: preset?.name ?? value.name,
+        alias: preset?.alias ?? value.alias,
+      });
+    }
+    if (options?.includeFixers) {
+      for (const fixer of Object.values(this.current("jobs").fixers)) {
+        candidates.push({ id: fixer.id, name: fixer.name });
+      }
+    }
+    if (options?.includePlayer) {
+      candidates.push(playerPersonCandidate(this.current("character")));
+    }
+    return candidates;
+  }
+
   resolve(kind: string, ref: string): string {
-    if (!ref.startsWith("new:")) return ref;
-    const found = requireState(this.references.get(ref.slice(4)), ref);
-    if (found.kind !== kind)
-      throw new NarrativeChangeConflictError(`${ref} 是 ${found.kind}，不能用作 ${kind}`);
-    return found.id;
+    if (ref.startsWith("new:")) {
+      const found = requireState(this.references.get(ref.slice(4)), ref);
+      if (found.kind !== kind)
+        throw new NarrativeChangeConflictError(`${ref} 是 ${found.kind}，不能用作 ${kind}`);
+      return found.id;
+    }
+    if (kind === "npc") return this.resolvePersonId(ref, { label: "人物" });
+    return ref;
+  }
+
+  resolvePersonId(
+    ref: string,
+    options?: {
+      readonly includePlayer?: boolean;
+      readonly includeFixers?: boolean;
+      readonly label?: string;
+    },
+  ): string {
+    if (ref.startsWith("new:")) return this.resolve("npc", ref);
+    const label = options?.label ?? "人物";
+    const match = resolvePersonRef(ref, this.personCandidates(options));
+    if (match.ok) return match.id;
+    if (match.reason === "ambiguous")
+      throw new NarrativeChangeConflictError(
+        formatAmbiguousPersonError(label, ref, match.candidates),
+      );
+    throw new NarrativeChangeConflictError(`${label} ${ref} 无法在本轮基线或新增实体中定位`);
   }
 
   place(ref: string): string {
     const id = this.resolve("place", ref);
-    const clock = this.edit("world");
+    const clock = this.current("world");
     if (
-      id !== clock.location &&
-      !clock.places.some((p) => p.id === id) &&
-      !locationForTravel(this.data, id)
+      id === clock.location ||
+      clock.places.some((p) => p.id === id) ||
+      locationForTravel(this.data, id)
     )
-      throw new NarrativeChangeConflictError(`找不到地点 ${id}`);
-    return id;
+      return id;
+    const candidates: PersonRefCandidate[] = [
+      ...clock.places.map((p) => ({ id: p.id, name: p.name })),
+      ...[...locationCatalog(this.data).values()].map((loc) => ({ id: loc.id, name: loc.name })),
+    ];
+    const match = resolvePersonRef(id, candidates);
+    if (match.ok) return match.id;
+    if (match.reason === "ambiguous")
+      throw new NarrativeChangeConflictError(
+        formatAmbiguousPersonError("地点", ref, match.candidates),
+      );
+    throw new NarrativeChangeConflictError(`找不到地点 ${id}`);
+  }
+
+  resolveFactionId(ref: string, options?: { readonly allowNone?: boolean }): string {
+    const trimmed = ref.trim();
+    if (options?.allowNone && (trimmed === NO_FACTION || trimmed === NO_FACTION_LABEL))
+      return NO_FACTION;
+    const stances = this.current("factions").stances;
+    const catalog = factionCatalog(this.data);
+    if (Object.hasOwn(stances, trimmed) || catalog.has(trimmed)) return trimmed;
+    const candidates: PersonRefCandidate[] = [
+      ...Object.keys(stances).map((id) => {
+        const def = catalog.get(id);
+        return { id, name: def?.name, alias: def?.en };
+      }),
+      ...[...catalog.values()].map((f) => ({ id: f.id, name: f.name, alias: f.en })),
+    ];
+    const match = resolvePersonRef(trimmed, candidates);
+    if (match.ok) return match.id;
+    if (match.reason === "ambiguous")
+      throw new NarrativeChangeConflictError(
+        formatAmbiguousPersonError("势力", ref, match.candidates),
+      );
+    if (options?.allowNone) return trimmed;
+    throw new NarrativeChangeConflictError(`势力 ${ref} 无法在本轮基线或新增实体中定位`);
   }
 
   person(ref: string) {
-    const id = this.resolve("npc", ref);
+    const id = this.resolvePersonId(ref, { label: "人物" });
     const { npcs } = this.edit("npc");
     return requireState(Object.hasOwn(npcs, id) ? npcs[id] : undefined, `人物 ${id}`);
+  }
+
+  personOrPlayer(ref: string): string {
+    return this.resolvePersonId(ref, { includePlayer: true, label: "人物" });
+  }
+
+  /** 中间人引用规范化：允许已登记 fixer、已有/新增 NPC 的 id、无歧义姓名或别名；未命中时返回原值交由 ensureJobFixer 统一报错 */
+  resolveFixerId(ref: string): string {
+    if (ref.startsWith("new:")) return this.resolve("npc", ref);
+    const match = resolvePersonRef(ref, this.personCandidates({ includeFixers: true }));
+    if (match.ok) return match.id;
+    if (match.reason === "ambiguous")
+      throw new NarrativeChangeConflictError(
+        formatAmbiguousPersonError("中间人", ref, match.candidates),
+      );
+    return ref;
+  }
+
+  /** 通信对象规范化：优先定位 NPC / 中间人，兼容既有通讯录直连频道 */
+  resolveMessagePartner(ref: string): { readonly id: string; readonly name: string } {
+    if (ref.startsWith("new:")) {
+      const id = this.resolve("npc", ref);
+      const name = this.current("npc").npcs[id]?.name ?? this.current("jobs").fixers[id]?.name;
+      return { id, name: requireState(name, `通信对象 ${id}`) };
+    }
+    const match = resolvePersonRef(ref, this.personCandidates({ includeFixers: true }));
+    if (match.ok) {
+      const id = match.id;
+      const name = this.current("npc").npcs[id]?.name ?? this.current("jobs").fixers[id]?.name;
+      return { id, name: requireState(name, `通信对象 ${id}`) };
+    }
+    if (match.reason === "ambiguous")
+      throw new NarrativeChangeConflictError(
+        formatAmbiguousPersonError("通信对象", ref, match.candidates),
+      );
+    const contacts = this.current("phone").contacts;
+    if (Object.hasOwn(contacts, ref)) return { id: ref, name: ref };
+    throw new NarrativeChangeConflictError(`通信对象 ${ref} 无法在本轮基线或新增实体中定位`);
   }
 
   *creates<K extends NarrativeChangeSet["creates"][number]["kind"]>(kind: K) {
@@ -128,16 +276,27 @@ export class NarrativeDraft {
         kind === "holding" ? row.target.id.replace(/^holding:player:/, "") : row.target.id;
       if (!ref || Object.hasOwn(Object.prototype, ref))
         throw new NarrativeChangeConflictError(`无效的 ${kind} 标识 ${ref}`);
-      const id = this.resolve(
-        kind === "holding" || kind === "placement" ? "item" : kind === "site" ? "place" : kind,
-        ref,
-      );
+      const id =
+        kind === "site"
+          ? this.place(ref)
+          : kind === "faction"
+            ? this.resolveFactionId(ref)
+            : this.resolve(kind === "holding" || kind === "placement" ? "item" : kind, ref);
       const target = { kind, id } as NarrativeChangeTarget;
       const set: Record<string, unknown> = { ...row.set };
       if (kind === "shopStock" && typeof set.item === "string")
         set.item = this.resolve("item", set.item);
-      if (kind === "placement" && typeof set.holder === "string" && set.holder.startsWith("new:"))
-        set.holder = this.resolve("npc", set.holder);
+      if (kind === "placement" && typeof set.holder === "string") {
+        const container = parseContainerHolder(set.holder);
+        if (container) {
+          if (container.kind === "vehicle")
+            set.holder = containerHolderTag("vehicle", this.resolve("vehicle", container.target));
+          else if (container.kind === "place")
+            set.holder = containerHolderTag("place", this.place(container.target));
+        } else if (set.holder !== "player" && set.holder !== "world" && set.holder !== "consumed") {
+          set.holder = this.resolve("npc", set.holder);
+        }
+      }
       const delta = "delta" in row && row.delta ? Object.entries(row.delta) : [];
       if (!Object.keys(set).length && !delta.length)
         throw new NarrativeChangeConflictError(`${kind} ${id} 缺少变化字段`);

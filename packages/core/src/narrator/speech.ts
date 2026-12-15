@@ -1,5 +1,6 @@
-/**
- * 说话标记：叙事模型在正文里显式标出「谁在说话、怎么说的」，界面据此把说话内容渲染成带人物头像的卡片。
+import { type PersonRefCandidate, resolvePersonRef } from "../shared/entity-ref";
+
+/** 说话标记：叙事模型在正文里显式标出「谁在说话、怎么说的」，界面据此把说话内容渲染成带人物头像的卡片。
  *
  * 语法是成对的，写作 `⟦说话人|渠道⟧说的话⟧`：
  *   - 说话人：NPC 填人物 id，玩家填 `player`；没有人物卡的说话人（广播、扩音器、路人）直接写称呼。
@@ -146,22 +147,43 @@ export function hasSpeechMarks(text: string): boolean {
 export function extractSpeech(text: string, roster: Readonly<Record<string, unknown>>) {
   const rows: string[] = [];
   const speakers = new Set<string>();
+  const lines: { speaker: string; channel: SpeechChannel; quote: string }[] = [];
   let newSpeaker = false;
+  const candidates: PersonRefCandidate[] = Object.entries(roster).map(([id, entry]) => {
+    const rec =
+      typeof entry === "object" && entry !== null ? (entry as Record<string, unknown>) : undefined;
+    return {
+      id,
+      name: typeof rec?.name === "string" ? rec.name : undefined,
+      alias: typeof rec?.alias === "string" ? rec.alias : undefined,
+    };
+  });
   for (const segment of speechSegments(text)) {
     const { speaker, channel } = segment;
     const body = segment.body.trim();
-    const valid = segment.valid && channel && speaker && body;
-    const known = Object.hasOwn(roster, speaker);
-    if (valid && known) speakers.add(speaker);
-    if (
-      valid &&
-      !known &&
-      speaker !== PLAYER_SPEAKER_ID &&
-      !/^(广播|扩音器|路人|系统)$/.test(speaker)
-    )
-      newSpeaker = true;
+    const valid = segment.valid && !!channel && !!speaker && !!unwrapQuotes(body);
+    let resolvedId: string | undefined;
+    if (speaker && speaker !== PLAYER_SPEAKER_ID) {
+      if (Object.hasOwn(roster, speaker)) {
+        resolvedId = speaker;
+      } else {
+        const match = resolvePersonRef(speaker, candidates);
+        if (match.ok) resolvedId = match.id;
+      }
+    }
+    if (valid && resolvedId) speakers.add(resolvedId);
+    if (valid && speaker !== PLAYER_SPEAKER_ID && !/^(广播|扩音器|路人|系统)$/.test(speaker)) {
+      if (!resolvedId) newSpeaker = true;
+      lines.push({ speaker: resolvedId ?? speaker, channel, quote: body.slice(0, 600) });
+    }
     const who =
-      known || speaker === PLAYER_SPEAKER_ID ? speaker : `称呼 ${speaker || "未知"}（身份待核对）`;
+      speaker === PLAYER_SPEAKER_ID
+        ? speaker
+        : resolvedId
+          ? resolvedId === speaker
+            ? resolvedId
+            : `${speaker}［${resolvedId}］`
+          : `称呼 ${speaker || "未知"}（身份待核对）`;
     rows.push(
       `${rows.length + 1}. ${who} · ${channel ?? "渠道未知"}${valid ? "" : "（标记待核对）"} ${body.slice(0, 40)}${body.length > 40 ? "…" : ""}`,
     );
@@ -171,6 +193,7 @@ export function extractSpeech(text: string, roster: Readonly<Record<string, unkn
   return {
     narrative: stripSpeechMarks(text),
     speakers,
+    lines,
     newSpeaker,
     attribution: rows.length
       ? `【发言归属，按正文顺序】\n仅用于核对身份与渠道，消息或电话不代表在场。证据逐字摘自定稿正文。\n${rows.join("\n")}`

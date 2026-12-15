@@ -9,6 +9,7 @@ import { InventoryStateSchema } from "../../systems/inventory/schema";
 import { NpcStateSchema } from "../../systems/npc/schema";
 import { registry } from "../../systems/registry";
 import { examplesSection } from "../examples";
+import { applyPresetRegex } from "../preset";
 import { anchorIdOf } from "../scene-memory";
 import { stripSpeechMarks } from "../speech";
 import type { Memory } from "../stages";
@@ -64,7 +65,7 @@ export const NARRATE_OUTPUT = `【输出】
 【说话标记】
 凡是人物说出口的话，都用 ⟦说话人|渠道⟧ 开头、⟧ 结尾包起来；旁白、动作和心理活动不要包。
 - 说话人：NPC 填人物 id（【人物】里名字后面的方括号内容），玩家填 player；广播、扩音器、路人这类没有人物卡的直接写称呼。
-- 渠道：现场（当面说，默认）、电话（全息电话里说）、消息（消息或信件里写）。
+- 渠道必填：现场（当前当面说）、电话（全息电话里说）、消息（消息或信件里写）。转述、回忆和录像中的引语写在旁白里。
 - 引号照常写在标记里面。标记是正文的一部分，不是标签，不要加空格、换行或解释。
 例：维克多把片子推到灯下。⟦viktor|现场⟧“坐吧。神经那部分还能救。”⟧你把领口立起。⟦player|现场⟧“多少钱？”⟧`;
 
@@ -254,8 +255,11 @@ export function buildNarratorPrompt(
   for (const turn of hot > 0 ? view.turns.slice(-hot) : []) {
     const input = formatInput(turn.input);
     messages.push({ role: "user", content: input });
-    messages.push({ role: "assistant", content: turn.text });
-    history += estimateTokens(input) + estimateTokens(turn.text);
+    const text = extras.historyPreset
+      ? applyPresetRegex(turn.text, extras.historyPreset, "history").trim() || turn.text
+      : turn.text;
+    messages.push({ role: "assistant", content: text });
+    history += estimateTokens(input) + estimateTokens(text);
   }
   const npcs = NpcStateSchema.parse(stateOf(world, "npc"));
   const inventory = InventoryStateSchema.parse(stateOf(world, "inventory"));

@@ -32,6 +32,7 @@ const evidence = z
 const count = z.number().int().nonnegative();
 const amount = z.number().int();
 const person = id.describe("已有角色 id 或新人物的 new:短名");
+const met = z.boolean().describe("本轮当面见到时写 true，熟人重逢也要刷新；仅远程联系时省略");
 const location = id.describe("已到达地点 id 或 new:短名");
 const player = z.literal("player");
 const holder = id.describe("player、world、consumed、人物 id 或 home:/vehicle:/place: 加实体 id");
@@ -135,7 +136,7 @@ const update = z.union([
     person,
     {
       ...npcProfile,
-      met: z.boolean().describe("本轮当面见到时记 true"),
+      met,
       location,
       lastKnownLocation: location,
       alive: z.boolean(),
@@ -234,7 +235,7 @@ const create = z.discriminatedUnion("kind", [
     name: text.max(20),
     faction: id.optional(),
     portraitId: id.optional(),
-    met: z.boolean().optional(),
+    met: met.optional(),
     location: location.optional(),
     existingCard: id.optional().describe("仅用来引入街坊目录中的预置卡"),
   }),
@@ -292,7 +293,7 @@ const create = z.discriminatedUnion("kind", [
   creation("job", {
     title: text,
     client: text,
-    fixer: id.optional(),
+    fixer: person.optional(),
     asker: person.optional(),
     risk: count.min(1).max(5).optional(),
     conflict: text.optional(),

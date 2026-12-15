@@ -94,6 +94,54 @@ export function fixerReputationBlock(
   return undefined;
 }
 
+export type EnsureFixerResult =
+  | {
+      readonly ok: true;
+      readonly fixer: { readonly id: string; readonly name: string };
+      readonly notes: readonly string[];
+    }
+  | { readonly ok: false; readonly reason: string };
+
+/**
+ * 统一的中间人身份解析、资格校验与自动登记（指令结算 offerJob 与叙事变化集 applyJobs 共用）：
+ * - fixer 尚未在 draft.fixers 登记时，按同 id 查询已有活人物卡并在通过资格校验后补充登记；
+ * - 统一校验存活、所属势力敌对/见面就打，以及背叛/连败信誉黑名单。
+ */
+export function ensureJobFixer(
+  draft: Draft<JobsState>,
+  fixerId: string,
+  cardOf: (id: string) => FixerCard | undefined,
+): EnsureFixerResult {
+  const existing = Object.hasOwn(draft.fixers, fixerId) ? draft.fixers[fixerId] : undefined;
+  const card = cardOf(existing?.id ?? fixerId);
+  if (!existing && !card) {
+    return {
+      ok: false,
+      reason: `没有中间人 ${fixerId}：先用 npc 给派单的人建卡（role 写中间人），再在 fixer 写这张卡的 id`,
+    };
+  }
+  const id = existing?.id ?? fixerId;
+  const name = existing?.name ?? card?.name ?? fixerId;
+  if (card && !card.alive) return { ok: false, reason: `${card.name}已经死了，不能派单` };
+  const side = card?.faction;
+  if (side !== undefined && fixerBlocked(side.attitude)) {
+    return {
+      ok: false,
+      reason: `${name}是${side.name}的人，${side.name}现在和玩家结了仇，不会给玩家派单`,
+    };
+  }
+  const repBlock = fixerReputationBlock(draft.jobs as readonly Job[], id, name);
+  if (repBlock) return { ok: false, reason: repBlock };
+  const notes: string[] = [];
+  let fixer = existing;
+  if (!fixer) {
+    fixer = { id, name };
+    draft.fixers[id] = fixer;
+    notes.push(`登记中间人：${name}`);
+  }
+  return { ok: true, fixer, notes };
+}
+
 /**
  * cardOf：按 id 查人物卡，没有卡是 undefined。
  * fixer 还没登记、但有同 id 的活人物卡时，在这里登记成中间人（用户定的，2026-10-30："llm 也要能生成中间人"）：
@@ -110,36 +158,20 @@ export function offerJob(
     return fail(`期限必须晚于现在（${formatGameTime(now)}）`);
   }
   const notes: string[] = [];
-  let fixer = command.fixer === undefined ? undefined : draft.fixers[command.fixer];
-  if (command.fixer !== undefined && !fixer) {
-    const card = cardOf(command.fixer);
-    if (!card) {
-      return fail(
-        `没有中间人 ${command.fixer}：先用 npc 给派单的人建卡（role 写中间人），再在 fixer 写这张卡的 id`,
-      );
-    }
-    if (!card.alive) return fail(`${card.name}已经死了，不能派单`);
-    draft.fixers[command.fixer] = { id: command.fixer, name: card.name };
-    fixer = draft.fixers[command.fixer];
-    notes.push(`登记中间人：${card.name}`);
-  }
-  if (fixer) {
-    const card = cardOf(fixer.id);
-    if (card && !card.alive) return fail(`${card.name}已经死了，不能派单`);
-    const side = card?.faction;
-    if (side !== undefined && fixerBlocked(side.attitude)) {
-      return fail(`${fixer.name}是${side.name}的人，${side.name}现在和玩家结了仇，不会给玩家派单`);
-    }
-    const repBlock = fixerReputationBlock(draft.jobs as readonly Job[], fixer.id, fixer.name);
-    if (repBlock) return fail(repBlock);
+  let fixerId = command.fixer;
+  if (fixerId !== undefined) {
+    const ensured = ensureJobFixer(draft, fixerId, cardOf);
+    if (!ensured.ok) return fail(ensured.reason);
+    fixerId = ensured.fixer.id;
+    notes.push(...ensured.notes);
   }
   draft.jobs.push({
     id: command.id,
     title: command.title,
     kind: command.kind ?? null,
-    fixer: command.fixer ?? null,
+    fixer: fixerId ?? null,
     // 托事人与约定持续记在档案里；关系后果依据实际交往单独记录
-    asker: command.fixer === undefined ? (command.asker ?? null) : null,
+    asker: fixerId === undefined ? (command.asker ?? null) : null,
     client: command.client,
     location: command.location ?? null,
     risk: command.risk,

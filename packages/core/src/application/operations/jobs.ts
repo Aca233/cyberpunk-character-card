@@ -1,4 +1,5 @@
 import { defineOperationModule } from "../../kernel/system";
+import { formatAmbiguousPersonError, resolvePersonRef } from "../../shared/entity-ref";
 import { jobsActions } from "../../systems/jobs/actions";
 import {
   acceptJob,
@@ -28,7 +29,7 @@ import {
   SeedFixerSchema,
 } from "../../systems/jobs/schema";
 import { jobsSections, jobsStatus } from "../../systems/jobs/sections";
-import { factionSide } from "../../systems/jobs/side";
+import { factionSide, fixerCardOf } from "../../systems/jobs/side";
 import { jobsView } from "../../systems/jobs/view";
 import type { NpcState } from "../../systems/npc";
 
@@ -47,27 +48,31 @@ export const jobsOperations = defineOperationModule<JobsState, JobCommand, SeedF
   },
   internal: { "jobs.seedFixer": SeedFixerSchema },
   apply(draft, command, ctx) {
-    const resolveCard = (id: string) => {
-      const card = ctx.read<NpcState>("npc").npcs[id];
-      if (!card) return undefined;
-      const side = factionSide(card.faction, ctx.data, ctx.read("factions"));
-      return {
-        name: card.name,
-        alive: card.alive,
-        faction: side ? { ...side, id: card.faction } : undefined,
-      };
-    };
+    const npcs = ctx.read<NpcState>("npc").npcs;
+    const resolveCard = fixerCardOf(npcs, ctx.read("factions"), ctx.data);
     switch (command.type) {
       case "jobs.seedFixer":
         return seedFixer(draft, command);
-      case "jobOffer":
-        return offerJob(draft, command, ctx.now, resolveCard);
+      case "jobOffer": {
+        if (command.fixer === undefined) return offerJob(draft, command, ctx.now, resolveCard);
+        const match = resolvePersonRef(command.fixer, [
+          ...Object.values(npcs).map((n) => ({ id: n.id, name: n.name, alias: n.alias })),
+          ...Object.values(draft.fixers).map((f) => ({ id: f.id, name: f.name })),
+        ]);
+        if (!match.ok && match.reason === "ambiguous") {
+          return {
+            ok: false,
+            reason: formatAmbiguousPersonError("中间人", command.fixer, match.candidates),
+          };
+        }
+        const normalized = match.ok ? { ...command, fixer: match.id } : command;
+        return offerJob(draft, normalized, ctx.now, resolveCard);
+      }
       case "jobAccept":
         return acceptJob(draft, command, ctx.now);
       case "jobNote":
         return noteJob(draft, command);
       case "jobCrew": {
-        const npcs = ctx.read<NpcState>("npc").npcs;
         return crewJob(draft, command, (id) => {
           const card = npcs[id];
           return card

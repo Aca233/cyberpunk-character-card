@@ -135,6 +135,7 @@ export function buildPreparedNarration(
       context: search.context,
       includeNpcEquipment,
       hasPreset: preset !== undefined,
+      historyPreset: preset,
       intensity,
       decided,
       recalled: [...recalled, ...expanded],

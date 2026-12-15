@@ -5,6 +5,7 @@ import { NarratorStageError } from "../checkpoint";
 import { responseJsonSchema } from "../doc";
 import { buildExtractPrompt, EXTRACT_FORMAT, EXTRACT_TEMPERATURE } from "../prompts";
 import { missingEntityContext } from "../prompts/auxiliary-context";
+import type { extractSpeech } from "../speech";
 import type { ExtractStageContext } from "./extract-context";
 import { addUsage, NarratorBlockedError, NarratorIncompleteReplyError, noteOnce } from "./types";
 
@@ -22,6 +23,7 @@ export function lookupMissingContext(ctx: ExtractStageContext, shape: ExtractSha
 
 export async function requestExtractShape(
   ctx: ExtractStageContext,
+  speech: ReturnType<typeof extractSpeech>,
   lookup?: { context: string; shape: ExtractShape },
 ): Promise<ExtractShape> {
   const { deps, world, records, plan, extras, preparedData, narrative, b } = ctx;
@@ -48,7 +50,7 @@ export async function requestExtractShape(
         recalled: [...preparedData.recalled, ...preparedData.expanded],
       },
       narrative,
-      { newNpcLikely: !!preparedData.newNpcLikely },
+      { newNpcLikely: !!preparedData.newNpcLikely, speech },
     );
     const messages = [...prompt.messages];
     if (lookup)

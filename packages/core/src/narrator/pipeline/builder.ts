@@ -8,6 +8,7 @@ import {
   type ExtractShape,
   issueText,
   parseModelJson,
+  preservesCashEntries,
   type ShapeResult,
 } from "../block";
 import {
@@ -20,6 +21,7 @@ import { NarratorStageError } from "../checkpoint";
 import { completeFinish, incompleteFinishDetail, isLengthFinish } from "../completion";
 import { responseJsonSchema, schemaDoc } from "../doc";
 import { preservesRepairContainerValue } from "../repair-preservation";
+import { modelJsonBody } from "../thought";
 import {
   REPAIR_OUTPUT_TOKENS,
   RepairBudget,
@@ -33,6 +35,7 @@ import {
   NarratorAbortedError,
   NarratorBlockedError,
   type NarratorDeps,
+  NarratorEmptyReplyError,
   NarratorIncompleteReplyError,
   noteOnce,
   type Reply,
@@ -50,30 +53,114 @@ interface RepairPath {
   readonly removable: boolean;
 }
 
-function preservesExtractPatchValue(before: unknown, after: unknown): boolean {
-  if (before !== null && before !== undefined && after === null) return false;
-  if (typeof before === "number" || typeof before === "boolean") return before === after;
+function isFactEvidencePath(path: readonly JsonPathPart[]): boolean {
   return (
-    before === null || typeof before !== "object" || preservesRepairContainerValue(before, after)
+    path.length === 5 &&
+    path[0] === "narrativeChanges" &&
+    path[1] === "facts" &&
+    typeof path[2] === "number" &&
+    path[3] === "value" &&
+    path[4] === "evidence"
   );
 }
 
-function issuePaths(issues: readonly z.ZodIssue[]): RepairPath[] | undefined {
+/** 允许把 facts[].value.evidence 的字符串/单元素数组写法无损修正为 { source, quote }，禁止改写引文内容。 */
+function preservesFactEvidencePatch(before: unknown, after: unknown): boolean {
+  const rawQuote =
+    typeof before === "string"
+      ? before
+      : Array.isArray(before) && before.length === 1 && typeof before[0] === "string"
+        ? before[0]
+        : undefined;
+  if (rawQuote === undefined || typeof after !== "object" || after === null || Array.isArray(after))
+    return false;
+  const record = after as Record<string, unknown>;
+  const keys = Object.keys(record);
+  if (keys.length !== 2 || !Object.hasOwn(record, "source") || !Object.hasOwn(record, "quote"))
+    return false;
+  if (record.source !== "narrative" && record.source !== "input") return false;
+  if (typeof record.quote !== "string") return false;
+  const original = rawQuote.trim();
+  const next = record.quote.trim();
+  if (!next) return false;
+  return next === original || (original.length > 240 && original.includes(next));
+}
+
+function preservesExtractPatchValue(
+  before: unknown,
+  after: unknown,
+  path: readonly JsonPathPart[],
+): boolean {
+  if (before !== null && before !== undefined && after === null) return false;
+  if (typeof before === "number" || typeof before === "boolean") return before === after;
+  if (typeof after === "number") return false;
+  if (isFactEvidencePath(path) && preservesFactEvidencePatch(before, after)) return true;
+  if (
+    (before !== null && typeof before === "object") ||
+    (after !== null && typeof after === "object")
+  )
+    return preservesRepairContainerValue(before, after);
+  return true;
+}
+
+function atJsonPath(root: unknown, path: readonly JsonPathPart[]): unknown {
+  let current = root;
+  for (const part of path) {
+    if (
+      part === "__proto__" ||
+      part === "constructor" ||
+      part === "prototype" ||
+      typeof current !== "object" ||
+      current === null
+    )
+      return undefined;
+    if (Array.isArray(current)) {
+      if (typeof part !== "number" || !Number.isInteger(part) || part < 0 || part >= current.length)
+        return undefined;
+      current = current[part];
+    } else {
+      if (typeof part !== "string" || !Object.hasOwn(current, part)) return undefined;
+      current = (current as Record<string, unknown>)[part];
+    }
+  }
+  return current;
+}
+
+function issuePaths(issues: readonly z.ZodIssue[], root: unknown): RepairPath[] | undefined {
   const paths: RepairPath[] = [];
+  const seen = new Set<string>();
+  const push = (path: JsonPathPart[], removable: boolean) => {
+    const key = JSON.stringify(path);
+    if (seen.has(key)) return;
+    seen.add(key);
+    paths.push({ path, removable });
+  };
   for (const issue of issues) {
+    // 确认不了的数值必须留待重新同步；模型也不能用数字字符串绕过对原始数值的核对。
+    if (
+      (issue.code === "invalid_type" &&
+        (issue.expected === "number" || issue.expected === "int")) ||
+      ("origin" in issue && issue.origin === "number")
+    )
+      return undefined;
     if (issue.code === "unrecognized_keys") {
       const parentPath = issue.path.filter(
         (part): part is JsonPathPart => typeof part === "string" || typeof part === "number",
       );
+      if (parentPath.length !== issue.path.length) return undefined;
       for (const key of issue.keys) {
-        if (typeof key === "string") paths.push({ path: [...parentPath, key], removable: true });
+        if (typeof key !== "string") return undefined;
+        const fullPath = [...parentPath, key];
+        // 非空未知字段不能靠删除过关；前置拒绝，避免空耗一次必败的修复调用。
+        if (!emptyUnknownField(atJsonPath(root, fullPath))) return undefined;
+        push(fullPath, true);
       }
     } else if (issue.path.length > 0) {
       const path = issue.path.filter(
         (part): part is JsonPathPart => typeof part === "string" || typeof part === "number",
       );
       if (path.length !== issue.path.length) return undefined;
-      paths.push({ path, removable: false });
+      push(path, false);
     } else {
       return undefined;
     }
@@ -97,6 +184,7 @@ function emptyUnknownField(value: unknown): boolean {
   return (
     value === null ||
     value === undefined ||
+    (typeof value === "string" && value.trim() === "") ||
     (Array.isArray(value)
       ? value.length === 0
       : typeof value === "object" && Object.keys(value).length === 0)
@@ -153,7 +241,7 @@ function applyExtractPatches(
         if (!emptyUnknownField(parent[leaf])) return undefined;
         parent.splice(leaf, 1);
       } else {
-        if (!preservesExtractPatchValue(parent[leaf], patch.value)) return undefined;
+        if (!preservesExtractPatchValue(parent[leaf], patch.value, path)) return undefined;
         parent[leaf] = patch.value;
       }
     } else {
@@ -163,7 +251,9 @@ function applyExtractPatches(
         if (!emptyUnknownField((parent as Record<string, unknown>)[leaf])) return undefined;
         delete (parent as Record<string, unknown>)[leaf];
       } else {
-        if (!preservesExtractPatchValue((parent as Record<string, unknown>)[leaf], patch.value))
+        if (
+          !preservesExtractPatchValue((parent as Record<string, unknown>)[leaf], patch.value, path)
+        )
           return undefined;
         (parent as Record<string, unknown>)[leaf] = patch.value;
       }
@@ -503,6 +593,9 @@ export class TurnBuilder {
         });
         throw new NarratorIncompleteReplyError(detail);
       }
+      // 只把正式输出交给后续解析和修复，纯思考回复不能触发第二次模型调用。
+      text = modelJsonBody(text);
+      if (!text) throw new NarratorEmptyReplyError(`${label}没有返回可用内容`);
       this.finishStep(stepId, "complete", {
         result: "模型回复已完整接收",
         finishReason,
@@ -616,7 +709,13 @@ export class TurnBuilder {
     const fixed = format
       ? envelope?.success
         ? envelope.data.value
-        : undefined
+        : !format.schema &&
+            parsed.ok &&
+            parsed.value !== null &&
+            typeof parsed.value === "object" &&
+            !Array.isArray(parsed.value)
+          ? parsed.value
+          : undefined
       : parsed.ok
         ? parsed.value
         : undefined;
@@ -675,27 +774,37 @@ export class TurnBuilder {
     const reason = shape ? shape.error : json.ok ? "" : `不是合法的 JSON：${json.error}`;
     this.stageResult("extract", `原始抽取格式不合格：${reason}`, false);
     if (json.ok && shape?.issues) {
-      const paths = issuePaths(shape.issues);
+      let repairInput: unknown = shape.repairInput ?? value;
+      const paths = issuePaths(shape.issues, repairInput);
       if (paths) {
-        const repairInput = shape.repairInput ?? value;
-        if (paths.every((entry) => entry.removable)) {
-          const patches = paths.map(({ path }) => ({ path, remove: true }));
-          const cleaned = applyExtractPatches(repairInput, { patches }, paths);
-          const local = cleaned === undefined ? undefined : contract.decode(cleaned);
-          if (local?.ok) {
-            this.stageResult("extract", "已清理未声明的空占位字段，正文变化集通过校验");
-            return local.extract;
+        const removablePaths = paths.filter((entry) => entry.removable);
+        const editablePaths = paths.filter((entry) => !entry.removable);
+        if (removablePaths.length > 0) {
+          const patches = removablePaths.map(({ path }) => ({ path, remove: true }));
+          const cleaned = applyExtractPatches(repairInput, { patches }, removablePaths);
+          if (cleaned !== undefined) {
+            repairInput = cleaned;
+            const local = contract.decode(cleaned);
+            if (local.ok) {
+              this.stageResult("extract", "已清理未声明的空占位字段，正文变化集通过校验");
+              return local.extract;
+            }
           }
         }
+        const activePaths = editablePaths.length > 0 ? editablePaths : paths;
+        const activeIssues =
+          removablePaths.length > 0 && editablePaths.length > 0
+            ? shape.issues.filter((issue) => issue.code !== "unrecognized_keys")
+            : shape.issues;
         const patchTask = `将局部补丁列表放在 value.patches 中。只修正有误的字段格式。
-- 只允许修改这些 JSON 路径：${JSON.stringify(paths.map(({ path }) => path))}
-- 每个补丁提供 path 与修正后的字段值 value。仅空的未知字段（null、[]、{}）可设 remove 为 true。未知字段含非空内容时将根对象的 value 设为 null。
+- 只允许修改这些 JSON 路径：${JSON.stringify(activePaths.map(({ path }) => path))}
+- 每个补丁提供 path 与修正后的字段值 value。仅空的未知字段（null、""、[]、{}）可设 remove 为 true。无法保留全部事实时将根对象的 value 设为 null。
 - 保留所有未列出的字段、事件、金额、证据和顺序；不得新增事实、删除账目或改写正确字段。
-错误明细：${JSON.stringify(shape.issues)}`;
+错误明细：${JSON.stringify(activeIssues)}`;
         const patchResult = await this.repair("extract", patchTask, JSON.stringify(repairInput), {
           doc: schemaDoc(ExtractPatchSchema),
         });
-        const patchedValue = applyExtractPatches(repairInput, patchResult, paths);
+        const patchedValue = applyExtractPatches(repairInput, patchResult, activePaths);
         const patched = patchedValue === undefined ? undefined : contract.decode(patchedValue);
         this.repairResult(
           "extract",
@@ -726,6 +835,12 @@ export class TurnBuilder {
       contract,
     );
     const second = fixed === undefined ? undefined : contract.decode(fixed);
+    if (second?.ok && !preservesCashEntries(text, second.extract)) {
+      const detail = "格式修复前后的现金账目无法逐笔核对，已保留正文，等待重新同步";
+      this.repairResult("extract", detail, false);
+      this.drop("抽取", text, detail, "format");
+      return undefined;
+    }
     const finalReason = second && !second.ok ? second.error : reason;
     this.repairResult(
       "extract",

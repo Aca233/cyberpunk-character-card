@@ -49,7 +49,16 @@ function body(d: NarrativeDraft, npc: Npc, gear?: string[], chrome?: string[]) {
 export function applyPeople(d: NarrativeDraft) {
   const current = d.edit("world").location;
   for (const { id, value } of d.creates("npc")) {
-    const { existingCard, location, met = false, gear, cyberware, portraitId, ...profile } = value;
+    const {
+      existingCard,
+      location,
+      met = false,
+      gear,
+      cyberware,
+      portraitId,
+      faction,
+      ...profile
+    } = value;
     const { npcs } = d.edit("npc");
     if (npcs[id]) throw new NarrativeChangeConflictError(`人物 ${id} 已存在，应更新原人物`);
     const preset = existingCard
@@ -61,6 +70,8 @@ export function applyPeople(d: NarrativeDraft) {
         )
       : undefined;
     const site = location ? d.place(location) : met ? current : null;
+    const normalizedFaction =
+      faction !== undefined ? d.resolveFactionId(faction, { allowNone: true }) : undefined;
     const npc = NpcSchema.parse({
       id,
       pronoun: "TA",
@@ -70,6 +81,7 @@ export function applyPeople(d: NarrativeDraft) {
       want: `${NPC_UNDECIDED_PREFIX}诉求`,
       limit: `${NPC_UNDECIDED_PREFIX}底线`,
       ...profile,
+      ...(normalizedFaction !== undefined ? { faction: normalizedFaction } : {}),
       ...preset,
       alive: true,
       met,
@@ -106,10 +118,12 @@ export function applyPeople(d: NarrativeDraft) {
     } = set;
     Object.assign(npc, fields);
     body(d, npc, gear, cyberware);
-    if (met !== undefined) npc.met = met;
+    // 卡上的 met 记录是否曾经见过；本轮未见面也保留以前的记录。
+    const seen = met || set.following;
     if (location) npc.location = d.place(location);
-    else if (met || set.following) npc.location = current;
-    if (met) {
+    else if (seen) npc.location = current;
+    if (seen) {
+      npc.met = true;
       npc.lastSeenAt = d.time;
       npc.lastKnownLocation = npc.location;
     }
@@ -205,14 +219,15 @@ export function applyBody(d: NarrativeDraft) {
   applyChrome(d, update?.set.brokenChrome);
   for (const { id, localId, value } of d.creates("injury")) {
     const { owner = "player", ...fields } = value;
-    const npc = owner === "player" ? undefined : d.person(owner);
+    const ownerId = d.personOrPlayer(owner);
+    const npc = ownerId === "player" ? undefined : d.person(ownerId);
     if (!fields.tier) {
       d.changes.facts.push({
         action: "create",
         localId,
         value: {
           kind: "fact",
-          people: [owner],
+          people: [ownerId],
           text: `${npc?.name ?? "玩家"}受伤：${fields.cause}`.slice(0, 140),
           evidence: { source: "narrative", quote: fields.cause },
         },

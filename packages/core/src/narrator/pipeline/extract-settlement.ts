@@ -1,12 +1,95 @@
 import { stateOf } from "../../domains";
 import { equalDomainValue } from "../../domains/values";
-import { WorldClockStateSchema } from "../../systems/world";
+import {
+  type PersonRefCandidate,
+  playerPersonCandidate,
+  resolvePersonRef,
+} from "../../shared/entity-ref";
+import type { CharacterState } from "../../systems/character/schema";
+import type { NpcState } from "../../systems/npc/schema";
+import { type WorldClockState, WorldClockStateSchema } from "../../systems/world";
 import { type ExtractShape, emptyExtract } from "../block";
 import { type ExtractedCheckpointData, turnNarrativeFingerprint } from "../checkpoint";
 import { applyNarrativeChangeSet } from "../narrative-change-set";
 import { sceneTitle } from "../scene";
+import type { extractSpeech } from "../speech";
 import type { ExtractStageContext } from "./extract-context";
 import { verifyChoices } from "./extract-validation";
+
+/** 现场台词可以补漏。只补可唯一定位的卡，通过正常变化集一起校验和记账。 */
+export function withOnsiteMeetings(
+  ctx: ExtractStageContext,
+  shape: ExtractShape,
+  npcs: NpcState["npcs"],
+  lines: ReturnType<typeof extractSpeech>["lines"],
+): ExtractShape {
+  if (!lines.some((line) => line.channel === "现场")) return shape;
+  const changes = shape.narrativeChanges;
+  const start = stateOf<WorldClockState>(ctx.world, "world").location;
+  let destination = start;
+  const skip = new Set<string>();
+  const places = new Map<string, string>();
+  const candidates: PersonRefCandidate[] = [];
+  function recordPlace(id: string, place?: string) {
+    if (!place) return;
+    if (places.has(id) && places.get(id) !== place) skip.add(id);
+    places.set(id, place);
+  }
+  for (const npc of Object.values(npcs)) {
+    candidates.push({ id: npc.id, name: npc.name, alias: npc.alias });
+    if (!npc.alive) skip.add(npc.id);
+  }
+  for (const row of changes.creates) {
+    if (row.kind !== "npc") continue;
+    const id = `new:${row.localId}`;
+    candidates.push({
+      id,
+      name: row.value.name,
+      alias: row.value.alias,
+      extraAliases: row.value.existingCard ? [row.value.existingCard] : undefined,
+    });
+    if (row.value.met !== undefined) skip.add(id);
+    recordPlace(id, row.value.location);
+  }
+  const resolveNpcRef = (ref: string): string | undefined => {
+    const match = resolvePersonRef(ref, candidates);
+    return match.ok ? match.id : undefined;
+  };
+  for (const { target, set } of changes.updates) {
+    if (!set) continue;
+    if (target.kind === "character" && "flashback" in set) return shape;
+    if (target.kind === "world" && "location" in set && set.location) destination = set.location;
+    if (target.kind !== "npc") continue;
+    const targetId = resolveNpcRef(target.id) ?? target.id;
+    if (
+      "met" in set ||
+      ("alive" in set && !set.alive) ||
+      ("condition" in set && set.condition === "dead")
+    )
+      skip.add(targetId);
+    if ("location" in set) recordPlace(targetId, set.location);
+    if ("lastKnownLocation" in set) recordPlace(targetId, set.lastKnownLocation);
+  }
+  // 先统一身份再按顺序看渠道，同一人物最后改由电话或消息发言时交给抽取判断。
+  const onsite = new Map<string, string>();
+  for (const { speaker, channel, quote } of lines) {
+    const id = resolveNpcRef(speaker);
+    if (!id || skip.has(id)) continue;
+    // 未转场时除非变化集明确移往别处，否则现场发言视为在当前地点；
+    // 发生转场时，仅补记明确位于终点（变化集写入或基线本就在终点）的人物，避免把起点对话带到终点。
+    const npcPlace = places.get(id) ?? (start === destination ? destination : npcs[id]?.location);
+    if (npcPlace !== destination) continue;
+    if (channel === "现场") onsite.set(id, quote);
+    else onsite.delete(id);
+  }
+  if (!onsite.size) return shape;
+  const updates = [...changes.updates];
+  for (const [id, quote] of onsite) {
+    updates.push({ target: { kind: "npc", id }, set: { met: true }, evidence: [quote] });
+    ctx.b.notes.push(`按现场发言补记见面：${npcs[id]?.name ?? id}`);
+  }
+  return { ...shape, narrativeChanges: { ...changes, updates } };
+}
 
 /** 从原始回合基线一次生成绝对补丁。恢复时同样重新演算，绝不对已结算快照叠加差量。 */
 export function settleNarrative(
@@ -29,12 +112,24 @@ export function settleNarrative(
   const after = WorldClockStateSchema.parse(stateOf(result.world, "world"));
   const choices = verifyChoices(result.world, data, shape.choices ?? [], b.notes);
   const localIds: Readonly<Record<string, string>> = result.localIds;
+  const afterCharacter = stateOf<CharacterState>(result.world, "character");
+  const afterNpcs = stateOf<NpcState>(result.world, "npc").npcs;
+  const summaryCandidates: PersonRefCandidate[] = [
+    ...Object.values(afterNpcs).map((npc) => ({ id: npc.id, name: npc.name, alias: npc.alias })),
+    playerPersonCandidate(afterCharacter),
+  ];
   const summary = shape.summary
     ? {
         ...shape.summary,
-        people: shape.summary.people.map((ref) =>
-          ref.startsWith("new:") ? (localIds[ref.slice(4)] ?? ref) : ref,
-        ),
+        people: [
+          ...new Set(
+            shape.summary.people.map((ref) => {
+              const id = ref.startsWith("new:") ? (localIds[ref.slice(4)] ?? ref) : ref;
+              const match = resolvePersonRef(id, summaryCandidates);
+              return match.ok ? match.id : id;
+            }),
+          ),
+        ],
       }
     : undefined;
   b.notes.push(...result.notes);

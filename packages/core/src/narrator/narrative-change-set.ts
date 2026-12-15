@@ -170,10 +170,9 @@ function applyFacts(d: NarrativeDraft) {
     if (row.action === "resolve") {
       requireState(previous, id).resolution = { ...row.value, evidence, at: d.time, scene };
     } else {
-      const people =
-        row.value.people?.map((ref) => (ref === "player" ? ref : d.person(ref).id)) ??
-        previous?.people ??
-        [];
+      const people = row.value.people
+        ? [...new Set(row.value.people.map((ref) => d.personOrPlayer(ref)))]
+        : (previous?.people ?? []);
       const keywords = row.value.keywords ?? previous?.keywords ?? [];
       anchors[id] = MemoryAnchorSchema.parse({
         scene,
@@ -207,15 +206,16 @@ export function applyNarrativeChangeSet(
       throw new NarrativeChangeConflictError(`${entry.target?.id ?? "正文"}：${entry.reason}`);
     const detail = entry.reason;
     for (let start = 0; start < detail.length; start += MEMORY_ANCHOR_CHARS) {
+      const text = detail.slice(start, start + MEMORY_ANCHOR_CHARS).trim();
+      if (!text) continue;
+      const quote = entry.evidence?.[0]?.slice(0, 240).trim();
       changes.facts.push({
         action: "create",
         localId: `detail-${index}-${start}`,
         value: {
           kind: "fact",
-          text: detail.slice(start, start + MEMORY_ANCHOR_CHARS),
-          ...(entry.evidence?.[0]
-            ? { evidence: { source: "narrative", quote: entry.evidence[0].slice(0, 240) } }
-            : {}),
+          text,
+          ...(quote ? { evidence: { source: "narrative", quote } } : {}),
         },
       });
     }

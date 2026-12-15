@@ -57,6 +57,7 @@ import { pendingUiActions, type UiActionEntry } from "../../ui-actions";
 import { canonSection } from "../canon";
 import { twistSection } from "../examples";
 import { merchantContext } from "../merchant-context";
+import type { TavernPreset } from "../preset";
 import { hotScenes } from "../retrieve";
 import type { Memory } from "../stages";
 import { type TurnContext, turnContext } from "../turn-context";
@@ -174,6 +175,8 @@ export interface PromptExtras {
   readonly startTime?: number | undefined;
   /** 本轮是否启用写作预设；启用时不叠加默认表达、示例、节律与修辞提醒。 */
   readonly hasPreset?: boolean | undefined;
+  /** 仅在组装历史 assistant 消息时应用 promptOnly 正则。 */
+  readonly historyPreset?: Pick<TavernPreset, "regex"> | undefined;
   /** 未启用预设时的柔性场景烈度 */
   readonly intensity?: NarrativeIntensity | undefined;
   /** 可选的新人物装备参考；超出输入预算时先撤下，不挤占记忆与历史。 */

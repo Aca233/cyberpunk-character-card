@@ -26,8 +26,20 @@ function custody(d: NarrativeDraft, ref: string, site?: string) {
   if (ref === "player" || ref === "world" || ref === "consumed")
     return { holder: ref, location: position };
   const container = parseContainerHolder(ref);
-  const kind = container?.kind ?? "npc";
-  let target = container?.target ?? ref;
+  if (!container) {
+    const actor = d.personOrPlayer(ref);
+    if (actor === "player") return { holder: "player", location: position };
+    const npc = d.person(actor);
+    if (position && npc.location && position !== npc.location)
+      throw new NarrativeChangeConflictError(`${ref} 与物品位置不一致`);
+    return {
+      holder: containerHolderTag("npc", npc.id),
+      location: position ?? npc.location,
+      placement: { kind: "npc", target: npc.id } as const,
+    };
+  }
+  const { kind } = container;
+  let { target } = container;
   let location: string | null;
   switch (kind) {
     case "vehicle": {
@@ -48,12 +60,6 @@ function custody(d: NarrativeDraft, ref: string, site?: string) {
       target = d.place(target);
       location = target;
       break;
-    case "npc": {
-      const npc = d.person(target);
-      target = npc.id;
-      location = npc.location;
-      break;
-    }
   }
   if (position && location && position !== location)
     throw new NarrativeChangeConflictError(`${ref} 与物品位置不一致`);

@@ -29,3 +29,29 @@ export function factionSide(
   const member = state.membership?.faction === def.id;
   return { name: def.name, attitude, ...(member ? { member: true } : {}) };
 }
+
+export interface FixerNpcSource {
+  readonly name: string;
+  readonly alive: boolean;
+  readonly faction?: string | undefined;
+}
+
+/** 构造统一的中间人人物卡查询器，供指令结算与叙事变化集共用 */
+export function fixerCardOf(
+  npcs: Readonly<Record<string, FixerNpcSource | undefined>>,
+  factions: unknown,
+  data: Readonly<Record<string, unknown>>,
+): (id: string) => FixerCard | undefined {
+  return (id: string) => {
+    const card = Object.hasOwn(npcs, id) ? npcs[id] : undefined;
+    if (!card) return undefined;
+    const side = factionSide(card.faction, data, factions);
+    return {
+      name: card.name,
+      alive: card.alive,
+      faction: side
+        ? { ...side, ...(card.faction !== undefined ? { id: card.faction } : {}) }
+        : undefined,
+    };
+  };
+}

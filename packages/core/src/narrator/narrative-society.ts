@@ -1,7 +1,9 @@
 import type { TurnInput } from "../schemas/turn";
 import { ActiveFoeSchema } from "../systems/combat/schema";
 import { factionCatalog } from "../systems/factions/apply";
+import { ensureJobFixer } from "../systems/jobs/apply";
 import { type Job, JobSchema } from "../systems/jobs/schema";
+import { fixerCardOf } from "../systems/jobs/side";
 import { receiveMessage, replyMessage, sendPlayerMessage } from "../systems/phone/apply";
 import { NarrativeChangeConflictError, type NarrativeDraft, requireState } from "./narrative-draft";
 
@@ -13,9 +15,18 @@ function jobDates(job: Job, at: number) {
 
 function applyJobs(d: NarrativeDraft) {
   for (const { id, value } of d.creates("job")) {
-    const { jobs, fixers } = d.edit("jobs");
+    const jobsState = d.edit("jobs");
+    const { jobs } = jobsState;
     const { note, asker, fixer, location, ...fields } = value;
-    if (fixer) requireState(fixers[fixer], `中间人 ${fixer}`);
+    let fixerId: string | null = null;
+    if (fixer) {
+      const normalized = d.resolveFixerId(fixer);
+      const cardOf = fixerCardOf(d.edit("npc").npcs, d.original("factions"), d.data);
+      const ensured = ensureJobFixer(jobsState, normalized, cardOf);
+      if (!ensured.ok) throw new NarrativeChangeConflictError(ensured.reason);
+      fixerId = ensured.fixer.id;
+      d.notes.push(...ensured.notes);
+    }
     const job = JobSchema.parse({
       id,
       status: "offered",
@@ -27,7 +38,7 @@ function applyJobs(d: NarrativeDraft) {
       summary: null,
       ...fields,
       asker: asker ? d.person(asker).id : null,
-      fixer: fixer ?? null,
+      fixer: fixerId,
       location: location ? d.place(location) : null,
       twist: null,
       notes: note ? [note] : [],
@@ -49,7 +60,10 @@ function applyJobs(d: NarrativeDraft) {
     const { note, location, ...fields } = set;
     Object.assign(job, fields);
     if (location) job.location = d.place(location);
-    if (note) job.notes.push(note);
+    if (note) {
+      job.notes.push(note);
+      if (job.overdue) job.dueHandled = true;
+    }
     if (set.status) jobDates(job, d.time);
   }
 }
@@ -66,12 +80,8 @@ function applyMessages(d: NarrativeDraft, input?: TurnInput) {
   }
   for (const { localId, value } of d.creates("message")) {
     const phone = d.edit("phone");
-    const { jobs, fixers } = d.edit("jobs");
-    const from = d.resolve("npc", value.from);
-    const name =
-      d.edit("npc").npcs[from]?.name ??
-      fixers[from]?.name ??
-      (phone.contacts[from] ? from : undefined);
+    const { jobs } = d.edit("jobs");
+    const { id: from, name: partner } = d.resolveMessagePartner(value.from);
     const job = value.job ? d.resolve("job", value.job) : undefined;
     if (job)
       requireState(
@@ -84,7 +94,6 @@ function applyMessages(d: NarrativeDraft, input?: TurnInput) {
         .map((row) => row.id),
     );
     d.bind("message", localId, String(phone.nextId));
-    const partner = requireState(name, `通信对象 ${from}`);
     if (value.sender === "player" && job)
       throw new NarrativeChangeConflictError("发出的消息不能登记为收到派单");
     const result =

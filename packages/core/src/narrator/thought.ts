@@ -21,6 +21,18 @@ const OPEN_TAG_RE =
 const TRAILING_COMMENT_RE = /^(?:\s*<!--\s*<\/think>\s*-->)/i;
 const MAX_PENDING_TAG_LEN = 64;
 
+// 先匹配完整的 JSON 字符串，保留证据、对话等字段内作为文字引用的标签。
+const JSON_STRING_OR_THOUGHT = new RegExp(
+  String.raw`"(?:[^"\\]|\\[\s\S])*"|${OPEN_TAG_RE.source}[\s\S]*?(?:</\1\s*>|$)`,
+  "gi",
+);
+
+/** 结构化回复须在寻找代码块之前排除思考片段，未闭合的思考一直延续到末尾。 */
+export function modelJsonBody(text: string): string {
+  if (!OPEN_TAG_RE.test(text)) return text.trim();
+  return text.replace(JSON_STRING_OR_THOUGHT, (match, tag) => (tag ? "" : match)).trim();
+}
+
 function escapeRegExp(text: string): string {
   return text.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 }

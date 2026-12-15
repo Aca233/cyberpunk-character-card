@@ -1,4 +1,6 @@
+import { stateOf } from "../../domains";
 import { equalDomainValue } from "../../domains/values";
+import type { NpcState } from "../../systems/npc/schema";
 import { type ExtractShape, emptyExtract } from "../block";
 import {
   type ExtractedCheckpointData,
@@ -7,9 +9,10 @@ import {
   turnInputKey,
   turnNarrativeFingerprint,
 } from "../checkpoint";
+import { extractSpeech } from "../speech";
 import type { ExtractStageContext } from "./extract-context";
 import { lookupMissingContext, requestExtractShape } from "./extract-request";
-import { settleNarrative } from "./extract-settlement";
+import { settleNarrative, withOnsiteMeetings } from "./extract-settlement";
 
 export type { ExtractStageContext } from "./extract-context";
 
@@ -56,10 +59,12 @@ export async function runExtractAndSettleStage(
     b.repairUsage = saved?.repairUsage ?? previous?.repairUsage ?? b.repairUsage;
   }
   const reusable = previous && !previous.settlementFailure ? previous.shape : undefined;
+  const { npcs } = stateOf<NpcState>(ctx.world, "npc");
+  const speech = extractSpeech(narrative, npcs);
   let shape =
     saved?.shape ??
     reusable ??
-    (preparedData.ooc ? emptyExtract() : await requestExtractShape(ctx));
+    (preparedData.ooc ? emptyExtract() : await requestExtractShape(ctx, speech));
   const progress = (): ExtractProgressCheckpoint => ({
     protocolVersion: 3,
     baseVersion,
@@ -71,10 +76,10 @@ export async function runExtractAndSettleStage(
     repairUsage: b.repairUsage,
   });
   if (!saved && !reusable && !preparedData.ooc) await ctx.onExtractProgress?.(progress());
-  if (!saved && !preparedData.ooc && !previous?.settlementFailure) {
+  if (!saved && !preparedData.ooc) {
     const context = lookupMissingContext(ctx, shape);
     if (context) {
-      const expanded = await requestExtractShape(ctx, { context, shape });
+      const expanded = await requestExtractShape(ctx, speech, { context, shape });
       const preserved = preservesKnownChanges(shape, expanded);
       if (preserved) shape = expanded;
       if (
@@ -98,7 +103,12 @@ export async function runExtractAndSettleStage(
   b.checkAborted();
   const noteCount = b.notes.length;
   try {
-    const result = settleNarrative(ctx, shape);
+    // 已结算的断点直接重演保存的变化；新结算才按定稿补全，并随 shape 一起保存。
+    const complete =
+      saved || preparedData.ooc || ctx.inFlashback
+        ? shape
+        : withOnsiteMeetings(ctx, shape, npcs, speech.lines);
+    const result = settleNarrative(ctx, complete);
     if (
       saved &&
       (!equalDomainValue(result.settledWorld, saved.settledWorld) ||

@@ -2,6 +2,7 @@ import { z } from "zod";
 import { SceneMemoryUpdateSchema, SceneSummaryProposalSchema } from "../systems/memory/schema";
 import { NarrativeChangeSetSchema } from "./narrative-schema";
 import { type JsonObject, jsonSchema, objectOf, wireCodec } from "./semantic/wire-codec";
+import { modelJsonBody } from "./thought";
 
 /** 旧格式的指令块标签：写正文的模型偶尔仍附上，拆分器把它从正文里拿掉 */
 export const STATE_OPEN = "<state>";
@@ -247,7 +248,7 @@ function tryParseJson(candidate: string): JsonResult {
  * 3. 兼容字符串内裸换行与尾随逗号等纯语法瑕疵，绝不臆造字段内容。
  */
 export function parseModelJson(raw: string): JsonResult {
-  const trimmed = raw.trim();
+  const trimmed = modelJsonBody(raw);
   if (trimmed === "") return { ok: false, error: "找不到 JSON" };
 
   // 1. 直接就是合法 JSON（强模型零额外开销路径）
@@ -258,7 +259,7 @@ export function parseModelJson(raw: string): JsonResult {
 
   // 2. 优先解析 markdown 代码块内的内容（若存在多个，倒序取最后一个合法块）
   const fenced: string[] = [];
-  for (const match of raw.matchAll(/```(?:json)?\s*\n?([\s\S]*?)```/gi)) {
+  for (const match of trimmed.matchAll(/```(?:json)?\s*\n?([\s\S]*?)```/gi)) {
     if (match[1]?.trim()) fenced.push(match[1].trim());
   }
   for (let i = fenced.length - 1; i >= 0; i -= 1) {
@@ -268,11 +269,8 @@ export function parseModelJson(raw: string): JsonResult {
     if (parsed.ok) return parsed;
   }
 
-  // 3. 去掉残留围栏标记与前缀思考标签，做括号配对扫描
-  const stripped = raw
-    .replace(/<think>[\s\S]*?<\/think>/gi, "")
-    .replace(/```(?:json)?/gi, "")
-    .trim();
+  // 3. 去掉残留围栏标记，做括号配对扫描
+  const stripped = trimmed.replace(/```(?:json)?/gi, "").trim();
   const candidates = balancedJsonCandidates(stripped);
   let lastError = "找不到 JSON";
   const valid: unknown[] = [];
@@ -361,7 +359,21 @@ function extractEnvelope(input: JsonObject): JsonObject {
     }
     raw.narrativeChanges = changes;
   }
-  if (typeof raw.sceneMemory === "string") raw.sceneMemory = { text: raw.sceneMemory };
+  if (typeof raw.sceneMemory === "string") {
+    const trimmed = raw.sceneMemory.trim();
+    if (trimmed) raw.sceneMemory = { text: trimmed };
+    else delete raw.sceneMemory;
+  } else {
+    const mem = objectOf(raw.sceneMemory);
+    if (
+      mem &&
+      typeof mem.text === "string" &&
+      mem.text.trim() === "" &&
+      Object.keys(mem).length === 1
+    ) {
+      delete raw.sceneMemory;
+    }
+  }
   if (Array.isArray(raw.choices)) {
     raw.choices = raw.choices
       .slice(0, MAX_CHOICES)
@@ -371,15 +383,110 @@ function extractEnvelope(input: JsonObject): JsonObject {
   return raw;
 }
 
+/** 只去掉明确的千分位和货币单位，金额与正负号必须来自原始回复。 */
+function cashAmount(text: string): number | undefined {
+  const match = /^([+-]?(?:\d{1,3}(?:,\d{3})+|\d+))(?:\s*(?:eddies|欧元))?$/i.exec(text.trim());
+  if (!match?.[1]) return undefined;
+  const eddies = Number(match[1].replaceAll(",", ""));
+  return Number.isSafeInteger(eddies) ? eddies : undefined;
+}
+
+function normalizeCash(value: unknown): unknown {
+  const fields = objectOf(value);
+  if (typeof fields?.eddies !== "string") return value;
+  const eddies = cashAmount(fields.eddies);
+  return eddies === undefined ? value : { ...fields, eddies };
+}
+
+/** 整包语法修复时，逐笔核对原文中的余额和增减。跳过证据字符串内的数字。 */
+export function preservesCashEntries(raw: string, repaired: ExtractShape): boolean {
+  const expected: string[] = [];
+  // economy 的 set、delta 都只有 eddies 一个字段（允许同对象内携带 null 占位键）。无法还原归属或金额时不接受整包重写。
+  const nullField = `"(?:[^"\\\\]|\\\\.)*"\\s*:\\s*null`;
+  const fields = new RegExp(
+    `"(set|delta)"\\s*:\\s*\\{(?:\\s*${nullField}\\s*,)*\\s*"eddies"\\s*:\\s*("[^"\\\\]*"|[^},\\s"]+)(?=\\s*(?:,\\s*${nullField}\\s*)*,?\\s*(?:\\}|$))|"eddies"\\s*:|"(?:[^"\\\\]|\\\\.)*"`,
+    "g",
+  );
+  for (const [token, operation, value] of raw.matchAll(fields)) {
+    if (!operation || !value) {
+      if (token.endsWith(":")) return false;
+      continue;
+    }
+    if (value === "null") continue;
+    const amount = cashAmount(value.startsWith('"') ? value.slice(1, -1) : value);
+    if (amount === undefined) return false;
+    expected.push(`${operation}:${amount}`);
+  }
+  const actual: string[] = [];
+  for (const row of repaired.narrativeChanges.updates) {
+    if (row.target.kind !== "economy") continue;
+    const set = objectOf(row.set);
+    if (typeof set?.eddies === "number") actual.push(`set:${set.eddies}`);
+    const delta = "delta" in row ? objectOf(row.delta) : undefined;
+    if (typeof delta?.eddies === "number") actual.push(`delta:${delta.eddies}`);
+  }
+  return expected.length === actual.length && expected.every((entry, i) => entry === actual[i]);
+}
+
 function normalizeChangeRow(list: string, value: unknown): unknown {
   const row = objectOf(value);
   if (!row) return value;
-  const target = objectOf(row.target);
+  const next: JsonObject =
+    list !== "facts" && typeof row.evidence === "string"
+      ? { ...row, evidence: [row.evidence] }
+      : { ...row };
+  const target = objectOf(next.target);
+  if (list === "updates" && target?.kind === "economy") {
+    return {
+      ...next,
+      ...(Object.hasOwn(next, "set") ? { set: normalizeCash(next.set) } : {}),
+      ...(Object.hasOwn(next, "delta") ? { delta: normalizeCash(next.delta) } : {}),
+    };
+  }
   const messageId = list === "updates" && target?.kind === "message" ? target.id : undefined;
   if (typeof messageId === "number" && Number.isSafeInteger(messageId) && messageId > 0) {
-    return { ...row, target: { ...target, id: String(messageId) } };
+    return { ...next, target: { ...target, id: String(messageId) } };
   }
-  return row;
+  return next;
+}
+
+/** 同步 wireCodec.normalize 产生的“标量→单元素数组”包装，保证 repairInput 与报错下标路径一致。 */
+function syncNormalizedArrayParents(
+  rawNode: unknown,
+  normNode: unknown,
+  detailPath: readonly PropertyKey[],
+): unknown {
+  if (detailPath.length < 2) return rawNode;
+  const [head, next, ...rest] = detailPath;
+  if (typeof head === "string") {
+    const rawObj = objectOf(rawNode);
+    const normObj = objectOf(normNode);
+    if (!rawObj || !normObj || !Object.hasOwn(rawObj, head)) return rawNode;
+    const rawChild = rawObj[head];
+    const normChild = normObj[head];
+    if (
+      typeof next === "number" &&
+      !Array.isArray(rawChild) &&
+      Array.isArray(normChild) &&
+      normChild.length === 1
+    ) {
+      return { ...rawObj, [head]: [rawChild] };
+    }
+    const updated = syncNormalizedArrayParents(rawChild, normChild, [next as PropertyKey, ...rest]);
+    return updated === rawChild ? rawNode : { ...rawObj, [head]: updated };
+  }
+  if (typeof head === "number" && Array.isArray(rawNode) && Array.isArray(normNode)) {
+    if (head < 0 || head >= rawNode.length) return rawNode;
+    const updated = syncNormalizedArrayParents(rawNode[head], normNode[head], [
+      next as PropertyKey,
+      ...rest,
+    ]);
+    if (updated === rawNode[head]) return rawNode;
+    const copy = [...rawNode];
+    copy[head] = updated;
+    return copy;
+  }
+  return rawNode;
 }
 
 /** 按模型声明的实体或动作定位分支，避免把其他实体的几十组校验错误交给修复模型。 */
@@ -410,8 +517,18 @@ function changeIssues(issue: z.ZodIssue, changes: JsonObject): z.ZodIssue[] {
     return [{ code: "custom", path: issue.path, message: `缺少或无法识别 ${field}` }];
   }
   const codec = wireCodec(jsonSchema(variant));
-  const parsed = codec.schema.safeParse(codec.normalize(row));
+  const normalized = codec.normalize(row);
+  const parsed = codec.schema.safeParse(normalized);
   if (parsed.success) return [issue];
+  let synced: unknown = row;
+  for (const detail of parsed.error.issues) {
+    synced = syncNormalizedArrayParents(synced, normalized, detail.path);
+  }
+  if (synced !== row && Array.isArray(rows)) {
+    const updatedRows = [...rows];
+    updatedRows[index] = synced;
+    changes[list] = updatedRows;
+  }
   return parsed.error.issues.map((detail) => ({
     ...detail,
     path: [...issue.path, ...detail.path],
