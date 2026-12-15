@@ -259,11 +259,24 @@ function runPrefix(initial: WorldState, records: readonly LogRecord[]): WorldSta
   return world;
 }
 
+/** 相邻的 void 可能来自多次撤销。有快照的边界必须按当时的日志前缀重放并核对。 */
+function skipVoidPrefix(
+  record: LogRecord,
+  records: readonly LogRecord[],
+  snapshotVersions: ReadonlySet<number>,
+): boolean {
+  const nextSeq = record.seq + 1;
+  return (
+    record.kind === "void" && records[nextSeq]?.kind === "void" && !snapshotVersions.has(nextSeq)
+  );
+}
+
 /** 保留每条记录的身份和撤销语义；重新生成的是 owner 改变后的差量，而非只换最终快照。 */
 function migrateRecords(
   initial: WorldState,
   records: readonly LogRecord[],
   version: HistoricalVersion,
+  snapshotVersions: ReadonlySet<number>,
 ) {
   const currentInitial = convertWorld(initial, version);
   validateCurrentWorld(currentInitial);
@@ -274,8 +287,7 @@ function migrateRecords(
   let currentWorld = currentInitial;
   let replayedWorld = currentInitial;
   for (const record of records) {
-    // 一次撤销会原子写入连续多条 void；批次中间不是可读取或保存快照的世界。
-    if (record.kind === "void" && records[record.seq + 1]?.kind === "void") {
+    if (skipVoidPrefix(record, records, snapshotVersions)) {
       migrated.push(record);
       states.push(undefined);
       legacyStates.push(undefined);
@@ -318,12 +330,16 @@ function migrateRecords(
   return { records: migrated, states, legacyStates };
 }
 
-function currentWorlds(initial: WorldState, records: readonly LogRecord[]) {
+function currentWorlds(
+  initial: WorldState,
+  records: readonly LogRecord[],
+  snapshotVersions: ReadonlySet<number>,
+) {
   validateCurrentWorld(initial);
   const worlds: (WorldState | undefined)[] = [initial];
   let world = initial;
   for (const record of records) {
-    if (record.kind === "void" && records[record.seq + 1]?.kind === "void") {
+    if (skipVoidPrefix(record, records, snapshotVersions)) {
       worlds.push(undefined);
       continue;
     }
@@ -346,6 +362,29 @@ function validateCheckpoint(checkpoint: TurnCheckpoint, base: WorldState): void 
   }
 }
 
+/** 单独读取断点只能校验结构，导出时还要确保它能在这份日志上恢复。 */
+export function canExportCheckpoint(
+  checkpoint: TurnCheckpoint,
+  records: readonly LogRecord[],
+  snapshots: readonly Snapshot[],
+  initial: WorldState,
+): boolean {
+  const version = checkpoint.baseVersion;
+  if (version > records.length) return false;
+  const previous = records[version - 1];
+  if (previous && skipVoidPrefix(previous, records, new Set(snapshots.map((s) => s.nextSeq)))) {
+    return false;
+  }
+  if (checkpoint.stage !== "extracted") return true;
+  const base = runPrefix(initial, records.slice(0, version));
+  try {
+    validateCheckpoint(checkpoint, base);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
 /** 纯准备阶段：全部校验成功后调用方才可用一个原子事务替换整包。 */
 function prepareBundle(raw: RawSaveBundle): CurrentSaveBundle {
   const version = z.record(z.string(), z.unknown()).parse(raw.meta).schemaVersion;
@@ -364,6 +403,7 @@ function prepareBundle(raw: RawSaveBundle): CurrentSaveBundle {
   const original = migrated ? historicalRecords(raw.records) : recordsOf(raw.records);
   pendingWorldFollowups(original);
   const snapshots = raw.snapshots.map((snapshot) => SnapshotSchema.parse(snapshot));
+  const snapshotVersions = new Set(snapshots.map((snapshot) => snapshot.nextSeq));
   let records = original;
   let worlds: readonly (WorldState | undefined)[];
   let oldWorlds: readonly (WorldState | undefined)[];
@@ -371,14 +411,14 @@ function prepareBundle(raw: RawSaveBundle): CurrentSaveBundle {
     const fromMeta = historicalInitialWorld(meta, historicalVersion);
     // v2 的零号快照包含当时的静态内容种子，应按当时初态解释旧补丁。
     const initial = snapshots.find((snapshot) => snapshot.nextSeq === 0)?.world ?? fromMeta;
-    const result = migrateRecords(initial, original, historicalVersion);
+    const result = migrateRecords(initial, original, historicalVersion, snapshotVersions);
     records = result.records;
     worlds = result.states;
     oldWorlds = result.legacyStates;
   } else {
     const initial =
       snapshots.find((snapshot) => snapshot.nextSeq === 0)?.world ?? saveInitialWorld(meta);
-    worlds = currentWorlds(initial, records);
+    worlds = currentWorlds(initial, records, snapshotVersions);
     oldWorlds = worlds;
   }
   const convertedSnapshots: Snapshot[] = [];

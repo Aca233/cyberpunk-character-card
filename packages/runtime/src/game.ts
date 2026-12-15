@@ -112,7 +112,12 @@ import type { PresetStore } from "./presets";
 import { AbortedError, UpstreamError } from "./providers/http";
 import type { LlmRouter } from "./providers/index";
 import { randomHex } from "./random";
-import { prepareSaveBundle, saveInitialWorld, validateCurrentWorld } from "./save-migration";
+import {
+  canExportCheckpoint,
+  prepareSaveBundle,
+  saveInitialWorld,
+  validateCurrentWorld,
+} from "./save-migration";
 import type { TurnHub, TurnRun } from "./turns";
 import type { WorkshopStore } from "./workshop";
 import { requiredPackIds, workshopRuntime } from "./workshop-content";
@@ -149,6 +154,7 @@ export const SaveExportSchema = z.object({
   snapshot: z.unknown().optional(),
   snapshots: z.array(z.unknown()).optional(),
   checkpoint: z.unknown().optional(),
+  checkpointOmitted: z.literal("corrupt").optional(),
 });
 
 /** 改写沿用原回合的结算；它的结算前世界应追溯到最初被改写的回合。 */
@@ -472,7 +478,10 @@ export class GameService {
         nextSeq: 0,
         world: saveInitialWorld(meta),
       };
-      const checkpoint = await this.deps.checkpoints?.get(id);
+      const { checkpoint, checkpointError } = await this.checkpointState(id);
+      const omitCheckpoint =
+        checkpointError ||
+        (checkpoint && !canExportCheckpoint(checkpoint, log.records, snapshots, initial.world));
       const snapshot = pickSnapshot(snapshots, log.records) ?? null;
       return {
         status: 200,
@@ -486,7 +495,7 @@ export class GameService {
           snapshots: snapshots.some((entry) => entry.nextSeq === 0)
             ? snapshots
             : [initial, ...snapshots],
-          ...(checkpoint ? { checkpoint } : {}),
+          ...(omitCheckpoint ? { checkpointOmitted: "corrupt" } : { checkpoint }),
         },
       };
     });
@@ -502,6 +511,9 @@ export class GameService {
           ? metaVersion === undefined || metaVersion === 1
           : metaVersion === input.version;
       if (!matchesVersion) throw new Error("导出文件版本与存档结构版本不一致");
+      if (input.checkpointOmitted && input.checkpoint !== undefined) {
+        throw new Error("存档文件同时标记了断点缺失并包含断点数据，请检查备份文件");
+      }
       prepared = prepareSaveBundle({
         meta: input.meta,
         records: input.records,
@@ -531,6 +543,9 @@ export class GameService {
     const notes: string[] = prepared.migrated
       ? ["旧存档已完整转换为版本 3，历史、撤销记录和断点均已校验"]
       : [];
+    if (input.checkpointOmitted) {
+      notes.push("已恢复正式存档。导出时未完成回合的断点已损坏，这一轮需要重新发送。");
+    }
     const id = newSaveId();
     await this.deps.saves.createImported(
       id,

@@ -479,13 +479,17 @@ export function saveLocalCustomItems(
   const existing = loadLocalCustomItems();
   const replacedIds = new Set(parsed.map((item) => item.id));
   const next = [...parsed, ...existing.filter((item) => !replacedIds.has(item.id))].slice(0, 120);
-  for (const item of parsed) registerCustomItemArt(item);
   try {
     localStorage.setItem(LOCAL_CUSTOM_ITEMS_KEY, JSON.stringify(next));
-    emitLocalItemsEvent();
-  } catch {
-    // 卡面行装仍会带自包含快照，和单件自建装备保持一致。
+  } catch (cause) {
+    const message =
+      cause instanceof Error && cause.name === "QuotaExceededError"
+        ? "套装保存失败，浏览器本地存储空间不足，请释放空间后重试。"
+        : "套装保存失败，请检查浏览器是否允许本站使用本地存储后重试。";
+    throw new Error(message, { cause });
   }
+  for (const item of parsed) registerCustomItemArt(item);
+  emitLocalItemsEvent();
   return next;
 }
 

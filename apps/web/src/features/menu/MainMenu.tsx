@@ -1111,7 +1111,7 @@ function ChangelogPanel() {
 }
 
 const SPOILER_WARNING =
-  "完整导出包含整个存档：人物的诉求、底线、秘密和委托的隐藏信息都在文件里，打开就会看到剧透。只用来备份和换电脑。确定导出吗？";
+  "备份包含人物的诉求、底线、秘密和委托的隐藏信息，打开就会看到剧透。若未完成回合的断点损坏，将单独导出正式存档，原断点保留在本机。确定导出吗？";
 
 function downloadJson(data: unknown, name: string): void {
   const blob = new Blob([JSON.stringify(data, null, 2)], { type: "application/json" });
@@ -1126,6 +1126,7 @@ function downloadJson(data: unknown, name: string): void {
 /** 完整导出：弹窗提示剧透，确认后下载 */
 function ExportSave({ save }: { save: SaveSummary }) {
   const [confirmOpen, setConfirmOpen] = useState(false);
+  const [checkpointOmitted, setCheckpointOmitted] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
@@ -1133,7 +1134,9 @@ function ExportSave({ save }: { save: SaveSummary }) {
     setError(null);
     setBusy(true);
     try {
-      downloadJson(await api.exportSave(save.id), `存档-${save.title}.json`);
+      const backup = await api.exportSave(save.id);
+      downloadJson(backup, `存档-${save.title}.json`);
+      setCheckpointOmitted(backup.checkpointOmitted === "corrupt");
       setConfirmOpen(false);
     } catch (e) {
       setError(e instanceof Error ? e.message : String(e));
@@ -1153,6 +1156,19 @@ function ExportSave({ save }: { save: SaveSummary }) {
         导出备份
       </button>
       {error && <span className={styles.error}>{error}</span>}
+      {checkpointOmitted && (
+        <Dialog
+          title="已单独导出正式存档"
+          onClose={() => setCheckpointOmitted(false)}
+          actions={
+            <Button primary onClick={() => setCheckpointOmitted(false)}>
+              知道了
+            </Button>
+          }
+        >
+          <p>未完成回合的断点已损坏，原断点仍保留在本机。导入这份备份后，需要重新发送这一轮。</p>
+        </Dialog>
+      )}
       {confirmOpen && (
         <Dialog
           title={`导出「${save.title}」`}

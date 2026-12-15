@@ -30,7 +30,7 @@ export class TurnCheckpointCorruptError extends Error {
   ) {
     const where = fields.length > 0 ? `（${fields.join("、")}）` : "";
     super(
-      `未完成回合的断点已损坏或不符合当前版本${where}，原始数据已保留，未重新生成或改动正式存档。请先备份正式存档，再清除损坏断点并重新发送这一轮。`,
+      `未完成回合的断点已损坏或不符合当前版本${where}，原始断点已保留。请先在「读取存档」中点击「导出备份」单独备份正式存档，再丢弃损坏断点并重新发送这一轮。`,
     );
   }
 }

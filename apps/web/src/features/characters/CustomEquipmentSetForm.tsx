@@ -25,7 +25,7 @@ interface PieceDraft {
 interface BonusDraft {
   readonly pieces: number;
   readonly ability: string;
-  readonly structured: Omit<SetThreshold, "pieces" | "ability">;
+  readonly source?: SetThreshold;
 }
 
 function blankPieces(count: number): PieceDraft[] {
@@ -40,7 +40,23 @@ function blankPieces(count: number): PieceDraft[] {
 
 function bonusDraft(bonus: SetThreshold): BonusDraft {
   const { pieces, ability, ...structured } = bonus;
-  return { pieces, ability, structured };
+  return Object.keys(structured).length > 0
+    ? { pieces, ability, source: bonus }
+    : { pieces, ability };
+}
+
+function editableBonuses(count: number, bonuses: readonly BonusDraft[] = []): BonusDraft[] {
+  const drafts = bonuses.filter((bonus) => bonus.pieces <= count);
+  if (!drafts.some((bonus) => bonus.pieces === 2)) drafts.push({ pieces: 2, ability: "" });
+  if (count >= 4 && drafts.length < 3 && !drafts.some((bonus) => bonus.pieces === 4)) {
+    drafts.push({ pieces: 4, ability: "" });
+  }
+  return drafts.sort((a, b) => a.pieces - b.pieces);
+}
+
+function savedBonus(bonus: BonusDraft): SetThreshold {
+  const ability = bonus.ability.trim().slice(0, 240);
+  return bonus.source?.ability === ability ? bonus.source : { pieces: bonus.pieces, ability };
 }
 
 export function CustomEquipmentSetForm({
@@ -58,10 +74,7 @@ export function CustomEquipmentSetForm({
   const [setName, setSetName] = useState("");
   const [inspiration, setInspiration] = useState("");
   const [pieces, setPieces] = useState(() => blankPieces(4));
-  const [bonuses, setBonuses] = useState<BonusDraft[]>([
-    { pieces: 2, ability: "", structured: {} },
-    { pieces: 4, ability: "", structured: {} },
-  ]);
+  const [bonuses, setBonuses] = useState(() => editableBonuses(4));
   const [error, setError] = useState<string | null>(null);
 
   const generate = useMutation({
@@ -84,7 +97,7 @@ export function CustomEquipmentSetForm({
           price: source.price ?? 1000,
         })),
       );
-      setBonuses(set.bonuses.map(bonusDraft));
+      setBonuses(editableBonuses(items.length, set.bonuses.map(bonusDraft)));
       setError(null);
     },
   });
@@ -109,12 +122,7 @@ export function CustomEquipmentSetForm({
         })),
       ];
     });
-    setBonuses((current) => {
-      const kept = current.filter((bonus) => bonus.pieces <= count);
-      return count >= 4 && !kept.some((bonus) => bonus.pieces === 4)
-        ? [...kept, { pieces: 4, ability: "", structured: {} }]
-        : kept;
-    });
+    setBonuses((current) => editableBonuses(count, current));
   };
 
   const patchPiece = (index: number, patch: Partial<PieceDraft>) => {
@@ -139,13 +147,10 @@ export function CustomEquipmentSetForm({
 
   const toItems = (): ItemDef[] => {
     const generatedSetId = `custom-set-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 6)}`;
-    const setBonuses = bonuses
-      .filter((bonus) => bonus.pieces <= pieceCount && bonus.ability.trim() !== "")
-      .map((bonus) => ({
-        ...bonus.structured,
-        pieces: bonus.pieces,
-        ability: bonus.ability.trim().slice(0, 240),
-      }));
+    const setBonuses = bonuses.filter((bonus) => bonus.ability.trim() !== "").map(savedBonus);
+    if (setBonuses.length > 3) {
+      throw new Error("最多保存 3 档奖励，请保留 2 件奖励并清空其他任意一档说明。");
+    }
     const setId = pieces[0]?.source?.clothingSetBonus?.id ?? generatedSetId;
     const sharedSet = inventoryRules.ClothingSetBonusSchema.parse({
       id: setId,
@@ -299,10 +304,18 @@ export function CustomEquipmentSetForm({
                   rows={2}
                   maxLength={240}
                   value={bonus.ability}
+                  required={bonus.pieces === 2}
                   placeholder="写明达到件数后的效果、触发条件和限制。"
                   onChange={(event) => patchBonus(bonus.pieces, event.target.value)}
                 />
               </FrameBox>
+              {bonus.source && (
+                <small role="status">
+                  {bonus.ability.trim() === bonus.source.ability
+                    ? "修改说明会清除 AI 生成的这档自动加成。"
+                    : "已清除这档自动加成，恢复原文可找回。"}
+                </small>
+              )}
             </label>
           ))}
       </div>
