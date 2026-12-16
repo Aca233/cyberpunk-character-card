@@ -19,46 +19,69 @@ const SOURCE_SLOTS: Readonly<Record<string, readonly TraitSlot[]>> = {
   负面经历: ["flaw"],
 };
 
+function stripSource(choice: Choice, reason: string, notes?: string[]): Choice {
+  const { source: _source, ...rest } = choice;
+  notes?.push(`选项「${choice.text}」的来源「${choice.source}」${reason}，去掉了来源`);
+  return rest;
+}
+
 function verifySource(
   choice: Choice,
-  chrome: ReadonlySet<string>,
+  chromeNames: ReadonlySet<string>,
+  chromeById: ReadonlyMap<string, string>,
   traits: readonly Trait[],
-  notes: string[],
+  notes?: string[],
 ): Choice {
-  const match = choice.source?.match(/^([^：:]+)[：:]\s*(.+)$/);
-  if (!match) return choice;
+  const raw = choice.source?.trim();
+  if (!raw) return choice;
+  const match = raw.match(/^([^：:]+)[：:]\s*(.+)$/);
+  if (!match) {
+    if (chromeNames.has(raw)) return { ...choice, source: `义体：${raw}` };
+    const matchedTrait = traits.find((t) => t.label === raw);
+    if (matchedTrait) {
+      return { ...choice, source: `${TRAIT_LABELS[matchedTrait.slot]}：${matchedTrait.label}` };
+    }
+    return stripSource(choice, "不是有效的角色专属来源格式", notes);
+  }
   const kind = (match[1] ?? "").trim();
   const named = (match[2] ?? "").trim();
-  let reason: string;
   if (kind === "义体") {
-    if (chrome.has(named)) return choice;
-    reason = "不是身上装着的义体";
-  } else {
-    const slots = SOURCE_SLOTS[kind];
-    if (slots === undefined || traits.length === 0) return choice;
-    const fits = traits.some(
-      (t) => slots.includes(t.slot) && (t.label.includes(named) || named.includes(t.label)),
-    );
-    if (fits) return choice;
-    reason = `不是主板上的${slots.map((s) => TRAIT_LABELS[s]).join("或")}`;
+    if (chromeNames.has(named)) return { ...choice, source: `义体：${named}` };
+    const resolvedName = chromeById.get(named);
+    if (resolvedName) return { ...choice, source: `义体：${resolvedName}` };
+    return stripSource(choice, "不是身上装着的义体", notes);
   }
-  const { source: _source, ...rest } = choice;
-  notes.push(`选项「${choice.text}」的来源「${choice.source}」${reason}，去掉了来源`);
-  return rest;
+  const slots = SOURCE_SLOTS[kind];
+  if (slots === undefined) {
+    return stripSource(choice, "不是角色独有的出身、过往、特长或义体类别", notes);
+  }
+  const fits = traits.some(
+    (t) => slots.includes(t.slot) && (t.label.includes(named) || named.includes(t.label)),
+  );
+  if (fits) return { ...choice, source: `${kind}：${named}` };
+  const reason = `不是主板上的${slots.map((s) => TRAIT_LABELS[s]).join("或")}`;
+  return stripSource(choice, reason, notes);
 }
 
 export function verifyChoices(
   world: WorldState,
   data: Readonly<Record<string, unknown>>,
   choices: readonly Choice[],
-  notes: string[],
+  notes?: string[],
 ) {
   if (!choices.length) return [];
   const parts = cyberwareCatalog(data);
   const installedChrome = CyberwareStateSchema.parse(stateOf(world, "cyberware") ?? {}).installed;
   const broken = new Set(HealthStateSchema.parse(stateOf(world, "health")).brokenChrome);
   const working = installedChrome.filter((c) => !broken.has(c.id));
-  const chrome = new Set(working.map((c) => parts.get(c.id)?.name ?? c.id));
+  const chromeNames = new Set<string>();
+  const chromeById = new Map<string, string>();
+  for (const item of working) {
+    const name = parts.get(item.id)?.name;
+    if (!name) continue;
+    chromeNames.add(name);
+    chromeById.set(item.id, name);
+  }
   const traits = CharacterStateSchema.parse(stateOf(world, "character")).traits;
-  return choices.map((choice) => verifySource(choice, chrome, traits, notes));
+  return choices.map((choice) => verifySource(choice, chromeNames, chromeById, traits, notes));
 }

@@ -7,7 +7,13 @@ import { Asset, cssUrl, NineSlice } from "../../ui/Asset";
 import { CellFrame } from "../../ui/FrameBox";
 import { Portrait, type PortraitSize } from "../../ui/Portrait";
 import { useSaveImages } from "../images/SaveImagesContext";
-import { baseWeaponIdOf, itemArtOf, portraitOf, weaponHudIconOf } from "./art";
+import {
+  baseWeaponIdOf,
+  fallbackCyberwareArtFor,
+  itemArtOf,
+  portraitOf,
+  weaponHudIconOf,
+} from "./art";
 import neural from "./neural.module.css";
 import styles from "./profile.module.css";
 import { npcWoundSummary, type View } from "./view";
@@ -1054,7 +1060,9 @@ function ScanTacticalView({
             <div className={styles.progGrid}>
               {chrome.map((c: NpcChromeItem, idx) => {
                 const indexCode = String(idx + 1).padStart(2, "0");
-                const art = itemArtOf(c.id);
+                const art =
+                  itemArtOf(c.id) ??
+                  (c.slotId ? fallbackCyberwareArtFor({ slot: c.slotId }) : undefined);
                 const fallbackIcon: AssetId = CHROME_SLOT_ICON[c.slot] ?? "cyber.os";
                 const tooltip = [c.name, c.slot, c.ability].filter(Boolean).join("\n");
                 return (

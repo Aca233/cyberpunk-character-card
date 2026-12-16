@@ -105,6 +105,27 @@ export function filledBody(body: NpcBodyCard | undefined): FilledBody {
   };
 }
 
+/** 将人物卡自身携带的定制物品/义体定义并入查询目录，确保扫描视图、装备栏与提示词均能完整呈现。 */
+function withNpcBodyDefs(data: Data, body: NpcBodyCard): Data {
+  const extraItems = body.itemDefs;
+  const extraChrome = body.cyberwareDefs;
+  if (!extraItems?.length && !extraChrome?.length) return data;
+  const next: Record<string, unknown> = { ...data };
+  if (extraItems?.length) {
+    const baseItems = Array.isArray(data.items) ? (data.items as readonly ItemDef[]) : [];
+    const known = new Set(baseItems.map((row) => row.id));
+    next.items = [...baseItems, ...extraItems.filter((row) => !known.has(row.id))];
+  }
+  if (extraChrome?.length) {
+    const baseChrome = Array.isArray(data.cyberware)
+      ? (data.cyberware as readonly CyberwareDef[])
+      : [];
+    const known = new Set(baseChrome.map((row) => row.id));
+    next.cyberware = [...baseChrome, ...extraChrome.filter((row) => !known.has(row.id))];
+  }
+  return next;
+}
+
 /** 运行期对模型写的 body 做温和解析与清理：支持按中文名回退、剔除表外或超格的项，不因单项笔误丢整张卡 */
 export function sanitizeNpcBody(
   body: NpcBodyCard,
@@ -112,8 +133,9 @@ export function sanitizeNpcBody(
   notes: string[],
   npcId?: string,
 ): NpcBodyCard {
-  const hasItemCatalog = Array.isArray(data.items);
-  const items = hasItemCatalog ? itemCatalog(data) : null;
+  const effectiveData = withNpcBodyDefs(data, body);
+  const hasItemCatalog = Array.isArray(effectiveData.items);
+  const items = hasItemCatalog ? itemCatalog(effectiveData) : null;
   const itemByName = items
     ? new Map([...items.values()].map((def) => [def.name.trim().toLowerCase(), def.id]))
     : null;
@@ -142,8 +164,8 @@ export function sanitizeNpcBody(
     notes.push(`略去物品表外装备：${droppedGear.join("、")}`);
   }
 
-  const hasChromeCatalog = Array.isArray(data.cyberware);
-  const chrome = hasChromeCatalog ? cyberwareCatalog(data) : null;
+  const hasChromeCatalog = Array.isArray(effectiveData.cyberware);
+  const chrome = hasChromeCatalog ? cyberwareCatalog(effectiveData) : null;
   const normalizeChromeKey = (value: string) =>
     value
       .normalize("NFKC")
@@ -223,18 +245,19 @@ export function sanitizeNpcBody(
 /** 卡上写的物品和义体 id 是不是都在表里；返回问题列表 */
 export function bodyProblems(body: NpcBodyCard | undefined, data: Data, npcId?: string): string[] {
   if (!body) return [];
+  const effectiveData = withNpcBodyDefs(data, body);
   const problems: string[] = [];
   if (body.gear.length > 0) {
-    const items = itemCatalog(data);
+    const items = itemCatalog(effectiveData);
     for (const id of body.gear) {
       if (!items.has(id)) problems.push(`物品表里没有「${id}」`);
-      const holder = objectHolder(data, id);
+      const holder = objectHolder(effectiveData, id);
       if (holder !== undefined && holder !== npcId)
         problems.push(`独立物件 ${id} 属于 ${holder}，不能给人物重复配置`);
     }
   }
   if (body.cyberware.length > 0) {
-    const chrome = cyberwareCatalog(data);
+    const chrome = cyberwareCatalog(effectiveData);
     for (const id of body.cyberware) if (!chrome.has(id)) problems.push(`义体表里没有「${id}」`);
     problems.push(...slotProblems(body.cyberware, chrome));
   }
@@ -407,12 +430,14 @@ export function applyNpcBody(
       return { ok: true, notes: [`${npc.name} 已接受稳定与清创处理，具体伤处进入恢复期`] };
     }
     case "npcGear": {
-      const items = itemCatalog(data);
+      const { body } = settle(npc, data, now);
+      const effectiveData = withNpcBodyDefs(data, body);
+      const items = itemCatalog(effectiveData);
       const def = items.get(command.item);
       if (!def) return { ok: false, reason: `物品表里没有「${command.item}」` };
-      const ws = worldObjectWeaponState(data, command.item) ?? defaultInstanceStateFromDef(def);
+      const ws =
+        worldObjectWeaponState(effectiveData, command.item) ?? defaultInstanceStateFromDef(def);
       const displayName = ws ? formatWeaponWithMods(def.name, ws, items) : def.name;
-      const { body } = settle(npc, data, now);
       const has = body.gear.includes(command.item);
       if (command.action === "add") {
         if (!npc.alive) return { ok: false, reason: `${npc.name}已经死亡，不能添加装备` };
@@ -437,10 +462,11 @@ export function applyNpcBody(
       return { ok: true, notes: npc.met ? [`${npc.name} 不再带着 ${displayName}`] : [] };
     }
     case "npcChrome": {
-      const catalog = cyberwareCatalog(data);
+      const { body } = settle(npc, data, now);
+      const effectiveData = withNpcBodyDefs(data, body);
+      const catalog = cyberwareCatalog(effectiveData);
       const def = catalog.get(command.cyberware);
       if (!def) return { ok: false, reason: `义体表里没有「${command.cyberware}」` };
-      const { body } = settle(npc, data, now);
       const has = body.cyberware.includes(command.cyberware);
       let swapped: string | undefined;
       if (command.action === "install") {
@@ -510,8 +536,9 @@ export function applyNpcBody(
     }
     case "npcScan": {
       const { body, v } = settle(npc, data, now);
+      const effectiveData = withNpcBodyDefs(data, body);
       const alreadyScanned = v.scannedAt !== null;
-      const tactical = scanTacticalProfile(npc, data, now);
+      const tactical = scanTacticalProfile(npc, effectiveData, now);
       v.scannedAt = now;
       v.scannedSnapshot = {
         cyberware: [...body.cyberware],
@@ -646,8 +673,11 @@ export interface ChromeDetail {
   readonly id: string;
   readonly name: string;
   readonly slot: string;
+  readonly slotId?: CyberwareDef["slot"] | undefined;
   readonly ability: string;
   readonly netTag?: "deck" | "selfIce";
+  readonly art?: string | undefined;
+  readonly customImage?: string | undefined;
 }
 
 /**
@@ -669,8 +699,11 @@ export function chromeDetails(ids: readonly string[], data: Data): ChromeDetail[
       id,
       name: def.name,
       slot: SLOT_LABELS[def.slot],
+      slotId: def.slot,
       ability: def.ability,
       ...(netTag ? { netTag } : {}),
+      ...(def.art ? { art: def.art } : {}),
+      ...(def.customImage ? { customImage: def.customImage } : {}),
     };
   });
 }
@@ -737,11 +770,12 @@ export function bodyLine(
   stage?: "judge" | "narrate" | "extract",
 ): string {
   const body = filledBody(npc.body);
-  const v = currentVitals(npc, data, now);
+  const effectiveData = withNpcBodyDefs(data, body);
+  const v = currentVitals(npc, effectiveData, now);
   const injuries = projectInjuries(v.injuries);
   const woundText =
     injuries.length > 0 ? `${woundLabel(v)}（${injurySummaryText(injuries)}）` : woundLabel(v);
-  const details = gearDetails(body.gear, data);
+  const details = gearDetails(body.gear, effectiveData);
   const clothing = details
     .filter((item) => item.kind === "clothing")
     .sort(
@@ -751,8 +785,8 @@ export function bodyLine(
     );
   const weapons = details.filter((item) => item.kind === "weapon");
   const belongings = details.filter((item) => item.kind !== "clothing" && item.kind !== "weapon");
-  const gearEffects = npcGearEffects(body.gear, data);
-  const chrome = chromeDetails(body.cyberware, data);
+  const gearEffects = npcGearEffects(body.gear, effectiveData);
+  const chrome = chromeDetails(body.cyberware, effectiveData);
   const segments = [`身体状态：${woundText}`];
   if (clothing.length > 0) {
     segments.push(`衣着：${clothing.map((item) => `${item.name}（${item.subLabel}）`).join("、")}`);
@@ -803,8 +837,9 @@ export function scanTacticalProfile(
   now: number,
 ): ScanTacticalProfile {
   const body = filledBody(npc.body);
-  const v = currentVitals(npc, data, now);
-  const catalog = cyberwareCatalog(data);
+  const effectiveData = withNpcBodyDefs(data, body);
+  const v = currentVitals(npc, effectiveData, now);
+  const catalog = cyberwareCatalog(effectiveData);
   const chromeDefs = body.cyberware
     .map((id) => catalog.get(id))
     .filter((d): d is NonNullable<typeof d> => d !== undefined);
@@ -994,12 +1029,13 @@ export function bodyView(
   now: number,
 ): NpcBodyView {
   const body = filledBody(npc.body);
-  const v = currentVitals(npc, data, now);
-  const gearEffects = npcGearEffects(body.gear, data);
+  const effectiveData = withNpcBodyDefs(data, body);
+  const v = currentVitals(npc, effectiveData, now);
+  const gearEffects = npcGearEffects(body.gear, effectiveData);
   const view: NpcBodyView = {
     wound: woundLabel(v),
     injuries: projectInjuries(v.injuries),
-    gear: gearDetails(body.gear, data),
+    gear: gearDetails(body.gear, effectiveData),
     armorSummary: armorSummaryFromProtection(gearEffects.protection),
     gearBadges: gearEffects.badges,
     scan: null,
@@ -1010,7 +1046,7 @@ export function bodyView(
     return {
       ...view,
       scan: {
-        chrome: chromeDetails(snap.cyberware, data),
+        chrome: chromeDetails(snap.cyberware, effectiveData),
         humanityStage: snap.humanityStage,
         threat: snap.threat,
         threatLabel: snap.threatLabel,
@@ -1021,11 +1057,11 @@ export function bodyView(
       },
     };
   }
-  const tactical = scanTacticalProfile(npc, data, now);
+  const tactical = scanTacticalProfile(npc, effectiveData, now);
   return {
     ...view,
     scan: {
-      chrome: chromeDetails(body.cyberware, data),
+      chrome: chromeDetails(body.cyberware, effectiveData),
       humanityStage: STAGE_LABELS[neuralStage(v)],
       threat: tactical.threat,
       threatLabel: tactical.threatLabel,

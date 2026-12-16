@@ -407,6 +407,18 @@ export function syncCustomGearArtFromView(view: PlayerView | null | undefined): 
   }
   for (const npc of view.npcs) {
     for (const item of npc.body?.gear ?? []) syncItem(item);
+    for (const cw of npc.body?.scan?.chrome ?? []) {
+      const customImage =
+        typeof cw.customImage === "string" && cw.customImage.startsWith("data:image/")
+          ? cw.customImage
+          : undefined;
+      viewGearArt.set(cw.id, {
+        art: asValidAssetId(cw.art),
+        customImage,
+        imageKey: `view:${cw.id}`,
+        fallback: ITEM_ART[cw.id] ? undefined : fallbackCyberwareArtFor({ slot: cw.slotId }),
+      });
+    }
   }
   for (const foe of view.combat.active?.foes ?? []) {
     for (const item of foe.carry) syncItem(item);

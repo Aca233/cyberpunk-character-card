@@ -33,7 +33,9 @@ const ChoiceBaseSchema = z.object({
     .min(1)
     .max(40)
     .optional()
-    .describe("专属选项的来源，例如 过往：荒坂前员工、义体：螳螂刀；只有这条路是角色独有的才写"),
+    .describe(
+      "仅角色独有的专属选项填写，格式为 出身/过往/特长/负面经历/义体：具体名称（如 过往：荒坂前员工、义体：螳螂刀）；普通选项一律省略或填 null，不要填人物、事实或场景 ID",
+    ),
 });
 /** 自由行动建议只记录内容与来源，不存骰点或属性门槛。 */
 export const ChoiceSchema = ChoiceBaseSchema.strict();

@@ -1,10 +1,17 @@
 import { NpcPortraitIdSchema } from "../shared/npc-portraits";
 import { cyberwareCatalog } from "../systems/cyberware/apply";
 import { applyBehaviorChip } from "../systems/cyberware/behavior";
-import { type CyberwareDef, checkCyberwareInstall } from "../systems/cyberware/schema";
+import {
+  type CyberwareDef,
+  CyberwareDefSchema,
+  type CyberwareSlot,
+  checkCyberwareInstall,
+  SLOT_LABELS,
+} from "../systems/cyberware/schema";
 import { INJURY_HEAL_MINUTES } from "../systems/health/injuries";
 import { InjurySchema } from "../systems/health/schema";
 import { itemCatalog } from "../systems/inventory/apply";
+import { type ItemDef, ItemDefSchema } from "../systems/inventory/schema";
 import { applyTie } from "../systems/npc/apply";
 import { applyNpcBody } from "../systems/npc/body";
 import { selectNpcPortraitId } from "../systems/npc/portraits";
@@ -12,6 +19,8 @@ import {
   KNOWN_KEPT,
   LEDGER_KEPT,
   MEMORY_KEPT,
+  NPC_CHROME_MAX,
+  NPC_GEAR_MAX,
   NPC_UNDECIDED_PREFIX,
   type Npc,
   NpcCardSchema,
@@ -20,6 +29,7 @@ import {
   TIMELINE_KEPT,
 } from "../systems/npc/schema";
 import { addContact, removeContact } from "../systems/phone/apply";
+import { foldEntityAlias } from "./entity-aliases";
 import { NarrativeChangeConflictError, type NarrativeDraft, requireState } from "./narrative-draft";
 
 function vitals(npc: Npc): NpcVitals {
@@ -34,47 +44,285 @@ function vitals(npc: Npc): NpcVitals {
   return npc.vitals;
 }
 
+/**
+ * 将「双侧老旧民用重型搬运金属臂（高扭矩、响应偏慢、肘部液压管外露）」拆成干净的短名称与完整说明，
+ * 避免把括号说明硬塞进标题并被截断，同时让卡片底部能力栏显示真实正文细节而非泛用占位句。
+ */
+function parseCustomEntry(
+  raw: string,
+  fallbackAbility: string,
+): { readonly name: string; readonly ability: string } {
+  const cleaned = raw.trim().replace(/\s+/g, " ");
+  let name = cleaned;
+  let detail = "";
+  const parenMatch = /^([^（(]+?)\s*[（(](.+?)[）)]?\s*$/.exec(cleaned);
+  if (parenMatch?.[1] && parenMatch[2]) {
+    name = parenMatch[1].trim();
+    detail = parenMatch[2]
+      .trim()
+      .replace(/[）)]+$/, "")
+      .trim();
+  } else {
+    const colonMatch = /^([^：:—–-]+?)\s*(?:[：:]|——|—|\s+-\s+)\s*(.+)$/.exec(cleaned);
+    if (colonMatch?.[1] && colonMatch[2] && [...colonMatch[1].trim()].length <= 24) {
+      name = colonMatch[1].trim();
+      detail = colonMatch[2].trim();
+    }
+  }
+  const chars = [...name];
+  if (chars.length > 24) {
+    const overflow = chars.slice(24).join("").trim();
+    name = `${chars.slice(0, 23).join("").trim()}…`;
+    if (!detail && overflow) detail = cleaned;
+  }
+  const ability = detail ? (/[。！？.]$/.test(detail) ? detail : `${detail}。`) : fallbackAbility;
+  return { name: name || cleaned.slice(0, 24), ability };
+}
+
+function inferCustomCyberwareArt(name: string, slot: CyberwareSlot): string {
+  switch (slot) {
+    case "arms":
+      if (/螳螂|刀|刃/.test(name)) return "cyberArt.mantisBlades";
+      if (/单分子|线|鞭/.test(name)) return "cyberArt.monowire";
+      if (/发射器|炮|弹/.test(name)) return "cyberArt.projectileLaunchSystem";
+      return "cyberArt.gorillaArms";
+    case "legs":
+      if (/踝|脚踝/.test(name)) return "cyberArt.fortifiedAnkles";
+      if (/冲刺|加速|疾跑/.test(name)) return "cyberArt.jenkinsTendons";
+      return "cyberArt.reinforcedTendons";
+    case "nervous":
+      if (/反射|调谐/.test(name)) return "cyberArt.reflexTuner";
+      if (/突触/.test(name)) return "cyberArt.synapticAccelerator";
+      return "cyberArt.kerenzikov";
+    case "eyes":
+      return "cyberArt.kiroshiMk1";
+    case "os":
+      if (/斯安威斯坦/.test(name)) return "cyberArt.dynalarSandevistan";
+      if (/狂暴/.test(name)) return "cyberArt.mooreBerserk";
+      return "cyberArt.militechParaline";
+    case "frontalCortex":
+      if (/内存|ram/i.test(name)) return "cyberArt.ramUpgrade";
+      return "cyberArt.mechatronicCore";
+    case "circulatory":
+      if (/肺|呼吸/.test(name)) return "cyberArt.synLungs";
+      if (/血|泵/.test(name)) return "cyberArt.bloodPump";
+      if (/心/.test(name)) return "cyberArt.secondHeart";
+      return "cyberArt.biomonitor";
+    case "integumentary":
+      if (/火|热/.test(name)) return "cyberArt.fireproofCoating";
+      if (/电|绝缘|接地/.test(name)) return "cyberArt.groundingPlating";
+      if (/隐|迷彩/.test(name)) return "cyberArt.opticalCamo";
+      return "cyberArt.subdermalArmor";
+    case "skeleton":
+      if (/关节|液压/.test(name)) return "cyberArt.bionicJoints";
+      return "cyberArt.titaniumBones";
+    case "hands":
+      if (/弹道|协处理器/.test(name)) return "cyberArt.ballisticCoprocessor";
+      return "cyberArt.smartLink";
+  }
+}
+
+function stableSlugHash(text: string): string {
+  let h = 2_166_136_261;
+  for (let i = 0; i < text.length; i += 1) {
+    h = Math.imul(h ^ text.charCodeAt(i), 16_777_619);
+  }
+  return (h >>> 0).toString(36);
+}
+
+function inferCustomCyberwareSlot(name: string): CyberwareSlot {
+  if (/义眼|光学|视网膜|瞳|目镜|面甲|岐路司/.test(name)) return "eyes";
+  if (/接入仓|斯安威斯坦|狂暴|操作系统|\bOS\b/i.test(name)) return "os";
+  if (/额叶|脑|皮质|突触|记忆|行为芯片|玩偶芯片|自我.?ICE|黑冰/i.test(name)) return "frontalCortex";
+  if (/手掌|掌心|智能连接|弹道协处理器|纹身/.test(name)) return "hands";
+  if (/臂|肘|腕|螳螂|猩猩|单分子|发射器|拳|指虎/.test(name)) return "arms";
+  if (/腿|膝|踝|脚|足|小腿|大腿|肌腱|跟腱/.test(name)) return "legs";
+  if (/脊|骨|关节|骨架|钛|韧带|肌肉/.test(name)) return "skeleton";
+  if (/心|肺|血|肾|肾上腺|生物监测|循环|泵/.test(name)) return "circulatory";
+  if (/皮|甲|镀层|肤|表皮|防弹|防火|绝缘|护甲/.test(name)) return "integumentary";
+  return "nervous";
+}
+
+/** 先精确 id，再按中文全名 / 最长子串命中官方义体目录（如「民用基础级反射调谐器」命中 reflex-tuner）。 */
+function matchCatalogCyberware(
+  raw: string,
+  catalog: ReadonlyMap<string, CyberwareDef>,
+  existingCustom: readonly CyberwareDef[],
+): CyberwareDef | undefined {
+  const trimmed = raw.trim();
+  if (!trimmed) return undefined;
+  const direct = catalog.get(trimmed);
+  if (direct) return direct;
+  const folded = foldEntityAlias(trimmed);
+  for (const def of existingCustom) {
+    if (def.id === trimmed || foldEntityAlias(def.name) === folded) return def;
+  }
+  for (const def of catalog.values()) {
+    if (foldEntityAlias(def.name) === folded) return def;
+  }
+  // 最长官方中文名子串命中（>= 3 字，避免短词误伤）
+  let best: CyberwareDef | undefined;
+  let bestLen = 0;
+  for (const def of catalog.values()) {
+    const defFold = foldEntityAlias(def.name);
+    if (defFold.length >= 3 && folded.includes(defFold) && defFold.length > bestLen) {
+      best = def;
+      bestLen = defFold.length;
+    }
+  }
+  return best;
+}
+
+/** 同上：支持按中文全名 / 最长子串命中官方物品目录，避免中文品名被整条丢弃。 */
+function matchCatalogItem(
+  raw: string,
+  catalog: ReadonlyMap<string, ItemDef>,
+  existingCustom: readonly ItemDef[],
+): ItemDef | undefined {
+  const trimmed = raw.trim();
+  if (!trimmed) return undefined;
+  const direct = catalog.get(trimmed);
+  if (direct) return direct;
+  const folded = foldEntityAlias(trimmed);
+  for (const def of existingCustom) {
+    if (def.id === trimmed || foldEntityAlias(def.name) === folded) return def;
+  }
+  for (const def of catalog.values()) {
+    if (foldEntityAlias(def.name) === folded) return def;
+  }
+  let best: ItemDef | undefined;
+  let bestLen = 0;
+  for (const def of catalog.values()) {
+    const defFold = foldEntityAlias(def.name);
+    if (defFold.length >= 3 && folded.includes(defFold) && defFold.length > bestLen) {
+      best = def;
+      bestLen = defFold.length;
+    }
+  }
+  return best;
+}
+
 function body(d: NarrativeDraft, npc: Npc, gear?: string[], chrome?: string[]) {
   if (!gear && !chrome) return;
   npc.body ??= { gear: [], cyberware: [] };
   if (gear) {
     const catalog = itemCatalog(d.data);
+    const customItems: ItemDef[] = [...(npc.body.itemDefs ?? [])];
     const resolvedGear: string[] = [];
-    const unknownGear: string[] = [];
     for (const ref of gear) {
-      let id: string;
+      if (resolvedGear.length >= NPC_GEAR_MAX) break;
+      const trimmed = ref.trim();
+      if (!trimmed) continue;
+      let resolvedId: string | undefined;
       try {
-        id = d.resolve("item", ref);
+        const candidate = d.resolve("item", trimmed);
+        if (
+          d.original("inventory").objects[candidate] ||
+          [...d.creates("item")].some((row) => row.id === candidate) ||
+          catalog.get(candidate)
+        ) {
+          resolvedId = candidate;
+        }
       } catch {
-        unknownGear.push(ref);
-        continue;
+        // 交由下方中文匹配与自建兜底
       }
-      if (
-        !d.original("inventory").objects[id] &&
-        ![...d.creates("item")].some((row) => row.id === id) &&
-        !catalog.get(id)
-      ) {
-        unknownGear.push(ref);
-        continue;
+      if (!resolvedId) {
+        const hit = matchCatalogItem(trimmed, catalog, customItems);
+        if (hit) {
+          resolvedId = hit.id;
+        } else {
+          // 保留为该 NPC 自携带的定制随身物，拆出干净名称与完整用途说明
+          const customId = `npc-gear-${stableSlugHash(`${npc.id}:${trimmed}`)}`;
+          const { name: gearName, ability: gearAbility } = parseCustomEntry(
+            trimmed,
+            "随身携带的定制物品。",
+          );
+          const candidate = /枪/.test(gearName)
+            ? {
+                id: customId,
+                name: gearName,
+                kind: "weapon" as const,
+                category: "pistol" as const,
+                weaponType: "power" as const,
+                ability: gearAbility,
+              }
+            : /刀|剑|刃/.test(gearName)
+              ? {
+                  id: customId,
+                  name: gearName,
+                  kind: "weapon" as const,
+                  category: "blade" as const,
+                  ability: gearAbility,
+                }
+              : /棍|斧|锤|指虎|拳套/.test(gearName)
+                ? {
+                    id: customId,
+                    name: gearName,
+                    kind: "weapon" as const,
+                    category: "blunt" as const,
+                    ability: gearAbility,
+                  }
+                : {
+                    id: customId,
+                    name: gearName,
+                    kind: "misc" as const,
+                    ability: gearAbility,
+                  };
+          const parsedItem = ItemDefSchema.safeParse(candidate);
+          const def = parsedItem.success
+            ? parsedItem.data
+            : ItemDefSchema.parse({
+                id: customId,
+                name: gearName,
+                kind: "misc",
+                ability: gearAbility,
+              });
+          if (!customItems.some((row) => row.id === def.id)) customItems.push(def);
+          resolvedId = def.id;
+        }
       }
-      if (!resolvedGear.includes(id)) resolvedGear.push(id);
-    }
-    if (unknownGear.length > 0) {
-      d.degradeToFact(`${npc.name}随身物件`, `保留目录外随身物描述：${unknownGear.join("、")}`);
+      if (!resolvedGear.includes(resolvedId)) resolvedGear.push(resolvedId);
     }
     npc.body.gear = resolvedGear;
+    const usedGear = new Set(resolvedGear);
+    const keptCustomItems = customItems.filter((row) => usedGear.has(row.id));
+    if (keptCustomItems.length > 0) npc.body.itemDefs = keptCustomItems;
+    else delete npc.body.itemDefs;
   }
   if (chrome) {
     const catalog = cyberwareCatalog(d.data);
+    const customChrome: CyberwareDef[] = [...(npc.body.cyberwareDefs ?? [])];
     const resolvedChrome: string[] = [];
     const placed: CyberwareDef[] = [];
-    for (const id of chrome) {
-      if (resolvedChrome.includes(id)) continue;
-      const def = catalog.get(id);
+    for (const raw of chrome) {
+      if (resolvedChrome.length >= NPC_CHROME_MAX) break;
+      const trimmed = raw.trim();
+      if (!trimmed) continue;
+      let def = matchCatalogCyberware(trimmed, catalog, customChrome);
       if (!def) {
-        d.degradeToFact(`${npc.name}义体`, `目录外义体：${id}`);
-        continue;
+        // 目录外或民用定制义体：拆出干净短名与具体特性/弱点说明，让义眼扫描面板清晰呈现
+        const slot = inferCustomCyberwareSlot(trimmed);
+        const { name: chromeName, ability: chromeAbility } = parseCustomEntry(
+          trimmed,
+          `${SLOT_LABELS[slot]}民用或定制改装植入体。`,
+        );
+        const customId = `npc-chrome-${stableSlugHash(`${npc.id}:${chromeName}`)}`;
+        def = CyberwareDefSchema.parse({
+          id: customId,
+          name: chromeName,
+          slot,
+          rarity: "common",
+          price: 1500,
+          humanityCost: 2,
+          ability: chromeAbility,
+          armor: slot === "integumentary",
+          art: inferCustomCyberwareArt(trimmed, slot),
+        });
+        const existingIdx = customChrome.findIndex((row) => row.id === def?.id);
+        if (existingIdx < 0) customChrome.push(def);
+        else customChrome[existingIdx] = def;
       }
+      if (resolvedChrome.includes(def.id)) continue;
       const check = checkCyberwareInstall(def, placed);
       if (!check.ok) {
         d.degradeToFact(`${npc.name}义体`, `${def.name}（${check.reason}）`);
@@ -84,6 +332,10 @@ function body(d: NarrativeDraft, npc: Npc, gear?: string[], chrome?: string[]) {
       resolvedChrome.push(def.id);
     }
     npc.body.cyberware = resolvedChrome;
+    const usedChrome = new Set(resolvedChrome);
+    const keptCustomChrome = customChrome.filter((row) => usedChrome.has(row.id));
+    if (keptCustomChrome.length > 0) npc.body.cyberwareDefs = keptCustomChrome;
+    else delete npc.body.cyberwareDefs;
     for (const [device, state] of Object.entries(npc.behaviorChips ?? {})) {
       if (!resolvedChrome.includes(device) && state.mode !== "off") {
         state.mode = "off";

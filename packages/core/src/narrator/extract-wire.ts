@@ -71,7 +71,9 @@ const WireChoiceSchema = z.strictObject({
     .min(1)
     .max(40)
     .optional()
-    .describe("专属选项来源，如 过往：荒坂前员工、义体：螳螂刀；仅角色独有时写"),
+    .describe(
+      "仅角色独有的专属选项填写，格式为 出身/过往/特长/负面经历/义体：具体名称（如 过往：荒坂前员工、义体：螳螂刀）；普通选项一律省略或填 null，不要填人物、事实或场景 ID",
+    ),
 });
 
 const StrictMemoryEvidenceSchema = MemoryEvidenceSchema.strict();
@@ -161,15 +163,21 @@ const PeopleBucketSchema = z
           id: person,
           met: met.optional(),
           location: location.optional(),
-          lastKnownLocation: location.optional(),
-          following: z.boolean().optional(),
-          alive: z.boolean().optional(),
-          condition: ConditionSchema.optional(),
-          relation: text.max(120).optional(),
-          wearing: text.max(160).optional(),
-          doing: text.max(120).optional(),
-          knownDoing: text.max(120).optional(),
-          contact: z.enum(["connected", "blocked"]).optional(),
+          lastKnownLocation: location.optional().describe("玩家最后确认看到此人的地点 id"),
+          following: z.boolean().optional().describe("明确结伴同行/护送填 true，分开/留守填 false"),
+          alive: z.boolean().optional().describe("确认死亡填 false"),
+          condition: ConditionSchema.optional().describe("身体状态：up / down / dying / dead"),
+          relation: text
+            .max(120)
+            .optional()
+            .describe("与玩家关系的实质变化摘要（交情升温、翻脸、结盟、交易信任等）"),
+          wearing: text.max(160).optional().describe("本轮明确换装或首次显露的新衣着"),
+          doing: text.max(120).optional().describe("此人本轮最新去向、在忙的事或后续动向"),
+          knownDoing: text.max(120).optional().describe("玩家实际获知的此人近况/去向"),
+          contact: z
+            .enum(["connected", "blocked"])
+            .optional()
+            .describe("互留联系方式写 connected，拉黑写 blocked"),
           scanned: z.boolean().optional().describe("本轮玩家用光学义眼扫描该人物时写 true"),
           evidence,
         }),
@@ -226,35 +234,87 @@ const PeopleBucketSchema = z
       .array(
         z.strictObject({
           id: person,
-          role: role.optional(),
-          look: text.max(260).optional(),
-          voice: text.max(240).optional(),
-          samples: NpcCardSchema.shape.samples.removeDefault().optional(),
-          want: text.max(220).optional(),
-          limit: text.max(220).optional(),
-          gear: z.array(id).max(12).optional(),
-          cyberware: z.array(id).max(14).optional(),
+          role: role.optional().describe("具体鲜明的身份或行当"),
+          look: text.max(260).optional().describe("2–3 个不易改变的外貌特征、疤痕、义眼或习惯动作"),
+          voice: text.max(240).optional().describe("说话语速、腔调、口癖与语气特点"),
+          samples: NpcCardSchema.shape.samples
+            .removeDefault()
+            .optional()
+            .describe("1–3 句符合该人物口吻的示范台词（可摘录本轮原话）"),
+          want: text.max(220).optional().describe("当下最迫切的诉求、利益或图谋"),
+          limit: text.max(220).optional().describe("触及即翻脸的底线或逆鳞"),
+          gear: z
+            .array(id)
+            .max(12)
+            .optional()
+            .describe(
+              "随身武器/装备数组：优先填物品目录 id；正文独有物件按「简短名称（特征或用途）」写",
+            ),
+          cyberware: z
+            .array(id)
+            .max(14)
+            .optional()
+            .describe(
+              "已装义体数组：优先填义体目录 id；正文独有定制/民用义体按「简短名称（特性与弱点）」写，系统自动拆出标题与说明",
+            ),
           evidence,
         }),
       )
       .optional()
-      .describe("未定型人物定型或人物随身装备/义体清单变动；无变化省略"),
+      .describe(
+        "未定型人物（「待补全」字段）首次照面一次补全定型，或已有非原作人物的装备/义体清单变动；无变化省略",
+      ),
     creates: z
       .array(
         z.strictObject({
           localId,
           ...newNpcMeta.shape,
-          name: text.max(20),
-          role: role.optional(),
-          look: text.max(260).optional(),
-          voice: text.max(240).optional(),
-          samples: NpcCardSchema.shape.samples.removeDefault().optional(),
-          want: text.max(220).optional(),
-          limit: text.max(220).optional(),
-          gear: z.array(id).max(12).optional(),
-          cyberware: z.array(id).max(14).optional(),
-          faction: id.optional(),
-          portraitId: id.optional(),
+          name: text.max(20).describe("人物姓名或可区分称呼"),
+          role: role
+            .optional()
+            .describe(
+              "具体鲜明的身份或行当（如 沃森黑市枪匠、虎爪帮看场），当面出场时须据正文填实",
+            ),
+          look: text
+            .max(260)
+            .optional()
+            .describe(
+              "2–3 个不变体貌特征（相貌、疤痕、纹身、外露义体、体态），当面出场时须据正文填实",
+            ),
+          voice: text
+            .max(240)
+            .optional()
+            .describe("说话语速、腔调、口癖与情绪特征，有对话或当面互动时尽量填实"),
+          samples: NpcCardSchema.shape.samples
+            .removeDefault()
+            .optional()
+            .describe("1–3 句示范台词（可直接摘录或提炼本轮正文原话）"),
+          want: text
+            .max(220)
+            .optional()
+            .describe("当下诉求或图谋（具体到人/钱/规矩），重要/有实质互动人物尽量补全"),
+          limit: text
+            .max(220)
+            .optional()
+            .describe("一碰就翻脸的底线或逆鳞，重要/有实质互动人物尽量补全"),
+          gear: z
+            .array(id)
+            .max(12)
+            .optional()
+            .describe(
+              "随身武器与物品数组：优先填物品目录 id；正文独有随身物按「简短名称（特征或用途）」写，贴合身份财力",
+            ),
+          cyberware: z
+            .array(id)
+            .max(14)
+            .optional()
+            .describe(
+              "已装义体数组：优先填义体目录 id；正文独有定制/民用义体按「简短名称（特性与弱点）」写（如 民用搬运金属臂（高扭矩、响应偏慢、肘部液压管外露）），纯肉身才留空",
+            ),
+          faction: id.optional().describe("所属势力 id（独立写 none，帮派/公司按势力目录填）"),
+          portraitId: id
+            .optional()
+            .describe("成年真人按【NPC 可用肖像目录】挑贴合相貌的 portraitId；非真人/未成年省略"),
           met: met.optional(),
           location: location.optional(),
           existingCard: id.optional().describe("仅用来引入街坊目录中的预置卡"),
@@ -262,23 +322,33 @@ const PeopleBucketSchema = z
         }),
       )
       .optional()
-      .describe("本轮新建人物"),
+      .describe(
+        "本轮新建人物。当面出场或有实质互动的新人物须立丰满：据正文尽量补齐 pronoun、role、faction、look、outfit、voice、samples、want、limit、portraitId 及贴合身份的 gear/cyberware，切勿只填名字生成空壳卡；仅听闻未照面时才省略外貌与穿着",
+      ),
     ties: z
       .array(
         z.strictObject({
           localId,
           a: person,
           b: person,
-          aToB: text.max(120),
-          bToA: text.max(120),
-          open: z.boolean().optional(),
-          aPlayerKnown: z.boolean().optional(),
-          bPlayerKnown: z.boolean().optional(),
+          aToB: text.max(120).describe("a 对 b 的真实关系或态度"),
+          bToA: text.max(120).describe("b 对 a 的真实关系或态度"),
+          open: z.boolean().optional().describe("是否为公开关系（不等于玩家已自动知情）"),
+          aPlayerKnown: z
+            .boolean()
+            .optional()
+            .describe("本轮正文实际向玩家揭露了 a→b 关系时必写 true（并附正文原句 evidence）"),
+          bPlayerKnown: z
+            .boolean()
+            .optional()
+            .describe("本轮正文实际向玩家揭露了 b→a 关系时必写 true（并附正文原句 evidence）"),
           evidence,
         }),
       )
       .optional()
-      .describe("本轮新增或公开的人物间关系（标玩家已知时 evidence 须摘录正文原句）"),
+      .describe(
+        "本轮新增或向玩家揭露的人物间关系；只要正文让玩家亲眼看到或听说了某方向关系，务必把对应 aPlayerKnown/bPlayerKnown 设为 true 并摘录原句",
+      ),
   })
   .describe("人物出场、建卡、档案、记忆、人情账与人物间关系；无变化省略");
 
@@ -314,15 +384,20 @@ const BodyBucketSchema = z
         z.strictObject({
           localId,
           owner: id.optional().describe("省略为玩家，人物受伤写人物 id"),
-          tier: DamageTierSchema.optional(),
-          part: BodyPartSchema.optional(),
-          cause: text.max(240),
-          treated: z.boolean().optional(),
+          tier: DamageTierSchema.optional().describe(
+            "伤势分级（graze 擦伤 / light 轻伤 / heavy 重伤 / lethal 致命伤）；正文已明确受伤时必填，漏填将退化为纯文本记忆而不会记入伤情面板",
+          ),
+          part: BodyPartSchema.optional().describe(
+            "受伤部位（head / torso / leftArm / rightArm / leftLeg / rightLeg），按正文伤处填写",
+          ),
+          cause: text.max(240).describe("具体致伤原因与伤情描述"),
+          treated: z.boolean().optional().describe("本轮已当场包扎/急救则写 true"),
           healsAt: amount.optional().describe("仅正文明确恢复时刻时填写绝对分钟"),
           evidence,
         }),
       )
-      .optional(),
+      .optional()
+      .describe("本轮新增伤势（玩家或 NPC 受伤时务必据正文填齐 tier、part 与 cause）"),
     removeInjuries: z
       .array(
         z.strictObject({
@@ -411,25 +486,38 @@ const ItemsBucketSchema = z
         z.strictObject({
           localId,
           definition: z.strictObject({
-            name: text,
-            kind: itemDef.kind.optional(),
-            ability: text.optional(),
-            art: id.optional(),
-            price: count.optional(),
-            clothingSlot: ClothingSlotSchema.optional(),
-            charges: count.positive().optional(),
-            healPercent: count.min(1).max(100).optional(),
+            name: text.describe("物品完整名称"),
+            kind: itemDef.kind
+              .optional()
+              .describe(
+                "物品大类（weapon / clothing / healing / grenade / misc 等），务必按实物填写",
+              ),
+            ability: text
+              .optional()
+              .describe("具体外观特征、用途、特殊效果或线索内容（务必据正文写实，不要留空）"),
+            art: id
+              .optional()
+              .describe("对照【物品配图目录】挑选贴合外观的图标 id，无合适图填 notify.inventory"),
+            price: count.optional().describe("参考估值或成交价（欧元，正文有提及或可估算时填写）"),
+            clothingSlot: ClothingSlotSchema.optional().describe(
+              "服装穿戴槽位（kind=clothing 时填）",
+            ),
+            charges: count.positive().optional().describe("可用次数/弹药/剂数（消耗品时填）"),
+            healPercent: count.min(1).max(100).optional().describe("治疗百分比（医疗品时填）"),
             category: itemDef.category,
             weaponType: itemDef.weaponType,
           }),
-          origin: text.max(240).optional(),
+          origin: text.max(240).optional().describe("物品来历（从谁处获得、何处搜得或制作来源）"),
           holder,
-          location: location.optional(),
-          remaining: count.optional(),
+          location: location.optional().describe("物件当前所在地点 id"),
+          remaining: count.optional().describe("当前剩余次数/用量"),
           evidence,
         }),
       )
-      .optional(),
+      .optional()
+      .describe(
+        "本轮新增的独立/特殊物品（务必填实 kind、ability、art、origin 与 holder，切勿只填名称）",
+      ),
     placements: z
       .array(
         z.strictObject({
@@ -497,15 +585,20 @@ const CombatBucketSchema = z
       .array(
         z.strictObject({
           localId,
-          name: text,
-          npc: person.optional(),
-          archetype: ArchetypeSchema.optional(),
-          tier: FoeTierSchema.optional(),
-          state: FoeStateSchema.optional(),
+          name: text.describe("对手名称或外号"),
+          npc: person.optional().describe("若对手对应已有或本轮新建 NPC，务必填其 id 或 new:短名"),
+          archetype: ArchetypeSchema.optional().describe(
+            "战斗定位（gunner / melee / heavy / netrunner / sniper），按正文表现填写",
+          ),
+          tier: FoeTierSchema.optional().describe(
+            "威胁档次（street / hardened / elite / boss），按正文实力填写",
+          ),
+          state: FoeStateSchema.optional().describe("当前战态（up / down / dead / fled）"),
           evidence,
         }),
       )
-      .optional(),
+      .optional()
+      .describe("本轮新进入交火的对手（务必补全 npc 关联、archetype、tier 与当前 state）"),
   })
   .describe("冲突起止与场上敌人状态；无变化省略");
 
@@ -532,24 +625,29 @@ const SocietyBucketSchema = z
       .array(
         z.strictObject({
           localId,
-          title: text,
-          client: text,
-          fixer: person.optional(),
-          asker: person.optional(),
-          risk: count.min(1).max(5).optional(),
-          conflict: text.optional(),
-          status: JobStatusSchema.optional(),
-          reward: count.optional(),
-          paid: count.optional(),
-          paymentTotal: count.optional(),
-          due: amount.optional(),
-          location: location.optional(),
-          summary: text.optional(),
-          note: text.optional(),
+          title: text.describe("简明有力的委托标题"),
+          client: text.describe("雇主或发包方名称"),
+          fixer: person.optional().describe("派单中间人 id（若有中间人牵线务必填写）"),
+          asker: person.optional().describe("直接委托人人物 id（非中间人私活时填写）"),
+          risk: count.min(1).max(5).optional().describe("风险等级 1–5（按任务危险度评估）"),
+          conflict: text.optional().describe("核心难点、阻力或潜在隐患"),
+          status: JobStatusSchema.optional().describe(
+            "仅口头开价/派单写 offered，已答应接下写 active",
+          ),
+          reward: count.optional().describe("约定报酬金额（欧元）"),
+          paid: count.optional().describe("已实收定金/预付款（欧元）"),
+          paymentTotal: count.optional().describe("约定总价（含定金与尾款）"),
+          due: amount.optional().describe("明确截止时间（绝对游戏分钟）"),
+          location: location.optional().describe("任务目标地点 id 或 new:短名"),
+          summary: text.optional().describe("委托目标、要求与条件摘要（务必据正文填实）"),
+          note: text.optional().describe("补充备注或特殊约定"),
           evidence,
         }),
       )
-      .optional(),
+      .optional()
+      .describe(
+        "本轮新派发或接下的委托（务必据正文填齐 status、fixer/asker、location、reward、risk、conflict 与 summary）",
+      ),
     messages: z
       .array(
         z.strictObject({
@@ -564,9 +662,12 @@ const SocietyBucketSchema = z
         z.strictObject({
           localId,
           from: person.describe("通信对方 id"),
-          sender: z.enum(["npc", "player"]).optional(),
-          text: text.max(300),
-          job: id.optional(),
+          sender: z
+            .enum(["npc", "player"])
+            .optional()
+            .describe("对方发来填 npc（默认），玩家主动发信填 player"),
+          text: text.max(300).describe("消息正文内容"),
+          job: id.optional().describe("若本条消息附带派单，填委托 id 或 new:短名"),
           evidence,
         }),
       )
@@ -574,9 +675,9 @@ const SocietyBucketSchema = z
     factions: z
       .array(
         z.strictObject({
-          id,
-          attitude: AttitudeSchema.optional(),
-          reason: text.optional(),
+          id: id.describe("势力 id"),
+          attitude: AttitudeSchema.optional().describe("更新后的势力态度"),
+          reason: text.optional().describe("导致势力态度改变的具体事件原因"),
           evidence,
         }),
       )
