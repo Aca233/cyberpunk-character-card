@@ -120,7 +120,7 @@ export async function requestExtractShape(
   let request = build(false);
   if (requestInputTokens(request) > window - output) {
     request = build(true);
-    noteOnce(b.notes, "辅助窗口紧张，已精简配图候选");
+    noteOnce(b.notes, "辅助窗口紧张，已切换为精简目录模式");
   }
   const tokens = requestInputTokens(request);
   if (tokens > window - output)

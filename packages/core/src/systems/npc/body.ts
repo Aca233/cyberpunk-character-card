@@ -126,6 +126,121 @@ function withNpcBodyDefs(data: Data, body: NpcBodyCard): Data {
   return next;
 }
 
+/** 常见义体中文口语/简称 → 官方目录 id（供 npc.body 与抽取结算共用，优先复用游戏已有义体） */
+export const CHROME_COMMON_ALIASES: Readonly<Record<string, string>> = {
+  kiroshi: "kiroshi-mk1",
+  kiroshimk1: "kiroshi-mk1",
+  岐路司: "kiroshi-mk1",
+  岐路司义眼: "kiroshi-mk1",
+  岐路司光学义眼: "kiroshi-mk1",
+  岐路司光学义眼mk1: "kiroshi-mk1",
+  岐路司义眼1型: "kiroshi-mk1",
+  岐路司义眼mk1: "kiroshi-mk1",
+  基础义眼: "kiroshi-mk1",
+  普通义眼: "kiroshi-mk1",
+  光学义眼: "kiroshi-mk1",
+  义眼: "kiroshi-mk1",
+  岐路司mk2: "kiroshi-mk2",
+  岐路司义眼mk2: "kiroshi-mk2",
+  生物监测器: "biomonitor",
+  生物监测: "biomonitor",
+  合成肺: "syn-lungs",
+  合成肺叶: "syn-lungs",
+  义肢手臂: "prosthetic-arms",
+  通用义肢: "prosthetic-arms",
+  机械臂: "prosthetic-arms",
+  义臂: "prosthetic-arms",
+  义肢腿: "prosthetic-legs",
+  义腿: "prosthetic-legs",
+  机械腿: "prosthetic-legs",
+  猩猩臂: "gorilla-arms",
+  猩猩手臂: "gorilla-arms",
+  螳螂刀: "mantis-blades",
+  单分子线: "monowire",
+  射弹发射系统: "projectile-launch-system",
+  军用科技平行线: "militech-paraline",
+  平行线接入仓: "militech-paraline",
+  基础接入仓: "militech-paraline",
+  普通接入仓: "militech-paraline",
+  网络接入仓: "militech-paraline",
+  接入仓: "militech-paraline",
+  冬月接入仓: "fuyutsuki-deck",
+  自我ice: "self-ice",
+  个人ice: "self-ice",
+  自卫黑冰: "self-ice",
+  皮下护甲: "subdermal-armor",
+  皮下甲: "subdermal-armor",
+  接地镀层: "grounding-plating",
+  防火涂层: "fireproof-coating",
+  防火镀层: "fireproof-coating",
+  智能连接: "smart-link",
+  智能手掌连接: "smart-link",
+  弹道协处理器: "ballistic-coprocessor",
+  反射调谐器: "reflex-tuner",
+  克伦齐科夫: "kerenzikov",
+  斯安威斯坦: "dynalar-sandevistan",
+  钛金骨骼: "titanium-bones",
+  强化肌腱: "reinforced-tendons",
+  踝部加固: "fortified-ankles",
+  工业脊柱架: "cargo-spine-frame",
+  负重脊柱架: "cargo-spine-frame",
+  工程诊断接口: "tech-diagnostic-palm",
+  行为芯片: "doll-behavior-chip",
+  玩偶芯片: "doll-behavior-chip",
+};
+
+/** 常见物品/武器/服装中文口语 → 官方目录 id（仅作归位兜底，目标须存在于当前目录） */
+export const ITEM_COMMON_ALIASES: Readonly<Record<string, string>> = {
+  手枪: "unity",
+  普通手枪: "unity",
+  自动手枪: "unity",
+  廉价手枪: "unity",
+  统一: "unity",
+  莱克星顿: "lexington",
+  左轮: "nova",
+  左轮手枪: "nova",
+  冲锋枪: "saratoga",
+  突击步枪: "copperhead",
+  步枪: "copperhead",
+  霰弹枪: "crusher",
+  战术刀: "knife",
+  匕首: "knife",
+  武士刀: "katana",
+  棒球棍: "baseball-bat",
+  电警棍: "baton",
+  警棍: "baton",
+  皮夹克: "street-jacket",
+  街头夹克: "street-jacket",
+  机车夹克: "street-jacket",
+  公司西装: "corpo-suit",
+  西装: "corpo-suit",
+  工装: "techie-coverall",
+  技师工装: "techie-coverall",
+  保安制服: "security-uniform",
+  防弹背心: "ncpd-patrol-vest",
+  战术背心: "ncpd-patrol-vest",
+  围裙: "work-apron",
+  长风衣: "long-trenchcoat",
+  风衣: "long-trenchcoat",
+  潜网服: "netrunner-suit",
+  印花t恤: "street-tee",
+  战术头盔: "tactical-helmet",
+  墨镜: "mirror-shades",
+  防毒面罩: "respirator-mask",
+  倾力治: "maxdoc",
+  医疗针: "maxdoc",
+  急救针: "maxdoc",
+  复而康: "bounce-back",
+  破片手雷: "frag-grenade",
+  手雷: "frag-grenade",
+  烟雾弹: "smoke-grenade",
+  闪光弹: "flashbang",
+  工具包: "tool-kit",
+  维修工具包: "tool-kit",
+  急救包: "med-kit",
+  加密终端: "holo-phone",
+};
+
 /** 运行期对模型写的 body 做温和解析与清理：支持按中文名回退、剔除表外或超格的项，不因单项笔误丢整张卡 */
 export function sanitizeNpcBody(
   body: NpcBodyCard,
@@ -136,8 +251,13 @@ export function sanitizeNpcBody(
   const effectiveData = withNpcBodyDefs(data, body);
   const hasItemCatalog = Array.isArray(effectiveData.items);
   const items = hasItemCatalog ? itemCatalog(effectiveData) : null;
+  const normalizeKey = (value: string) =>
+    value
+      .normalize("NFKC")
+      .toLowerCase()
+      .replace(/[\s\p{P}·•・]/gu, "");
   const itemByName = items
-    ? new Map([...items.values()].map((def) => [def.name.trim().toLowerCase(), def.id]))
+    ? new Map([...items.values()].map((def) => [normalizeKey(def.name), def.id]))
     : null;
 
   const gear: string[] = [];
@@ -146,7 +266,11 @@ export function sanitizeNpcBody(
     if (gear.length >= NPC_GEAR_MAX) break;
     let id = raw;
     if (items && !items.has(id)) {
-      const hit = itemByName?.get(raw.trim().toLowerCase());
+      const normalized = normalizeKey(raw);
+      const aliasTarget = ITEM_COMMON_ALIASES[normalized];
+      const hit =
+        itemByName?.get(normalized) ??
+        (aliasTarget && items.has(aliasTarget) ? aliasTarget : undefined);
       if (hit) id = hit;
       else {
         droppedGear.push(raw);
@@ -166,40 +290,9 @@ export function sanitizeNpcBody(
 
   const hasChromeCatalog = Array.isArray(effectiveData.cyberware);
   const chrome = hasChromeCatalog ? cyberwareCatalog(effectiveData) : null;
-  const normalizeChromeKey = (value: string) =>
-    value
-      .normalize("NFKC")
-      .toLowerCase()
-      .replace(/[\s\p{P}·•・]/gu, "");
   const chromeByName = chrome
-    ? new Map([...chrome.values()].map((def) => [normalizeChromeKey(def.name), def.id]))
+    ? new Map([...chrome.values()].map((def) => [normalizeKey(def.name), def.id]))
     : null;
-  // 模型偶发写出常见简称时温和归位到目录内基础义体，避免静默清空整栏。
-  const chromeAliases: Readonly<Record<string, string>> = {
-    kiroshi: "kiroshi-mk1",
-    kiroshimk1: "kiroshi-mk1",
-    岐路司: "kiroshi-mk1",
-    岐路司义眼: "kiroshi-mk1",
-    岐路司光学义眼: "kiroshi-mk1",
-    岐路司光学义眼mk1: "kiroshi-mk1",
-    岐路司义眼1型: "kiroshi-mk1",
-    岐路司义眼mk1: "kiroshi-mk1",
-    基础义眼: "kiroshi-mk1",
-    普通义眼: "kiroshi-mk1",
-    义眼: "kiroshi-mk1",
-    岐路司mk2: "kiroshi-mk2",
-    岐路司义眼mk2: "kiroshi-mk2",
-    生物监测器: "biomonitor",
-    合成肺: "syn-lungs",
-    义肢手臂: "prosthetic-arms",
-    通用义肢: "prosthetic-arms",
-    义肢腿: "prosthetic-legs",
-    猩猩臂: "gorilla-arms",
-    猩猩手臂: "gorilla-arms",
-    军用科技平行线: "militech-paraline",
-    平行线接入仓: "militech-paraline",
-    基础接入仓: "militech-paraline",
-  };
 
   const cyberware: string[] = [];
   const placedDefs: CyberwareDef[] = [];
@@ -208,8 +301,8 @@ export function sanitizeNpcBody(
     if (cyberware.length >= NPC_CHROME_MAX) break;
     let id = raw;
     if (chrome && !chrome.has(id)) {
-      const normalized = normalizeChromeKey(raw);
-      const aliasTarget = chromeAliases[normalized];
+      const normalized = normalizeKey(raw);
+      const aliasTarget = CHROME_COMMON_ALIASES[normalized];
       const hit =
         chromeByName?.get(normalized) ??
         (aliasTarget && chrome.has(aliasTarget) ? aliasTarget : undefined);

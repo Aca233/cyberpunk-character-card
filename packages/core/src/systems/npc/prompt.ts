@@ -136,7 +136,7 @@ export interface Stage {
 }
 
 /** 「这一带的老面孔」最多列这么多个，见过的、最近出场的优先 */
-export const LOCALS_LISTED = 5;
+export const LOCALS_LISTED = 8;
 
 export function onStage(npc: Npc, stage: Stage): boolean {
   return isNpcOnStage(npc, stage);

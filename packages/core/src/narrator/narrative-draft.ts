@@ -219,16 +219,88 @@ export class NarrativeDraft {
       locationForTravel(this.data, id)
     )
       return id;
-    const candidates: PersonRefCandidate[] = [
+    // 分三级优先归位游戏内置地点，避免同名主地标（如丽姿酒吧）与子服务点冲突：
+    // 1) 存档已建地点 + 17 处固定主地标；2) 商店/义体诊所名；3) 原作 poi: 服务点与 ft: 地标
+    const tier1: PersonRefCandidate[] = [
       ...clock.places.map((p) => ({ id: p.id, name: p.name })),
       ...[...locationCatalog(this.data).values()].map((loc) => ({ id: loc.id, name: loc.name })),
     ];
-    const match = resolvePersonRef(id, candidates);
-    if (match.ok) return match.id;
-    if (match.reason === "ambiguous")
+    const match1 = resolvePersonRef(id, tier1);
+    if (match1.ok) return match1.id;
+    if (match1.reason === "ambiguous")
       throw new NarrativeChangeConflictError(
-        formatAmbiguousPersonError("地点", ref, match.candidates),
+        formatAmbiguousPersonError("地点", ref, match1.candidates),
       );
+
+    const tier2: PersonRefCandidate[] = [];
+    const seenTier2 = new Set<string>();
+    for (const listKey of ["shops", "ripperdocs"] as const) {
+      const raw = this.data[listKey];
+      if (!Array.isArray(raw)) continue;
+      for (const row of raw) {
+        if (
+          row &&
+          typeof row === "object" &&
+          typeof (row as { location?: unknown }).location === "string" &&
+          typeof (row as { name?: unknown }).name === "string"
+        ) {
+          const locId = (row as { location: string }).location;
+          const name = (row as { name: string }).name.trim();
+          const key = `${locId}|${name}`;
+          if (name && !seenTier2.has(key)) {
+            seenTier2.add(key);
+            tier2.push({ id: locId, name });
+          }
+        }
+      }
+    }
+    const match2 = resolvePersonRef(id, tier2);
+    if (match2.ok) return match2.id;
+
+    const tier3: PersonRefCandidate[] = [];
+    const seenTier3 = new Set<string>();
+    const rawPois = this.data.servicePoints;
+    if (Array.isArray(rawPois)) {
+      for (const row of rawPois) {
+        if (
+          row &&
+          typeof row === "object" &&
+          typeof (row as { id?: unknown }).id === "string" &&
+          typeof (row as { name?: unknown }).name === "string"
+        ) {
+          const rawId = (row as { id: string }).id;
+          const poiId = rawId.startsWith("poi:") ? rawId : `poi:${rawId}`;
+          const name = (row as { name: string }).name.trim();
+          const key = `${poiId}|${name}`;
+          if (name && !seenTier3.has(key)) {
+            seenTier3.add(key);
+            tier3.push({ id: poiId, name });
+          }
+        }
+      }
+    }
+    const rawRadar = this.data.radar;
+    if (Array.isArray(rawRadar)) {
+      for (const row of rawRadar) {
+        if (
+          row &&
+          typeof row === "object" &&
+          typeof (row as { id?: unknown }).id === "string" &&
+          (row as { id: string }).id.startsWith("ft:") &&
+          typeof (row as { name?: unknown }).name === "string"
+        ) {
+          const ftId = (row as { id: string }).id;
+          const name = (row as { name: string }).name.trim();
+          const key = `${ftId}|${name}`;
+          if (name && !seenTier3.has(key)) {
+            seenTier3.add(key);
+            tier3.push({ id: ftId, name });
+          }
+        }
+      }
+    }
+    const match3 = resolvePersonRef(id, tier3);
+    if (match3.ok) return match3.id;
     // 确定性自动纠偏：若正文出现尚未建档的新地点名，且当前地点所属城区明确，自动登记为轻量新地点
     const trimmed = id.trim();
     const currentDistrict =

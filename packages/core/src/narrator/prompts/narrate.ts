@@ -27,6 +27,7 @@ import {
   recapFor,
   situation,
   stageModules,
+  staticBaseData,
 } from "./context";
 import {
   BASE_CONSTRAINTS,
@@ -36,7 +37,7 @@ import {
   systemMessage,
   userMessage,
 } from "./layers";
-import { npcEquipmentReference } from "./npc-equipment";
+import { narrateDistrictDirectorySection, narrateStaticWorldGuide } from "./world-catalog";
 
 /**
  * 写正文：纯文本，边收边放。
@@ -230,9 +231,14 @@ export function buildNarratorPrompt(
   const dynamicModules = isOoc
     ? modules
     : modules.filter((m) => !NARRATE_ALWAYS_ON_MODULE_IDS.has(m.id));
+  const worldGuide =
+    !isOoc && extras.includeWorldGuide !== false
+      ? narrateStaticWorldGuide(staticBaseData(extras.data))
+      : undefined;
   const staticRules = systemMessage("narrate", [
     coreRules(extras.hasPreset),
     ...(staticModules ? [staticModules] : []),
+    ...(worldGuide ? [worldGuide] : []),
   ]);
   const activeModulesText = modulesBlock("narrate", dynamicModules);
   const baseSystem = staticRules;
@@ -303,19 +309,14 @@ export function buildNarratorPrompt(
   const pacingHint = extras.hasPreset
     ? ""
     : resolveDynamicWordCountBudget(extras.intensity ?? "dialogue").directive.replace(/^- /, "");
-  // 创作参考只在引入新人物或首次给旧识定型时按场景选取。
-  const equipment =
-    extras.includeNpcEquipment === true && plan.input.mode !== "ooc"
-      ? npcEquipmentReference(
-          world,
-          extras.data,
-          false,
-          `${plan.input.text} ${view.location ?? ""}`,
-        )
+  // 当前城区既有店铺、诊所与其余内置人物名录（仅随切区变化，补足 1500 米雷达与老面孔盲区）
+  const districtDirectory =
+    !isOoc && extras.includeDistrictDirectory !== false
+      ? narrateDistrictDirectorySection(world, extras.data)
       : undefined;
   const content = userMessage({
     modules: activeModulesText,
-    scene: equipment ? [...scene, equipment] : scene,
+    scene: districtDirectory ? [...scene, districtDirectory] : scene,
     decided: extras.decided,
     recall,
     lore: extras.lore,
@@ -345,7 +346,7 @@ export function buildNarratorPrompt(
     history,
     recap: tokens(recap),
     hot: hotTokens,
-    equipment: tokens(equipment),
+    equipment: tokens(districtDirectory),
     expanded: tokens(recall),
     world: tokens(extras.lore),
     worldbook: wbStaticTokens + wbDynamicTokens,
@@ -354,7 +355,7 @@ export function buildNarratorPrompt(
       tokens(content) -
         moduleTokens -
         hotTokens -
-        tokens(equipment) -
+        tokens(districtDirectory) -
         tokens(recall) -
         tokens(extras.lore) -
         wbDynamicTokens,

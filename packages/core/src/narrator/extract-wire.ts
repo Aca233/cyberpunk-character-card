@@ -248,14 +248,14 @@ const PeopleBucketSchema = z
             .max(12)
             .optional()
             .describe(
-              "随身武器/装备数组：优先填物品目录 id；正文独有物件按「简短名称（特征或用途）」写",
+              "随身武器/衣物/物品数组：常规件一律填系统层【物品目录】真实 id（磨损/旧化留在 look/outfit，不要自建）；基于官方型号的独特魔改写「基础id|定制名（特性说明）」；仅目录无对应型号的剧情独有物才写「简短名称（用途）」",
             ),
           cyberware: z
             .array(id)
             .max(14)
             .optional()
             .describe(
-              "已装义体数组：优先填义体目录 id；正文独有定制/民用义体按「简短名称（特性与弱点）」写，系统自动拆出标题与说明",
+              "已装义体数组：常规植入体一律填系统层【义体目录】真实 id；基于官方型号的独特魔改写「基础id|定制名（特性与弱点）」；仅目录无对应型号的民用特种义体才写「简短名称（特性与弱点）」",
             ),
           evidence,
         }),
@@ -302,22 +302,28 @@ const PeopleBucketSchema = z
             .max(12)
             .optional()
             .describe(
-              "随身武器与物品数组：优先填物品目录 id；正文独有随身物按「简短名称（特征或用途）」写，贴合身份财力",
+              "随身武器/衣物/物品数组：常规件一律填系统层【物品目录】真实 id（贴合身份财力，磨损旧化留在 look/outfit 不自建）；基于官方型号的独特魔改写「基础id|定制名（特性说明）」；仅目录确无对应型号的独有物才写「简短名称（用途）」",
             ),
           cyberware: z
             .array(id)
             .max(14)
             .optional()
             .describe(
-              "已装义体数组：优先填义体目录 id；正文独有定制/民用义体按「简短名称（特性与弱点）」写（如 民用搬运金属臂（高扭矩、响应偏慢、肘部液压管外露）），纯肉身才留空",
+              "已装义体数组：常规植入体一律填系统层【义体目录】真实 id（贴合职业财力）；基于官方型号的独特魔改写「基础id|定制名（特性与弱点）」；仅目录确无对应型号的民用特种义体才写「简短名称（特性与弱点）」，纯肉身才留空",
             ),
-          faction: id.optional().describe("所属势力 id（独立写 none，帮派/公司按势力目录填）"),
+          faction: id
+            .optional()
+            .describe("所属势力 id（对照【夜之城基础目录】势力表填写，独立无势力写 none）"),
           portraitId: id
             .optional()
-            .describe("成年真人按【NPC 可用肖像目录】挑贴合相貌的 portraitId；非真人/未成年省略"),
+            .describe(
+              "成年真人对照【NPC 可用肖像目录】挑最贴合相貌的 portraitId；非真人/未成年省略",
+            ),
           met: met.optional(),
           location: location.optional(),
-          existingCard: id.optional().describe("仅用来引入街坊目录中的预置卡"),
+          existingCard: id
+            .optional()
+            .describe("命中【内置人物名录】标有(街坊)的预置人物时填写其原 id，严禁另建新卡"),
           evidence,
         }),
       )
@@ -516,7 +522,7 @@ const ItemsBucketSchema = z
       )
       .optional()
       .describe(
-        "本轮新增的独立/特殊物品（务必填实 kind、ability、art、origin 与 holder，切勿只填名称）",
+        "本轮新增的独立/特殊剧情物品（常规量产物品直接用 items.holdings 填【物品目录】id，不要重复新建；确为独立特殊物件时填实 kind、ability、art、origin 与 holder）",
       ),
     placements: z
       .array(
@@ -721,7 +727,7 @@ const SocietyBucketSchema = z
       .array(
         z.strictObject({
           localId,
-          model: id,
+          model: id.describe("对照【夜之城基础目录】车型表填写车型 id（如 thorton-galena）"),
           stolen: z.boolean().optional(),
           location: location.optional(),
           condition: VehicleConditionSchema.optional(),

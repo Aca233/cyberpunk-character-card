@@ -20,6 +20,7 @@ import {
 import { NPC_GEAR_MAX } from "../systems/npc/schema";
 import { TRIPS_KEPT } from "../systems/travel/schema";
 import { vehicleCatalog } from "../systems/travel/vehicles";
+import { catalogNameAliases, foldEntityAlias } from "./entity-aliases";
 import { NarrativeChangeConflictError, type NarrativeDraft, requireState } from "./narrative-draft";
 
 function custody(d: NarrativeDraft, ref: string, site?: string) {
@@ -71,10 +72,30 @@ function custody(d: NarrativeDraft, ref: string, site?: string) {
   };
 }
 
+function resolveVehicleModel(raw: string, catalog: ReturnType<typeof vehicleCatalog>) {
+  const direct = catalog.get(raw.trim());
+  if (direct) return direct;
+  const key = foldEntityAlias(raw);
+  if (!key) return undefined;
+  for (const def of catalog.values()) {
+    if (foldEntityAlias(def.id) === key || foldEntityAlias(def.name) === key) return def;
+  }
+  const hits = [...catalog.values()].filter((def) =>
+    [def.name, ...catalogNameAliases(def.name)].some((alias) => {
+      const folded = foldEntityAlias(alias);
+      return folded.length >= 2 && (key.includes(folded) || folded.includes(key));
+    }),
+  );
+  return hits.length === 1 ? hits[0] : undefined;
+}
+
 function applyVehicles(d: NarrativeDraft) {
   for (const { id, value, evidence } of d.creates("vehicle")) {
     d.runSoft(`登记车辆 ${id}`, evidence, () => {
-      const model = requireState(vehicleCatalog(d.data).get(value.model), `车型 ${value.model}`);
+      const model = requireState(
+        resolveVehicleModel(value.model, vehicleCatalog(d.data)),
+        `车型 ${value.model}`,
+      );
       d.edit("travel").vehicles.push({
         id,
         model: model.id,

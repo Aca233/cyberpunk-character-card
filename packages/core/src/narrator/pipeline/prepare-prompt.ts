@@ -124,7 +124,9 @@ export function buildPreparedNarration(
       : trip !== undefined || exposure === "suspicious"
         ? "exploration"
         : "dialogue";
-  let includeNpcEquipment =
+  let includeDistrictDirectory = extras.data !== undefined && plan.input.mode !== "ooc";
+  let includeWorldGuide = extras.data !== undefined && plan.input.mode !== "ooc";
+  const includeNpcEquipment =
     extras.data !== undefined &&
     plan.input.mode !== "ooc" &&
     (newNpcLikely || hasUndecidedOnStage(world, plan.input.text));
@@ -134,6 +136,8 @@ export function buildPreparedNarration(
       ...extras,
       context: search.context,
       includeNpcEquipment,
+      includeWorldGuide,
+      includeDistrictDirectory,
       hasPreset: preset !== undefined,
       historyPreset: preset,
       intensity,
@@ -165,10 +169,13 @@ export function buildPreparedNarration(
   let total = totalOf(prompt);
   while (total > limit) {
     const previousCuts = cuts.length;
-    if (includeNpcEquipment) {
-      includeNpcEquipment = false;
+    if (includeDistrictDirectory) {
+      includeDistrictDirectory = false;
       if (prompt.parts?.equipment)
-        cuts.push(`撤下新人物装备参考（约 ${prompt.parts.equipment} token）`);
+        cuts.push(`撤下当前城区人店名录（约 ${prompt.parts.equipment} token）`);
+    } else if (includeWorldGuide) {
+      includeWorldGuide = false;
+      cuts.push("整份超出，撤下静态世界资源风向标");
     } else if (dynamicWorldbookEntries.length > 0) {
       const droppedWb = dynamicWorldbookEntries[0];
       dynamicWorldbookEntries = dynamicWorldbookEntries.slice(1);
@@ -286,7 +293,7 @@ export function buildPreparedNarration(
       })),
       { part: "preset", label: "酒馆写作预设", tokens: presetTokens, limit: null },
       ...(used.equipment
-        ? [{ part: "equipment", label: "新人物装备参考", tokens: used.equipment, limit: null }]
+        ? [{ part: "equipment", label: "当前城区既有资源", tokens: used.equipment, limit: null }]
         : []),
       ...(worldbookTokens > 0
         ? [{ part: "worldbook", label: "酒馆世界书", tokens: worldbookTokens, limit: null }]

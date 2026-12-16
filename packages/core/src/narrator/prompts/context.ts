@@ -179,8 +179,12 @@ export interface PromptExtras {
   readonly historyPreset?: Pick<TavernPreset, "regex"> | undefined;
   /** 未启用预设时的柔性场景烈度 */
   readonly intensity?: NarrativeIntensity | undefined;
-  /** 可选的新人物装备参考；超出输入预算时先撤下，不挤占记忆与历史。 */
+  /** 可选的新人物装备参考（兼容旧调用方）；正文主链已升级为静态世界资源风向标与城区名录。 */
   readonly includeNpcEquipment?: boolean | undefined;
+  /** 正文 system 层静态世界资源参考（固定地标、势力、常见装备/义体/车型与知名人物），默认开启；紧窗口可撤下。 */
+  readonly includeWorldGuide?: boolean | undefined;
+  /** 正文 user 层当前城区既有店铺/诊所与其余内置人物名录，默认开启；紧窗口可先撤下。 */
+  readonly includeDistrictDirectory?: boolean | undefined;
   readonly compactCatalogs?: boolean | undefined;
 }
 
