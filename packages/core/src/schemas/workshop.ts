@@ -161,6 +161,8 @@ export interface WorkshopCatalogIndex {
   readonly chipContents: readonly { readonly id: string }[];
   readonly shops: readonly { readonly id: string }[];
   readonly ripperdocs: readonly { readonly id: string }[];
+  readonly locations?: readonly { readonly id: string }[];
+  readonly factions?: readonly { readonly id: string }[];
 }
 
 /** 校验包内引用只指向本包条目或官方目录，避免运行时出现悬空内容。 */
@@ -191,6 +193,12 @@ export function workshopPackIssues(pack: WorkshopPack, catalog: WorkshopCatalogI
   ]);
   const shopIds = new Set(catalog.shops.map((item) => item.id));
   const ripperdocIds = new Set(catalog.ripperdocs.map((item) => item.id));
+  const locationIds = catalog.locations
+    ? new Set(catalog.locations.map((item) => item.id))
+    : undefined;
+  const factionIds = catalog.factions
+    ? new Set(catalog.factions.map((item) => item.id))
+    : undefined;
 
   const checkRefs = (
     ids: readonly string[],
@@ -238,10 +246,37 @@ export function workshopPackIssues(pack: WorkshopPack, catalog: WorkshopCatalogI
   for (const chrome of pack.cyberware) {
     if (chrome.price === 0) issues.push(`${chrome.name} 的义体价格必须大于 0`);
   }
-  for (const npc of pack.npcs) {
+  const checkNpcCard = (npc: WorkshopPack["npcs"][number]) => {
+    if (factionIds && npc.faction !== "none" && !factionIds.has(npc.faction)) {
+      issues.push(`${npc.name} 引用了不存在的势力：${npc.faction}`);
+    }
+    if (locationIds) {
+      if (npc.home && !locationIds.has(npc.home)) {
+        issues.push(`${npc.name} 的常驻地点不存在：${npc.home}`);
+      }
+      if (npc.hangouts) checkRefs(npc.hangouts, locationIds, "出没地点", npc.name);
+    }
     if (npc.body) {
-      checkRefs(npc.body.gear, itemIds, "物品", npc.name);
-      checkRefs(npc.body.cyberware, cyberwareIds, "义体", npc.name);
+      const npcItemIds =
+        npc.body.itemDefs && npc.body.itemDefs.length > 0
+          ? new Set([...itemIds, ...npc.body.itemDefs.map((d) => d.id)])
+          : itemIds;
+      const npcChromeIds =
+        npc.body.cyberwareDefs && npc.body.cyberwareDefs.length > 0
+          ? new Set([...cyberwareIds, ...npc.body.cyberwareDefs.map((d) => d.id)])
+          : cyberwareIds;
+      checkRefs(npc.body.gear, npcItemIds, "物品", npc.name);
+      checkRefs(npc.body.cyberware, npcChromeIds, "义体", npc.name);
+    }
+  };
+  for (const npc of pack.npcs) checkNpcCard(npc);
+  for (const card of pack.characters) {
+    if (card.replacesNpcId && !npcIds.has(card.replacesNpcId)) {
+      issues.push(`角色卡 ${card.name} 替代的预制人物不存在：${card.replacesNpcId}`);
+    }
+    if (card.board) {
+      for (const npc of card.board.customNpcs) checkNpcCard(npc);
+      for (const npc of card.board.npcOverrides) checkNpcCard(npc);
     }
   }
   for (const content of pack.chipContents) {
@@ -262,7 +297,6 @@ export function workshopPackIssues(pack: WorkshopPack, catalog: WorkshopCatalogI
     }
   }
   for (const acquaintance of pack.acquaintances) {
-    if (acquaintance.id.startsWith("wk-")) continue;
     if (npcIds.has(acquaintance.id)) continue;
     if (!acquaintance.custom)
       issues.push(`旧识 ${acquaintance.name} 必须标记为自定义，或引用已登记人物`);
@@ -343,24 +377,44 @@ export function namespaceWorkshopPack(pack: WorkshopPack) {
       ? { variantGroup: workshopEntityId(pack.id, entry.variantGroup) }
       : {}),
   });
-  const mapNpc = (entry: WorkshopPack["npcs"][number]) => ({
-    ...entry,
-    id: npcId(entry.id),
-    ...(npcIds.has(entry.id) ? { canon: false } : {}),
-    ...(entry.body
-      ? {
-          body: {
-            ...entry.body,
-            gear: entry.body.gear.map(itemId),
-            cyberware: entry.body.cyberware.map(chromeId),
-            ...(entry.body.itemDefs ? { itemDefs: entry.body.itemDefs.map(mapItem) } : {}),
-            ...(entry.body.cyberwareDefs
-              ? { cyberwareDefs: entry.body.cyberwareDefs.map(mapCyberware) }
-              : {}),
-          },
-        }
-      : {}),
-  });
+  const mapNpc = (entry: WorkshopPack["npcs"][number]) => {
+    const embeddedItemIds = new Set((entry.body?.itemDefs ?? []).map((item) => item.id));
+    const embeddedChromeIds = new Set((entry.body?.cyberwareDefs ?? []).map((item) => item.id));
+    const npcItemId = (id: string) =>
+      itemIds.has(id) || embeddedItemIds.has(id) ? workshopEntityId(pack.id, id) : id;
+    const npcChromeId = (id: string) =>
+      cyberwareIds.has(id) || embeddedChromeIds.has(id) ? workshopEntityId(pack.id, id) : id;
+    return {
+      ...entry,
+      id: npcId(entry.id),
+      ...(npcIds.has(entry.id) ? { canon: false } : {}),
+      ...(entry.body
+        ? {
+            body: {
+              ...entry.body,
+              gear: entry.body.gear.map(npcItemId),
+              cyberware: entry.body.cyberware.map(npcChromeId),
+              ...(entry.body.itemDefs
+                ? {
+                    itemDefs: entry.body.itemDefs.map((def) => ({
+                      ...mapItem(def),
+                      id: npcItemId(def.id),
+                    })),
+                  }
+                : {}),
+              ...(entry.body.cyberwareDefs
+                ? {
+                    cyberwareDefs: entry.body.cyberwareDefs.map((def) => ({
+                      ...mapCyberware(def),
+                      id: npcChromeId(def.id),
+                    })),
+                  }
+                : {}),
+            },
+          }
+        : {}),
+    };
+  };
   const mapModule = (entry: WorkshopPack["modules"][number]) => ({
     ...entry,
     id: moduleId(entry.id),
@@ -412,15 +466,19 @@ export function namespaceWorkshopPack(pack: WorkshopPack) {
                 }),
                 acquaintances: board.acquaintances.map((entry) => {
                   const source = pack.acquaintances.find((item) => item.id === entry.id);
-                  const catalogNpc =
-                    npcIds.has(entry.id) || (source && acquaintanceIsCatalogNpc(source));
+                  const isPackNpc = npcIds.has(entry.id);
+                  const catalogNpc = isPackNpc || (source && acquaintanceIsCatalogNpc(source));
                   return {
                     ...entry,
                     id:
                       modulePeople.get(entry.id) ??
                       (source ? acquaintanceId(source) : npcId(entry.id)),
                     ...(catalogNpc
-                      ? { custom: false, catalogNpc: true, packId: pack.id }
+                      ? {
+                          custom: false,
+                          catalogNpc: true,
+                          ...(isPackNpc ? { packId: pack.id } : {}),
+                        }
                       : source
                         ? { custom: true, catalogNpc: false, packId: pack.id }
                         : {}),

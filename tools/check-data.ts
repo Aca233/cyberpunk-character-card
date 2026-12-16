@@ -13,6 +13,7 @@ import {
   DEFAULT_OPENING,
   DISTRICT_CENTERS,
   encounters,
+  everydayLife,
   factions,
   fixers,
   gameContent,
@@ -25,7 +26,10 @@ import {
   locations,
   ncpdAlerts,
   npcs,
+  npcTies,
   openings,
+  POI_RIPPERDOC_META,
+  POI_SHOP_META,
   quickhacks,
   RADAR_ANCHORS,
   ripperdocs,
@@ -35,6 +39,7 @@ import {
   sidegigs,
   twists,
   vehicles,
+  vMaleNpcVariant,
 } from "@cp/content";
 import {
   arcRules,
@@ -151,7 +156,10 @@ schema("开局住所 homes", safehouseRules.HomeCatalogSchema, homes);
 schema("公寓 apartments", safehouseRules.ApartmentCatalogSchema, apartments);
 schema("拳赛和赛车 sidegigs", sidegigRules.GigCatalogSchema, sidegigs);
 schema("车型 vehicles", travelRules.VehicleCatalogSchema, vehicles);
-schema("人物卡 npcs", npcRules.NpcCardSchema.passthrough().array(), npcs);
+schema("人物卡 npcs", npcRules.NpcCardSchema.strict().array(), npcs);
+schema("人物卡变体 vMaleNpcVariant", npcRules.NpcCardSchema.strict(), vMaleNpcVariant);
+schema("人物关系网 npcTies", npcRules.InitialNpcTieSchema.array(), npcTies);
+schema("日常场所 everydayLife", npcRules.EverydayLifeSchema, everydayLife);
 schema("中间人 fixers", jobsRules.FixerSchema.array(), fixers);
 schema("转折素材 twists", TwistCatalogSchema, twists);
 schema("后果参考表 consequences", falloutRules.ConsequenceTableSchema, consequences);
@@ -233,14 +241,21 @@ unique(
   "人物卡",
   (npcs as readonly { id: string }[]).map((n) => n.id),
 );
-// 人物卡的身体：原作人物都要写；装备和义体只能用物品表、义体表里有的
-for (const n of npcs) {
+// 人物卡的身体：原作人物都要写；装备和义体只能用物品表、义体表里有的，并满足义体互斥与神经承载约束
+const allNpcCards = [...npcs, vMaleNpcVariant];
+for (const n of allNpcCards) {
+  if (n.alias !== undefined && n.alias.trim().toLowerCase() === n.name.trim().toLowerCase()) {
+    errors.push(`人物 ${n.id}：alias「${n.alias}」与 name 重复，直接省略 alias`);
+  }
   if (!n.body) {
-    if (n.canon) errors.push(`人物 ${n.id}：原作人物要写 body（档位、属性、装备、义体）`);
+    if (n.canon) errors.push(`人物 ${n.id}：原作人物要写 body（装备、义体）`);
     continue;
   }
   refs(`人物 ${n.id} 的装备`, n.body.gear, itemIds, "物品");
   refs(`人物 ${n.id} 的义体`, n.body.cyberware, chromeIds, "义体");
+  for (const problem of npcRules.bodyProblems(n.body, gameData, n.id)) {
+    errors.push(`人物 ${n.id} 的身体配置：${problem}`);
+  }
 }
 unique(
   "委托模板",
@@ -391,13 +406,34 @@ for (const f of factions) {
     errors.push(`势力 ${f.id}：关系里写了自己`);
 }
 
-// 人物卡的常在地点和所属势力：要在地点表、势力表里（none 是不属于任何势力）；
-// 中间人的好感记在同 id 的人物卡上，每个中间人都要有人物卡（用户 2026-11-02 补卡时加的检查）
+// 人物卡的常在地点、常出没地点、所属势力与肖像资源完整性校验
 const npcIds = new Set(npcs.map((n) => n.id));
-for (const n of npcs) {
+const npcNamesSeen = new Map<string, string>();
+const portraitRoot = join(ROOT, "apps", "web", "public", "media", "portraits");
+for (const n of allNpcCards) {
+  const isVariant = n === vMaleNpcVariant;
+  if (!isVariant) {
+    const key = n.name.trim().toLowerCase();
+    const prev = npcNamesSeen.get(key);
+    if (prev) errors.push(`人物 ${n.id} 与 ${prev} 重名「${n.name}」`);
+    else npcNamesSeen.set(key, n.id);
+  }
   if (n.home) refs(`人物 ${n.id} 的常在地点`, [n.home], locationIds, "地点");
+  if (n.hangouts) {
+    refs(`人物 ${n.id} 的常出没地点`, n.hangouts, locationIds, "地点");
+    if (new Set(n.hangouts).size !== n.hangouts.length) {
+      errors.push(`人物 ${n.id}：hangouts 包含重复地点`);
+    }
+    if (n.home && n.hangouts.includes(n.home)) {
+      errors.push(`人物 ${n.id}：hangouts 不应重复包含 home（${n.home}）`);
+    }
+  }
   if (n.faction && n.faction !== "none")
     refs(`人物 ${n.id} 的势力`, [n.faction], factionIds, "势力");
+  const portraitKey = isVariant ? "v-male" : n.id;
+  if (n.canon && !existsSync(join(portraitRoot, `${portraitKey}.webp`))) {
+    errors.push(`人物 ${portraitKey}：缺少静态肖像 ${portraitKey}.webp`);
+  }
 }
 refs(
   "中间人",
@@ -405,6 +441,74 @@ refs(
   npcIds,
   "人物卡",
 );
+// 人物关系网 npcTies：引用存在、无自指、无重复无向边、单人关系数不超 TIES_KEPT
+const tiePairs = new Set<string>();
+const tieCounts = new Map<string, number>();
+for (const t of npcTies) {
+  if (!npcIds.has(t.a)) errors.push(`人物关系 npcTies：不存在人物 ${t.a}`);
+  if (!npcIds.has(t.b)) errors.push(`人物关系 npcTies：不存在人物 ${t.b}`);
+  if (t.a === t.b) errors.push(`人物关系 npcTies：${t.a} 不能与自己建立关系`);
+  const pair = t.a < t.b ? `${t.a}|${t.b}` : `${t.b}|${t.a}`;
+  if (tiePairs.has(pair)) errors.push(`人物关系 npcTies：重复关系边 ${t.a} <-> ${t.b}`);
+  tiePairs.add(pair);
+  tieCounts.set(t.a, (tieCounts.get(t.a) ?? 0) + 1);
+  tieCounts.set(t.b, (tieCounts.get(t.b) ?? 0) + 1);
+}
+for (const [id, count] of tieCounts) {
+  if (count > npcRules.TIES_KEPT) {
+    errors.push(`人物关系 npcTies：${id} 初始关系数 ${count} 超过上限 ${npcRules.TIES_KEPT}`);
+  }
+}
+// 日常场所 everydayLife：地点、人物与服务方引用存在
+const shopIdSet = new Set(shops.map((s) => s.id));
+const ripperdocIdSet = new Set(ripperdocs.map((d) => d.id));
+for (const row of everydayLife) {
+  refs(`日常场所 ${row.id} 的地点`, [row.location], locationIds, "地点");
+  refs(`日常场所 ${row.id} 的人物`, row.people, npcIds, "人物卡");
+  for (const svc of row.services) {
+    if (!npcIds.has(svc.seller) && !shopIdSet.has(svc.seller) && !ripperdocIdSet.has(svc.seller)) {
+      errors.push(`日常场所 ${row.id} 服务卖方「${svc.seller}」不在人物/商店/诊所表中`);
+    }
+  }
+}
+// 商家与诊所绑定的人物卡、服务点元数据键存在性校验
+const servicePointIds = new Set(SERVICE_POINTS.map((p) => p.id));
+for (const [poiId, meta] of Object.entries(POI_SHOP_META)) {
+  if (!servicePointIds.has(poiId))
+    errors.push(`POI_SHOP_META 键「${poiId}」不在 SERVICE_POINTS 中`);
+  if (meta.faction && !factionIds.has(meta.faction)) {
+    errors.push(`POI_SHOP_META[${poiId}] 势力「${meta.faction}」不在势力表中`);
+  }
+  if (meta.keeperNpc && !npcIds.has(meta.keeperNpc)) {
+    errors.push(`POI_SHOP_META[${poiId}] 店主「${meta.keeperNpc}」不在人物卡表中`);
+  }
+}
+for (const [poiId, meta] of Object.entries(POI_RIPPERDOC_META)) {
+  if (!servicePointIds.has(poiId)) {
+    errors.push(`POI_RIPPERDOC_META 键「${poiId}」不在 SERVICE_POINTS 中`);
+  }
+  if (meta.faction && !factionIds.has(meta.faction)) {
+    errors.push(`POI_RIPPERDOC_META[${poiId}] 势力「${meta.faction}」不在势力表中`);
+  }
+  if (meta.keeperNpc && !npcIds.has(meta.keeperNpc)) {
+    errors.push(`POI_RIPPERDOC_META[${poiId}] 医生「${meta.keeperNpc}」不在人物卡表中`);
+  }
+  if (meta.extraLocations) {
+    refs(`POI_RIPPERDOC_META[${poiId}] 附加地点`, meta.extraLocations, locationIds, "地点");
+  }
+}
+for (const shop of shops) {
+  if (shop.keeperNpc && !npcIds.has(shop.keeperNpc)) {
+    errors.push(`商店 ${shop.id}：keeperNpc「${shop.keeperNpc}」不在人物卡表中`);
+  }
+  if (shop.serviceNpcs) refs(`商店 ${shop.id} 的 serviceNpcs`, shop.serviceNpcs, npcIds, "人物卡");
+}
+for (const doc of ripperdocs) {
+  if (doc.keeperNpc && !npcIds.has(doc.keeperNpc)) {
+    errors.push(`义体诊所 ${doc.id}：keeperNpc「${doc.keeperNpc}」不在人物卡表中`);
+  }
+  if (doc.serviceNpcs) refs(`义体诊所 ${doc.id} 的 serviceNpcs`, doc.serviceNpcs, npcIds, "人物卡");
+}
 
 // 势力动向的种子：势力和对头要在势力表里，能争的城区要在城区表里，每条要有原作参考
 unique(

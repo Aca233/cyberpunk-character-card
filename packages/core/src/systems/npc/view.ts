@@ -156,9 +156,10 @@ export function npcsView({ world, data }: ViewContext) {
       })),
       memories: n.memories,
       /**
-       * 身体：见过的人看伤势和装备；扫描过的看义体配置与精神/人性状态。没见过的人是 null
+       * 身体：见过的人看伤势和装备；扫描过的看义体配置与精神/人性状态。没见过的人是 null。
+       * 离屏死亡在玩家获知前不通过 body.wound 暴露「死亡」。
        */
-      body: n.met ? bodyView(n, data, world.time) : null,
+      body: n.met ? bodyView({ ...n, alive: !deathKnown(n) }, data, world.time) : null,
       /** 行为芯片当前状态（仅装有行为芯片且见过/已显露时返回） */
       behaviorChip: n.met
         ? behaviorChipSummary(n.body?.cyberware ?? [], n.behaviorChips, chromeCatalog)

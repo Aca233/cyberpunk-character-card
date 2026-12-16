@@ -1,4 +1,4 @@
-import type { inventoryRules } from "@cp/core";
+import { type inventoryRules, npcRules } from "@cp/core";
 import { type CSSProperties, type ReactNode, useEffect, useMemo, useRef, useState } from "react";
 import type { AssetId } from "../../assets";
 import type { GearArtId } from "../../assets/customArt";
@@ -1041,7 +1041,10 @@ export function Shop({
   const [sortMode, setSortMode] = useState<SortMode>("default");
   const [layout, setLayout] = useState<ViewLayout>("grid");
   const [buyForNpcId, setBuyForNpcId] = useState<string>("");
-  const companions = useMemo(() => view.npcs.filter((n) => n.following && n.alive), [view.npcs]);
+  const companions = useMemo(
+    () => view.npcs.filter((n) => n.following && n.alive && n.here),
+    [view.npcs],
+  );
   const targetCompanion = companions.find((n) => n.id === buyForNpcId) ?? null;
   const [focus, setFocus] = useState<{ readonly mode: ShopMode; readonly id: string } | null>(() =>
     shop.shelf[0]
@@ -1084,7 +1087,13 @@ export function Shop({
 
   const backpack = view.inventory.backpack;
   const saveImages = useSaveImages();
-  const keeperPortrait = portraitOf(shop.keeperNpc);
+  const keeperCard = shop.keeperNpc ? view.npcs.find((n) => n.id === shop.keeperNpc) : undefined;
+  const keeperPortrait = portraitOf(
+    shop.keeperNpc,
+    keeperCard
+      ? { name: keeperCard.name, pronoun: keeperCard.pronoun, portraitId: keeperCard.portraitId }
+      : { name: shop.keeper },
+  );
   const keeperImageId = shop.keeperNpc ? (saveImages?.bindings.npcs[shop.keeperNpc] ?? null) : null;
   const poiIcon: AssetId = shopPoiIconOf(shop.kind);
   const hasGunsmith = shop.gunsmith !== null;
@@ -1675,7 +1684,7 @@ export function Shop({
                         className={shopCss.modeTab}
                         onClick={() => setBuyForNpcId(comp.id)}
                       >
-                        给 {comp.name} 买（{comp.body?.gear.length ?? 0}/12）
+                        给 {comp.name} 买（{comp.body?.gear.length ?? 0}/{npcRules.NPC_GEAR_MAX}）
                       </button>
                     ))}
                   </div>

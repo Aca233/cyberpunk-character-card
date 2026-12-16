@@ -107,14 +107,16 @@ function end(draft: State, command: NemesisCommand, ctx: SystemContext): ApplyOu
 export function reapDeadNemeses(draft: State, cards: NpcState["npcs"], now: number): void {
   const survivors: typeof draft.nemeses = [];
   for (const n of draft.nemeses) {
-    if (cards[n.npc]?.alive === false) {
+    const card = cards[n.npc];
+    if (card?.alive === false) {
+      const offscreen = card.offscreenDeath !== undefined;
       draft.ended.push({
         npc: n.npc,
         name: n.name,
         since: n.since,
         how: n.how,
-        end: "killed",
-        text: `${n.name}已死亡，恩怨就此了结`,
+        end: offscreen ? "gone" : "killed",
+        text: offscreen ? `${n.name}已在别处身亡，恩怨就此了结` : `${n.name}已死亡，恩怨就此了结`,
         at: now,
       });
     } else {

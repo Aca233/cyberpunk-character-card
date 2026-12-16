@@ -78,3 +78,11 @@ export const CyberwareRelocateVehicleSchema = z.strictObject({
   location: z.string().min(1),
 });
 export type CyberwareRelocateVehicleCommand = z.infer<typeof CyberwareRelocateVehicleSchema>;
+
+/** 诊所面板为同行同伴安装义体时发出：扣减诊所对应现货或散件库存。 */
+export const CyberwareConsumeStockSchema = z.strictObject({
+  type: z.literal("cyberware.consumeStock"),
+  doc: z.string().min(1),
+  id: z.string().min(1),
+});
+export type CyberwareConsumeStockCommand = z.infer<typeof CyberwareConsumeStockSchema>;

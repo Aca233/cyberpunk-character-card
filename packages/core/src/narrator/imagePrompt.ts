@@ -511,6 +511,23 @@ export function fallbackImagePrompt(
   }
 
   if (input.kind === "npc") {
+    const cleanText = (value: string | undefined) => {
+      const trimmed = value?.trim() ?? "";
+      if (
+        !trimmed ||
+        trimmed.startsWith("（未定，") ||
+        trimmed === "初见时未细看长相，待正式照面后写入档案" ||
+        trimmed === "没见过" ||
+        trimmed === "只听说过"
+      ) {
+        return "";
+      }
+      return trimmed;
+    };
+    const role = cleanText(input.role);
+    const faction =
+      input.faction && input.faction !== "无" && input.faction !== "none" ? input.faction : "";
+    const look = cleanText(input.look);
     if (lang === "zh") {
       return finish(
         compact(
@@ -518,9 +535,9 @@ export function fallbackImagePrompt(
             genderHint(input.pronoun, "zh")
               ? `${genderHint(input.pronoun, "zh")}角色半身肖像`
               : "夜之城角色半身肖像",
-            input.role ? `身份：${input.role}` : "",
-            input.faction && input.faction !== "无" ? `所属势力：${input.faction}` : "",
-            input.look ? `外貌特征：${input.look}` : "",
+            role ? `身份：${role}` : "",
+            faction ? `所属势力：${faction}` : "",
+            look ? `外貌特征：${look}` : "",
             input.outfit ? `当前穿着：${input.outfit}` : "",
             input.wounds ? `伤势状态：${input.wounds}` : "",
             input.cyberware?.length ? `义体：${input.cyberware.slice(0, 6).join("、")}` : "",
@@ -538,9 +555,9 @@ export function fallbackImagePrompt(
       lang === "en-tags"
         ? "cyberpunk, character portrait, upper body"
         : "Night City character upper-body portrait",
-      input.role,
-      input.faction && input.faction !== "无" ? input.faction : "",
-      input.look,
+      role,
+      faction,
+      look,
       input.outfit,
       input.wounds,
       input.cyberware?.length ? input.cyberware.slice(0, 6).join(", ") : "",
@@ -671,13 +688,30 @@ function buildAuxMessages(
   }
 
   if (input.kind === "npc") {
+    const cleanText = (value: string | undefined) => {
+      const trimmed = value?.trim() ?? "";
+      if (
+        !trimmed ||
+        trimmed.startsWith("（未定，") ||
+        trimmed === "初见时未细看长相，待正式照面后写入档案" ||
+        trimmed === "没见过" ||
+        trimmed === "只听说过"
+      ) {
+        return "";
+      }
+      return trimmed;
+    };
+    const role = cleanText(input.role);
+    const faction =
+      input.faction && input.faction !== "无" && input.faction !== "none" ? input.faction : "";
+    const look = cleanText(input.look);
     const lines = [
       `Target: NPC character portrait`,
       `Name/Alias: ${input.name}${input.alias ? ` (${input.alias})` : ""}`,
       `Pronoun: ${input.pronoun}; gender cue: ${genderHint(input.pronoun, "en") || "unspecified"}`,
-      input.role ? `Role: ${input.role}` : "",
-      input.faction && input.faction !== "无" ? `Faction: ${input.faction}` : "",
-      input.look ? `Appearance: ${input.look}` : "",
+      role ? `Role: ${role}` : "",
+      faction ? `Faction: ${faction}` : "",
+      look ? `Appearance: ${look}` : "",
       input.outfit ? `Current Outfit: ${input.outfit}` : "",
       input.wounds ? `Visible Condition/Wounds: ${input.wounds}` : "",
       input.cyberware?.length

@@ -58,7 +58,7 @@ export const CharacterCardSchema = z
     /** 本地生成的角色立绘 ID（存在浏览器 ImageStore） */
     portrait: z.string().trim().min(1).max(120).optional(),
     /** 若直接扮演某位原作预制人物（如 "v"），开新档与人脉选择器自动跳过同 id NPC 避免重复 */
-    replacesNpcId: z.string().trim().min(1).max(40).optional(),
+    replacesNpcId: z.string().trim().min(1).max(64).optional(),
   })
   .superRefine((card, ctx) => {
     for (const message of card.board ? boardIssues(card.board) : []) {
@@ -124,7 +124,8 @@ function safeNpcId(raw: string, used: ReadonlySet<string>): string {
   return `${base}-${n}`;
 }
 
-function isCustomAcquaintance(a: Acquaintance): boolean {
+function isCustomAcquaintance(a: Acquaintance, customNpcIds?: ReadonlySet<string>): boolean {
+  if (customNpcIds?.has(a.id)) return true;
   return (
     !a.catalogNpc && (Boolean(a.custom) || a.id.startsWith("custom-") || a.id.startsWith("wk-"))
   );
@@ -173,9 +174,13 @@ export function boardPeople(board: Board): BoardStart["people"] {
   });
   // 创意工坊/自定义旧识兜底：优先采用 board.customNpcs 里的完整卡面，否则凭自包含快照生成人物卡
   const customNpcMap = new Map((board.customNpcs ?? []).map((n) => [n.id, n] as const));
+  const customNpcIds = new Set(customNpcMap.keys());
   const usedCustomIds = new Set<string>();
   for (const a of board.acquaintances) {
-    if (isCustomAcquaintance(a) && !seeded.some((p) => p.id === a.id || p.name === a.name)) {
+    if (
+      isCustomAcquaintance(a, customNpcIds) &&
+      !seeded.some((p) => p.id === a.id || p.name === a.name)
+    ) {
       const fullCard = customNpcMap.get(a.id);
       const id = safeNpcId(a.id, usedIds);
       usedIds.add(id);
@@ -271,7 +276,10 @@ export function boardStart(card: CharacterCard): BoardStart | undefined {
     people,
     // 模块带出的人和自定义旧识已经在 people 里按关系处理过；剩下的是原作人物，由 newGameWorld 盖到原作人物卡上
     acquaintances: card.board.acquaintances
-      .filter((a) => !isCustomAcquaintance(a) && !people.some((p) => p.id === a.id))
+      .filter((a) => {
+        const customIds = new Set((card.board?.customNpcs ?? []).map((n) => n.id));
+        return !isCustomAcquaintance(a, customIds) && !people.some((p) => p.id === a.id);
+      })
       .map(acquaintanceSeed),
     npcOverrides: card.board.npcOverrides ?? [],
   };
@@ -292,9 +300,12 @@ export function pruneAcquaintances(
     ...boardPeople(board).map((p) => [p.id, p.name] as const),
   ]);
   const acquaintances = board.acquaintances.flatMap((a) => {
-    if (a.custom || a.id.startsWith("custom-") || a.id.startsWith("wk-")) return [a];
     const name = names.get(a.id);
-    return name ? [{ ...a, name }] : [];
+    if (name) return [{ ...a, name }];
+    // 已卸载的工坊目录人物（catalogNpc 或无 custom 标记的 wk- id）不再悬空保留
+    if (a.custom && !a.catalogNpc) return [a];
+    if (a.id.startsWith("custom-")) return [a];
+    return [];
   });
   return { ...board, acquaintances };
 }

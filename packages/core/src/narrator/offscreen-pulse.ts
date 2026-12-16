@@ -310,18 +310,55 @@ export function buildOffscreenWorldPulse(
     for (const [index, raw] of turn.commands.entries()) {
       if (!raw || typeof raw !== "object" || Array.isArray(raw)) continue;
       const command = raw as Record<string, unknown>;
-      if (
-        !(command.type === "nemesis" && command.action === "rise") &&
-        !/^(?:jobEnd|jobPayment|npcDeath|npcHurt|faction|combat|breach|hack|shopBusiness|thread)$/u.test(
-          String(command.type),
-        )
-      )
-        continue;
+      const type = String(command.type);
+      const isLegacySignal =
+        (type === "nemesis" && command.action === "rise") ||
+        /^(?:jobEnd|jobPayment|npcDeath|npcHurt|faction|combat|breach|hack|shopBusiness|thread)$/u.test(
+          type,
+        );
+      let isNarrativeSignal = false;
+      const narrativeKnowers: unknown[] = [];
+      if (type === "narrative.update") {
+        const target = command.target as
+          | { readonly kind?: string; readonly id?: unknown }
+          | undefined;
+        const set = (command.set ?? {}) as Record<string, unknown>;
+        if (
+          target?.kind === "npc" &&
+          (set.alive === false ||
+            set.condition !== undefined ||
+            set.relation !== undefined ||
+            set.contact !== undefined ||
+            set.ledgerAdd !== undefined ||
+            set.ledgerSettle !== undefined)
+        ) {
+          isNarrativeSignal = true;
+          narrativeKnowers.push(target.id);
+        } else if (
+          target?.kind === "job" ||
+          target?.kind === "faction" ||
+          target?.kind === "combat" ||
+          target?.kind === "foe" ||
+          target?.kind === "heat" ||
+          target?.kind === "site"
+        ) {
+          isNarrativeSignal = true;
+        }
+      } else if (type === "narrative.create") {
+        const kind = String(command.kind ?? "");
+        const value = (command.value ?? {}) as Record<string, unknown>;
+        if (kind === "injury" || kind === "foe" || kind === "job" || kind === "tie") {
+          isNarrativeSignal = true;
+          narrativeKnowers.push(value.owner, value.npc, value.fixer, value.a, value.b);
+        }
+      }
+      if (!isLegacySignal && !isNarrativeSignal) continue;
       const knowers = [
-        String(command.type).startsWith("npc") ? command.id : undefined,
+        type.startsWith("npc") ? command.id : undefined,
         command.npc,
         command.with,
         command.by,
+        ...narrativeKnowers,
       ].filter(
         (id): id is string =>
           typeof id === "string" && (npcs[id] !== undefined || jobState.fixers[id] !== undefined),

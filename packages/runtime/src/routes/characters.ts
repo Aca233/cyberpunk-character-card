@@ -52,7 +52,7 @@ async function readCard(c: Context, workshop?: WorkshopStore) {
   const parsed = CharacterCardSchema.safeParse(raw);
   if (parsed.success) {
     if (!parsed.data.board) return { ok: true as const, card: parsed.data };
-    const required = requiredPackIds(parsed.data.board);
+    const required = requiredPackIds(parsed.data.board, parsed.data.replacesNpcId);
     const packs = ((await workshop?.list()) ?? [])
       .filter((entry) => entry.enabled || required.has(entry.pack.id))
       .map((entry) => entry.pack);
@@ -163,6 +163,8 @@ export function characterRoutes(
         id: n.id,
         name: n.name,
         ...(n.alias ? { alias: n.alias } : {}),
+        pronoun: n.pronoun,
+        ...(n.portraitId ? { portraitId: n.portraitId } : {}),
         role: n.role,
         look: n.look,
         ...(n.faction && n.faction !== "none" ? { faction: n.faction } : {}),

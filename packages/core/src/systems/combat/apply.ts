@@ -207,6 +207,14 @@ export function loot(draft: Combat, command: CombatCommand, ctx: SystemContext):
     if (!card?.body?.gear.includes(item)) return fail(`${name}已经不再带着 ${item}，不能重复取得`);
     if (card.location !== null && card.location !== here)
       return fail(`${name}已经带着物件离开这里`);
+    if (
+      !foe &&
+      card.alive &&
+      card.vitals?.condition !== "down" &&
+      card.vitals?.condition !== "dying"
+    ) {
+      return fail(`${name}已经恢复行动，不能直接搜刮身上的物件`);
+    }
   }
   const i = bag.indexOf(item);
   if (i < 0) return fail(`${name}身上没有 ${item}`);
@@ -338,6 +346,7 @@ export function setFoe(draft: Combat, command: CombatCommand, ctx: SystemContext
   const foe = draft.active?.foes.find((f) => f.id === command.target || f.npc === command.target);
   if (!foe || command.state === undefined) return fail(`场上没有 ${command.target}`);
   if (foe.state === command.state || foe.state === "dead") return ok();
+  const prevState = foe.state;
   foe.state = command.state;
   if (command.state !== "dead")
     return {
@@ -353,7 +362,16 @@ export function setFoe(draft: Combat, command: CombatCommand, ctx: SystemContext
                 reason: "在已记录的冲突中倒下",
               },
             ]
-          : [],
+          : prevState === "down" && command.state === "fled" && foe.npc !== null
+            ? [
+                {
+                  type: "npc.condition",
+                  id: foe.npc,
+                  condition: "up",
+                  reason: "在已记录的冲突中重新站起",
+                },
+              ]
+            : [],
     };
   const d = recordDead(draft, foe, ctx);
   const who = d.gang ? `${d.gang}的${d.name}` : d.name;

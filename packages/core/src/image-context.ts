@@ -3,10 +3,13 @@ import type { WorldState } from "./kernel/world";
 import { stripSpeechMarks } from "./narrator/speech";
 import { type ImageCharacterReference, ImageSceneContextSchema } from "./schemas/image";
 import { characterView } from "./systems/character/view";
+import { combatView } from "./systems/combat/view";
 import { cyberwareView } from "./systems/cyberware/view";
+import { INJURY_TIER_LABELS } from "./systems/health/schema";
 import { healthView } from "./systems/health/view";
 import { namesView } from "./systems/inventory/names";
 import { inventoryView } from "./systems/inventory/view";
+import { npcNamesOf } from "./systems/npc/prompt";
 import { NPC_UNDECIDED_PREFIX } from "./systems/npc/schema";
 import { npcsView } from "./systems/npc/view";
 import { withSavedPlaces } from "./systems/world/places";
@@ -40,6 +43,8 @@ export function buildImageSceneContext(
   const names = namesView(context);
   const inventory = inventoryView(context);
   const health = healthView(context);
+  const combat = combatView(context);
+  const seenInjuryIds = new Set(health.injuries.map((injury) => injury.id));
   const player: ImageCharacterReference[] = character.name
     ? [
         {
@@ -51,10 +56,17 @@ export function buildImageSceneContext(
           look: character.visual?.look ?? "",
           outfit: inventory.clothing.map((item) => names.items[item.id] ?? item.id).join("、"),
           wounds: [
-            health.wound,
+            health.wound !== "none" ? health.woundLabel : "",
             ...health.injuries.map((injury) =>
               [injury.partLabel, injury.tierLabel, injury.cause].filter(Boolean).join(" · "),
             ),
+            ...combat.wounds
+              .filter((w) => !seenInjuryIds.has(w.id))
+              .map((w) =>
+                [w.partLabel, INJURY_TIER_LABELS[w.tier], w.weapon ? `${w.weapon}所伤` : w.by]
+                  .filter(Boolean)
+                  .join(" · "),
+              ),
             ...health.lostLimbs.map((limb) => `缺失部位：${limb.label}`),
           ]
             .filter(Boolean)
@@ -66,13 +78,13 @@ export function buildImageSceneContext(
     : [];
   // 说话标记里的 id 不算正文提到人物；出场判断只看去掉标记后的正文
   const plain = stripSpeechMarks(narrative);
+  const mentioned = (npc: { readonly name: string; readonly alias: string | null }) =>
+    npcNamesOf({ name: npc.name, ...(npc.alias ? { alias: npc.alias } : {}) }).some((token) =>
+      plain.includes(token),
+    );
   const npcs: ImageCharacterReference[] = npcsView(context)
-    .filter(
-      (npc) =>
-        npc.met &&
-        (npc.here || plain.includes(npc.name) || Boolean(npc.alias && plain.includes(npc.alias))),
-    )
-    .sort((a, b) => Number(plain.includes(b.name)) - Number(plain.includes(a.name)))
+    .filter((npc) => npc.met && (npc.here || mentioned(npc)))
+    .sort((a, b) => Number(mentioned(b)) - Number(mentioned(a)))
     .slice(0, 31)
     .map((npc) => {
       const wornClothes =
@@ -96,11 +108,13 @@ export function buildImageSceneContext(
         outfit,
         wounds: npc.body
           ? [
-              npc.body.wound,
+              npc.body.wound && npc.body.wound !== "完好" ? npc.body.wound : "",
               ...npc.body.injuries.map(
                 (injury) => `${injury.partLabel} · ${injury.tierLabel} · ${injury.cause}`,
               ),
-            ].join("；")
+            ]
+              .filter(Boolean)
+              .join("；")
           : "",
         cyberware: npc.body?.scan?.chrome.map((item) => item.name) ?? [],
         gear: carriedGear,

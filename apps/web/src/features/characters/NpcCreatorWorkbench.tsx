@@ -1,6 +1,6 @@
 import { npcRules } from "@cp/core";
 import { useMutation } from "@tanstack/react-query";
-import { useMemo, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { api, type BoardData } from "../../api/client";
 import { assetUrl } from "../../assets";
 import { ActionButton } from "../../ui/ActionButton";
@@ -110,6 +110,7 @@ export interface NpcCreatorWorkbenchProps {
   readonly onReset?: (() => void) | undefined;
   readonly onDelete?: (() => void) | undefined;
   readonly onCancel: () => void;
+  readonly onDirtyChange?: ((dirty: boolean) => void) | undefined;
 }
 
 /**
@@ -128,6 +129,7 @@ export function NpcCreatorWorkbench({
   onReset,
   onDelete,
   onCancel,
+  onDirtyChange,
 }: NpcCreatorWorkbenchProps) {
   const isCanonEdit = mode === "edit-canon";
   const [activeStep, setActiveStep] = useState<NpcStepId>("identity");
@@ -168,35 +170,147 @@ export function NpcCreatorWorkbench({
   const [cyberware, setCyberware] = useState<string[]>(initial?.body?.cyberware ?? []);
   const [error, setError] = useState<string | null>(null);
 
+  const initialDigest = useMemo(
+    () =>
+      JSON.stringify({
+        name: initial?.name ?? "",
+        alias: initial?.alias ?? "",
+        pronoun: initial?.pronoun ?? "TA",
+        portraitId: initial?.portraitId ?? null,
+        role: initial?.role ?? "",
+        faction: initial?.faction ?? NO_FACTION,
+        circle: initial?.circle ?? "",
+        home: initial?.home ?? "",
+        entity: initial?.entity ?? "human",
+        ageText: initial?.age !== undefined ? String(initial.age) : "",
+        look: initial?.look ?? "",
+        outfit: initial?.outfit ?? "",
+        voice: initial?.voice ?? "",
+        samplesText: (initial?.samples ?? []).join("\n"),
+        want: initial?.want ?? "",
+        limit: initial?.limit ?? "",
+        initialDoing: initial?.initialDoing ?? "",
+        bio: initial?.bio ?? "",
+        secret: initial?.secret ?? "",
+        gear: initial?.body?.gear ?? [],
+        cyberware: initial?.body?.cyberware ?? [],
+      }),
+    [initial],
+  );
+  const currentDigest = useMemo(
+    () =>
+      JSON.stringify({
+        name,
+        alias,
+        pronoun,
+        portraitId: portraitId ?? null,
+        role,
+        faction,
+        circle,
+        home,
+        entity,
+        ageText,
+        look,
+        outfit,
+        voice,
+        samplesText,
+        want,
+        limit,
+        initialDoing,
+        bio,
+        secret,
+        gear,
+        cyberware,
+      }),
+    [
+      name,
+      alias,
+      pronoun,
+      portraitId,
+      role,
+      faction,
+      circle,
+      home,
+      entity,
+      ageText,
+      look,
+      outfit,
+      voice,
+      samplesText,
+      want,
+      limit,
+      initialDoing,
+      bio,
+      secret,
+      gear,
+      cyberware,
+    ],
+  );
+  const isDirty = currentDigest !== initialDigest;
+  useEffect(() => {
+    onDirtyChange?.(isDirty);
+  }, [isDirty, onDirtyChange]);
+  useEffect(() => () => onDirtyChange?.(false), [onDirtyChange]);
+
+  const handleCancelClick = () => {
+    if (isDirty && !window.confirm("当前人物档案有未保存的修改，确定放弃并返回吗？")) return;
+    onCancel();
+  };
+
   const aiMutation = useMutation({
     mutationFn: () => {
       const preserveSpoilers = isCanonEdit && !spoilerOpen;
+      const validExistingId =
+        initial?.id && /^[a-z0-9][a-z0-9-]*$/.test(initial.id) ? initial.id : undefined;
+      const ageNum = ageText.trim() !== "" ? Number(ageText.trim()) : undefined;
+      const validAge =
+        ageNum !== undefined && Number.isInteger(ageNum) && ageNum >= 0 && ageNum <= 200
+          ? ageNum
+          : undefined;
+      const parsedSamples = samplesText
+        .split("\n")
+        .map((line) => line.trim().slice(0, SAMPLE_CHARS))
+        .filter(Boolean)
+        .slice(0, NPC_SAMPLES_MAX);
       const existingSnapshot: Partial<npcRules.NpcCard> | undefined =
         mode === "create" && !name.trim() && !role.trim()
           ? undefined
           : {
-              ...(initial ?? {}),
-              ...(name.trim() ? { name: name.trim() } : {}),
-              ...(alias.trim() ? { alias: alias.trim() } : {}),
-              pronoun,
+              ...(validExistingId ? { id: validExistingId } : {}),
+              ...(initial?.canon !== undefined ? { canon: initial.canon } : {}),
+              ...(initial?.adult !== undefined ? { adult: initial.adult } : {}),
+              ...(initial?.hangouts?.length ? { hangouts: initial.hangouts } : {}),
+              ...(name.trim() ? { name: name.trim().slice(0, NAME_CHARS) } : {}),
+              ...(alias.trim() ? { alias: alias.trim().slice(0, NAME_CHARS) } : {}),
+              pronoun: pronoun.trim() || "TA",
               ...(portraitId ? { portraitId } : {}),
-              ...(role.trim() ? { role: role.trim() } : {}),
-              faction,
+              ...(role.trim() ? { role: role.trim().slice(0, ROLE_CHARS) } : {}),
+              faction: faction || NO_FACTION,
               ...(circle ? { circle } : {}),
               ...(home ? { home } : {}),
               entity,
-              ...(look.trim() ? { look: look.trim() } : {}),
-              ...(outfit.trim() ? { outfit: outfit.trim() } : {}),
-              ...(voice.trim() ? { voice: voice.trim() } : {}),
-              ...(want.trim() ? { want: want.trim() } : {}),
-              ...(limit.trim() ? { limit: limit.trim() } : {}),
-              ...(initialDoing.trim() ? { initialDoing: initialDoing.trim() } : {}),
-              ...(!preserveSpoilers && bio.trim() ? { bio: bio.trim() } : {}),
-              ...(!preserveSpoilers && secret.trim() ? { secret: secret.trim() } : {}),
+              ...(validAge !== undefined ? { age: validAge } : {}),
+              ...(look.trim() ? { look: look.trim().slice(0, LOOK_CHARS) } : {}),
+              ...(outfit.trim() ? { outfit: outfit.trim().slice(0, OUTFIT_CHARS) } : {}),
+              ...(voice.trim() ? { voice: voice.trim().slice(0, VOICE_CHARS) } : {}),
+              ...(parsedSamples.length > 0 ? { samples: parsedSamples } : {}),
+              ...(want.trim() ? { want: want.trim().slice(0, WANT_CHARS) } : {}),
+              ...(limit.trim() ? { limit: limit.trim().slice(0, LIMIT_CHARS) } : {}),
+              ...(initialDoing.trim()
+                ? { initialDoing: initialDoing.trim().slice(0, INITIAL_DOING_CHARS) }
+                : {}),
+              ...(!preserveSpoilers && bio.trim() ? { bio: bio.trim().slice(0, BIO_CHARS) } : {}),
+              ...(!preserveSpoilers && secret.trim()
+                ? { secret: secret.trim().slice(0, SECRET_CHARS) }
+                : {}),
               body: {
                 gear,
                 cyberware,
                 ...(initial?.body?.symptoms ? { symptoms: initial.body.symptoms } : {}),
+                ...(initial?.body?.itemDefs ? { itemDefs: initial.body.itemDefs } : {}),
+                ...(initial?.body?.cyberwareDefs
+                  ? { cyberwareDefs: initial.body.cyberwareDefs }
+                  : {}),
               },
             };
       return api.interpretNpc({
@@ -268,6 +382,17 @@ export function NpcCreatorWorkbench({
     return map;
   }, [data]);
 
+  const sampleLines = useMemo(
+    () =>
+      samplesText
+        .split("\n")
+        .map((line) => line.trim())
+        .filter(Boolean),
+    [samplesText],
+  );
+  const samplesOverCount = sampleLines.length > NPC_SAMPLES_MAX;
+  const samplesOverLen = sampleLines.some((line) => line.length > SAMPLE_CHARS);
+
   const checks = useMemo(() => {
     const list: { readonly step: NpcStepId; readonly text: string }[] = [];
     if (!name.trim()) list.push({ step: "identity", text: "填写人物姓名" });
@@ -278,8 +403,14 @@ export function NpcCreatorWorkbench({
         list.push({ step: "identity", text: "年龄需为 0–200 的整数" });
       }
     }
+    if (samplesOverCount) {
+      list.push({ step: "persona", text: `台词样本最多 ${NPC_SAMPLES_MAX} 句（保存时将截断）` });
+    }
+    if (samplesOverLen) {
+      list.push({ step: "persona", text: `单句台词最多 ${SAMPLE_CHARS} 字（保存时将截断）` });
+    }
     return list;
-  }, [name, role, ageText]);
+  }, [name, role, ageText, samplesOverCount, samplesOverLen]);
 
   const handleSubmit = () => {
     setError(null);
@@ -319,7 +450,15 @@ export function NpcCreatorWorkbench({
     const finalWant = want.trim() || `在夜之城稳住作为${trimmedRole}的门路与生计`;
     const finalLimit = limit.trim() || "绝不为不值得的人搭上性命，也不容忍背后捅刀";
 
-    const id = initial?.id ?? makeCustomNpcId();
+    const rawId = initial?.id?.trim();
+    const id = rawId
+      ? /^[a-z0-9][a-z0-9-]*$/.test(rawId)
+        ? rawId
+        : rawId
+            .toLowerCase()
+            .replace(/[^a-z0-9-]+/g, "-")
+            .replace(/^-+|-+$/g, "") || makeCustomNpcId()
+      : makeCustomNpcId();
     const nextBio = spoilerOpen ? bio.trim() : (initial?.bio ?? "");
     const nextSecret = spoilerOpen ? secret.trim() : (initial?.secret ?? "");
 
@@ -353,6 +492,8 @@ export function NpcCreatorWorkbench({
         gear,
         cyberware,
         ...(initial?.body?.symptoms ? { symptoms: initial.body.symptoms } : {}),
+        ...(initial?.body?.itemDefs ? { itemDefs: initial.body.itemDefs } : {}),
+        ...(initial?.body?.cyberwareDefs ? { cyberwareDefs: initial.body.cyberwareDefs } : {}),
       },
     };
 
@@ -378,10 +519,7 @@ export function NpcCreatorWorkbench({
   const gridUrl = cssUrl("fx.grid");
   const face = portraitOf(initial?.id ?? "draft-npc", { name, pronoun, portraitId });
   const displayName = name.trim() || initial?.name || "未命名 NPC";
-  const samplesCount = samplesText
-    .split("\n")
-    .map((l) => l.trim())
-    .filter(Boolean).length;
+  const samplesCount = Math.min(sampleLines.length, NPC_SAMPLES_MAX);
 
   const stepMeta: Record<
     NpcStepId,
@@ -656,6 +794,11 @@ export function NpcCreatorWorkbench({
                       <FrameBox className={wb.compactBox}>
                         <select value={faction} onChange={(e) => setFaction(e.target.value)}>
                           <option value={NO_FACTION}>无（独立 / 自由人）</option>
+                          {faction &&
+                            faction !== NO_FACTION &&
+                            !(data.factions ?? []).some((f) => f.id === faction) && (
+                              <option value={faction}>当前保留：{faction}</option>
+                            )}
                           {(data.factions ?? []).map((f) => (
                             <option key={f.id} value={f.id}>
                               {f.name}
@@ -689,6 +832,9 @@ export function NpcCreatorWorkbench({
                       <FrameBox className={wb.compactBox}>
                         <select value={home} onChange={(e) => setHome(e.target.value)}>
                           <option value="">不固定 / 随剧情出没</option>
+                          {home && !(data.locations ?? []).some((loc) => loc.id === home) && (
+                            <option value={home}>当前保留：{home}</option>
+                          )}
                           {(data.locations ?? []).map((loc) => (
                             <option key={loc.id} value={loc.id}>
                               {loc.name}（{loc.district}）
@@ -765,8 +911,12 @@ export function NpcCreatorWorkbench({
 
                     <label className={wb.field}>
                       <span>
-                        经典台词样本（每行一句，最多 {NPC_SAMPLES_MAX} 句）
-                        <small>{samplesCount} 句</small>
+                        经典台词样本（每行一句，最多 {NPC_SAMPLES_MAX} 句，每句 {SAMPLE_CHARS}{" "}
+                        字内）
+                        <small>
+                          {sampleLines.length} / {NPC_SAMPLES_MAX} 句
+                          {samplesOverCount || samplesOverLen ? "（超限部分保存时将截断）" : ""}
+                        </small>
                       </span>
                       <FrameBox className={wb.compactBox}>
                         <textarea
@@ -1045,7 +1195,7 @@ export function NpcCreatorWorkbench({
               </Button>
             </div>
             <div className={wb.launchSubActions}>
-              <Button small onClick={onCancel}>
+              <Button small onClick={handleCancelClick}>
                 取消返回
               </Button>
               {mode === "edit-canon" && hasOverride && onReset && (

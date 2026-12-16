@@ -109,7 +109,10 @@ export function Ripperdoc({
   } | null>(null);
   const [working, setWorking] = useState(false);
   const [installForNpcId, setInstallForNpcId] = useState<string>("");
-  const companions = useMemo(() => view.npcs.filter((n) => n.following && n.alive), [view.npcs]);
+  const companions = useMemo(
+    () => view.npcs.filter((n) => n.following && n.alive && n.here),
+    [view.npcs],
+  );
   const targetCompanion = companions.find((n) => n.id === installForNpcId) ?? null;
 
   const eddies = view.money.eddies;
@@ -566,7 +569,17 @@ export function Ripperdoc({
                 <div className={rip.docAvatarBox}>
                   {(() => {
                     const keeperNpc = doc.keeperNpc ?? doc.id;
-                    const docPortrait = portraitOf(keeperNpc);
+                    const docCard = view.npcs.find((n) => n.id === keeperNpc);
+                    const docPortrait = portraitOf(
+                      keeperNpc,
+                      docCard
+                        ? {
+                            name: docCard.name,
+                            pronoun: docCard.pronoun,
+                            portraitId: docCard.portraitId,
+                          }
+                        : { name: doc.name },
+                    );
                     const docImageId = saveImages?.bindings.npcs[keeperNpc] ?? null;
                     return docPortrait || docImageId ? (
                       <Portrait

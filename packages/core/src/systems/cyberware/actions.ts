@@ -4,10 +4,24 @@ import { type Command, defineAction } from "../../kernel/system";
 import type { WorldState } from "../../kernel/world";
 import { EconomyStateSchema } from "../economy";
 import { shopMood } from "../inventory";
+import { NPC_CHROME_MAX } from "../npc/schema";
 import { merchantAt, WorldClockStateSchema } from "../world";
 import { cyberwareCatalog, ripperdocList, ripperdocShelf } from "./apply";
-import { clinicMoodLock, clinicProvider, DoctorRosterSchema, quoteCyberware } from "./quote";
-import { ArmSideSchema, type CyberwareCommand, CyberwareStateSchema } from "./schema";
+import {
+  clinicMoodLock,
+  clinicProvider,
+  DoctorRosterSchema,
+  quoteCyberware,
+  visibleClinicClosureReason,
+} from "./quote";
+import {
+  ArmSideSchema,
+  type CyberwareCommand,
+  CyberwareStateSchema,
+  checkCyberwareInstall,
+  cyberwareConflicts,
+  cyberwareExclusiveGroup,
+} from "./schema";
 import { actualStock, clinicState } from "./stock";
 
 /** 在义体医生那里买一件装上；物理互斥时替换指定或冲突旧件；credit 是钱不够时赊账；传 forNpc 时直接给同行同伴安装 */
@@ -99,19 +113,20 @@ function ripperdocCommands(
       ]),
     ];
     if (action.forNpc) {
+      if ((stateOf(world, "combat") as { active?: unknown } | undefined)?.active) {
+        return `${doc.name}诊所附近正在交火，医生已锁门避险，请先脱离战斗`;
+      }
       const location = WorldClockStateSchema.parse(stateOf(world, "world")).location;
       if (location === null || !merchantAt(data, doc.id, doc.location, location)) {
         return `当前不在${doc.name}，无法为同伴安装义体`;
       }
       const clinic = clinicState(state, doc, world.time);
-      if (!clinic.open) return `诊所暂停服务：${clinic.reason}`;
+      const roster = DoctorRosterSchema.parse(stateOf(world, "npc") ?? {}).npcs;
+      if (!clinic.open) {
+        return `诊所暂停服务：${visibleClinicClosureReason(doc, clinic, roster) ?? "暂未开诊"}`;
+      }
       if (!clinic.equipment.includes("surgery")) return `${doc.name}当前缺少可用手术设备`;
-      const provider = clinicProvider(
-        doc,
-        DoctorRosterSchema.parse(stateOf(world, "npc") ?? {}).npcs,
-        clinic.staff,
-        data,
-      );
+      const provider = clinicProvider(doc, roster, clinic.staff, data);
       if (!provider.ok) return provider.reason;
       const mood = shopMood(world, data, doc);
       const lock = clinicMoodLock(mood);
@@ -121,18 +136,42 @@ function ripperdocCommands(
       if (!npc.following) return `${npc.name}当前没有与你同行，先结伴同行再为其安装义体`;
       const chrome = npc.body?.cyberware ?? [];
       if (chrome.includes(action.id)) return `${npc.name}已经装了这件义体`;
-      if (chrome.length >= 12) return `${npc.name}的义体槽已达上限（最多 12 件）`;
       if (!shelf.includes(action.id)) return `${doc.name}的货架上没有这件义体`;
-      if (actualStock(state, doc, action.id, world.time) < 1) {
+      if (actualStock(state, doc, action.id, world.time, data) < 1) {
         return `${doc.name}的这件义体现货售罄，无法为同伴安装`;
       }
-      const def = cyberwareCatalog(data).get(action.id);
+      const catalog = cyberwareCatalog(data);
+      const def = catalog.get(action.id);
       if (!def) return `义体表里没有 ${action.id}`;
+      const installedDefs = chrome.flatMap((c) => {
+        const d = catalog.get(c);
+        return d ? [d] : [];
+      });
+      const conflict = cyberwareConflicts(def, installedDefs);
+      const removedIds = conflict.ok ? [] : conflict.blockers.map((b) => b.id);
+      const removedSet = new Set(removedIds);
+      const kept = removedIds.length === 0 ? chrome : chrome.filter((c) => !removedSet.has(c));
+      const keptDefs = installedDefs.filter((d) => !removedSet.has(d.id));
+      const postCheck = checkCyberwareInstall(def, keptDefs);
+      if (!postCheck.ok) return `${npc.name}无法安装${def.name}：${postCheck.reason}`;
+      if (kept.length >= NPC_CHROME_MAX) {
+        return `${npc.name}的义体槽已达上限（最多 ${NPC_CHROME_MAX} 件）`;
+      }
       const price = Math.round((def.price * doc.priceFactor * (mood?.factor ?? 1)) / 100) * 100;
       const eddies = EconomyStateSchema.parse(stateOf(world, "economy")).eddies;
       if (eddies < price) {
         return `欧元不够：为${npc.name}安装${def.name}需要 ${price.toLocaleString("en-US")} 欧元`;
       }
+      const targetGroup = cyberwareExclusiveGroup(def);
+      const surgeryMinutes =
+        targetGroup === "fullBorg"
+          ? 480
+          : targetGroup === "spineDrive" ||
+              targetGroup === "armMount" ||
+              targetGroup === "capacityCore" ||
+              def.slot === "legs"
+            ? 180
+            : doc.serviceMinutes.install;
       const out: Command[] = [];
       if (price > 0) {
         out.push({
@@ -141,11 +180,12 @@ function ripperdocCommands(
           reason: `在${doc.name}为同行同伴${npc.name}安装${def.name}`,
         });
       }
+      out.push({ type: "cyberware.consumeStock", doc: doc.id, id: action.id });
       out.push({ type: "npcChrome", id: npc.id, action: "install", cyberware: action.id });
       out.push({
         type: "world.rest",
         mode: "none",
-        minutes: doc.serviceMinutes.install,
+        minutes: surgeryMinutes,
         reason: `在${doc.name}陪同${npc.name}完成${def.name}安装手术`,
       });
       return out;

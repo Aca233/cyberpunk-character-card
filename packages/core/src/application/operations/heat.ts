@@ -1,3 +1,4 @@
+import { stateOf } from "../../domains";
 import { defineOperationModule } from "../../kernel/system";
 
 import { type CombatState, EVIDENCE_STARS } from "../../systems/combat";
@@ -27,13 +28,14 @@ import {
   type HeatRelief,
   HeatReliefSchema,
   type HeatState,
+  HeatStateSchema,
 } from "../../systems/heat/schema";
 import { heatStatus } from "../../systems/heat/status";
 import { heatThreats } from "../../systems/heat/threats";
 import { heatView } from "../../systems/heat/view";
 import { itemCatalog, withWorldObjects } from "../../systems/inventory/apply";
 import type { InventoryState } from "../../systems/inventory/schema";
-import type { NpcState } from "../../systems/npc";
+import { deathKnown, type NpcState } from "../../systems/npc";
 import { locationCatalog, type WorldClockState } from "../../systems/world";
 
 function districtOf(
@@ -96,8 +98,12 @@ export const heatOperations = defineOperationModule<
     "npc.died": (draft, ctx) => {
       const npcs = ctx.read<NpcState>("npc").npcs;
       for (const b of draft.bounties ?? []) {
-        if (b.resolvedAt === null && b.hunter !== null && npcs[b.hunter]?.alive === false) {
-          b.hunter = null;
+        if (b.resolvedAt === null && b.hunter !== null) {
+          const card = npcs[b.hunter];
+          // 仅在玩家已知晓该猎人身亡时自动清空；未知离屏死亡保留投影防剧透
+          if (card && !card.alive && deathKnown(card)) {
+            b.hunter = null;
+          }
         }
       }
     },
@@ -144,6 +150,25 @@ export const heatOperations = defineOperationModule<
     tickHeat(draft, { from, to: span.to }, district, hideout);
   },
   rules: [eventRules, heatRules],
+  sections: [
+    {
+      order: 171,
+      title: "赏金猎人幕后现状",
+      render: ({ world }) => {
+        const heat = HeatStateSchema.parse(stateOf(world, "heat") ?? {});
+        const npcs = (stateOf(world, "npc") as NpcState | undefined)?.npcs ?? {};
+        const lines = (heat.bounties ?? []).flatMap((b) => {
+          if (b.resolvedAt !== null || b.hunter === null) return [];
+          const card = npcs[b.hunter];
+          if (!card || card.alive || deathKnown(card)) return [];
+          return [
+            `- 悬赏 ${b.id} 的赏金猎人 ${card.name}（${b.hunter}）已在屏幕外身亡，玩家尚不知情；对方不再主动追杀，合适时可换新猎人或让玩家获知死讯`,
+          ];
+        });
+        return lines.length > 0 ? lines.join("\n") : undefined;
+      },
+    },
+  ],
   threats: heatThreats,
   events: heatEvents,
   view: { key: "heat", project: heatView },

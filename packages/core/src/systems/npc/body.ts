@@ -415,6 +415,7 @@ export function applyNpcBody(
       const { body } = settle(npc, data, now);
       const has = body.gear.includes(command.item);
       if (command.action === "add") {
+        if (!npc.alive) return { ok: false, reason: `${npc.name}已经死亡，不能添加装备` };
         const holder = objectHolder(data, command.item);
         if (holder !== undefined && holder !== npc.id)
           return {
@@ -444,14 +445,23 @@ export function applyNpcBody(
       let swapped: string | undefined;
       if (command.action === "install") {
         if (has) return { ok: true };
-        // 物理互斥组满额时换下同互斥组最早装的那件，非互斥义体直接加装
+        // 物理互斥组满额时换下同互斥组冲突件，再按完整规则校验人体空间上限与神经承载
         const installedDefs = body.cyberware.flatMap((c) => {
           const d = catalog.get(c);
           return d ? [d] : [];
         });
         const conflict = cyberwareConflicts(def, installedDefs);
-        const out = conflict.ok ? undefined : conflict.blockers[0]?.id;
-        const kept = out === undefined ? body.cyberware : body.cyberware.filter((c) => c !== out);
+        const removedIds = conflict.ok ? [] : conflict.blockers.map((b) => b.id);
+        const removedSet = new Set(removedIds);
+        const kept =
+          removedIds.length === 0
+            ? body.cyberware
+            : body.cyberware.filter((c) => !removedSet.has(c));
+        const keptDefs = installedDefs.filter((d) => !removedSet.has(d.id));
+        const installCheck = checkCyberwareInstall(def, keptDefs);
+        if (!installCheck.ok) {
+          return { ok: false, reason: `${npc.name} 无法安装 ${def.name}：${installCheck.reason}` };
+        }
         if (kept.length >= NPC_CHROME_MAX) {
           return {
             ok: false,
@@ -459,7 +469,9 @@ export function applyNpcBody(
           };
         }
         npc.body = { ...body, cyberware: [...kept, command.cyberware] };
-        if (out !== undefined) swapped = catalog.get(out)?.name ?? out;
+        if (removedIds.length > 0) {
+          swapped = removedIds.map((id) => catalog.get(id)?.name ?? id).join("、");
+        }
       } else {
         if (!has) return { ok: false, reason: `${npc.name} 没装 ${def.name}` };
         npc.body = { ...body, cyberware: body.cyberware.filter((c) => c !== command.cyberware) };
@@ -976,7 +988,11 @@ export interface NpcBodyView {
   } | null;
 }
 
-export function bodyView(npc: Pick<Npc, "body" | "vitals">, data: Data, now: number): NpcBodyView {
+export function bodyView(
+  npc: Pick<Npc, "body" | "vitals"> & Partial<Pick<Npc, "alive">>,
+  data: Data,
+  now: number,
+): NpcBodyView {
   const body = filledBody(npc.body);
   const v = currentVitals(npc, data, now);
   const gearEffects = npcGearEffects(body.gear, data);

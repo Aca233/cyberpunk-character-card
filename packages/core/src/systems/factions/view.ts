@@ -16,11 +16,9 @@ export function factionsView({ world, data }: ViewContext) {
   const { location } = WorldClockStateSchema.parse(stateOf(world, "world"));
   const catalog = factionCatalog(data);
   const state = FactionsStateSchema.parse(stateOf(world, "factions") ?? {});
+  const rawNpcs = NpcStateSchema.parse(stateOf(world, "npc")).npcs;
   const npcs = new Map(
-    Object.entries(NpcStateSchema.parse(stateOf(world, "npc")).npcs).map(([id, npc]) => [
-      id,
-      { ...npc, alive: !deathKnown(npc) },
-    ]),
+    Object.entries(rawNpcs).map(([id, npc]) => [id, { ...npc, alive: !deathKnown(npc) }]),
   );
   const place = location === null ? undefined : locationCatalog(data).get(location);
   const name = (id: string) => catalog.get(id)?.name ?? id;
@@ -81,21 +79,29 @@ export function factionsView({ world, data }: ViewContext) {
     const held = turf.get(f.id) ?? f.turf;
     const member = state.membership?.faction === f.id;
 
-    // 玩家投影只公开已经获知的领袖生死，幕后权力真空仍保存在原势力状态。
+    // 玩家投影只公开已经获知的领袖生死，幕后权力真空与未知离屏顺位接任仍保存在原势力状态。
     const wingState = state.wings[f.id];
+    const hiddenDeathSuccession =
+      wingState?.note != null &&
+      Object.values(rawNpcs).some(
+        (n) => !n.alive && !deathKnown(n) && wingState.note?.startsWith(`${n.name}身亡`),
+      );
     const rulingId = wingState?.ruling ?? f.wings[0]?.id ?? null;
     const playerWingId = wingState?.playerSide ?? null;
     const wings = f.wings.map((w) => {
       const isRuling = w.id === rulingId;
       const leaderIds = [
-        ...(isRuling && wingState?.leaderNpc ? [wingState.leaderNpc] : []),
+        ...(isRuling && !hiddenDeathSuccession && wingState?.leaderNpc
+          ? [wingState.leaderNpc]
+          : []),
         ...w.leaders,
       ].filter((id, idx, arr) => arr.indexOf(id) === idx);
       const leaders = leaderIds.flatMap((id) => {
         const ref = npcs.get(id);
         return ref ? [{ id: ref.id, name: ref.name, alive: ref.alive, met: ref.met }] : [];
       });
-      const primaryId = isRuling ? (wingState?.leaderNpc ?? w.leaders[0]) : w.leaders[0];
+      const primaryId =
+        isRuling && !hiddenDeathSuccession ? (wingState?.leaderNpc ?? w.leaders[0]) : w.leaders[0];
       const primaryRef = primaryId ? npcs.get(primaryId) : undefined;
       const vacant = isRuling && (primaryRef ? !primaryRef.alive : Boolean(wingState?.vacant));
       return {
@@ -116,11 +122,17 @@ export function factionsView({ world, data }: ViewContext) {
       for (const w of f.wings) {
         if (w.leaders.includes(id)) return w.name;
       }
-      if (wingState?.leaderNpc === id && rulingWing) return rulingWing.name;
+      if (!hiddenDeathSuccession && wingState?.leaderNpc === id && rulingWing) {
+        return rulingWing.name;
+      }
       return null;
     };
     const keyNpcs = [...npcs.values()]
-      .filter((n) => n.faction === f.id || (member && state.membership?.sponsor === n.id))
+      .filter(
+        (n) =>
+          (n.met || n.known.length > 0 || (member && state.membership?.sponsor === n.id)) &&
+          (n.faction === f.id || (member && state.membership?.sponsor === n.id)),
+      )
       .sort((a, b) => {
         const score = (n: typeof a) =>
           (member && state.membership?.sponsor === n.id ? 8 : 0) +
@@ -133,11 +145,11 @@ export function factionsView({ world, data }: ViewContext) {
       .map((n) => ({
         id: n.id,
         name: n.name,
-        role: n.role,
+        role: n.met ? n.role : "只听说过",
         alive: n.alive,
         met: n.met,
         isSponsor: member && state.membership?.sponsor === n.id,
-        wingName: wingNameOfNpc(n.id),
+        wingName: n.met ? wingNameOfNpc(n.id) : null,
       }));
 
     const contestedDistricts = contested
@@ -171,7 +183,10 @@ export function factionsView({ world, data }: ViewContext) {
       rulingWingName: rulingWing?.name ?? null,
       rulingVacant: rulingWing?.vacant ?? false,
       playerWingName: playerWing?.name ?? null,
-      wingNote: wingState?.vacant && !rulingWing?.vacant ? null : (wingState?.note ?? null),
+      wingNote:
+        hiddenDeathSuccession || (wingState?.vacant && !rulingWing?.vacant)
+          ? null
+          : (wingState?.note ?? null),
       /** 关联真人 NPC */
       keyNpcs,
       /** 正在火拼争夺中的城区 */

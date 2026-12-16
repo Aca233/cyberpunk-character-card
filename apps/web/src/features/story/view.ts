@@ -690,10 +690,13 @@ export function npcWoundSummary(body: View["npcs"][number]["body"]): NpcWoundSum
   const threat: "high" | "even" | "low" =
     body.wound === "重伤" ||
     body.wound === "倒下" ||
+    body.wound === "濒死，需急救" ||
+    body.wound === "死亡" ||
+    body.wound === "重创，恢复中" ||
     top?.tier === "lethal" ||
     top?.tier === "heavy"
       ? "high"
-      : body.wound === "轻伤" || injuries.length > 0
+      : body.wound === "擦伤" || body.wound === "轻伤" || injuries.length > 0
         ? "even"
         : "low";
   if (top) {
@@ -1171,6 +1174,7 @@ export interface ContactSummary {
   readonly met: boolean;
   readonly isFixer: boolean;
   readonly canChat: boolean;
+  readonly blocked: boolean;
   readonly hasContact: boolean;
   readonly contactSource: ContactSource | null;
   readonly contactNote: string | null;
@@ -1194,6 +1198,7 @@ interface RawContact {
   readonly met: boolean;
   readonly isFixer: boolean;
   readonly canChat: boolean;
+  readonly blocked: boolean;
   readonly hasContact: boolean;
   readonly contactSource: ContactSource | null;
   readonly contactNote: string | null;
@@ -1531,7 +1536,8 @@ function summarizeNpcContact(
     alive,
     met,
     isFixer,
-    canChat: raw.canChat && alive,
+    canChat: raw.canChat && alive && !raw.blocked,
+    blocked: raw.blocked,
     hasContact: raw.hasContact,
     contactSource: raw.contactSource,
     contactNote: raw.contactNote,
@@ -1569,6 +1575,7 @@ export function contactDirectory(view: View): ContactSummary[] {
       met: c.met,
       isFixer: c.isFixer,
       canChat: c.canChat,
+      blocked: Boolean(c.blocked),
       hasContact: true,
       contactSource: c.contactSource,
       contactNote: c.contactNote,
@@ -1623,6 +1630,7 @@ export function peopleDirectory(view: View): PersonDirectoryItem[] {
         met: npc.met,
         isFixer: Boolean(fixer || contact?.isFixer),
         canChat: Boolean(contact?.canChat && npc.alive),
+        blocked: Boolean(contact?.blocked),
         hasContact: contact !== undefined,
         contactSource: contact?.contactSource ?? null,
         contactNote: contact?.contactNote ?? null,

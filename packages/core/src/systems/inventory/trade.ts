@@ -20,6 +20,7 @@ import {
   clinicState,
   type Ripperdoc,
   ripperdocList,
+  visibleClinicClosureReason,
 } from "../cyberware";
 import { type EconomyState, MONEY_CAP, type Rarity, SERVICES, type Service } from "../economy";
 import { LogisticsStateSchema } from "../logistics";
@@ -35,7 +36,13 @@ import {
   validateWeaponState,
   withWorldObjects,
 } from "./apply";
-import { ensureMerchant, merchantState, shopUnavailable, withMerchants } from "./merchants";
+import {
+  ensureMerchant,
+  merchantState,
+  shopUnavailable,
+  visibleShopClosureReason,
+  withMerchants,
+} from "./merchants";
 import { moodLock, moodPrice, shopMood } from "./mood";
 import {
   carriedItemCounts,
@@ -420,7 +427,7 @@ export function quoteTrade(
   world: WorldReadModel,
   data: Readonly<Record<string, unknown>>,
   request: TradeRequest,
-  options: { checkFunds?: boolean; inCombat?: boolean; narrated?: boolean } = {},
+  options: { checkFunds?: boolean; inCombat?: boolean; narrated?: boolean; forNpc?: boolean } = {},
 ): TradeQuote {
   if (
     request.action === "service"
@@ -616,10 +623,13 @@ export function quoteTrade(
   if (party.clinic && !universalService) {
     const state = CyberwareStateSchema.parse(stateOf(world, "cyberware"));
     const clinic = clinicState(state, party.clinic, world.time);
-    if (!clinic.open) return fail(`诊所暂停服务：${clinic.reason}`);
-    const provider =
-      medicalProvider ??
-      clinicProvider(party.clinic, (stateOf(world, "npc") as NpcState).npcs, clinic.staff, data);
+    const roster = (stateOf(world, "npc") as NpcState).npcs;
+    if (!clinic.open) {
+      return fail(
+        `诊所暂停服务：${visibleClinicClosureReason(party.clinic, clinic, roster) ?? "暂未开诊"}`,
+      );
+    }
+    const provider = medicalProvider ?? clinicProvider(party.clinic, roster, clinic.staff, data);
     if (!provider.ok) return fail(provider.reason);
     if (
       Object.values(state.services).some(
@@ -634,7 +644,10 @@ export function quoteTrade(
   }
   if (shop) {
     const merchant = merchantState(inventory, shop, catalog, world.time);
-    if (!merchant.open) return fail(merchant.closureReason ?? `${shop.name}目前暂停营业`);
+    if (!merchant.open) {
+      const people = (stateOf(world, "npc") as NpcState).npcs;
+      return fail(visibleShopClosureReason(shop, merchant, people) ?? `${shop.name}目前暂停营业`);
+    }
     const unavailable = shopUnavailable(world, shop, data, options.inCombat === true);
     if (unavailable) return fail(unavailable);
     const locked = moodLock(mood);
@@ -644,7 +657,11 @@ export function quoteTrade(
   if (item) {
     const object = inventory.objects[item.id];
     if (request.action === "buy") {
-      if (item.quickhackId && quickhackAlreadyOwned(world, inventory, item.quickhackId)) {
+      if (
+        !options.forNpc &&
+        item.quickhackId &&
+        quickhackAlreadyOwned(world, inventory, item.quickhackId)
+      ) {
         return fail(`随身芯片盒里已经有「${item.name}」，不用重复购买`);
       }
       if (shop?.blackMarket && (item.rarity === "legendary" || item.iconic)) {
@@ -744,6 +761,7 @@ export function applyTrade(
   const quoted = quoteTrade(world, data, command, {
     inCombat: Boolean(facts.inCombat),
     narrated: typeof facts.tradeNarrative === "string" && facts.tradeQuote !== undefined,
+    ...(options.recipient ? { forNpc: true } : {}),
   });
   if (!quoted.ok) return quoted;
   const recipient = options.recipient

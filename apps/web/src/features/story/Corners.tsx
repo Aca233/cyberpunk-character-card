@@ -886,7 +886,7 @@ function PresentPerson({
   readonly switchTargets: readonly QuickSwitchTarget[];
   readonly onScan?: ((id: string) => void) | undefined;
   readonly onCompanion?: ((id: string, following: boolean) => void) | undefined;
-  readonly onSetRelation?: ((id: string, text: string) => void) | undefined;
+  readonly onSetRelation?: ((id: string, text: string) => void | Promise<void>) | undefined;
   readonly onDraftAction?: ((text: string) => void) | undefined;
 }) {
   const s = person.body?.scan ?? null;
@@ -1325,7 +1325,7 @@ function PresentFoe({
             {/* 有卡的敌手用本人立绘（foe.npc 是人物卡 id）；杂兵没有卡，退回首字 */}
             <Portrait
               imageId={foe.npc ? (saveImages?.bindings.npcs[foe.npc] ?? null) : null}
-              assetId={portraitOf(foe.npc)}
+              assetId={portraitOf(foe.npc, { name: foe.name })}
               name={foe.name}
               size="md"
               dead={dead}
@@ -1452,7 +1452,7 @@ export function Present({
   /** 切换人物随行同行/暂别留守 */
   readonly onCompanion?: ((id: string, following: boolean) => void) | undefined;
   /** 直接补充或修改已结识人物的关系定性 */
-  readonly onSetRelation?: ((id: string, text: string) => void) | undefined;
+  readonly onSetRelation?: ((id: string, text: string) => void | Promise<void>) | undefined;
   /** 按扫描情报生成输入框草稿 */
   readonly onDraftAction?: ((text: string) => void) | undefined;
 }) {
@@ -2617,6 +2617,8 @@ export function HoloCall({
   const caller = {
     id: incoming.from,
     name: incoming.name,
+    ...(npc?.pronoun ? { pronoun: npc.pronoun } : {}),
+    portraitId: npc?.portraitId ?? null,
     met: npc?.met ?? true,
     alive: npc?.alive ?? true,
   };

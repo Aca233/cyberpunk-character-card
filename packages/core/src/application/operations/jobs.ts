@@ -31,7 +31,7 @@ import {
 import { jobsSections, jobsStatus } from "../../systems/jobs/sections";
 import { factionSide, fixerCardOf } from "../../systems/jobs/side";
 import { jobsView } from "../../systems/jobs/view";
-import type { NpcState } from "../../systems/npc";
+import { deathKnown, type NpcState } from "../../systems/npc";
 
 /** 委托和中间人：委托卡、进展笔记、结局、中间人好感和结算；报酬交给欧元系统 */
 export const jobsOperations = defineOperationModule<JobsState, JobCommand, SeedFixer>({
@@ -97,20 +97,29 @@ export const jobsOperations = defineOperationModule<JobsState, JobCommand, SeedF
       for (const job of draft.jobs) {
         if (!isOpen(job)) continue;
         const ownerId = job.fixer ?? job.asker;
-        if (ownerId && npcs[ownerId]?.alive === false) {
+        const ownerCard = ownerId ? npcs[ownerId] : undefined;
+        if (ownerId && ownerCard?.alive === false) {
+          const known = deathKnown(ownerCard);
           if (job.status === "offered") {
             job.status = "expired";
             job.closedAt = ctx.now;
-            job.summary = `派单人 ${npcs[ownerId]?.name ?? ownerId} 已身亡，待接委托失效`;
+            job.summary = known
+              ? `派单人 ${ownerCard.name} 已身亡，待接委托失效`
+              : `派单人 ${ownerCard.name} 突然失联，待接委托暂作废`;
           } else {
-            const note = `【变故】派单人 ${npcs[ownerId]?.name ?? ownerId} 已身亡，原定尾款去向未明`;
+            const note = known
+              ? `【变故】派单人 ${ownerCard.name} 已身亡，原定尾款去向未明`
+              : `【变故】派单人 ${ownerCard.name} 暂时联系不上，原定尾款去向未明`;
             if (!job.notes.includes(note)) job.notes.push(note);
           }
         }
         for (const member of job.crew ?? []) {
-          if (member.status === "joined" && npcs[member.npc]?.alive === false) {
+          const memberCard = npcs[member.npc];
+          if (member.status === "joined" && memberCard?.alive === false) {
             member.status = "left";
-            const note = `【阵亡】小队搭档 ${member.name} 在委托期间身亡，已移出后续分账名单`;
+            const note = deathKnown(memberCard)
+              ? `【阵亡】小队搭档 ${member.name} 在委托期间身亡，已移出后续分账名单`
+              : `【失联】小队搭档 ${member.name} 在委托期间突然失联，暂移出后续分账名单`;
             if (!job.notes.includes(note)) job.notes.push(note);
           }
         }

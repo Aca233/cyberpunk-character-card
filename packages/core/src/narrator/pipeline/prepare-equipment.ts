@@ -56,7 +56,13 @@ function presentNpcs(world: WorldState) {
 
 export function hasUndecidedOnStage(world: WorldState, mentionText?: string): boolean {
   const present = presentNpcs(world);
-  const undecided = present.filter((npc) => npc.role.startsWith(NPC_UNDECIDED_PREFIX));
+  const undecided = present.filter(
+    (npc) =>
+      !npc.canon &&
+      (npc.role.startsWith(NPC_UNDECIDED_PREFIX) ||
+        npc.look.startsWith(NPC_UNDECIDED_PREFIX) ||
+        npc.voice.startsWith(NPC_UNDECIDED_PREFIX)),
+  );
   if (!undecided.length) return false;
   if (mentionText === undefined || present.length === undecided.length) return true;
   return undecided.some(

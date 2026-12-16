@@ -986,7 +986,9 @@ export function LoadoutPicker({
 
   const handleCustomItemAccepted = (def: inventoryRules.ItemDef, equipToKit: boolean) => {
     const updatedCustom = [...kitCustomItems.filter((entry) => entry.id !== def.id), def];
-    if (equipToKit) {
+    const alreadyEquipped =
+      kit.weapons.includes(def.id) || kitItems.some((entry) => entry.id === def.id);
+    if (equipToKit && (alreadyEquipped || !gearCapReached)) {
       if (def.kind === "weapon") {
         const nextWeapons = kit.weapons.includes(def.id) ? kit.weapons : [...kit.weapons, def.id];
         syncKit({
@@ -1002,7 +1004,7 @@ export function LoadoutPicker({
           customItems: updatedCustom,
         });
       }
-    } else if (kit.weapons.includes(def.id) || kitItems.some((entry) => entry.id === def.id)) {
+    } else if (alreadyEquipped) {
       // 仅更新已带在行装里的自建定义快照
       syncKit({ customItems: updatedCustom });
     }

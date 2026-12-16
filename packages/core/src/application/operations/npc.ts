@@ -145,6 +145,7 @@ export const npcOperations = defineOperationModule<NpcState, NpcCommand, NpcInte
   },
   on: {
     "world.arrived": (draft, ctx) => {
+      if (ctx.facts.narrativeTravelSynced === true) return;
       const loc = ctx.read<WorldClockState>("world").location ?? null;
       const from =
         typeof ctx.facts.actionStartLocation === "string" ? ctx.facts.actionStartLocation : null;

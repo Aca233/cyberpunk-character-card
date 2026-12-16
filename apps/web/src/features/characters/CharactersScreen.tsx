@@ -191,6 +191,8 @@ export function CharactersScreen() {
   const [libraryQuery, setLibraryQuery] = useState("");
   const [rosterTab, setRosterTab] = useState<RosterTab>("characters");
   const [npcEditor, setNpcEditor] = useState<NpcEditorState | null>(null);
+  const [npcDirty, setNpcDirty] = useState(false);
+  const npcLoadSeqRef = useRef(0);
   const [loadingNpcId, setLoadingNpcId] = useState<string | null>(null);
   const [deletingNpc, setDeletingNpc] = useState<npcRules.NpcCard | null>(null);
   const [localCustomNpcs, setLocalCustomNpcs] = useState<readonly npcRules.NpcCard[]>(() =>
@@ -293,10 +295,13 @@ export function CharactersScreen() {
         setParams({}, { replace: true });
         return;
       }
+      const seq = ++npcLoadSeqRef.current;
+      let cancelled = false;
       setLoadingNpcId(canonBrief.id);
       void api
         .characterBoardNpc(canonBrief.id)
         .then((full) => {
+          if (cancelled || npcLoadSeqRef.current !== seq) return;
           setNpcEditor({
             mode: "edit-canon",
             initial: full,
@@ -305,16 +310,19 @@ export function CharactersScreen() {
           });
         })
         .catch((err) => {
+          if (cancelled || npcLoadSeqRef.current !== seq) return;
           setShareNotice({
             tone: "error",
             text: err instanceof Error ? err.message : "读取人物档案失败",
           });
         })
         .finally(() => {
-          setLoadingNpcId(null);
+          if (!cancelled && npcLoadSeqRef.current === seq) setLoadingNpcId(null);
         });
       setParams({}, { replace: true });
-      return;
+      return () => {
+        cancelled = true;
+      };
     }
     if (paramTab === "npcs") {
       if (handledParamRef.current === "tab:npcs") return;
@@ -464,14 +472,14 @@ export function CharactersScreen() {
   }, [editor, dirty]);
 
   useEffect(() => {
-    if (!dirty) return;
+    if (!dirty && !(npcEditor !== null && npcDirty)) return;
     const warn = (event: BeforeUnloadEvent) => {
       event.preventDefault();
       event.returnValue = "";
     };
     window.addEventListener("beforeunload", warn);
     return () => window.removeEventListener("beforeunload", warn);
-  }, [dirty]);
+  }, [dirty, npcEditor, npcDirty]);
 
   // NPC 工作台按 Esc 返回人物档案库（未在弹窗/输入框内时）
   useEffect(() => {
@@ -480,11 +488,12 @@ export function CharactersScreen() {
       if (e.key !== "Escape" || e.defaultPrevented) return;
       if (document.querySelector("[role=dialog], [role=alertdialog]")) return;
       if (e.target instanceof HTMLElement && e.target.closest("input, textarea, select")) return;
+      if (npcDirty && !window.confirm("当前人物档案有未保存的修改，确定放弃并返回吗？")) return;
       setNpcEditor(null);
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, [npcEditor]);
+  }, [npcEditor, npcDirty]);
 
   // 角色库总览页按 Esc 返回主菜单
   useEffect(() => {
@@ -617,7 +626,9 @@ export function CharactersScreen() {
     existingOverride?: npcRules.NpcCard,
   ) => {
     setShareNotice(null);
+    const seq = ++npcLoadSeqRef.current;
     if (existingOverride) {
+      setLoadingNpcId(null);
       setNpcEditor({
         mode: "edit-canon",
         initial: existingOverride,
@@ -629,6 +640,7 @@ export function CharactersScreen() {
     setLoadingNpcId(brief.id);
     try {
       const full = await api.characterBoardNpc(brief.id);
+      if (npcLoadSeqRef.current !== seq) return;
       setNpcEditor({
         mode: "edit-canon",
         initial: full,
@@ -636,12 +648,13 @@ export function CharactersScreen() {
         session: newSession(),
       });
     } catch (err) {
+      if (npcLoadSeqRef.current !== seq) return;
       setShareNotice({
         tone: "error",
         text: err instanceof Error ? err.message : "读取人物档案失败",
       });
     } finally {
-      setLoadingNpcId(null);
+      if (npcLoadSeqRef.current === seq) setLoadingNpcId(null);
     }
   };
 
@@ -721,16 +734,43 @@ export function CharactersScreen() {
         {npcEditor !== null ? (
           <>
             <fieldset className={wb.headGroup} aria-label="NPC 工作台操作">
-              <Button small onClick={() => setNpcEditor(null)}>
+              <Button
+                small
+                onClick={() => {
+                  if (npcDirty && !window.confirm("当前人物档案有未保存的修改，确定放弃并返回吗？"))
+                    return;
+                  setNpcEditor(null);
+                }}
+              >
                 ← 返回人物档案库
               </Button>
-              <Button small onClick={openNewNpcWorkbench}>
+              <Button
+                small
+                onClick={() => {
+                  if (
+                    npcDirty &&
+                    !window.confirm("当前人物档案有未保存的修改，确定放弃并新建 NPC 吗？")
+                  )
+                    return;
+                  openNewNpcWorkbench();
+                }}
+              >
                 ＋ 新建 NPC
               </Button>
             </fieldset>
             <span className={wb.headDivider} aria-hidden />
             <fieldset className={wb.headGroup} aria-label="页面导航">
-              <Button small onClick={() => requestGo({ back: true })}>
+              <Button
+                small
+                onClick={() => {
+                  if (
+                    npcDirty &&
+                    !window.confirm("当前人物档案有未保存的修改，确定放弃并返回主菜单吗？")
+                  )
+                    return;
+                  requestGo({ back: true });
+                }}
+              >
                 返回主菜单
               </Button>
             </fieldset>
@@ -862,6 +902,7 @@ export function CharactersScreen() {
                       : undefined
                   }
                   onCancel={() => setNpcEditor(null)}
+                  onDirtyChange={setNpcDirty}
                 />
               </div>
             )}

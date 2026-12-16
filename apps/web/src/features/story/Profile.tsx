@@ -349,9 +349,18 @@ export function ProfileHead({
                 ? () =>
                     saveImages.openLightbox(customPortraitId ?? "", `${npc.name} · 肖像`, {
                       ...(lightboxSrc ? { src: lightboxSrc } : {}),
-                      onReplace: () =>
-                        openPortraitGenerator(saveImages, npc, wound.detail, customPortraitId),
-                      replaceLabel: "✦ AI 重绘 / 更换肖像",
+                      ...(npc.met
+                        ? {
+                            onReplace: () =>
+                              openPortraitGenerator(
+                                saveImages,
+                                npc,
+                                wound.detail,
+                                customPortraitId,
+                              ),
+                            replaceLabel: "✦ AI 重绘 / 更换肖像",
+                          }
+                        : {}),
                     })
                 : undefined
             }
@@ -590,9 +599,18 @@ function ProfileBanner({
                 ? () =>
                     saveImages.openLightbox(customPortraitId ?? "", `${npc.name} · 肖像`, {
                       ...(lightboxSrc ? { src: lightboxSrc } : {}),
-                      onReplace: () =>
-                        openPortraitGenerator(saveImages, npc, wound.detail, customPortraitId),
-                      replaceLabel: "✦ AI 重绘 / 更换肖像",
+                      ...(npc.met
+                        ? {
+                            onReplace: () =>
+                              openPortraitGenerator(
+                                saveImages,
+                                npc,
+                                wound.detail,
+                                customPortraitId,
+                              ),
+                            replaceLabel: "✦ AI 重绘 / 更换肖像",
+                          }
+                        : {}),
                     })
                 : undefined
             }
@@ -737,7 +755,7 @@ function ProfileBanner({
 
               {hasActions && (
                 <div className={styles.bannerActions}>
-                  {onScan && npc.body && (
+                  {onScan && npc.body && npc.here && npc.alive && (
                     <button
                       type="button"
                       className={styles.cmdBtn}
@@ -753,7 +771,7 @@ function ProfileBanner({
                       <span>{scan ? "复扫" : "义眼扫描"}</span>
                     </button>
                   )}
-                  {onDraftAction && (
+                  {onDraftAction && npc.alive && npc.here && (
                     <button
                       type="button"
                       className={styles.cmdBtn}
@@ -1220,7 +1238,7 @@ function DossierSection({
   readonly npc: Npc;
   readonly fixer?: Fixer | undefined;
   readonly foe?: CombatFoe | undefined;
-  readonly onSetRelation?: ((id: string, text: string) => void) | undefined;
+  readonly onSetRelation?: ((id: string, text: string) => void | Promise<void>) | undefined;
 }) {
   const [editingRelation, setEditingRelation] = useState(false);
   const [relationDraft, setRelationDraft] = useState(npc.relation ?? "");
@@ -1273,13 +1291,17 @@ function DossierSection({
 
   const totalRecords =
     npc.ledger.length + npc.memories.length + npc.known.length + concerns.length + npc.ties.length;
-  const canEditRelation = Boolean(npc.met && onSetRelation);
+  const canEditRelation = Boolean(npc.met && npc.alive && onSetRelation);
 
-  const commitRelation = () => {
+  const commitRelation = async () => {
     const trimmed = relationDraft.trim();
     if (!trimmed || !onSetRelation) return;
-    onSetRelation(npc.id, trimmed.slice(0, npcRules.RELATION_CHARS));
-    setEditingRelation(false);
+    try {
+      await onSetRelation(npc.id, trimmed.slice(0, npcRules.RELATION_CHARS));
+      setEditingRelation(false);
+    } catch {
+      // 后端拒绝（例如存在未了结仇怨账）时保留编辑框与玩家草稿
+    }
   };
 
   return (
@@ -1510,7 +1532,7 @@ export function Profile({
   readonly topSlot?: ReactNode;
   readonly onScan?: ((id: string) => void) | undefined;
   readonly onCompanion?: ((id: string, following: boolean) => void) | undefined;
-  readonly onSetRelation?: ((id: string, text: string) => void) | undefined;
+  readonly onSetRelation?: ((id: string, text: string) => void | Promise<void>) | undefined;
   readonly onDraftAction?: ((text: string) => void) | undefined;
 }) {
   const tabs = profileTabs(npc);

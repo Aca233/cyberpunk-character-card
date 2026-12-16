@@ -44,10 +44,22 @@ export function combatView({ world, data }: ViewContext) {
   const here =
     (stateOf(world, "world") as { location?: string | null } | undefined)?.location ?? null;
   const npcs = (stateOf(world, "npc") as NpcState | undefined)?.npcs ?? {};
-  const stillCarried = (npc: string | null, ids: readonly string[]) => {
+  const stillCarried = (
+    npc: string | null,
+    ids: readonly string[],
+    requireIncapacitated = false,
+  ) => {
     if (npc === null) return ids;
     const card = npcs[npc];
     if (!card || (card.location !== null && card.location !== here)) return [];
+    if (
+      requireIncapacitated &&
+      card.alive &&
+      card.vitals?.condition !== "down" &&
+      card.vitals?.condition !== "dying"
+    ) {
+      return [];
+    }
     return ids.filter((id) => card.body?.gear.includes(id));
   };
   const invParsed =
@@ -97,9 +109,12 @@ export function combatView({ world, data }: ViewContext) {
           const weapons = gearIds
             .filter((id) => catalog?.get(id)?.kind === "weapon")
             .map((id) => catalog?.get(id)?.name ?? id);
-          const chromes = (n.body?.cyberware ?? [])
-            .slice(0, 3)
-            .map((id) => chromeCatalog?.get(id)?.name ?? id);
+          const chromes =
+            n.vitals?.scannedAt != null
+              ? (n.body?.cyberware ?? [])
+                  .slice(0, 3)
+                  .map((id) => chromeCatalog?.get(id)?.name ?? id)
+              : [];
           const npcClothing: Partial<Record<ClothingSlot, string>> = {};
           if (catalog) {
             for (const id of gearIds) {
@@ -152,7 +167,7 @@ export function combatView({ world, data }: ViewContext) {
       .map((l) => ({
         from: l.from,
         name: l.name,
-        items: named(stillCarried(l.npc, l.items), l.itemSpecs),
+        items: named(stillCarried(l.npc, l.items, true), l.itemSpecs),
       }))
       .filter((l) => l.items.length > 0),
     dead: combat.dead.map((d) => ({

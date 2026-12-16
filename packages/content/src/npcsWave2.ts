@@ -637,7 +637,6 @@ export const wave2Npcs = npcRules.NpcCardSchema.array().parse([
   {
     id: "chang-hoon-nam",
     name: "南昌勋",
-    alias: "南昌勋",
     age: 41,
     adult: true,
     entity: "human",
@@ -691,7 +690,6 @@ export const wave2Npcs = npcRules.NpcCardSchema.array().parse([
   {
     id: "8ug8ear",
     name: "小妖",
-    alias: "小妖",
     age: 27,
     adult: true,
     entity: "human",
@@ -850,7 +848,6 @@ export const wave2Npcs = npcRules.NpcCardSchema.array().parse([
   {
     id: "tiny-mike",
     name: "小麦克",
-    alias: "小麦克",
     age: 26,
     adult: true,
     entity: "human",
@@ -982,7 +979,6 @@ export const wave2Npcs = npcRules.NpcCardSchema.array().parse([
   {
     id: "purple-force",
     name: "紫力",
-    alias: "紫力",
     age: 23,
     adult: true,
     entity: "human",
@@ -1030,7 +1026,6 @@ export const wave2Npcs = npcRules.NpcCardSchema.array().parse([
   {
     id: "denny",
     name: "丹妮",
-    alias: "丹妮",
     age: 74,
     adult: true,
     entity: "human",
@@ -1073,7 +1068,6 @@ export const wave2Npcs = npcRules.NpcCardSchema.array().parse([
   {
     id: "henry",
     name: "亨利",
-    alias: "亨利",
     age: 73,
     adult: true,
     entity: "human",
@@ -1269,23 +1263,23 @@ export const wave2Npcs = npcRules.NpcCardSchema.array().parse([
     adult: true,
     entity: "human",
     pronoun: "她",
-    role: "瑞弗·沃德的亲姐姐，独自在河谷区拖车公园抚养三个孩子的坚韧单亲母亲",
+    role: "瑞弗·沃德的亲妹妹，独自在河谷区拖车公园抚养三个孩子的坚韧单亲母亲",
     faction: "none",
     circle: "service",
-    look: "气质温婉却带着生活磨砺痕迹的拉丁裔女性，深棕长发随意挽在脑后，眉眼间与弟弟瑞弗颇为神似，笑起来温暖诚恳，眼角却藏着掩不住的操劳与焦虑。",
+    look: "气质温婉却带着生活磨砺痕迹的拉丁裔女性，深棕长发随意挽在脑后，眉眼间与哥哥瑞弗颇为神似，笑起来温暖诚恳，眼角却藏着掩不住的操劳与焦虑。",
     outfit: "洗得泛白的柔软居家牛仔外套内搭棉质印花上衣与舒适长裤，几乎没有任何浮夸的赛博装饰。",
     voice:
-      "真诚温暖、带着家常烟火气与姐姐对弟弟的嗔怪关心；提到孩子安危时声音会骤然发颤，却又能瞬间爆发出护犊的倔强。",
+      "真诚温暖、带着家常烟火气与妹妹对哥哥的嗔怪关心；提到孩子安危时声音会骤然发颤，却又能瞬间爆发出护犊的倔强。",
     samples: [
       "瑞弗那脾气你又不是不知道，一钻进案子里就忘了吃饭——来吧，屋里炖着什锦饭，坐下一起吃口热的。",
       "河谷区这片地方破是破了点，可只要兰迪和两个小的平平安安，比住市中心高楼强一百倍。",
       "兰迪最近老闷在房间里上网，也不肯跟家里说话……我总觉得他在网上招惹了什么不干净的人。",
     ],
-    bio: "NCPD 警探瑞弗·沃德最牵挂的亲姐姐。丈夫早逝后，她独自一人住在河谷区郊外的拖车公园里，靠打零工与精打细算拉扯着大儿子兰迪与一双年幼弟妹。她几乎没装什么赛博义体，在冷冰冰的夜之城里难得保有温暖踏实的家常人情，却正为青春期叛逆失联的大儿子兰迪忧心忡忡。",
-    want: "把三个孩子平平安安抚养长大、供他们离开泥潭般的河谷区，也盼着一根筋的弟弟瑞弗别在警局里被人暗算。",
+    bio: "NCPD 警探瑞弗·沃德最牵挂的亲妹妹。丈夫早逝后，她独自一人住在河谷区郊外的拖车公园里，靠打零工与精打细算拉扯着大儿子兰迪与一双年幼弟妹。她几乎没装什么赛博义体，在冷冰冰的夜之城里难得保有温暖踏实的家常人情，却正为青春期叛逆失联的大儿子兰迪忧心忡忡。",
+    want: "把三个孩子平平安安抚养长大、供他们离开泥潭般的河谷区，也盼着一根筋的哥哥瑞弗别在警局里被人暗算。",
     limit: "绝不容许任何人伤害自己的三个孩子，也绝不愿靠帮派黑钱或脏买卖养家。",
     secret:
-      "她已经隐约察觉大儿子兰迪最近在网上与一名神秘陌生人来往密切、情绪异常偏执，正犹豫要不要向忙得焦头烂额的弟弟瑞弗求助。",
+      "她已经隐约察觉大儿子兰迪最近在网上与一名神秘陌生人来往密切、情绪异常偏执，正犹豫要不要向忙得焦头烂额的哥哥瑞弗求助。",
     home: "badlands",
     hangouts: ["tom-diner", "coyote-cojo"],
     initialDoing:
@@ -1304,26 +1298,26 @@ export const wave2Npcs = npcRules.NpcCardSchema.array().parse([
     adult: true,
     entity: "human",
     pronoun: "他",
-    role: "市中心奢侈潮牌旗舰店「金龟子（Jinguji）」明星店长，时尚圈与暴恐传闻通吃的高端导购",
+    role: "市中心奢侈潮牌旗舰店「神宫寺（Jinguji）」明星店长，时尚圈与暴恐传闻通吃的高端导购",
     faction: "none",
     circle: "service",
     look: "长相俊朗精致、仪态考究的时尚型男，浅棕短发抓出完美弧度，面部镀着细腻优雅的金色饰线，打量客人衣着品味的眼神堪比光学扫描仪。",
-    outfit: "金龟子当季限量黑白高定礼服西装，领口别着精致金属胸针，从袖扣到皮鞋一尘不染。",
+    outfit: "神宫寺当季限量黑白高定礼服西装，领口别着精致金属胸针，从袖扣到皮鞋一尘不染。",
     voice:
       "热情优雅、带着奢侈品顶级买手特有的挑剔与赞美交替腔调；聊起面料工艺、北橡区名流八卦和当年那场暴恐机动队枪战时绘声绘色。",
     samples: [
-      "欢迎莅临金龟子！在夜之城，子弹决定你能不能活到明天，而剪裁决定别人把你当猎物还是贵宾。",
+      "欢迎莅临神宫寺！在夜之城，子弹决定你能不能活到明天，而剪裁决定别人把你当猎物还是贵宾。",
       "哦，梅利莎·罗里警官？她偶尔会顺路过来转转——别紧张，只要店里没出现失控的赛博精神病，她其实挺讲礼貌的。",
       "这件防弹丝绸外套的针脚全是手工收边，穿去宝石青或绀碧大厦，连保安都会主动替你按电梯。",
     ],
-    bio: "坐落于市政中心繁华商街的顶级奢侈服装店“金龟子（Jinguji）”的灵魂店长。他眼光毒辣、人脉广布夜之城名流与企业高管圈，不管来客是身家亿万的公司新贵还是刚发了横财的雇佣兵，只要肯为顶级剪裁买单，他都能提供无可挑剔的私人造型建议；同时也因旗舰店毗邻高危商区而与暴恐机动队结下过微妙渊源。",
-    want: "守住金龟子旗舰店在夜之城顶级时尚圈的头把交椅，结交更多挥金如土的大客户与传奇雇佣兵。",
+    bio: "坐落于市政中心繁华商街的顶级奢侈服装店“神宫寺（Jinguji）”的灵魂店长。他眼光毒辣、人脉广布夜之城名流与企业高管圈，不管来客是身家亿万的公司新贵还是刚发了横财的雇佣兵，只要肯为顶级剪裁买单，他都能提供无可挑剔的私人造型建议；同时也因旗舰店毗邻高危商区而与暴恐机动队结下过微妙渊源。",
+    want: "守住神宫寺旗舰店在夜之城顶级时尚圈的头把交椅，结交更多挥金如土的大客户与传奇雇佣兵。",
     limit: "绝不在自家旗舰店里卖粗糙廉价的街头山寨货，绝不泄露贵宾客户的私人定制尺寸与消费隐私。",
     secret:
       "店里监控系统至今私下保存着几段高官名流和暴恐机动队精英私下光顾时的冷门影像，也常暗中替高档客户联系隐秘的高阶防弹定制渠道。",
     home: "corpo-plaza",
     hangouts: ["japantown", "kerry-estate"],
-    initialDoing: "在公司广场金龟子旗舰店的全息展台前整理当季高定防弹西装，优雅地向进门客人致意。",
+    initialDoing: "在公司广场神宫寺旗舰店的全息展台前整理当季高定防弹西装，优雅地向进门客人致意。",
     canon: true,
     body: {
       gear: [
@@ -1341,7 +1335,6 @@ export const wave2Npcs = npcRules.NpcCardSchema.array().parse([
   {
     id: "brendan",
     name: "布兰登",
-    alias: "布兰登",
     age: 3,
     adult: true,
     entity: "robot",

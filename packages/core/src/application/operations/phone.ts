@@ -148,8 +148,15 @@ export const phoneOperations = defineOperationModule<PhoneState, PhoneCommand, P
       }
       case "phone.answer": {
         const call = draft.calls.find((entry) => entry.id === command.id);
-        if (command.answer && call && ctx.read<NpcState>("npc").npcs[call.from]?.alive === false) {
-          return { ok: false, reason: "通讯已中断，对面没有回应" };
+        if (
+          command.answer &&
+          call &&
+          call.status === "ringing" &&
+          ctx.read<NpcState>("npc").npcs[call.from]?.alive === false
+        ) {
+          call.status = "missed";
+          call.endedAt = ctx.now;
+          return { ok: true, notes: ["通讯已中断，对面没有回应"] };
         }
         return answerCall(draft, command.id, command.answer, ctx.now);
       }

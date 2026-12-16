@@ -343,7 +343,14 @@ export function NpcGearPanel({
             load={loadInfo}
             extra={
               cyberware.length > 0 ? (
-                <ActionButton onClick={() => onChangeCyberware([])}>卸除全部义体</ActionButton>
+                <ActionButton
+                  onClick={() => {
+                    setArmSides({});
+                    onChangeCyberware([]);
+                  }}
+                >
+                  卸除全部义体
+                </ActionButton>
               ) : undefined
             }
           />

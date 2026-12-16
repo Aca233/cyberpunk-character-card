@@ -10,7 +10,7 @@ import {
   NpcPortraitIdSchema,
   selectNpcPortraitId,
 } from "../systems/npc/portraits";
-import { NpcCardSchema } from "../systems/npc/schema";
+import { NPC_CHROME_MAX, NPC_GEAR_MAX, NpcCardSchema } from "../systems/npc/schema";
 
 export const WORKSHOP_GENERATE_FOCUSES = [
   "auto",
@@ -62,6 +62,22 @@ const VALID_CATEGORIES = new Set([
 ]);
 
 const VALID_RARITIES = new Set(["common", "uncommon", "rare", "epic", "legendary"]);
+const VALID_FACTIONS = new Set([
+  "none",
+  "maelstrom",
+  "tyger-claws",
+  "valentinos",
+  "sixth-street",
+  "animals",
+  "voodoo-boys",
+  "mox",
+  "aldecaldos",
+  "arasaka",
+  "militech",
+  "netwatch",
+  "ncpd",
+  "barghest",
+]);
 const VALID_ITEM_KINDS = new Set([
   "weapon",
   "healing",
@@ -416,6 +432,28 @@ export function normalizeGeneratedWorkshopPack(
       .filter((s): s is string => typeof s === "string" && s.trim().length > 0)
       .map((s) => s.trim().slice(0, 150))
       .slice(0, 3);
+    const rawFaction = str(o.faction, "none", 30);
+    const faction = VALID_FACTIONS.has(rawFaction) ? rawFaction : "none";
+    const bio = str(o.bio, "", 400);
+    const rawBody = asObj(o.body);
+    const bodyGear = rawBody
+      ? [
+          ...new Set(
+            asArr(rawBody.gear)
+              .filter((g): g is string => typeof g === "string" && g.trim().length > 0)
+              .map((g) => idMap.get(g.trim()) ?? g.trim()),
+          ),
+        ].slice(0, NPC_GEAR_MAX)
+      : [];
+    const bodyCyberware = rawBody
+      ? [
+          ...new Set(
+            asArr(rawBody.cyberware)
+              .filter((c): c is string => typeof c === "string" && c.trim().length > 0)
+              .map((c) => idMap.get(c.trim()) ?? c.trim()),
+          ),
+        ].slice(0, NPC_CHROME_MAX)
+      : [];
     npcs.push({
       id,
       name,
@@ -424,7 +462,7 @@ export function normalizeGeneratedWorkshopPack(
       ...identity.data,
       ...(portraitId ? { portraitId } : {}),
       role,
-      faction: str(o.faction, "none", 30),
+      faction,
       look: str(o.look, `${role}体态，带有鲜明夜之城街区特征与义体印记。`, 260),
       ...(str(o.outfit, "", 160) ? { outfit: str(o.outfit, "", 160) } : {}),
       voice: str(o.voice, "语速克制，带着夜之城老手的干练分寸。", 240),
@@ -432,6 +470,10 @@ export function normalizeGeneratedWorkshopPack(
       want: str(o.want, `在夜之城保住自己的${role}立足之地。`, 220),
       limit: str(o.limit, "绝不出卖自己人，也不接毫无退路的死活。", 220),
       ...(str(o.secret, "", 240) ? { secret: str(o.secret, "", 240) } : {}),
+      ...(bio ? { bio } : {}),
+      ...(bodyGear.length > 0 || bodyCyberware.length > 0
+        ? { body: { gear: bodyGear, cyberware: bodyCyberware } }
+        : {}),
       canon: false,
       hangouts: [],
     });

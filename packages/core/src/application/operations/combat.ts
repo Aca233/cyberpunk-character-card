@@ -15,6 +15,7 @@ import {
 import { combatStatus } from "../../systems/combat/status";
 
 import { combatView } from "../../systems/combat/view";
+import type { NpcState } from "../../systems/npc";
 
 /**
  * 战斗（用户 2026-11-03 定的"重新构建战斗体系"）：打斗过程全交给叙事，代码只记后果。
@@ -33,6 +34,15 @@ export const combatOperations = defineOperationModule<CombatState, CombatCommand
     },
     "trauma.rescued": (draft) => {
       draft.active = null;
+    },
+    "npc.died": (draft, ctx) => {
+      if (!draft.active) return;
+      const npcs = ctx.read<NpcState>("npc").npcs;
+      for (const foe of draft.active.foes) {
+        if (foe.npc !== null && foe.state !== "dead" && npcs[foe.npc]?.alive === false) {
+          foe.state = "dead";
+        }
+      }
     },
   },
   rules: [combatRules],

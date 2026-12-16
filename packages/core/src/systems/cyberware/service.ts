@@ -57,6 +57,7 @@ export function serviceWorld(draft: Draft<CyberwareState>, ctx: SystemContext) {
     combat: ctx.read("combat"),
     economy: ctx.read("economy"),
     health: ctx.read("health"),
+    inventory: ctx.read("inventory"),
     world: ctx.read("world"),
     npc: ctx.read("npc"),
     factions: ctx.read("factions"),

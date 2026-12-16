@@ -196,14 +196,21 @@ export function tripWorldOf(world: {
             {
               readonly location?: string | null;
               readonly alive?: boolean;
+              readonly met?: boolean;
               readonly following?: boolean;
+              readonly vitals?: { readonly condition?: string };
             }
           >
         >;
       }
     | undefined;
   const companions = Object.values(npcSlice?.npcs ?? {}).filter(
-    (card) => card.alive !== false && card.following === true,
+    (card) =>
+      card.alive !== false &&
+      card.met !== false &&
+      card.following === true &&
+      card.vitals?.condition !== "down" &&
+      card.vitals?.condition !== "dying",
   ).length;
   const wornIds = inventory
     ? Object.values(inventory.clothing).filter((id): id is string => typeof id === "string")
@@ -865,11 +872,24 @@ export function applyTravel(
   const clock = ctx.read<{ scene: number; location: string | null }>("world");
   const npcSlice = ctx.read<{
     readonly npcs?: Readonly<
-      Record<string, { readonly alive?: boolean; readonly following?: boolean }>
+      Record<
+        string,
+        {
+          readonly alive?: boolean;
+          readonly met?: boolean;
+          readonly following?: boolean;
+          readonly vitals?: { readonly condition?: string };
+        }
+      >
     >;
   }>("npc");
   const companions = Object.values(npcSlice?.npcs ?? {}).filter(
-    (card) => card.alive !== false && card.following === true,
+    (card) =>
+      card.alive !== false &&
+      card.met !== false &&
+      card.following === true &&
+      card.vitals?.condition !== "down" &&
+      card.vitals?.condition !== "dying",
   ).length;
   const heatState = HeatStateSchema.parse(ctx.read("heat"));
   const health = HealthStateSchema.parse(ctx.read("health"));

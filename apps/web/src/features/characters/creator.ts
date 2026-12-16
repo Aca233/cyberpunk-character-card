@@ -6,11 +6,13 @@ import {
   boardIssues,
   type CharacterCard,
   CharacterCardSchema,
+  CUSTOM_NPCS_MAX,
   customCyberwareDefs,
   cyberwareRules,
   inventoryRules,
   type Loadout,
   loadoutText,
+  NPC_OVERRIDES_MAX,
   npcRules,
   PAST_MAX,
   ProseBlockSchema,
@@ -642,7 +644,7 @@ export function loadLocalCustomNpcs(): npcRules.NpcCard[] {
 export function saveLocalCustomNpc(npc: npcRules.NpcCard): npcRules.NpcCard[] {
   const parsed = npcRules.NpcCardSchema.parse({ ...npc, canon: false });
   const existing = loadLocalCustomNpcs().filter((item) => item.id !== parsed.id);
-  const next = [parsed, ...existing];
+  const next = [parsed, ...existing].slice(0, CUSTOM_NPCS_MAX);
   try {
     localStorage.setItem(LOCAL_CUSTOM_NPCS_KEY, JSON.stringify(next));
     emitLocalNpcsEvent();
@@ -684,7 +686,7 @@ export function loadLocalNpcOverrides(): npcRules.NpcCard[] {
 export function saveLocalNpcOverride(npc: npcRules.NpcCard): npcRules.NpcCard[] {
   const parsed = npcRules.NpcCardSchema.parse(npc);
   const existing = loadLocalNpcOverrides().filter((item) => item.id !== parsed.id);
-  const next = [parsed, ...existing];
+  const next = [parsed, ...existing].slice(0, NPC_OVERRIDES_MAX);
   try {
     localStorage.setItem(LOCAL_NPC_OVERRIDES_KEY, JSON.stringify(next));
     emitLocalNpcsEvent();

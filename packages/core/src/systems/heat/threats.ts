@@ -1,5 +1,6 @@
 import { stateOf } from "../../domains";
 import type { Threat, ViewContext } from "../../kernel/system";
+import { deathKnown, NpcStateSchema } from "../npc";
 import { openWarrants, pursuitLevelOf } from "./apply";
 import { HeatStateSchema, PURSUIT_LABELS, WARRANT_SEVERITY_LABELS } from "./schema";
 
@@ -38,15 +39,20 @@ export function heatThreats({ world }: ViewContext): readonly Threat[] {
       });
     }
   }
+  const rawNpc = stateOf(world, "npc");
+  const npcs = rawNpc ? NpcStateSchema.parse(rawNpc).npcs : {};
   for (const b of state.bounties) {
     if (b.resolvedAt !== null) continue;
+    const hunterCard = b.hunter === null ? undefined : npcs[b.hunter];
+    const visibleHunter =
+      b.hunter !== null && hunterCard !== undefined && deathKnown(hunterCard) ? null : b.hunter;
     result.push({
       id: `heat:bounty:${b.id}`,
       source: "heat",
       sourceLabel: "悬赏",
-      who: b.hunter === null ? "悬赏" : "赏金猎人",
-      level: b.hunter === null ? 4 : 5,
-      reason: `悬赏 ${b.reward} 欧元${b.reasons.length > 0 ? `：${b.reasons.join("；")}` : ""}${b.hunter === null ? "" : "，赏金猎人已经找上来了"}`,
+      who: visibleHunter === null ? "悬赏" : "赏金猎人",
+      level: visibleHunter === null ? 4 : 5,
+      reason: `悬赏 ${b.reward} 欧元${b.reasons.length > 0 ? `：${b.reasons.join("；")}` : ""}${visibleHunter === null ? "" : "，赏金猎人已经找上来了"}`,
     });
   }
   return result;

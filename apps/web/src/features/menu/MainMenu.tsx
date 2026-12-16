@@ -350,16 +350,21 @@ export function MainMenu() {
     }));
     const canonList = (boardData.data?.npcs ?? []).map((n) => {
       const ov = overrideMap.get(n.id);
+      const effName = ov?.name ?? n.name;
+      const effPronoun = ov?.pronoun ?? n.pronoun;
+      const effPortraitId = ov ? ov.portraitId : n.portraitId;
       return {
         id: n.id,
-        name: ov?.name ?? n.name,
-        pronoun: ov?.pronoun,
-        portraitId: ov?.portraitId,
+        name: effName,
+        pronoun: effPronoun,
+        portraitId: effPortraitId,
         alias: ov ? ov.alias : n.alias,
         role: ov?.role ?? n.role,
         badge: ov ? "已改写" : "原作人物",
         isCustom: false,
-        hasPortrait: Boolean(portraitOf(n.id, { name: ov?.name ?? n.name, pronoun: ov?.pronoun })),
+        hasPortrait: Boolean(
+          portraitOf(n.id, { name: effName, pronoun: effPronoun, portraitId: effPortraitId }),
+        ),
       };
     });
     canonList.sort((a, b) => Number(b.hasPortrait) - Number(a.hasPortrait));

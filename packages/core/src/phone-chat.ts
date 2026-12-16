@@ -162,7 +162,22 @@ export type PhoneChatResult =
 /** 在调用模型前校验眼下能不能和这个联系人发直聊 */
 export function validatePhoneChatTarget(world: WorldState, contact: string): PhoneChatTargetCheck {
   const health = HealthStateSchema.parse(stateOf(world, "health"));
-  if (health.condition === "dead") return { ok: false, reason: "已经死了，发不了消息" };
+  if (health.condition !== "up") {
+    return {
+      ok: false,
+      reason:
+        health.condition === "dead"
+          ? "已经死了，发不了消息"
+          : "当前处于重伤昏迷/濒死状态，无法操作全息私信",
+    };
+  }
+  const cyberware = CyberwareStateSchema.parse(stateOf(world, "cyberware") ?? {});
+  if (Object.values(cyberware.behaviorChips ?? {}).some((chip) => chip.mode === "doll")) {
+    return {
+      ok: false,
+      reason: "当前处于性偶协议托管态，无法主动操作全息私信",
+    };
+  }
 
   const chronicle = ChronicleStateSchema.parse(stateOf(world, "chronicle") ?? {});
   if (chronicle.ended !== null) return { ok: false, reason: "故事已经收了尾，存档现在只读" };
@@ -198,23 +213,23 @@ export function validatePhoneChatTarget(world: WorldState, contact: string): Pho
         : "信号响了几声直接断线了，对面完全没有回音",
     };
   }
-  if (npc.vitals && (npc.vitals.condition === "down" || npc.vitals.condition === "dying")) {
-    return {
-      ok: false,
-      reason: `${npc.name} 眼下重伤昏迷或濒死，无法查看和回复全息消息`,
-    };
-  }
-  if (Object.values(npc.behaviorChips ?? {}).some((chip) => chip.mode === "doll")) {
-    return {
-      ok: false,
-      reason: `${npc.name} 当前处于性偶协议托管/黑屏值班态，私人全息频道暂时无法接通`,
-    };
-  }
   const clock = WorldClockStateSchema.parse(stateOf(world, "world"));
   if (onStage(npc, { location: clock.location, sceneStartedAt: clock.sceneStartedAt })) {
     return {
       ok: false,
       reason: `${npc.name} 就在你眼前，直接当面开口说就行，不必发全息短信`,
+    };
+  }
+  if (npc.vitals && (npc.vitals.condition === "down" || npc.vitals.condition === "dying")) {
+    return {
+      ok: false,
+      reason: "全息信号响了很久无人接听，稍后再试",
+    };
+  }
+  if (Object.values(npc.behaviorChips ?? {}).some((chip) => chip.mode === "doll")) {
+    return {
+      ok: false,
+      reason: "对方私人全息频道暂时未接通，稍后再试",
     };
   }
   return { ok: true, npc, name: npc.name };
@@ -772,6 +787,10 @@ ${reply.reply}`;
   });
 
   const step3 = registry.applyCommands(world3, tailCommands, applyCtx);
+  const receiveEntry = step3.results.find((entry) => entry.command.type === "phone.receive");
+  if (receiveEntry && !receiveEntry.result.ok) {
+    return { ok: false, status: 409, reason: receiveEntry.result.reason };
+  }
   for (const { command, result } of step3.results) {
     if (!result.ok) continue;
     commands.push(command);

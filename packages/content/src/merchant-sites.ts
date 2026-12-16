@@ -395,28 +395,38 @@ function regionalWeaponStock(point: ServicePoint): Record<string, number> {
 
 const NON_RESTOCK_CHIPS = new Set(["shard-daemon-militech-cred", "shard-daemon-arasaka-backdoor"]);
 
-/** 原作明确归属帮派/营地/封锁区的商铺服务点；普通独立街头商贩不强行按城区贴势力标签。 */
-const POI_SHOP_FACTIONS: Readonly<Record<string, string>> = {
-  wat_kab_foodshop_02: "mox",
-  wat_kab_gunsmith_02: "maelstrom",
-  bls_ina_se1_gunsmith_01: "aldecaldos",
-  bls_ina_se1_gunsmith_01b: "aldecaldos",
-  bls_ina_se1_medicstore_01: "aldecaldos",
-  bls_ina_se1_clothingshop_01: "aldecaldos",
-  ne3_aldecaldos_camp_chang: "aldecaldos",
+/** 原作明确归属帮派/营地/封锁区或绑定店主的商铺服务点；普通独立街头商贩不强行按城区贴势力标签。 */
+export const POI_SHOP_META: Readonly<
+  Record<string, { readonly faction?: string; readonly keeperNpc?: string }>
+> = {
+  wat_kab_foodshop_02: { faction: "mox" },
+  wat_kab_gunsmith_02: { faction: "maelstrom" },
+  bls_ina_se1_gunsmith_01: { faction: "aldecaldos" },
+  bls_ina_se1_gunsmith_01b: { faction: "aldecaldos" },
+  bls_ina_se1_medicstore_01: { faction: "aldecaldos" },
+  bls_ina_se1_clothingshop_01: { faction: "aldecaldos" },
+  ne3_aldecaldos_camp_chang: { faction: "aldecaldos" },
+  cct_dtn_cloth_01: { keeperNpc: "zane-jagger" },
 };
 
 /** 原作明确绑定人物卡或势力的义体诊所服务点；独立执业医生保持中立。 */
-const POI_RIPPERDOC_META: Readonly<
-  Record<string, { readonly keeperNpc?: string; readonly faction?: string }>
+export const POI_RIPPERDOC_META: Readonly<
+  Record<
+    string,
+    {
+      readonly keeperNpc?: string;
+      readonly faction?: string;
+      readonly extraLocations?: readonly string[];
+    }
+  >
 > = {
   wat_nid_ripperdoc_01: { keeperNpc: "cassius-ryder", faction: "tyger-claws" },
   wat_kab_ripperdoc_03: { keeperNpc: "robert-rainwater" },
   wbr_hil_ripperdoc_01: { keeperNpc: "nina-kraviz" },
-  wbr_jpn_netrunner_02: { keeperNpc: "fingers" },
+  wbr_jpn_netrunner_02: { keeperNpc: "fingers", extraLocations: ["jig-jig-street"] },
   cz_monument_av_ripperdoc_farida: { keeperNpc: "farida-nazeri" },
   cz_monument_av_ripperdoc_anderson: { keeperNpc: "anthony-anderson" },
-  wbr_jpn_ripperdoc_01: { faction: "tyger-claws" },
+  wbr_jpn_ripdoc_01: { faction: "tyger-claws" },
   hey_spr_ripperdoc_01: { faction: "valentinos" },
   std_arr_rippdoc_01: { faction: "sixth-street" },
   std_rcr_ripperdoc_01: { faction: "sixth-street" },
@@ -548,13 +558,14 @@ export const poiShops = inventoryRules.ShopListSchema.parse(
     const stock = { ...seed.stock, ...weaponStock, ...gearStock, ...chipStock };
     const shelf = Object.keys(stock);
     const supplyItems = shelf.filter((id) => !NON_RESTOCK_CHIPS.has(id));
-    const faction =
-      POI_SHOP_FACTIONS[point.id] ?? (point.district === "dogtown" ? "barghest" : undefined);
+    const shopMeta = POI_SHOP_META[point.id];
+    const faction = shopMeta?.faction ?? (point.district === "dogtown" ? "barghest" : undefined);
     return [
       {
         id: merchantId(point),
         name: point.name ?? seed.name,
         keeper: seed.keeper,
+        ...(shopMeta?.keeperNpc ? { keeperNpc: shopMeta.keeperNpc } : {}),
         ...(faction ? { faction } : {}),
         ...(point.kind === "gun" ? { gunsmith: true } : {}),
         location,
@@ -783,11 +794,13 @@ export const merchantSites = [
   },
   ...SERVICE_POINTS.flatMap((point) => {
     if (KNOWN_POIS[point.id] || (!shopKind(point.kind) && point.kind !== "ripperdoc")) return [];
+    const extra =
+      point.kind === "ripperdoc" ? (POI_RIPPERDOC_META[point.id]?.extraLocations ?? []) : [];
     return [
       {
         merchant: merchantId(point),
         kind: point.kind,
-        locations: [`poi:${point.id}`],
+        locations: [...extra, `poi:${point.id}`],
         services: point.kind === "ripperdoc" ? ["medical"] : SHOP_SEEDS[point.kind].services,
         source: `原作服务点 ${point.id}${point.nameSrc ? `；名称来源 ${point.nameSrc}` : "；原作未标明专名"}；备货为本作开局条件`,
       },

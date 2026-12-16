@@ -1,7 +1,7 @@
 import { z } from "zod";
 import { stateOf } from "../../domains";
 import { defineAction } from "../../kernel/system";
-import { NpcStateSchema } from "../npc";
+import { NPC_NOTE_CHARS, NpcStateSchema } from "../npc";
 import {
   IMPORTANCE_LABELS,
   ImportanceSchema,
@@ -74,8 +74,10 @@ export const memoryActions = {
       const npc = NpcStateSchema.parse(stateOf(world, "npc") ?? { npcs: {} }).npcs[action.npc];
       if (!npc) return `没有 id 为 ${action.npc} 的人物卡`;
       if (!removing && action.text === undefined) return "改写的内容不能为空";
-      // 和 npc 的 memory 指令一样，一条共同记忆最多 120 字
-      if (!removing && (action.text ?? "").length > 120) return "一条共同记忆最多 120 字";
+      // 和 npc 的 memory 指令一样，一条共同记忆最多 NPC_NOTE_CHARS 字
+      if (!removing && (action.text ?? "").length > NPC_NOTE_CHARS) {
+        return `一条共同记忆最多 ${NPC_NOTE_CHARS} 字`;
+      }
       return [
         {
           type: "npc.memoryEdit",

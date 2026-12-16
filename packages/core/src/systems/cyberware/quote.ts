@@ -25,10 +25,45 @@ export const DoctorRosterSchema = z.object({
         alive: z.boolean(),
         location: z.string().nullable().optional(),
         met: z.boolean().default(false),
+        offscreenDeath: z.object({ knownAt: z.number().nullable() }).nullable().optional(),
       }),
     )
     .default({}),
 });
+
+/** 玩家视角的诊所停业原因：若医生离屏死亡且玩家尚不知情，不泄底「已身亡」 */
+export function visibleClinicClosureReason(
+  doc: Ripperdoc,
+  clinic: {
+    readonly open: boolean;
+    readonly reason: string | null;
+    readonly staff: readonly string[];
+  },
+  roster: z.infer<typeof DoctorRosterSchema>["npcs"],
+): string | null {
+  if (clinic.open) return null;
+  const reason = clinic.reason;
+  if (!reason) return null;
+  if (reason.includes("身亡")) {
+    const staffIds = [
+      ...(doc.keeperNpc ? [doc.keeperNpc] : []),
+      ...doc.serviceNpcs,
+      ...clinic.staff,
+    ];
+    const anyDeathKnown = staffIds.some((id) => {
+      const card = roster[id];
+      return (
+        card !== undefined &&
+        !card.alive &&
+        (card.offscreenDeath == null || card.offscreenDeath.knownAt !== null)
+      );
+    });
+    if (staffIds.length > 0 && !anyDeathKnown) {
+      return "坐诊义体医生暂未出诊，诊所暂停营业";
+    }
+  }
+  return reason;
+}
 
 /** 未登记位置不等于离场；其他已登记服务医生可以接诊。 */
 export function clinicProvider(
@@ -130,13 +165,14 @@ export function quoteCyberware(
   if ((stateOf(world, "combat") as { active?: unknown } | undefined)?.active)
     return { ok: false, reason: `${doc.name}诊所附近正在交火，医生已锁门避险，请先脱离战斗` };
   const clinic = clinicState(state, doc, world.time);
-  if (!clinic.open) return { ok: false, reason: `诊所暂停服务：${clinic.reason}` };
-  const provider = clinicProvider(
-    doc,
-    DoctorRosterSchema.parse(stateOf(world, "npc") ?? {}).npcs,
-    clinic.staff,
-    data,
-  );
+  const roster = DoctorRosterSchema.parse(stateOf(world, "npc") ?? {}).npcs;
+  if (!clinic.open) {
+    return {
+      ok: false,
+      reason: `诊所暂停服务：${visibleClinicClosureReason(doc, clinic, roster) ?? "暂未开诊"}`,
+    };
+  }
+  const provider = clinicProvider(doc, roster, clinic.staff, data);
   if (!provider.ok) return provider;
   const startsAt = request.startAt ?? world.time;
   const targetModel =

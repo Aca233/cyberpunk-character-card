@@ -301,6 +301,12 @@ function inlineChatLockInfo(
   if (!contact.alive) {
     return { reason: `${contact.name} 的终端已离线`, tone: "danger" };
   }
+  if (contact.blocked) {
+    return {
+      reason: `已封禁 ${contact.name} 的联系频道，先在剧情中恢复联系再发私信`,
+      tone: "danger",
+    };
+  }
   if (!contact.canChat) {
     return {
       reason: "匿名加密频道暂不支持私聊，可点上方「回复」在行动框里处理",
@@ -532,7 +538,7 @@ function ThreadHead({
             title: "填入主线行动栏（适合涉及检定、交易或剧情推进的重要对话）",
             onClick: () => actions.onMessageNpc?.(contact.key, contact.name),
           }
-        : lockInfo !== null && alive && latestMsg && actions.onReply
+        : lockInfo !== null && alive && !contact.blocked && latestMsg && actions.onReply
           ? {
               label: "回复",
               title: "带入下方主线行动栏回复",

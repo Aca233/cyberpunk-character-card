@@ -11,6 +11,7 @@ import {
   clinicProvider,
   DoctorRosterSchema,
   quoteCyberware,
+  visibleClinicClosureReason,
 } from "./quote";
 import {
   CYBERWARE_CATEGORY_LABELS,
@@ -185,7 +186,7 @@ export function ripperdocView({ world, data }: ViewContext) {
         deckProfile: item.def.deckProfile,
         deckTraits: item.def.deckTraits?.map((t) => DECK_TRAIT_LABELS[t]),
         locked: !clinic.open
-          ? clinic.reason
+          ? (visibleClinicClosureReason(doc, clinic, npcs) ?? "诊所暂停服务")
           : !provider.ok
             ? provider.reason
             : result && !result.ok

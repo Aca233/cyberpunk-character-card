@@ -381,7 +381,7 @@ export class GameService {
     const entry = await this.deps.characters.get(input.characterId);
     if (!entry) return { status: 400, body: { error: "没有这个角色，先在角色页建一个" } };
     const installed = (await this.deps.workshop?.list()) ?? [];
-    const required = requiredPackIds(entry.card.board);
+    const required = requiredPackIds(entry.card.board, entry.card.replacesNpcId);
     const missing = [...required].filter(
       (packId) => !installed.some((item) => item.pack.id === packId),
     );
@@ -404,14 +404,38 @@ export class GameService {
     const globalCustomNpcs = input.customNpcs ?? [];
     const start = (() => {
       if (globalOverrides.length === 0 && globalCustomNpcs.length === 0) return baseStart;
+      // 角色专属覆写优先保留在前面，再补不冲突的全局覆写，避免超限时高优先级被尾部截断
       const mergedOverridesMap = new Map<string, npcRules.NpcCard>();
-      for (const card of globalOverrides) mergedOverridesMap.set(card.id, card);
       for (const card of baseStart?.npcOverrides ?? []) mergedOverridesMap.set(card.id, card);
+      for (const card of globalOverrides) {
+        if (!mergedOverridesMap.has(card.id)) mergedOverridesMap.set(card.id, card);
+      }
       const existingPeople = [...(baseStart?.people ?? [])];
-      const existingIds = new Set(existingPeople.map((p) => p.id));
+      const existingIndexById = new Map(existingPeople.map((p, i) => [p.id, i] as const));
+      const BOARD_PEOPLE_MAX = 60;
       for (const card of globalCustomNpcs) {
-        if (existingIds.has(card.id)) continue;
-        existingIds.add(card.id);
+        const hitIdx = existingIndexById.get(card.id);
+        if (hitIdx !== undefined) {
+          const prev = existingPeople[hitIdx];
+          // 若角色旧识里只有未定型的空壳占位，用全局完整自建卡面补齐，保留 met/relation/ledger
+          if (
+            prev &&
+            (prev.look.startsWith(npcRules.NPC_UNDECIDED_PREFIX) ||
+              prev.voice.startsWith(npcRules.NPC_UNDECIDED_PREFIX))
+          ) {
+            existingPeople[hitIdx] = {
+              ...card,
+              id: prev.id,
+              canon: false,
+              met: prev.met,
+              ...(prev.relation ? { relation: prev.relation } : {}),
+              ledger: prev.ledger,
+            };
+          }
+          continue;
+        }
+        if (existingPeople.length >= BOARD_PEOPLE_MAX) break;
+        existingIndexById.set(card.id, existingPeople.length);
         existingPeople.push({ ...card, canon: false, met: false, ledger: [] });
       }
       return {
@@ -420,7 +444,7 @@ export class GameService {
         customCyberware: baseStart?.customCyberware ?? [],
         ...(baseStart?.origin ? { origin: baseStart.origin } : {}),
         ...(baseStart?.kit ? { kit: baseStart.kit } : {}),
-        people: existingPeople,
+        people: existingPeople.slice(0, BOARD_PEOPLE_MAX),
         acquaintances: baseStart?.acquaintances ?? [],
         npcOverrides: [...mergedOverridesMap.values()].slice(0, NPC_OVERRIDES_MAX),
       };
@@ -456,16 +480,25 @@ export class GameService {
       workshopPacks,
       ...(start ? { board: start } : {}),
     };
+    const metaCheck = SaveMetaSchema.safeParse(meta);
+    if (!metaCheck.success) {
+      return {
+        status: 400,
+        body: {
+          error: metaCheck.error.issues[0]?.message ?? "角色开局设定格式不合法",
+        },
+      };
+    }
     try {
-      newGameWorld(meta, runtime.content);
+      newGameWorld(metaCheck.data, runtime.content);
     } catch (error) {
       return {
         status: 400,
         body: { error: error instanceof Error ? error.message : "角色开局设定无法初始化" },
       };
     }
-    await this.deps.saves.create(id, meta);
-    return { status: 201, body: { id, ...meta } };
+    await this.deps.saves.create(id, metaCheck.data);
+    return { status: 201, body: { id, ...metaCheck.data } };
   }
 
   /** 完整导出：meta、整份回合日志和最新的有效快照；含剧透 */
@@ -912,7 +945,11 @@ export class GameService {
             },
           };
         }
-        const start = sceneStartSeq(newGameWorld(meta, runtime.content), records);
+        const snapshots = await this.deps.saves.readSnapshots(id);
+        const initialWorld =
+          snapshots.find((snapshot) => snapshot.nextSeq === 0)?.world ??
+          newGameWorld(meta, runtime.content);
+        const start = sceneStartSeq(initialWorld, records);
         const voided = voidedSeqs(records);
         const targets = records.filter(
           (r) => r.seq >= start && r.kind !== "void" && !voided.has(r.seq),

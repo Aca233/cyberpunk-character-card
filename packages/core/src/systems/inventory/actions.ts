@@ -3,7 +3,7 @@ import { stateOf } from "../../domains";
 import { type Command, defineAction } from "../../kernel/system";
 import type { WorldState } from "../../kernel/world";
 import { HealthStateSchema } from "../health";
-import { deathKnown, NpcStateSchema, onStage } from "../npc";
+import { currentVitals, deathKnown, NpcStateSchema, onStage } from "../npc";
 import { WorldClockStateSchema } from "../world";
 import { itemCatalog } from "./apply";
 import { GunsmithActionSchema, type GunsmithCommand, quoteGunsmith } from "./gunsmith";
@@ -83,7 +83,10 @@ function shopCommands(
     with: action.shop,
     reason: "通过商店面板完成交易",
   } as const;
-  const quote = quoteTrade(world, data, command, { inCombat: inCombat(world) });
+  const quote = quoteTrade(world, data, command, {
+    inCombat: inCombat(world),
+    ...(action.type === "buyItem" && action.forNpc ? { forNpc: true } : {}),
+  });
   if (!quote.ok) return quote.reason;
 
   if (action.type === "buyItem" && action.forNpc) {
@@ -205,7 +208,7 @@ export const inventoryActions = {
   }),
   useFieldAid: defineAction({
     schema: UseFieldAidActionSchema,
-    commands: (action, { world }) => {
+    commands: (action, { world, data }) => {
       if (inCombat(world)) return "交战中来不及自行包扎，请在行动里描述";
       const health = HealthStateSchema.parse(stateOf(world, "health"));
       if (health.condition !== "up") return "当前伤势过重，无法自行包扎";
@@ -224,7 +227,7 @@ export const inventoryActions = {
           return `${npc.name}不在现场，无法当场包扎`;
         }
         if (!npc.alive) return `${npc.name}已经死亡，无法包扎`;
-        const injuries = npc.vitals?.injuries ?? [];
+        const injuries = currentVitals(npc, data, world.time).injuries;
         const target = injuries.find((i) => !i.treated && allowedTiers.includes(i.tier));
         if (!target) {
           return action.id === "med-kit"

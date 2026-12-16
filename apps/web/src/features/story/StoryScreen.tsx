@@ -304,10 +304,6 @@ export function StoryScreen() {
     retry: (count, error) => !(error instanceof ApiError && error.status === 404) && count < 2,
   });
   const view = query.data;
-  useMemo(() => {
-    syncCustomGearArtFromView(view);
-    syncNpcPortraits(view?.npcs);
-  }, [view]);
   useEffect(() => {
     syncCustomGearArtFromView(view);
     syncNpcPortraits(view?.npcs);
@@ -457,7 +453,12 @@ export function StoryScreen() {
         activeEffects: activeEffects.length > 0 ? activeEffects : undefined,
         netStatus: scanInfo?.netStatus ?? null,
         netLabel: scanInfo?.netLabel ?? null,
-        chromeSummary: scanInfo?.chrome.length ? scanInfo.chrome.slice(0, 3).join("、") : null,
+        chromeSummary: scanInfo?.chrome.length
+          ? scanInfo.chrome
+              .slice(0, 3)
+              .map((c) => c.name)
+              .join("、")
+          : null,
       };
     };
     const hostiles: HackTarget[] = [
@@ -903,8 +904,9 @@ export function StoryScreen() {
   );
 
   // 逐个扫描在场未扫目标：串联每次返回的最新 version，避免并发/旧版本 409
+  const scanBusyRef = useRef(false);
   const scanAllPresent = useCallback(async () => {
-    if (!view || busy || view.death || view.ended) return;
+    if (!view || busy || view.death || view.ended || scanBusyRef.current) return;
     const intactEye = view.cyberware.find((c) => c.slot === "eyes" && !c.broken);
     if (!intactEye) {
       const brokenEye = view.cyberware.find((c) => c.slot === "eyes" && c.broken);
@@ -918,6 +920,7 @@ export function StoryScreen() {
     }
     const targets = view.npcs.filter((n) => n.here && n.alive && !n.body?.scan);
     if (targets.length === 0) return;
+    scanBusyRef.current = true;
     let nextVersion = version;
     try {
       for (const npc of targets) {
@@ -930,6 +933,8 @@ export function StoryScreen() {
       }
     } catch (error) {
       warn("scan", error);
+    } finally {
+      scanBusyRef.current = false;
     }
     await refresh();
   }, [view, busy, version, saveId, refresh, warn]);
@@ -1751,7 +1756,10 @@ export function StoryScreen() {
           onOpenChat={openPhoneChatWith}
           onLocatePlace={focusPlace}
           onScan={
-            busy || view.death || view.ended
+            busy ||
+            view.death ||
+            view.ended ||
+            !view.cyberware.some((c) => c.slot === "eyes" && !c.broken)
               ? undefined
               : (id) => void act({ type: "scanNpc", id }, "scan")
           }
@@ -1763,7 +1771,7 @@ export function StoryScreen() {
           onSetRelation={
             busy || view.death || view.ended
               ? undefined
-              : (id, text) => void act({ type: "setNpcRelation", id, text }, "relation")
+              : (id, text) => act({ type: "setNpcRelation", id, text }, "relation", true)
           }
           onDraftAction={draftAction}
         />
@@ -1937,7 +1945,7 @@ export function StoryScreen() {
             onSetRelation={
               busy || view.death || view.ended
                 ? undefined
-                : (id, text) => void act({ type: "setNpcRelation", id, text }, "relation")
+                : (id, text) => act({ type: "setNpcRelation", id, text }, "relation", true)
             }
             onDraftAction={draftAction}
           />
@@ -2493,7 +2501,10 @@ export function StoryScreen() {
                   hasContact={hasContact}
                   onOpenChat={hasContact ? () => openPhoneChatWith(npc.id) : undefined}
                   onScan={
-                    busy || view.death || view.ended
+                    busy ||
+                    view.death ||
+                    view.ended ||
+                    !view.cyberware.some((c) => c.slot === "eyes" && !c.broken)
                       ? undefined
                       : (id) => void act({ type: "scanNpc", id }, "scan")
                   }
@@ -2506,7 +2517,7 @@ export function StoryScreen() {
                   onSetRelation={
                     busy || view.death || view.ended
                       ? undefined
-                      : (id, text) => void act({ type: "setNpcRelation", id, text }, "relation")
+                      : (id, text) => act({ type: "setNpcRelation", id, text }, "relation", true)
                   }
                   onDraftAction={draftAction}
                   onClose={() => setPerson(null)}
@@ -2621,7 +2632,7 @@ function PersonModal({
   readonly onOpenChat?: (() => void) | undefined;
   readonly onScan?: ((id: string) => void) | undefined;
   readonly onCompanion?: ((id: string, following: boolean) => void) | undefined;
-  readonly onSetRelation?: ((id: string, text: string) => void) | undefined;
+  readonly onSetRelation?: ((id: string, text: string) => void | Promise<void>) | undefined;
   readonly onDraftAction?: ((text: string) => void) | undefined;
   readonly onClose: () => void;
 }) {

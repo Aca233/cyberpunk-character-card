@@ -10,7 +10,7 @@ import {
   RELATION_INFO,
   type RelationKind,
 } from "@cp/core";
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { api, type BoardData } from "../../api/client";
 import { ActionButton } from "../../ui/ActionButton";
@@ -25,6 +25,7 @@ import {
   loadLocalCustomNpcs,
   loadLocalNpcOverrides,
   removeLocalCustomNpc,
+  removeLocalNpcOverride,
   saveLocalCustomNpc,
   subscribeLocalCustomNpcs,
 } from "./creator";
@@ -337,10 +338,16 @@ export function PeoplePicker({
       .map((n) => {
         const ov = overrideMap.get(n.id);
         const preset = data.acquaintances?.find((entry) => entry.id === n.id);
-        const hasPortrait = Boolean(
-          portraitOf(n.id, { name: ov?.name ?? n.name, pronoun: ov?.pronoun }),
-        );
         const effectiveName = ov?.name ?? n.name;
+        const effectivePronoun = ov?.pronoun ?? n.pronoun;
+        const effectivePortraitId = ov ? ov.portraitId : n.portraitId;
+        const hasPortrait = Boolean(
+          portraitOf(n.id, {
+            name: effectiveName,
+            pronoun: effectivePronoun,
+            portraitId: effectivePortraitId,
+          }),
+        );
         const effectiveAlias = ov ? ov.alias : n.alias;
         const effectiveRole = ov?.role ?? n.role;
         const effectiveLook = ov?.look ?? n.look;
@@ -354,8 +361,8 @@ export function PeoplePicker({
           id: n.id,
           rawName: effectiveName,
           name: effectiveAlias ? `${effectiveName}（${effectiveAlias}）` : effectiveName,
-          ...(ov?.pronoun ? { pronoun: ov.pronoun } : {}),
-          ...(ov?.portraitId ? { portraitId: ov.portraitId } : {}),
+          ...(effectivePronoun ? { pronoun: effectivePronoun } : {}),
+          ...(effectivePortraitId ? { portraitId: effectivePortraitId } : {}),
           role: effectiveRole,
           ...(effectiveLook ? { look: effectiveLook } : {}),
           ...(effectiveFaction ? { faction: effectiveFaction } : {}),
@@ -524,6 +531,8 @@ export function PeoplePicker({
       }),
     });
 
+  const loadSeqRef = useRef(0);
+
   const openEditorFor = async (person: Person) => {
     setEditorError(null);
     if (person.isCustom) {
@@ -562,14 +571,17 @@ export function PeoplePicker({
       return;
     }
 
+    const seq = ++loadSeqRef.current;
     setLoadingNpcId(person.id);
     try {
       const npc = await api.characterBoardNpc(person.id);
+      if (loadSeqRef.current !== seq) return;
       setEditor({ mode: "edit-canon", initial: npc, hasOverride: false });
     } catch (err) {
+      if (loadSeqRef.current !== seq) return;
       setEditorError(err instanceof Error ? err.message : "读取人物卡失败");
     } finally {
-      setLoadingNpcId(null);
+      if (loadSeqRef.current === seq) setLoadingNpcId(null);
     }
   };
 
@@ -593,11 +605,17 @@ export function PeoplePicker({
 
     // 自建 NPC：同步持久化到本地自建库（可跨角色复用 / 打包工坊）并挂载到当前角色卡
     saveLocalCustomNpc(card);
-    const nextCustomNpcs = upsertCard(board.customNpcs ?? [], card, CUSTOM_NPCS_MAX);
+    const prevId = editor.initial?.id;
+    const nextCustomNpcs = upsertCard(
+      (board.customNpcs ?? []).filter((c) => !prevId || c.id !== prevId || c.id === card.id),
+      card,
+      CUSTOM_NPCS_MAX,
+    );
     const nextAcq = board.acquaintances.map((item) =>
-      item.id === card.id
+      item.id === card.id || (prevId !== undefined && item.id === prevId)
         ? {
             ...item,
+            id: card.id,
             name: card.name.slice(0, 20),
             role: card.role,
             custom: true,
@@ -616,6 +634,8 @@ export function PeoplePicker({
 
   const resetCanonOverride = (id: string) => {
     const orig = data.npcs.find((n) => n.id === id);
+    // 同步清理角色级与全局本地覆写，避免「恢复默认」或「切回女 V」被全局覆写盖回
+    removeLocalNpcOverride(id);
     const nextOverrides = (board.npcOverrides ?? []).filter((o) => o.id !== id);
     const nextAcq = orig
       ? board.acquaintances.map((item) =>
@@ -722,7 +742,7 @@ export function PeoplePicker({
   const isOwn = Boolean(current?.isCustom);
   const canEditCard = Boolean(current && (current.isCustom || current.npc));
   const customInBoardCount = (board.customNpcs ?? []).length;
-  const overrideCount = (board.npcOverrides ?? []).length;
+  const overrideCount = canon.filter((c) => c.hasOverride).length;
 
   return (
     <div className={styles.peopleWrap}>
@@ -1270,7 +1290,15 @@ export function PeoplePicker({
                 onDelete={
                   editor.mode === "edit-custom" && editor.initial
                     ? () => {
-                        if (editor.initial) deleteCustomNpc(editor.initial.id);
+                        const target = editor.initial;
+                        if (
+                          target &&
+                          window.confirm(
+                            `确定永久删除自建 NPC「${target.name}」吗？该操作会同步移出本地人物库与当前旧识。`,
+                          )
+                        ) {
+                          deleteCustomNpc(target.id);
+                        }
                       }
                     : undefined
                 }

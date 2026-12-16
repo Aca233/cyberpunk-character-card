@@ -653,7 +653,7 @@ export const npcTies = npcRules.InitialNpcTieSchema.array().parse([
   {
     a: "melissa-rory",
     b: "zane-jagger",
-    aToB: "金龟子旗舰店懂规矩的精致店长，偶尔巡检会顺路去挑两件新装",
+    aToB: "神宫寺旗舰店懂规矩的精致店长，偶尔巡检会顺路去挑两件新装",
     bToA: "既令人敬畏又透着危险气息的暴恐机动队王牌贵宾，绝不敢怠慢",
     open: true,
   },
@@ -837,8 +837,8 @@ export const npcTies = npcRules.InitialNpcTieSchema.array().parse([
   {
     a: "joss-kutcher",
     b: "river",
-    aToB: "一根筋又极其顾家的亲弟弟，总心疼他在警局里硬扛不公",
-    bToA: "独自撑起一个家的亲姐姐，自己拼了命也要护住她和三个外甥外甥女",
+    aToB: "一根筋又极其顾家的亲哥哥，总心疼他在警局里硬扛不公",
+    bToA: "独自撑起一个家的亲妹妹，自己拼了命也要护住她和三个外甥外甥女",
     open: true,
   },
   {

@@ -59,7 +59,7 @@ export { DISTRICT_CENTERS, MAP_SPOTS } from "./map";
 // 原作世界地图服务点（含往日之影狗镇），id 与 MAP_POIS 相同；名字只取原作写明的关联，查不到为 null。见 docs/places-plan.md 第五节。
 // 中间人一类已去掉（用户 2026-11-02："地图上不要搞专门的中间人了，都是npc"）
 export { SERVICE_POINTS, type ServicePoint, type ServicePointKind } from "./mapShapes";
-export { merchantSites } from "./merchant-sites";
+export { merchantSites, POI_RIPPERDOC_META, POI_SHOP_META } from "./merchant-sites";
 export { boardModules } from "./modules";
 export { ncpdAlerts } from "./ncpd";
 export { npcs, vMaleNpcVariant } from "./npcs";

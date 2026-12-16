@@ -19,6 +19,7 @@ function packSummary(pack: WorkshopPack) {
   return {
     characters: pack.characters.length,
     modules: pack.modules.length,
+    acquaintances: pack.acquaintances.length,
     npcs: pack.npcs.length,
     items: pack.items.length,
     weapons: pack.items.filter((item) => item.kind === "weapon").length,

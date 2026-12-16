@@ -148,6 +148,40 @@ export function shopClosedByHours(
   return undefined;
 }
 
+/** 玩家是否已知晓该人物身亡（离屏死亡在玩家得知前不视为已知） */
+function isDeathKnown(
+  card:
+    | {
+        readonly alive: boolean;
+        readonly offscreenDeath?: { readonly knownAt: number | null } | null;
+      }
+    | undefined,
+): boolean {
+  return (
+    card !== undefined &&
+    !card.alive &&
+    (card.offscreenDeath == null || card.offscreenDeath.knownAt !== null)
+  );
+}
+
+/** 玩家视角的门店停业原因：若店主/店员系离屏死亡且玩家尚不知情，不泄底「已身亡」 */
+export function visibleShopClosureReason(
+  shop: Shop,
+  merchant: Pick<MerchantState, "open" | "closureReason">,
+  people: NpcState["npcs"],
+): string | null {
+  if (merchant.open) return null;
+  const reason = merchant.closureReason;
+  if (!reason) return null;
+  if (reason.includes("身亡")) {
+    const ids = [...(shop.keeperNpc ? [shop.keeperNpc] : []), ...shop.serviceNpcs];
+    if (ids.length > 0 && !ids.some((id) => isDeathKnown(people[id]))) {
+      return "店主目前不在店内，门店暂时歇业";
+    }
+  }
+  return reason;
+}
+
 /** 店主/全部已登记店员死亡时，自动将对应门店置为暂停营业。 */
 export function closeShopsOnNpcDeath(draft: Draft<InventoryState>, ctx: SystemContext): void {
   if (ctx.data.items === undefined) return;
@@ -162,7 +196,10 @@ export function closeShopsOnNpcDeath(draft: Draft<InventoryState>, ctx: SystemCo
       const merchant = ensureMerchant(draft, shop, catalog, ctx.now);
       if (merchant.open) {
         merchant.open = false;
-        merchant.closureReason = "店主及店员已身亡，门店暂时停业";
+        const anyDeathKnown = ids.some((id) => isDeathKnown(people[id]));
+        merchant.closureReason = anyDeathKnown
+          ? "店主及店员已身亡，门店暂时停业"
+          : "店主目前不在店内，门店暂时歇业";
       }
     }
   }

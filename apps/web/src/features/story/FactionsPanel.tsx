@@ -326,11 +326,17 @@ export function FactionsBody({
                               data-dead={!n.alive || undefined}
                               data-sponsor={n.isSponsor || undefined}
                               disabled={!onDraftAction || !n.alive}
-                              title={`${n.role}${n.wingName ? ` · ${n.wingName}` : ""}${n.alive ? "" : "（已身亡）"}`}
+                              title={
+                                n.met
+                                  ? `${n.role}${n.wingName ? ` · ${n.wingName}` : ""}${n.alive ? "" : "（已身亡）"}`
+                                  : `尚未照面${n.alive ? "（点击可打听动向）" : "（已身亡）"}`
+                              }
                               onClick={() => {
                                 if (!onDraftAction || !n.alive) return;
                                 onDraftAction(
-                                  `我想找${n.name}聊聊关于${f.name}的事${n.wingName ? `（尤其是${n.wingName}这边的动向）` : ""}。`,
+                                  n.met
+                                    ? `我想找${n.name}聊聊关于${f.name}的事${n.wingName ? `（尤其是${n.wingName}这边的动向）` : ""}。`
+                                    : `我想打听一下${f.name}里关于${n.name}的动向。`,
                                 );
                               }}
                             >

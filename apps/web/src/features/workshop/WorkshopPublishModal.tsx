@@ -17,6 +17,8 @@ import { Dialog } from "../../ui/Dialog";
 import { FrameBox } from "../../ui/FrameBox";
 import { ToggleCheck } from "../../ui/ToggleCheck";
 import {
+  embedBoardNpcDefs,
+  embedNpcBodyDefs,
   loadLocalCustomCyberware,
   loadLocalCustomItems,
   loadLocalCustomModules,
@@ -422,18 +424,58 @@ export function WorkshopPublishModal({
       };
     }
 
+    const stripItemImage = <T extends object>(item: T): T => {
+      const { customImage: _omit, ...rest } = item as T & { customImage?: unknown };
+      return rest as T;
+    };
+    const sanitizeNpcForPack = (rawCard: npcRules.NpcCard): npcRules.NpcCard => {
+      const card = embedNpcBodyDefs(rawCard);
+      if (!card.body) return card;
+      const itemDefs = card.body.itemDefs?.map(stripItemImage);
+      const cyberwareDefs = card.body.cyberwareDefs?.map(stripItemImage);
+      return {
+        ...card,
+        body: {
+          ...card.body,
+          ...(itemDefs ? { itemDefs } : {}),
+          ...(cyberwareDefs ? { cyberwareDefs } : {}),
+        },
+      };
+    };
     const pickedChars = customCharacters
       .filter((entry) => selectedCharIds.includes(entry.id))
-      .map((entry) => entry.card);
+      .map((entry) => {
+        if (!entry.card.board) return entry.card;
+        const embeddedBoard = embedBoardNpcDefs(entry.card.board);
+        const kitCustomItems = embeddedBoard.kit.customItems.map(stripItemImage);
+        const cyberware = embeddedBoard.cyberware.map(stripItemImage);
+        const npcOverrides = embeddedBoard.npcOverrides.map(sanitizeNpcForPack);
+        const customNpcs = embeddedBoard.customNpcs.map(sanitizeNpcForPack);
+        return {
+          ...entry.card,
+          board: {
+            ...embeddedBoard,
+            cyberware,
+            kit: {
+              ...embeddedBoard.kit,
+              customItems: kitCustomItems,
+            },
+            npcOverrides,
+            customNpcs,
+          },
+        };
+      });
     const pickedCw = localCyberware
       .filter((c) => selectedCwIds.includes(c.id))
       .map(convertStartCyberwareToDef)
       .filter((c): c is WorkshopPack["cyberware"][number] => c !== null);
     const pickedItems = localItems
       .filter((item) => selectedItemIds.includes(item.id))
-      .map(({ customImage: _omit, ...rest }) => rest);
+      .map(stripItemImage);
     const pickedMods = localModules.filter((m) => selectedModIds.includes(m.id));
-    const pickedNpcs = localNpcs.filter((n) => selectedNpcIds.includes(n.id));
+    const pickedNpcs = localNpcs
+      .filter((n) => selectedNpcIds.includes(n.id))
+      .map(sanitizeNpcForPack);
     if (
       pickedChars.length === 0 &&
       pickedCw.length === 0 &&

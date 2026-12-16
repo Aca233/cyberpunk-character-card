@@ -440,10 +440,10 @@ export function newGameWorld(
       acquaintances.some((a) => a.id === id) ||
       npcOverrideMap.has(id));
   const cast = (content.npcs ?? []).filter((c) => inCast(c.id));
-  /** 先应用角色级原作卡面覆写，再按旧识关系表盖过开局见面状态、关系笔记与人情账本 */
+  /** 先应用角色级原作卡面覆写（完整卡面替换，允许清空可选字段），再按旧识关系表盖过开局见面状态、关系笔记与人情账本 */
   const castSeed = (card: (typeof cast)[number]) => {
     const overridden = npcOverrideMap.get(card.id);
-    const merged = overridden ? { ...card, ...overridden, id: card.id, canon: card.canon } : card;
+    const merged = overridden ? { ...overridden, id: card.id, canon: card.canon } : card;
     const a = acquaintances.find((x) => x.id === card.id);
     return a
       ? {
@@ -504,6 +504,33 @@ export function newGameWorld(
     (t) => seededNpcIds.has(t.a) && seededNpcIds.has(t.b),
   );
   const seedPeople = [...cast.map((card) => castSeed(card)), ...boardPeople];
+  // 收集 NPC 人物卡内嵌的自建物品/义体定义快照，确保脱机/跨端建档也能通过 bodyProblems 校验
+  const knownItemIds = new Set((effectiveItems ?? []).map((i) => i.id));
+  const npcEmbeddedItems: ItemDef[] = [];
+  for (const person of seedPeople) {
+    for (const def of person.body?.itemDefs ?? []) {
+      if (!knownItemIds.has(def.id)) {
+        knownItemIds.add(def.id);
+        npcEmbeddedItems.push(def);
+      }
+    }
+  }
+  const knownChromeIds = new Set((effectiveCyberware ?? []).map((c) => c.id));
+  const npcEmbeddedChrome: CyberwareDef[] = [];
+  for (const person of seedPeople) {
+    for (const def of person.body?.cyberwareDefs ?? []) {
+      if (!knownChromeIds.has(def.id)) {
+        knownChromeIds.add(def.id);
+        npcEmbeddedChrome.push(def);
+      }
+    }
+  }
+  const setupItems =
+    npcEmbeddedItems.length > 0 ? [...(effectiveItems ?? []), ...npcEmbeddedItems] : effectiveItems;
+  const setupCyberware =
+    npcEmbeddedChrome.length > 0
+      ? [...(effectiveCyberware ?? []), ...npcEmbeddedChrome]
+      : effectiveCyberware;
   const commands: unknown[] = [
     ...(meta.character ? [{ type: "character.set", ...meta.character }] : []),
     ...(seedPeople.length > 0 || initialTies.length > 0
@@ -547,8 +574,8 @@ export function newGameWorld(
       // 开局地点在地图上选择（用户定的，2026-10-30）：沿用 world 的地点解析，不另编坐标
       ...(content.mapData ?? {}),
       ...(content.locations ? { locations: content.locations } : {}),
-      ...(effectiveItems ? { items: effectiveItems } : {}),
-      ...(effectiveCyberware ? { cyberware: effectiveCyberware } : {}),
+      ...(setupItems ? { items: setupItems } : {}),
+      ...(setupCyberware ? { cyberware: setupCyberware } : {}),
       ...(content.shops ? { shops: content.shops } : {}),
       ...(content.ripperdocs ? { ripperdocs: content.ripperdocs } : {}),
       ...(content.quickhacks ? { quickhacks: content.quickhacks } : {}),

@@ -52,18 +52,25 @@ export type OffscreenBatch =
       readonly maxOutputTokens: number;
     };
 
-/** 刚收的这一场里出场过、还在原地的人：他就在玩家眼前，近况由正文写 */
+/** 刚收的这一场里出场过、还在原地（或正随行）的存活人物：他就在玩家眼前，近况由正文写 */
 export function presentNpcs(before: WorldState, after: WorldState): Set<string> {
+  const beforeClock = WorldClockStateSchema.parse(stateOf(before, "world"));
   const clock = WorldClockStateSchema.parse(stateOf(after, "world"));
   const npcs = NpcStateSchema.parse(stateOf(after, "npc")).npcs;
+  const sceneFloor =
+    clock.scene > beforeClock.scene
+      ? beforeClock.sceneStartedAt
+      : Math.min(clock.sceneStartedAt, beforeClock.sceneStartedAt);
   return new Set(
     Object.values(npcs)
       .filter(
         (n) =>
-          n.location !== null &&
-          n.location === clock.location &&
-          n.lastSeenAt !== null &&
-          n.lastSeenAt >= Math.min(clock.sceneStartedAt, before.time),
+          n.alive &&
+          (n.following ||
+            (n.location !== null &&
+              n.location === clock.location &&
+              n.lastSeenAt !== null &&
+              n.lastSeenAt >= sceneFloor)),
       )
       .map((n) => n.id),
   );
@@ -90,8 +97,8 @@ export function nextRetrySeq(records: readonly LogRecord[]): number {
 
 /** 检测本轮是否出现了足以立刻激起城中余波的高烈度事件 */
 export function hasMajorFallout(accepted: readonly Command[]): boolean {
-  return accepted.some(
-    (c) =>
+  return accepted.some((c) => {
+    if (
       c.type === "jobEnd" ||
       c.type === "jobPayment" ||
       c.type === "npcDeath" ||
@@ -100,8 +107,34 @@ export function hasMajorFallout(accepted: readonly Command[]): boolean {
       c.type === "faction" ||
       c.type === "shopBusiness" ||
       (c.type === "nemesis" && c.action === "rise") ||
-      (c.type === "combat" && c.action === "end"),
-  );
+      (c.type === "combat" && c.action === "end")
+    ) {
+      return true;
+    }
+    if (c.type === "narrative.update") {
+      const target = c.target as { readonly kind?: string } | undefined;
+      const set = (c.set ?? {}) as Record<string, unknown>;
+      const delta = (c.delta ?? {}) as Record<string, unknown>;
+      if (target?.kind === "npc" && (set.alive === false || set.condition === "dead")) return true;
+      if (
+        target?.kind === "job" &&
+        ((typeof set.status === "string" && set.status !== "offered" && set.status !== "active") ||
+          set.paid !== undefined ||
+          delta.paid !== undefined)
+      ) {
+        return true;
+      }
+      if (target?.kind === "faction" && set.attitude !== undefined) return true;
+      if (target?.kind === "combat" && set.active === false) return true;
+      if (target?.kind === "foe" && set.state === "dead") return true;
+    }
+    if (c.type === "narrative.create") {
+      const value = (c.value ?? {}) as Record<string, unknown>;
+      if (c.kind === "injury" && (value.tier === "lethal" || value.tier === "heavy")) return true;
+      if (c.kind === "foe" && value.state === "dead") return true;
+    }
+    return false;
+  });
 }
 
 function cursorOf(world: WorldState, track: OffscreenTrack): OffscreenCursor {

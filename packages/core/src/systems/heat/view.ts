@@ -1,6 +1,6 @@
 import { stateOf } from "../../domains";
 import type { ViewContext } from "../../kernel/system";
-import { NpcStateSchema } from "../npc";
+import { deathKnown, NpcStateSchema } from "../npc";
 import { formatGameTime } from "../world";
 import { openWarrants, pursuitLevelOf, shownStars } from "./apply";
 import {
@@ -49,14 +49,20 @@ export function heatView({ world }: ViewContext) {
     /** 没了结的悬赏：不随时间消失 */
     bounties: (heat?.bounties ?? [])
       .filter((b) => b.resolvedAt === null)
-      .map((b) => ({
-        id: b.id,
-        reward: b.reward,
-        reasons: b.reasons,
-        hunter: b.hunter,
-        hunterName: b.hunter === null ? null : (npcs.npcs[b.hunter]?.name ?? b.hunter),
-        since: formatGameTime(b.at),
-      })),
+      .map((b) => {
+        const hunterCard = b.hunter === null ? undefined : npcs.npcs[b.hunter];
+        const visibleHunter =
+          b.hunter !== null && hunterCard !== undefined && deathKnown(hunterCard) ? null : b.hunter;
+        return {
+          id: b.id,
+          reward: b.reward,
+          reasons: b.reasons,
+          hunter: visibleHunter,
+          hunterName:
+            visibleHunter === null ? null : (npcs.npcs[visibleHunter]?.name ?? visibleHunter),
+          since: formatGameTime(b.at),
+        };
+      }),
     decayIn:
       heat && heat.stars > 0 && heat.decayedAt !== null
         ? Math.max(0, heat.decayedAt + HEAT_DECAY_MINUTES - world.time)

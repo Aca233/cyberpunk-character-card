@@ -1,6 +1,6 @@
 import { stateOf } from "../../domains";
 import type { ViewContext } from "../../kernel/system";
-import { NpcStateSchema } from "../npc";
+import { deathKnown, NpcStateSchema } from "../npc";
 import { formatGameTime, locationCatalog } from "../world";
 import {
   fixerBlocked,
@@ -27,7 +27,9 @@ export function jobsView({ world, data }: ViewContext) {
       const card = npcs.npcs[f.id];
       const side = factionSide(card?.faction, data, stateOf(world, "factions"));
       const blocked = side !== undefined && fixerBlocked(side.attitude);
-      const locId = card?.location ?? null;
+      const alive = card ? !deathKnown(card) : true;
+      const locId =
+        card && alive ? (card.met ? card.lastKnownLocation : (card.home ?? null)) : null;
       const place = locId === null ? undefined : places.get(locId);
       return {
         id: f.id,
@@ -37,7 +39,7 @@ export function jobsView({ world, data }: ViewContext) {
         factionAttitude: side?.attitude ?? null,
         factionMember: Boolean(side?.member),
         met: Boolean(card?.met),
-        alive: card?.alive !== false,
+        alive,
         location: locId,
         locationName: place?.name ?? locId,
         district: place?.district ?? null,

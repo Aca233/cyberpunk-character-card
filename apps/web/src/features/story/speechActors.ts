@@ -41,10 +41,15 @@ export function resolveActor(
   playerName: string | null,
 ): SpeechActor {
   const key = speaker.trim();
-  if (key === PLAYER_SPEAKER_ID) {
+  const folded = key.toLowerCase();
+  if (
+    folded === PLAYER_SPEAKER_ID ||
+    key === "你" ||
+    (playerName !== null && folded === playerName.trim().toLowerCase())
+  ) {
     return { kind: "player", name: playerName ?? "你" };
   }
-  const npc = actors.byId.get(key) ?? actors.byName.get(key);
+  const npc = actors.byId.get(folded) ?? actors.byName.get(folded);
   if (npc) {
     return {
       kind: "npc",
@@ -68,10 +73,14 @@ export function speechActorsOf(view: View): SpeechActorIndex {
   const byId = new Map<string, Npc>();
   const byName = new Map<string, Npc>();
   for (const npc of view.npcs) {
-    byId.set(npc.id, npc);
+    byId.set(npc.id.toLowerCase(), npc);
     // 同名的只认第一个，与 speakersOf 的去重规则一致
-    if (!byName.has(npc.name)) byName.set(npc.name, npc);
-    if (npc.alias && !byName.has(npc.alias)) byName.set(npc.alias, npc);
+    const nameKey = npc.name.trim().toLowerCase();
+    if (!byName.has(nameKey)) byName.set(nameKey, npc);
+    if (npc.alias) {
+      const aliasKey = npc.alias.trim().toLowerCase();
+      if (!byName.has(aliasKey)) byName.set(aliasKey, npc);
+    }
   }
   return { byId, byName };
 }

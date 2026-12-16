@@ -437,6 +437,8 @@ export interface CanonNpcBrief {
   readonly id: string;
   readonly name: string;
   readonly alias?: string;
+  readonly pronoun?: string;
+  readonly portraitId?: string;
   readonly role: string;
   readonly look: string;
   readonly faction?: string;

@@ -123,7 +123,7 @@ export function PeopleBody({
   readonly onLocatePlace?: ((placeId: string) => void) | undefined;
   readonly onScan?: ((id: string) => void) | undefined;
   readonly onCompanion?: ((id: string, following: boolean) => void) | undefined;
-  readonly onSetRelation?: ((id: string, text: string) => void) | undefined;
+  readonly onSetRelation?: ((id: string, text: string) => void | Promise<void>) | undefined;
   readonly onDraftAction?: ((text: string) => void) | undefined;
 }) {
   const people = useMemo(() => peopleDirectory(view), [view]);
@@ -288,6 +288,7 @@ export function PeopleBody({
                       <Avatar
                         npc={p.npc.id}
                         name={p.name}
+                        pronoun={p.npc.pronoun}
                         dead={dead}
                         present={p.isPresent}
                         scan={active}

@@ -251,7 +251,13 @@ export function routeExtractDomains(
     )
   )
     activeIds.add("commerce");
-  const hasUndecidedPresent = present.some((npc) => npc.role.startsWith(NPC_UNDECIDED_PREFIX));
+  const hasUndecidedPresent = present.some(
+    (npc) =>
+      !npc.canon &&
+      (npc.role.startsWith(NPC_UNDECIDED_PREFIX) ||
+        npc.look.startsWith(NPC_UNDECIDED_PREFIX) ||
+        npc.voice.startsWith(NPC_UNDECIDED_PREFIX)),
+  );
   const includeNpcCreate =
     options.newNpcLikely === true ||
     !npcs.success ||

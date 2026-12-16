@@ -382,13 +382,26 @@ export function applyVehicle(
       const def = catalog.get(target.model);
       const npcSlice = ctx.read<{
         readonly npcs?: Readonly<
-          Record<string, { readonly alive?: boolean; readonly following?: boolean }>
+          Record<
+            string,
+            {
+              readonly alive?: boolean;
+              readonly met?: boolean;
+              readonly following?: boolean;
+              readonly vitals?: { readonly condition?: string };
+            }
+          >
         >;
       }>("npc");
       const partySize =
         1 +
         Object.values(npcSlice?.npcs ?? {}).filter(
-          (card) => card.alive !== false && card.following === true,
+          (card) =>
+            card.alive !== false &&
+            card.met !== false &&
+            card.following === true &&
+            card.vitals?.condition !== "down" &&
+            card.vitals?.condition !== "dying",
         ).length;
       if (def && partySize > def.seats) {
         return fail(

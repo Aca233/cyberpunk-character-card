@@ -5,7 +5,8 @@ import type { Command } from "../kernel/system";
 import type { LogRecord } from "../kernel/turnlog";
 import type { WorldState } from "../kernel/world";
 import { CityStateSchema, OFFSCREEN_DEATHS } from "../systems/city";
-import { JobOfferSchema, JobsStateSchema } from "../systems/jobs";
+import { fixerBlocked, JobOfferSchema, JobsStateSchema } from "../systems/jobs";
+import { factionSide } from "../systems/jobs/side";
 import {
   NO_FACTION,
   NO_FACTION_LABEL,
@@ -69,19 +70,33 @@ export interface OffscreenFixer {
   readonly name: string;
 }
 
-/** 熟人联系范围：见过、活着、已互留联系方式、不在场也不正与玩家同行 */
+/** 昏迷/濒死或处于性偶芯片托管态的人物无法自主活动、主动联系或派单 */
+function isNpcUnavailableOffscreen(n: Npc | undefined): boolean {
+  if (!n) return false;
+  if (n.vitals && (n.vitals.condition === "down" || n.vitals.condition === "dying")) return true;
+  if (Object.values(n.behaviorChips ?? {}).some((chip) => chip.mode === "doll")) return true;
+  return false;
+}
+
+/** 熟人联系范围：见过、活着、未失能/托管、已互留联系方式、不在场也不正与玩家同行 */
 export function contactable(world: WorldState, present: ReadonlySet<string> = new Set()): Npc[] {
   const npcs = NpcStateSchema.parse(stateOf(world, "npc")).npcs;
   const phone = PhoneStateSchema.parse(stateOf(world, "phone") ?? {});
   return Object.values(npcs).filter(
-    (n) => n.alive && n.met && hasContactChannel(phone, n.id) && !present.has(n.id) && !n.following,
+    (n) =>
+      n.alive &&
+      !isNpcUnavailableOffscreen(n) &&
+      n.met &&
+      hasContactChannel(phone, n.id) &&
+      !present.has(n.id) &&
+      !n.following,
   );
 }
 
-/** 该过自己日子的人：活着、不在场、非同行；见过的优先，最久没更新近况的优先 */
+/** 该过自己日子的人：活着、未失能/托管、不在场、非同行；见过的优先，最久没更新近况的优先 */
 export function lifePicks(world: WorldState, present: ReadonlySet<string> = new Set()): Npc[] {
   return Object.values(NpcStateSchema.parse(stateOf(world, "npc")).npcs)
-    .filter((n) => n.alive && !present.has(n.id) && !n.following)
+    .filter((n) => n.alive && !isNpcUnavailableOffscreen(n) && !present.has(n.id) && !n.following)
     .sort(
       (a, b) =>
         Number(b.met) - Number(a.met) ||
@@ -102,19 +117,26 @@ export function offscreenJobsOpen(world: WorldState): boolean {
 export function offscreenFixers(
   world: WorldState,
   present: ReadonlySet<string> = new Set(),
+  data: Readonly<Record<string, unknown>> = {},
 ): OffscreenFixer[] {
   if (!offscreenJobsOpen(world)) return [];
   const jobs = JobsStateSchema.parse(stateOf(world, "jobs"));
   const npcs = NpcStateSchema.parse(stateOf(world, "npc")).npcs;
   const phone = PhoneStateSchema.parse(stateOf(world, "phone") ?? {});
+  const factions = stateOf(world, "factions");
   return Object.values(jobs.fixers)
-    .filter(
-      (f) =>
-        npcs[f.id]?.alive !== false &&
-        !isContactBlocked(phone, f.id) &&
-        !present.has(f.id) &&
-        !npcs[f.id]?.following,
-    )
+    .filter((f) => {
+      const card = npcs[f.id];
+      if (card?.alive === false) return false;
+      if (isNpcUnavailableOffscreen(card)) return false;
+      if (isContactBlocked(phone, f.id)) return false;
+      if (present.has(f.id) || card?.following) return false;
+      if (card) {
+        const side = factionSide(card.faction, data, factions);
+        if (side && fixerBlocked(side.attitude)) return false;
+      }
+      return true;
+    })
     .map((f) => ({ id: f.id, name: f.name }));
 }
 
@@ -302,7 +324,7 @@ export function buildSocialOffscreenPrompt(
       .slice(0, EXTRA_CARDS),
   ];
 
-  const dispatch = scope?.backlog ? [] : offscreenFixers(world, present);
+  const dispatch = scope?.backlog ? [] : offscreenFixers(world, present, extras.data ?? {});
   const canAsk = !scope?.backlog && offscreenJobsOpen(world);
   const places = locationCatalog(withSavedPlaces(extras.data ?? {}, world));
   const squash = Object.values(roster)
@@ -464,6 +486,10 @@ export function readSocialOffscreen(
       notes.push(`人物推演：npcs[${i}] ${parsed.data.id} ${npc ? "已死" : "无人物卡"}，已跳过`);
       continue;
     }
+    if (isNpcUnavailableOffscreen(npc)) {
+      notes.push(`人物推演：${npc.name}正昏迷/濒死或处于托管态，无法自主行动，已跳过`);
+      continue;
+    }
     if (opts.present?.has(npc.id) || npc.following) {
       notes.push(`人物推演：${npc.name}本场在场或正与你同行，近况由正文写，已跳过`);
       continue;
@@ -590,7 +616,7 @@ export function readSocialOffscreen(
     const left = npcs[a];
     const right = npcs[b];
     const pair = a < b ? `${a}|${b}` : `${b}|${a}`;
-    if (a === b || !left || !right || (gone(left) && gone(right)) || pairs.has(pair)) {
+    if (a === b || !left || !right || gone(left) || gone(right) || pairs.has(pair)) {
       notes.push(`人物推演：ties[${i}] ${a}/${b} 不满足条件，已跳过`);
       continue;
     }
@@ -604,7 +630,9 @@ export function readSocialOffscreen(
 
   // 委托派单与熟人托事
   const jobsOpen = offscreenJobsOpen(world);
-  const dispatch = new Map(offscreenFixers(world, opts.present).map((f) => [f.id, f]));
+  const dispatch = new Map(
+    offscreenFixers(world, opts.present, opts.data ?? {}).map((f) => [f.id, f]),
+  );
   const existing = new Set(JobsStateSchema.parse(stateOf(world, "jobs")).jobs.map((j) => j.id));
   const offers = new Map<
     string,
@@ -692,11 +720,14 @@ export function readSocialOffscreen(
       notes.push(`人物推演：messages[${i}] 前因或知情不成立，已跳过（${sourceProblem}）`);
       continue;
     }
+    const phone = PhoneStateSchema.parse(stateOf(world, "phone") ?? {});
     const npc = npcs[from];
     const fixer = fixers[from] !== undefined;
     if (
       (!fixer && !picked.has(from)) ||
       npc?.alive === false ||
+      isNpcUnavailableOffscreen(npc) ||
+      isContactBlocked(phone, from) ||
       died.has(from) ||
       opts.present?.has(from) ||
       npc?.following === true
@@ -783,6 +814,8 @@ export function readSocialOffscreen(
     if (
       (!fixer && !picked.has(from)) ||
       npc?.alive === false ||
+      isNpcUnavailableOffscreen(npc) ||
+      isContactBlocked(phone, from) ||
       died.has(from) ||
       opts.present?.has(from) ||
       npc?.following === true

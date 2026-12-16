@@ -1,5 +1,5 @@
 import { npcRules } from "@cp/core";
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import type { BoardData, CanonNpcBrief } from "../../api/client";
 import { ActionButton } from "../../ui/ActionButton";
 import { Button } from "../../ui/Button";
@@ -108,8 +108,14 @@ export function NpcRosterPanel({
         return {
           id: n.id,
           name: ov?.name ?? n.name,
-          ...(ov?.pronoun ? { pronoun: ov.pronoun } : {}),
-          ...(ov?.portraitId ? { portraitId: ov.portraitId } : {}),
+          ...(ov?.pronoun || n.pronoun ? { pronoun: ov?.pronoun ?? n.pronoun } : {}),
+          ...(ov
+            ? ov.portraitId
+              ? { portraitId: ov.portraitId }
+              : {}
+            : n.portraitId
+              ? { portraitId: n.portraitId }
+              : {}),
           ...(ov?.alias || n.alias ? { alias: ov?.alias ?? n.alias } : {}),
           role: effRole,
           look: ov?.look ?? n.look,
@@ -131,6 +137,18 @@ export function NpcRosterPanel({
   );
 
   const allItems = useMemo(() => [...customItems, ...canonItems], [customItems, canonItems]);
+  const activeOverrideCount = useMemo(
+    () => canonItems.filter((item) => item.hasOverride).length,
+    [canonItems],
+  );
+
+  useEffect(() => {
+    if (circleFilter === "custom" && customItems.length === 0) {
+      setCircleFilter("all");
+    } else if (circleFilter === "overridden" && activeOverrideCount === 0) {
+      setCircleFilter("all");
+    }
+  }, [circleFilter, customItems.length, activeOverrideCount]);
 
   const circleCounts = useMemo(() => {
     const counts = new Map<npcRules.NpcCircle, number>();
@@ -177,13 +195,13 @@ export function NpcRosterPanel({
             自建 NPC ({customItems.length})
           </Button>
         )}
-        {localOverrides.length > 0 && (
+        {activeOverrideCount > 0 && (
           <Button
             small
             pressed={circleFilter === "overridden"}
             onClick={() => setCircleFilter("overridden")}
           >
-            已改写 ({localOverrides.length})
+            已改写 ({activeOverrideCount})
           </Button>
         )}
         {NPC_CIRCLES.map((c) => {

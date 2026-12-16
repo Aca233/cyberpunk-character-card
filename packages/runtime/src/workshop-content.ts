@@ -2,9 +2,11 @@ import {
   braindances,
   chipContents,
   cyberware,
+  factions,
   gameContent,
   gameData,
   items,
+  locations,
   npcs,
   ripperdocs,
   shops,
@@ -29,6 +31,8 @@ export const workshopCatalog: WorkshopCatalogIndex = {
   chipContents,
   shops,
   ripperdocs,
+  locations,
+  factions,
 };
 
 function withListings<
@@ -208,14 +212,37 @@ export function requiredPackIds(
           readonly packId?: string | undefined;
           readonly id: string;
         }[];
+        readonly customNpcs?: readonly {
+          readonly id: string;
+          readonly body?:
+            | {
+                readonly gear?: readonly string[] | undefined;
+                readonly cyberware?: readonly string[] | undefined;
+              }
+            | undefined;
+        }[];
+        readonly npcOverrides?: readonly {
+          readonly id: string;
+          readonly body?:
+            | {
+                readonly gear?: readonly string[] | undefined;
+                readonly cyberware?: readonly string[] | undefined;
+              }
+            | undefined;
+        }[];
         readonly kit?: {
           readonly weapons?: readonly string[];
           readonly items?: readonly { readonly id: string }[];
         };
       }
     | undefined,
+  replacesNpcId?: string | undefined,
 ): Set<string> {
   const ids = new Set<string>();
+  if (replacesNpcId) {
+    const packId = workshopEntityPackId(replacesNpcId);
+    if (packId) ids.add(packId);
+  }
   if (!board) return ids;
   const modules = [
     ...(board.origin ? [board.origin] : []),
@@ -227,10 +254,16 @@ export function requiredPackIds(
   for (const entry of [...(board.cyberware ?? []), ...(board.acquaintances ?? [])]) {
     if (entry.packId && entry.packId !== "local") ids.add(entry.packId);
   }
+  const npcCards = [...(board.customNpcs ?? []), ...(board.npcOverrides ?? [])];
   const namespacedIds = [
     ...modules.map((entry) => entry.id).filter((id): id is string => !!id),
     ...(board.cyberware ?? []).map((entry) => entry.id),
     ...(board.acquaintances ?? []).map((entry) => entry.id),
+    ...npcCards.flatMap((npc) => [
+      npc.id,
+      ...(npc.body?.gear ?? []),
+      ...(npc.body?.cyberware ?? []),
+    ]),
     ...(board.kit?.weapons ?? []),
     ...(board.kit?.items ?? []).map((entry) => entry.id),
   ];

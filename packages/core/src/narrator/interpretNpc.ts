@@ -230,11 +230,15 @@ export function parseNpcReply(
   if (raw.portraitId !== undefined && raw.portraitId !== null && !modelPortrait.success) {
     return { ok: false, error: "模型选择的 NPC 肖像不在可用图片目录中，请重试" };
   }
-  const fallbackPortrait = existing?.canon
+  const allowHumanPortrait =
+    existing?.adult !== false && (age === undefined || age >= 18) && entity === "human";
+  const fallbackPortrait =
+    existing?.canon || !allowHumanPortrait
+      ? undefined
+      : selectNpcPortraitId({ id, pronoun, age, adult: existing?.adult, entity });
+  const portraitId = !allowHumanPortrait
     ? undefined
-    : selectNpcPortraitId({ id, pronoun, age, adult: existing?.adult, entity });
-  const portraitId =
-    existing?.portraitId && !portraitChangeRequested(request.text)
+    : existing?.portraitId && !portraitChangeRequested(request.text)
       ? existing.portraitId
       : fallbackPortrait === undefined
         ? undefined
@@ -300,6 +304,8 @@ export function parseNpcReply(
       gear: existing?.body?.gear ?? [],
       cyberware: existing?.body?.cyberware ?? [],
       ...(existing?.body?.symptoms ? { symptoms: existing.body.symptoms } : {}),
+      ...(existing?.body?.itemDefs ? { itemDefs: existing.body.itemDefs } : {}),
+      ...(existing?.body?.cyberwareDefs ? { cyberwareDefs: existing.body.cyberwareDefs } : {}),
     },
   });
   if (!parsed.success) {

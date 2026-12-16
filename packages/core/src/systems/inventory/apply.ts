@@ -643,7 +643,8 @@ export function applyItem(
       ? Object.values(npcs).find((n) => n.id === command.recipient || n.name === command.recipient)
       : undefined;
   if (command.action === "lose" && toNpc) {
-    if (toNpc.location !== null && toNpc.location !== location)
+    if (!toNpc.alive) return fail(`${toNpc.name}已经死亡，不能接收物品`);
+    if (location !== null && toNpc.location !== location)
       return fail(`${toNpc.name}不在这里，不能隔空交付物品`);
     if (toNpc.body?.gear.includes(def.id))
       return fail(`${toNpc.name}已经持有同款物品，不能把另一件合并丢失`);

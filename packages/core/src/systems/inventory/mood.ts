@@ -83,11 +83,11 @@ function playerDisguise(
   data: Readonly<Record<string, unknown>>,
 ): { readonly faceConcealed: boolean; readonly disguises: readonly string[] } {
   const inv = ("kind" in world ? world.inputs.inventory : stateOf(world, "inventory")) as
-    | { readonly worn?: Readonly<Record<string, string | null>> }
+    | { readonly clothing?: Readonly<Record<string, string | null>> }
     | undefined;
-  if (!inv?.worn || !Array.isArray(data.items)) return { faceConcealed: false, disguises: [] };
+  if (!inv?.clothing || !Array.isArray(data.items)) return { faceConcealed: false, disguises: [] };
   const wornIds = new Set(
-    Object.values(inv.worn).filter((id): id is string => typeof id === "string"),
+    Object.values(inv.clothing).filter((id): id is string => typeof id === "string"),
   );
   if (wornIds.size === 0) return { faceConcealed: false, disguises: [] };
   let faceConcealed = false;
