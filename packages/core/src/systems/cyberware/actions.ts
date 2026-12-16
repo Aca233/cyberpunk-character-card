@@ -55,18 +55,11 @@ export const RepairCyberwareActionSchema = z.strictObject({
   id: z.string().min(1).max(64),
 });
 
-/** 在义体医生诊所坐上手术椅做一次重度义体神经校准维护（14 天周期） */
-export const PayChromeCareActionSchema = z.strictObject({
-  type: z.literal("payChromeCare"),
-  doc: z.string().min(1).max(100),
-});
-
 type RipperdocAction =
   | z.infer<typeof BuyCyberwareActionSchema>
   | z.infer<typeof RemoveCyberwareActionSchema>
   | z.infer<typeof RepayRipperdocActionSchema>
-  | z.infer<typeof RepairCyberwareActionSchema>
-  | z.infer<typeof PayChromeCareActionSchema>;
+  | z.infer<typeof RepairCyberwareActionSchema>;
 
 const CompanionChromeProbeSchema = z
   .object({
@@ -222,13 +215,6 @@ function ripperdocCommands(
       id: action.id,
       reason: "玩家选择按显示报价维修",
     };
-  } else if (action.type === "payChromeCare") {
-    command = {
-      type: "cyberware",
-      action: "calibrate",
-      doc: action.doc,
-      reason: "玩家选择按显示报价做义体神经校准维护",
-    };
   } else {
     command = { type: "cyberware", action: "repay", doc: action.doc, reason: "玩家选择还清欠款" };
   }
@@ -237,7 +223,7 @@ function ripperdocCommands(
   if (result.quote.blocked) return result.quote.blocked;
   return [command];
 }
-/** 义体医生的操作：买、卸、还账、修与校准；统一由操作入口结算 */
+/** 义体医生的操作：买、卸、还账与修；统一由操作入口结算 */
 export const cyberwareActions = {
   buyCyberware: defineAction({
     schema: BuyCyberwareActionSchema,
@@ -253,10 +239,6 @@ export const cyberwareActions = {
   }),
   repairCyberware: defineAction({
     schema: RepairCyberwareActionSchema,
-    commands: (action, { world, data }) => ripperdocCommands(world, action, data),
-  }),
-  payChromeCare: defineAction({
-    schema: PayChromeCareActionSchema,
     commands: (action, { world, data }) => ripperdocCommands(world, action, data),
   }),
 };

@@ -9,7 +9,6 @@ import {
   type QuoteFailure,
   tradeEvidence,
 } from "../commerce";
-import { CHROME_CARE_LOAD_MIN, CHROME_CARE_PERIOD_DAYS, type EconomyState } from "../economy";
 import type { HealthState } from "../health";
 import { merchantAt, type WorldClockState } from "../world";
 import { applyDebt, cyberwareCatalog, install, remove, ripperdocList } from "./apply";
@@ -375,19 +374,10 @@ export function finishService(
         stage: loadProfile.tier === "extreme" ? "edge" : "unstable",
         symptom:
           loadProfile.fullBorg !== null
-            ? `全身义体（${loadProfile.fullBorg}）带来持续肢体异化与神经高压，需定期校准与压制`
+            ? `全身义体（${loadProfile.fullBorg}）带来持续肢体异化与神经高压，需休养与压制`
             : `神经承载超线（${loadProfile.activeLoadScore}/${loadProfile.safeCap}），出现耳鸣、情绪抽离与偶尔感官失真`,
         reason: `安装${installedDef?.name ?? physical.model}后神经负荷进入${loadProfile.label}`,
       });
-    }
-    if (loadProfile.fullBorg !== null || loadProfile.activeLoadScore >= CHROME_CARE_LOAD_MIN) {
-      const econ = ctx.read<EconomyState>("economy");
-      if (econ.chromeCarePaidUntil == null && econ.chromeCareDueAt == null) {
-        emit.push({
-          type: "economy.setChromeCareDue",
-          dueAt: service.endsAt + CHROME_CARE_PERIOD_DAYS * 1440,
-        });
-      }
     }
   } else if (service.terms.action === "repair") {
     if (service.part) {

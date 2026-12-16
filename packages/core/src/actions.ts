@@ -8,7 +8,6 @@ import { EndStoryActionSchema } from "./systems/chronicle";
 import { LootCombatAllActionSchema, LootCombatItemActionSchema } from "./systems/combat";
 import {
   BuyCyberwareActionSchema,
-  PayChromeCareActionSchema,
   RemoveCyberwareActionSchema,
   RepairCyberwareActionSchema,
   RepayRipperdocActionSchema,
@@ -83,8 +82,6 @@ export const PlayerActionSchema = z.discriminatedUnion("type", [
   AcceptJobActionSchema,
   /** 在商店买一件，放进背包（传 forNpc 时直接为同行搭档配装） */
   BuyItemActionSchema,
-  /** 在义体医生诊所做一期重度义体神经校准维护 */
-  PayChromeCareActionSchema,
   /** 把背包里的一件卖给商店 */
   SellItemActionSchema,
   /** 枪匠工坊：商店直装改装件、拆改锁定槽位或智能/固锁改造 */

@@ -126,8 +126,6 @@ export function initialOperationStates(): Record<OperationStateId, unknown> {
     economy: (() => ({
       eddies: 0,
       settled: [],
-      chromeCarePaidUntil: null,
-      chromeCareDueAt: null,
     }))(),
     factions: (() => ({ stances: {}, turf: [], membership: null, wings: {}, contested: {} }))(),
     fallout: (() => ({ recent: [], owed: null }))(),

@@ -29,13 +29,6 @@ export function keeperOf(
 
 export const MONEY_CAP = 300_000;
 
-/** 重度义体神经校准周期（14 个游戏日）与触发门槛 */
-export const CHROME_CARE_PERIOD_DAYS = 14;
-export const CHROME_CARE_REMIND_BEFORE_DAYS = 3;
-export const CHROME_CARE_LOAD_MIN = 18;
-export const CHROME_CARE_HEAVY_COST = 1_500;
-export const CHROME_CARE_EXTREME_COST = 3_500;
-
 /** 夜之城身家与体面阶层（供叙事第一印象、高档门禁、开价与谈判筹码参考） */
 export const WealthTierSchema = z.enum(["broke", "scraping", "comfortable", "affluent", "mogul"]);
 export type WealthTier = z.infer<typeof WealthTierSchema>;
@@ -70,25 +63,8 @@ export const EconomyStateSchema = z.object({
   eddies: z.number().int().min(0),
   /** 已经结算过的事件 id；同一事件只结算一次 */
   settled: z.array(z.string()),
-  /** 重度义体神经校准维护已缴清至该游戏时刻（分钟） */
-  chromeCarePaidUntil: z.number().int().nullable().optional(),
-  /** 首次跨入重度义体/FBC 门槛后的首期校准截止时刻（分钟），防止未付过时永远滚动顺延 */
-  chromeCareDueAt: z.number().int().nullable().optional(),
 });
 export type EconomyState = z.infer<typeof EconomyStateSchema>;
-
-/** 仅代码发出：记录重度义体神经维护已续期到的时刻或首期到期时刻 */
-export const ChromeCareCommandSchema = z.object({
-  type: z.literal("economy.payChromeCare"),
-  paidUntil: z.number().int(),
-});
-export type ChromeCareCommand = z.infer<typeof ChromeCareCommandSchema>;
-
-export const ChromeCareDueCommandSchema = z.object({
-  type: z.literal("economy.setChromeCareDue"),
-  dueAt: z.number().int(),
-});
-export type ChromeCareDueCommand = z.infer<typeof ChromeCareDueCommandSchema>;
 
 /** 模型使用：{"type": "money", "delta": -40, "reason": "..."} */
 export const MoneyCommandSchema = z

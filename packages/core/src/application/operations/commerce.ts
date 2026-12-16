@@ -67,16 +67,13 @@ function offerReferenceIssue(offer: Offer, ctx: SystemContext): string | undefin
   }
   if (offer.kind === "cyberware" && !cyberwareCatalog(ctx.data).has(offer.target))
     return `未登记报价义体 ${offer.target}`;
-  if (
-    offer.kind === "cyberware" ||
-    (offer.kind === "service" && offer.target === "neural-calibration")
-  ) {
+  if (offer.kind === "cyberware") {
     if (
       !ripperdocList(ctx.data, ctx.read<CyberwareState>("cyberware")).some(
         (doc) => doc.id === offer.seller,
       )
     )
-      return "义体与神经校准报价必须使用已登记的实际医生身份";
+      return "义体报价必须使用已登记的实际医生身份";
   }
   return undefined;
 }
@@ -291,7 +288,7 @@ export const commerceOperations = defineOperationModule<
         "- 询价、讨价还价和提出条件不等于购买。花钱意图须指明实际交易对方和物件；已谈妥条件引用报价 id，不另猜折扣。同一交易有多个有效报价时，按玩家选定的完整条件引用对应 offer，不能按报价顺序或金额猜选。若【交易报价】标明缺待售实物或必要条款，不能直接成交，应先让原卖方在现场重新展示并确认原价与缺失条件。枪匠必须沿用实际武器、来源、槽位、固锁和旧配件条件；具体服务身份 target 与执行类型 service 不混用。",
       narrate:
         "- 同一交易的报价、货源和拒售原因沿用给定事实；报价成立不代表玩家已接受，不替玩家完成购买、赊账或出售旧义体。会所点播超梦与街头/云顶服务按自然对话成交即可，不把夜之城消费写成法务表单。",
-      text: "- 对方明确认可的新价格写 commerce.offer（evidence 引用本轮正文中的对方报价）；并列选项各存独立 id，证据保留各自完整价格和附带条件。新报价不自动替代旧报价，只有对方明确撤回才写 commerce.withdraw；报价顺序不表示玩家选择。仅保存报价不发 trade、gunsmith 或 cyberware。确实成交时由对应交易指令统一处理钱货，不另发 item gain 或 money。\n- 若已有未成交报价缺待售实物或必要条款，在原卖方于现场重新展示并重申原价与缺失条件后，沿用原报价 id、原价、原有效期和全部已有条件补发 commerce.offer；本笔只补全、不付款或交付。item/buy 与 gunsmith/install/source:shelf 的目录外实物必须附 definition 与 origin，枪匠只能登记 mod。不得删除定义来绕过校验。\n- 枪匠报价必须记 weapon；install 同时记 source/slot/lock 及实际 replace；detach 记实际 slot；convert 记 conversion，precision-lock 另记 slot。自由服务 target 保留具体业务 id、service 用 favor/info，后续成交带 serviceTarget 或引用同一 offer。神经校准固定 neural-calibration，走 cyberware calibrate，不写普通 service。\n- 店内超梦（bd-session）与成年服务（adult-service）直接按店价或谈妥的 commerce.offer 走 trade 结算；仅在实际开展会所/街头服务时可用 commerce.service（start/pause/resume/finish/exit）记录当前在场会话，时间由 world 正常推进。",
+      text: "- 对方明确认可的新价格写 commerce.offer（evidence 引用本轮正文中的对方报价）；并列选项各存独立 id，证据保留各自完整价格和附带条件。新报价不自动替代旧报价，只有对方明确撤回才写 commerce.withdraw；报价顺序不表示玩家选择。仅保存报价不发 trade、gunsmith 或 cyberware。确实成交时由对应交易指令统一处理钱货，不另发 item gain 或 money。\n- 若已有未成交报价缺待售实物或必要条款，在原卖方于现场重新展示并重申原价与缺失条件后，沿用原报价 id、原价、原有效期和全部已有条件补发 commerce.offer；本笔只补全、不付款或交付。item/buy 与 gunsmith/install/source:shelf 的目录外实物必须附 definition 与 origin，枪匠只能登记 mod。不得删除定义来绕过校验。\n- 枪匠报价必须记 weapon；install 同时记 source/slot/lock 及实际 replace；detach 记实际 slot；convert 记 conversion，precision-lock 另记 slot。自由服务 target 保留具体业务 id、service 用 favor/info，后续成交带 serviceTarget 或引用同一 offer。\n- 店内超梦（bd-session）与成年服务（adult-service）直接按店价或谈妥的 commerce.offer 走 trade 结算；仅在实际开展会所/街头服务时可用 commerce.service（start/pause/resume/finish/exit）记录当前在场会话，时间由 world 正常推进。",
     },
   ],
   sections: [
@@ -352,7 +349,7 @@ export const commerceOperations = defineOperationModule<
                 ? `；枪匠条款 ${JSON.stringify({ weapon: q.weapon, source: q.source, slot: q.slot, lock: q.lock, conversion: q.conversion })}`
                 : "";
             const service =
-              q.kind === "service" && q.target !== "neural-calibration"
+              q.kind === "service"
                 ? `；执行类型 ${canonicalQuoteTerms(q).service ?? "待确认"}`
                 : "";
             return `报价 ${q.id}：${q.seller} ${q.action} ${q.target}，最终对价 ${q.price} 欧元${gunTerms}${service}${q.replace ? `；拆下 ${q.replace}` : ""}${q.part ? `；自带实物 ${q.part}` : ""}${q.disposition ? `；旧件去向 ${q.disposition}` : q.tradeIn ? "；出售旧件" : ""}${expiry}；尚未成交${missingHint}；来源：${q.evidence}`;

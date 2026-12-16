@@ -26,7 +26,7 @@ export const QuoteTermsSchema = z.object({
     .min(1)
     .max(80)
     .describe(
-      "具体商品、义体或服务身份；枪匠 install/detach 写改装件 id，convert 写实际武器 id。固定服务通常与 service 同名，自由服务可用独立业务 id。神经校准固定 neural-calibration、不填 service，成交走 cyberware calibrate",
+      "具体商品、义体或服务身份；枪匠 install/detach 写改装件 id，convert 写实际武器 id。固定服务通常与 service 同名，自由服务可用独立业务 id",
     ),
   service: ServiceSchema.optional().describe(
     "普通服务的执行类型；自由剧情服务用 favor/info，target 保留具体业务身份。神经校准不填",
@@ -84,7 +84,7 @@ export interface QuoteTermsInput {
 export function canonicalQuoteTerms<T extends Pick<QuoteTermsInput, "kind" | "target" | "service">>(
   terms: T,
 ): T & { readonly service?: Service | undefined } {
-  if (terms.kind !== "service" || terms.target === "neural-calibration") return terms;
+  if (terms.kind !== "service") return terms;
   const known = ServiceSchema.safeParse(terms.target);
   return terms.service === undefined && known.success ? { ...terms, service: known.data } : terms;
 }
@@ -125,13 +125,9 @@ export function quoteTermsIssue(raw: QuoteTermsInput): string | undefined {
   if (terms.kind !== "service" && terms.service !== undefined)
     return "只有普通服务报价填写 service 执行类型";
   if (terms.kind === "service") {
-    if (terms.target === "neural-calibration") {
-      if (terms.service !== undefined) return "神经校准报价不填写普通服务 service";
-    } else {
-      if (terms.service === undefined) return "服务报价缺少可执行的 service 类型，需现场重新确认";
-      if (!["favor", "info"].includes(terms.service) && terms.target !== terms.service)
-        return "只有 favor/info 自由服务可使用独立业务 target";
-    }
+    if (terms.service === undefined) return "服务报价缺少可执行的 service 类型，需现场重新确认";
+    if (!["favor", "info"].includes(terms.service) && terms.target !== terms.service)
+      return "只有 favor/info 自由服务可使用独立业务 target";
   }
   if (
     terms.kind !== "cyberware" &&

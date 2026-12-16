@@ -14,6 +14,7 @@ import {
 import type { WorldState } from "./kernel/world";
 import { looseCyberwareView } from "./loose-cyberware-view";
 import { currentOffers } from "./narrator/pending";
+import { verifyChoices } from "./narrator/pipeline/extract-validation";
 import { customCyberwareDefs, customItemDefs, resolveStartEddies } from "./schemas/board";
 import { replacedNpcIdOf } from "./schemas/character";
 import type { SaveMeta } from "./schemas/save";
@@ -704,11 +705,16 @@ interface ChoicePanelProjection {
 }
 
 /** 建议是可选的文字行动，玩家始终可以自由输入。 */
-function projectOffers(records: readonly LogRecord[]) {
+function projectOffers(
+  world: WorldState,
+  records: readonly LogRecord[],
+  data: Readonly<Record<string, unknown>>,
+) {
   const offers = currentOffers(records);
+  const verified = verifyChoices(world, data, offers.choices);
   return {
     read: offers.turn?.read ?? null,
-    choices: offers.choices.map(
+    choices: verified.map(
       (choice): ChoicePanelProjection => ({
         text: choice.text,
         source: choice.source ?? null,
@@ -897,7 +903,7 @@ function computePlayerView(
           after: { world, records, data },
         })
       : [],
-    offers: projectOffers(records),
+    offers: projectOffers(world, records, data),
     /** 能用的加速义体；没装或打坏了是 null */
     sandevistan: views.sandevistan as ReturnType<typeof sandevistanView>,
     /** 全息电话：正在响的那通和通话记录；打来的用意只给叙事模型，不在这里 */

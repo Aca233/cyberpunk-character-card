@@ -12,7 +12,6 @@ const NARRATED_UI_ACTION_TYPES: ReadonlySet<string> = new Set([
   "removeCyberware",
   "repairCyberware",
   "repayRipperdoc",
-  "payChromeCare",
   "deckLoad",
   "equipItem",
   "unequipItem",
@@ -66,10 +65,7 @@ export function summarizeUiAction(record: ActionRecord): string | null {
 
   // 义体诊所操作：钱只在 money 备注里时，补上诊所与实际金额信息
   if (
-    (type === "buyCyberware" ||
-      type === "removeCyberware" ||
-      type === "repairCyberware" ||
-      type === "payChromeCare") &&
+    (type === "buyCyberware" || type === "removeCyberware" || type === "repairCyberware") &&
     picked.every((n) => !n.includes("欧元"))
   ) {
     const moneyNote = rawNotes.find((n) => RAW_MONEY_NOTE.test(n));

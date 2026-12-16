@@ -2,7 +2,7 @@ import { z } from "zod";
 import { stateOf } from "../../domains";
 import type { WorldReadModel } from "../../kernel/query";
 import { agreedQuote, invalidQuote, merchantProvider, type QuoteFailure } from "../commerce";
-import { chromeCareStatus, EconomyStateSchema, MONEY_CAP } from "../economy";
+import { EconomyStateSchema, MONEY_CAP } from "../economy";
 import { HealthStateSchema } from "../health";
 import { type ShopMood, shopMood } from "../inventory";
 import { merchantAt, WorldClockStateSchema } from "../world";
@@ -182,20 +182,18 @@ export function quoteCyberware(
   const duration =
     request.action === "buy" || request.action === "repay"
       ? 0
-      : request.action === "calibrate"
-        ? 30
-        : request.action === "install"
-          ? targetGroup === "fullBorg"
-            ? 480
-            : targetGroup === "spineDrive" ||
-                targetGroup === "armMount" ||
-                targetGroup === "capacityCore" ||
-                targetDef?.slot === "legs"
-              ? 180
-              : doc.serviceMinutes.install
-          : doc.serviceMinutes[request.action];
+      : request.action === "install"
+        ? targetGroup === "fullBorg"
+          ? 480
+          : targetGroup === "spineDrive" ||
+              targetGroup === "armMount" ||
+              targetGroup === "capacityCore" ||
+              targetDef?.slot === "legs"
+            ? 180
+            : doc.serviceMinutes.install
+        : doc.serviceMinutes[request.action];
   const endsAt = startsAt + duration;
-  const needsChair = duration > 0 || request.action === "calibrate";
+  const needsChair = duration > 0;
   if (needsChair && !clinic.equipment.includes("surgery"))
     return { ok: false, reason: "诊所缺少可用手术设备" };
   if (
@@ -264,59 +262,6 @@ export function quoteCyberware(
   const moodLockReason = clinicMoodLock(mood);
   if (moodLockReason) return { ok: false, reason: moodLockReason };
   const moodFactor = mood?.factor ?? 1;
-  if (request.action === "calibrate") {
-    if ((stateOf(world, "combat") as { active?: unknown } | undefined)?.active)
-      return { ok: false, reason: "交火中没法做义体神经校准，先脱战" };
-    if (
-      request.id ||
-      request.part ||
-      request.replace ||
-      request.tradeIn ||
-      request.credit ||
-      request.disposition
-    )
-      return invalidQuote("神经校准维护不涉及商品、换件、旧件处置或赊账");
-    const care = chromeCareStatus(world, data);
-    if (!care) return { ok: false, reason: "当前神经承载未达重度门槛，暂不需要定期神经校准" };
-    const agreement = agreedQuote(world, {
-      seller: doc.id,
-      kind: "service",
-      action: "service",
-      target: "neural-calibration",
-      offer: request.offer,
-    });
-    if (!agreement.ok) return agreement;
-    const cost =
-      agreement.quote?.price ??
-      Math.max(500, Math.round((care.cost * doc.priceFactor * moodFactor) / 100) * 100);
-    return {
-      ok: true,
-      quote: {
-        ...common,
-        action: "calibrate",
-        doc: doc.id,
-        docName: doc.name,
-        provider: provider.name,
-        name: care.label,
-        price: cost,
-        tradeIn: 0,
-        total: cost,
-        cash: cost,
-        credit: 0,
-        receive: 0,
-        replaces: null,
-        offer: agreement.quote?.id ?? null,
-        blocked:
-          care.calibrated && !care.dueSoon
-            ? `本期已完成神经校准，维护有效期还剩 ${care.daysLeft} 天，无需重复付费`
-            : cost > MONEY_CAP
-              ? `本次校准报价超过单笔 ${MONEY_CAP} 欧元的结算范围`
-              : eddies < cost
-                ? `欧元不够：在${doc.name}做${care.label}需要 ${cost.toLocaleString("en-US")} 欧元`
-                : null,
-      },
-    };
-  }
   const catalog = cyberwareCatalog(data);
   const owned = request.part ? state.parts[request.part] : undefined;
   const def = catalog.get(request.id ?? owned?.model ?? "");

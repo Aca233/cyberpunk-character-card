@@ -1,14 +1,7 @@
 import type { Draft } from "immer";
 import type { ApplyOutcome } from "../../kernel/system";
 import { rulingFact } from "../../shared/physical";
-import {
-  type ChromeCareCommand,
-  type ChromeCareDueCommand,
-  type EconomyState,
-  LOOT_EDDIES,
-  type LootCommand,
-  type MoneyCommand,
-} from "./schema";
+import { type EconomyState, LOOT_EDDIES, type LootCommand, type MoneyCommand } from "./schema";
 
 export function formatEddies(n: number): string {
   return `${n.toLocaleString("en-US")} 欧元`;
@@ -72,25 +65,4 @@ export function applyLoot(
     reason: command.reason,
     event: command.event,
   });
-}
-
-/** 更新重度义体神经校准维护已缴清截止时刻 */
-export function applyChromeCare(
-  draft: Draft<EconomyState>,
-  command: ChromeCareCommand,
-): ApplyOutcome {
-  draft.chromeCarePaidUntil = command.paidUntil;
-  draft.chromeCareDueAt = command.paidUntil;
-  return { ok: true, notes: ["已完成重度义体神经校准与排异维护，未来 14 天神经接口状态平稳"] };
-}
-
-/** 首次跨入重度义体/FBC 门槛时锁定首期校准截止时刻 */
-export function applyChromeCareDue(
-  draft: Draft<EconomyState>,
-  command: ChromeCareDueCommand,
-): ApplyOutcome {
-  if (typeof draft.chromeCarePaidUntil === "number") return { ok: true };
-  if (typeof draft.chromeCareDueAt === "number") return { ok: true };
-  draft.chromeCareDueAt = command.dueAt;
-  return { ok: true };
 }

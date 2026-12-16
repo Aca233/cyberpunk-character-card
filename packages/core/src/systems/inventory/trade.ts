@@ -449,8 +449,6 @@ export function quoteTrade(
   const serviceTarget =
     request.serviceTarget ??
     (referencedOffer?.kind === "service" ? referencedOffer.target : request.service);
-  if (request.action === "service" && serviceTarget === "neural-calibration")
-    return invalidQuote("神经校准须使用义体 calibrate 操作，不能以通用服务代付或重复结算");
   data = withMerchants(data, inventory.merchants);
   const party = counterparty(
     world,

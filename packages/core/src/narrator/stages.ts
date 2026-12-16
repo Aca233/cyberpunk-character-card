@@ -57,11 +57,9 @@ export const BuyProposalSchema = z
       .optional()
       .describe("沿用已谈妥报价写稳定 id；其已保存条款可补齐缺项，不能覆盖明确的新条件"),
     operation: z
-      .enum(["buy", "install", "remove", "repair", "repay", "calibrate"])
+      .enum(["buy", "install", "remove", "repair", "repay"])
       .optional()
-      .describe(
-        "义体操作；calibrate 为神经校准维护，指定 with 医生，可引用神经校准报价 offer，不填 cyberware、service 或换件条件",
-      ),
+      .describe("义体操作：buy 买实物、install 安装、remove 拆卸、repair 维修、repay 还款"),
     part: z
       .string()
       .min(1)
@@ -136,25 +134,17 @@ export const BuyProposalSchema = z
         )) ||
       [b.item, b.service, b.cyberware, b.gunsmith, b.trauma].filter((v) => v !== undefined)
         .length ===
-        (b.operation === "repay" ||
-        b.operation === "calibrate" ||
-        (b.serviceAction && b.serviceAction !== "book")
-          ? 0
-          : 1),
+        (b.operation === "repay" || (b.serviceAction && b.serviceAction !== "book") ? 0 : 1),
     {
       message:
-        "item、service、cyberware、gunsmith、trauma 写一个；义体还款或神经校准只写 operation:repay/calibrate 与 with",
+        "item、service、cyberware、gunsmith、trauma 写一个；义体还款只写 operation:repay 与 with",
     },
   )
   .refine((b) => b.action !== "sell" || b.item !== undefined, {
     message: "action:sell 用于物品或名下车辆；义体拆卸写 operation:remove",
   })
   .refine(
-    (b) =>
-      b.operation === undefined ||
-      b.operation === "repay" ||
-      b.operation === "calibrate" ||
-      b.cyberware !== undefined,
+    (b) => b.operation === undefined || b.operation === "repay" || b.cyberware !== undefined,
     { message: "buy、install、remove、repair 需要指定 cyberware" },
   )
   .refine((b) => b.gunsmith === undefined || b.weapon !== undefined || b.offer !== undefined, {
@@ -192,7 +182,7 @@ export const BuyProposalSchema = z
   })
   .refine(
     (b) =>
-      !["repay", "calibrate"].includes(b.operation ?? "") ||
+      b.operation !== "repay" ||
       (b.part === undefined &&
         b.replace === undefined &&
         b.tradeIn !== true &&
@@ -200,10 +190,9 @@ export const BuyProposalSchema = z
         b.disposition === undefined &&
         b.serviceOrder === undefined &&
         b.scheduledAt === undefined &&
-        (b.operation !== "repay" || b.offer === undefined)),
+        b.offer === undefined),
     {
-      message:
-        "还款和神经校准不填实物、换件、旧件处置、赊账或分阶段订单；校准可引用已确认的神经校准 offer，还款不引用 offer",
+      message: "还款不填实物、换件、旧件处置、赊账、分阶段订单或报价 offer",
     },
   );
 export type BuyProposal = z.infer<typeof BuyProposalSchema>;
@@ -274,12 +263,12 @@ export function purchaseQuote(
             ? "gunsmith"
             : buy.cyberware !== undefined
               ? "cyberware"
-              : buy.service !== undefined || buy.operation === "calibrate"
+              : buy.service !== undefined
                 ? "service"
                 : quote.kind;
       const action =
         buy.gunsmith ??
-        (buy.operation === "calibrate" || buy.operation === "repay" ? "service" : buy.operation) ??
+        (buy.operation === "repay" ? "service" : buy.operation) ??
         (buy.item !== undefined
           ? (buy.action ?? "buy")
           : kind === "service"
@@ -288,12 +277,9 @@ export function purchaseQuote(
       const target =
         buy.item ??
         buy.cyberware ??
-        (buy.operation === "calibrate"
-          ? "neural-calibration"
-          : kind === "gunsmith"
-            ? (((buy.gunsmith ?? quote.action) === "convert" ? buy.weapon : buy.mod) ??
-              quote.target)
-            : (buy.serviceTarget ?? quote.target));
+        (kind === "gunsmith"
+          ? (((buy.gunsmith ?? quote.action) === "convert" ? buy.weapon : buy.mod) ?? quote.target)
+          : (buy.serviceTarget ?? quote.target));
       let seller = buy.with ?? quote.seller;
       if (
         seller !== quote.seller &&
@@ -404,7 +390,7 @@ export function purchaseQuote(
       quoteKey: JSON.stringify(["cyberware.service", result.settlement, buy.destination]),
     };
   }
-  if (buy.cyberware !== undefined || buy.operation === "repay" || buy.operation === "calibrate") {
+  if (buy.cyberware !== undefined || buy.operation === "repay") {
     if (!buy.with) return invalidQuote("义体交易缺少医生 id");
     const result = quoteCyberware(world, data, {
       action: buy.operation ?? "install",
@@ -453,7 +439,7 @@ export function purchaseQuote(
         q.debtDue,
         buy.armSide,
       ]),
-      detail: `${q.docName} ${q.name}：${q.action === "remove" && q.disposition === "sell" ? `经玩家明确授权拆卸回收，玩家所得 ${q.receive} 欧元` : `应付 ${q.total} 欧元，本次现金 ${q.cash}${q.credit ? `、赊欠 ${q.credit}` : ""}`}${q.replaces ? `；已授权旧件 ${q.replaces.name} 去向 ${q.disposition}` : ""}${buy.armSide ? `；已授权安装侧别 ${buy.armSide}` : ""}${q.part ? `；自带实物 ${q.part}` : ""}${q.offer ? `；报价 ${q.offer}` : ""}；服务人员 ${q.provider}；起止 ${q.startsAt}—${q.endsAt}，正文使用此时刻，不能再次累加耗时${q.action === "calibrate" ? "；完成后统一扣款并续期 14 天神经维护，不另记 favor/medical/trade 或重复校准" : ""}`,
+      detail: `${q.docName} ${q.name}：${q.action === "remove" && q.disposition === "sell" ? `经玩家明确授权拆卸回收，玩家所得 ${q.receive} 欧元` : `应付 ${q.total} 欧元，本次现金 ${q.cash}${q.credit ? `、赊欠 ${q.credit}` : ""}`}${q.replaces ? `；已授权旧件 ${q.replaces.name} 去向 ${q.disposition}` : ""}${buy.armSide ? `；已授权安装侧别 ${buy.armSide}` : ""}${q.part ? `；自带实物 ${q.part}` : ""}${q.offer ? `；报价 ${q.offer}` : ""}；服务人员 ${q.provider}；起止 ${q.startsAt}—${q.endsAt}，正文使用此时刻，不能再次累加耗时`,
       settlement: cyberwareSettlement(q, {
         action: q.action,
         doc: q.doc,
