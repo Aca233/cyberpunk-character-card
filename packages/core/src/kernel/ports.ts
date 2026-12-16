@@ -50,7 +50,10 @@ export interface LlmMessage {
 export interface LlmResponseFormat {
   readonly type: "json";
   readonly name?: string;
+  /** 严格封闭格式（全字段必填+nullable），供 OpenAI json_schema strict:true 等端点 */
   readonly schema?: Record<string, unknown>;
+  /** 原生稀疏格式（保留可选字段，无需输出大量 null），供 Gemini/Vertex/Anthropic 等原生支持可选字段的端点 */
+  readonly sparseSchema?: Record<string, unknown>;
 }
 
 /** Per-request reasoning hint for providers/models with a documented effort control. */

@@ -98,9 +98,15 @@ function outputFormatFor(
   profile: Profile,
   request: LlmRequest,
 ): Record<string, unknown> | undefined {
-  if (request.responseFormat?.type !== "json" || !request.responseFormat.schema) return undefined;
+  if (request.responseFormat?.type !== "json") return undefined;
+  const primary = request.responseFormat.sparseSchema ?? request.responseFormat.schema;
+  if (!primary) return undefined;
   if (new URL(anthropicMessagesUrl(profile)).hostname !== "api.anthropic.com") return undefined;
-  const schema = anthropicJsonSchema(request.responseFormat.schema);
+  const schema =
+    anthropicJsonSchema(primary) ??
+    (request.responseFormat.schema && request.responseFormat.schema !== primary
+      ? anthropicJsonSchema(request.responseFormat.schema)
+      : undefined);
   return schema ? { format: { type: "json_schema", schema } } : undefined;
 }
 

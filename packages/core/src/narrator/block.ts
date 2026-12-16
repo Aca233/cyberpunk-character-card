@@ -1,12 +1,24 @@
 import { z } from "zod";
 import { SceneMemoryUpdateSchema, SceneSummaryProposalSchema } from "../systems/memory/schema";
+import {
+  ExtractWireDocSchema,
+  extractWireContract,
+  isBucketedExtractWire,
+  normalizeBucketedWireInput,
+  wireDocToNarrativeExtract,
+} from "./extract-wire";
 import { NarrativeChangeSetSchema } from "./narrative-schema";
 import { type JsonObject, jsonSchema, objectOf, wireCodec } from "./semantic/wire-codec";
 import { modelJsonBody } from "./thought";
 
-/** 旧格式的指令块标签：写正文的模型偶尔仍附上，拆分器把它从正文里拿掉 */
+export { ExtractWireDocSchema, extractWireContract } from "./extract-wire";
+
+/** 旧格式的指令块标签与隐藏白话交接单标签：拆分器边流式收正文边将其从正文里隐藏剥离 */
 export const STATE_OPEN = "<state>";
 export const STATE_CLOSE = "</state>";
+export const LEDGER_OPEN = "<ledger>";
+export const LEDGER_CLOSE = "</ledger>";
+const LEDGER_MAX_CHARS = 1500;
 
 const ChoiceBaseSchema = z.object({
   text: z
@@ -59,13 +71,28 @@ export const MAX_CHOICES = 5;
 /** 提要与选项同次返回，长期事实只在变化集登记一次。 */
 export const NarrativeExtractDocSchema = z.strictObject({
   narrativeChanges: NarrativeChangeSetSchema,
-  choices: z.array(ChoiceSchema).max(MAX_CHOICES).optional(),
-  sceneMemory: SceneMemoryUpdateSchema.pick({ text: true }).strict().optional(),
-  summary: SceneSummaryProposalSchema.strict().optional(),
-  sceneEnd: z.boolean().optional(),
-  clutch: z.boolean().optional(),
-  pin: z.boolean().optional(),
-  dropped: z.array(z.string()).optional(),
+  choices: z
+    .array(ChoiceSchema)
+    .max(MAX_CHOICES)
+    .optional()
+    .describe("给出 2–4 个玩家下一步可选方向，故事结束时留空"),
+  sceneMemory: SceneMemoryUpdateSchema.pick({ text: true })
+    .strict()
+    .optional()
+    .describe("简要更新本场经过"),
+  summary: SceneSummaryProposalSchema.strict()
+    .optional()
+    .describe("仅在 sceneEnd=true 收场时填写本场归档摘要"),
+  sceneEnd: z.boolean().optional().describe("仅本场明确告一段落或转场收尾时写 true"),
+  clutch: z.boolean().optional().describe("本轮属高风险生死关头或重大转折时写 true，其余省略"),
+  pin: z
+    .boolean()
+    .optional()
+    .describe("含需长期置顶的关键誓言、重大伏笔或不可逆转折时写 true，其余省略"),
+  dropped: z
+    .array(z.string())
+    .optional()
+    .describe("正文提及但因未发生或仅提议而未记账的事项简短说明，可省略"),
 });
 export type ExtractShape = z.infer<typeof NarrativeExtractDocSchema>;
 export const narrativeContract = wireCodec(jsonSchema(NarrativeExtractDocSchema));
@@ -77,43 +104,66 @@ export function emptyExtract(): ExtractShape {
 }
 
 /**
- * 流式拆分：<state> 之前的正文边收边放，之后的内容攒起来。
- * 末尾可能是 <state> 的前半截时先扣住，下一段到了再判断
+ * 流式拆分：<ledger> / <state> 之前的正文边收边放，之后的内容隐藏攒起来。
+ * 末尾可能是开标签前半截时先扣住，下一段到了再判断。
  */
 export class StateSplitter {
   private pending = "";
   private shown = "";
-  private block: string | null = null;
+  private mode: "state" | "ledger" | null = null;
+  private captured = "";
 
   /** 收一段模型输出，返回现在可以显示的正文 */
   push(chunk: string): string {
-    if (this.block !== null) {
-      this.block += chunk;
+    if (this.mode !== null) {
+      this.captured += chunk;
       return "";
     }
     const text = this.pending + chunk;
-    const at = text.indexOf(STATE_OPEN);
-    if (at >= 0) {
-      this.block = text.slice(at + STATE_OPEN.length);
+    const stateAt = text.indexOf(STATE_OPEN);
+    const ledgerAt = text.indexOf(LEDGER_OPEN);
+    const hitLedger = ledgerAt >= 0 && (stateAt < 0 || ledgerAt < stateAt);
+    const hitState = stateAt >= 0 && !hitLedger;
+    if (hitLedger) {
+      this.mode = "ledger";
+      this.captured = text.slice(ledgerAt + LEDGER_OPEN.length);
       this.pending = "";
-      return this.show(text.slice(0, at));
+      return this.show(text.slice(0, ledgerAt));
+    }
+    if (hitState) {
+      this.mode = "state";
+      this.captured = text.slice(stateAt + STATE_OPEN.length);
+      this.pending = "";
+      return this.show(text.slice(0, stateAt));
     }
     const keep = partialTagLength(text);
     this.pending = text.slice(text.length - keep);
     return this.show(text.slice(0, text.length - keep));
   }
 
-  /** 收完以后：剩下的正文、去掉首尾空白的完整正文，以及指令块原文（没有指令块时为 null） */
-  finish(): { readonly rest: string; readonly narrative: string; readonly block: string | null } {
-    const rest = this.block === null ? this.show(this.pending) : "";
+  /** 收完以后：剩下的正文、去掉首尾空白的完整正文，以及隐藏交接单/旧指令块原文 */
+  finish(): {
+    readonly rest: string;
+    readonly narrative: string;
+    readonly block: string | null;
+    readonly ledger: string | null;
+  } {
+    const rest = this.mode === null ? this.show(this.pending) : "";
     this.pending = "";
-    const block =
-      this.block === null
-        ? null
-        : this.block.includes(STATE_CLOSE)
-          ? this.block.slice(0, this.block.indexOf(STATE_CLOSE))
-          : this.block;
-    return { rest, narrative: this.shown.trim(), block };
+    if (this.mode === "ledger") {
+      const inner = this.captured.includes(LEDGER_CLOSE)
+        ? this.captured.slice(0, this.captured.indexOf(LEDGER_CLOSE))
+        : this.captured;
+      const trimmed = inner.trim().slice(0, LEDGER_MAX_CHARS);
+      return { rest, narrative: this.shown.trim(), block: null, ledger: trimmed || null };
+    }
+    if (this.mode === "state") {
+      const block = this.captured.includes(STATE_CLOSE)
+        ? this.captured.slice(0, this.captured.indexOf(STATE_CLOSE))
+        : this.captured;
+      return { rest, narrative: this.shown.trim(), block, ledger: null };
+    }
+    return { rest, narrative: this.shown.trim(), block: null, ledger: null };
   }
 
   private show(text: string): string {
@@ -122,12 +172,18 @@ export class StateSplitter {
   }
 }
 
-/** text 末尾有多少个字符可能是 <state> 的开头 */
+/** text 末尾有多少个字符可能是 <state> 或 <ledger> 的开头 */
 function partialTagLength(text: string): number {
-  for (let n = Math.min(STATE_OPEN.length - 1, text.length); n > 0; n -= 1) {
-    if (STATE_OPEN.startsWith(text.slice(text.length - n))) return n;
+  let maxKeep = 0;
+  for (const tag of [STATE_OPEN, LEDGER_OPEN]) {
+    for (let n = Math.min(tag.length - 1, text.length); n > maxKeep; n -= 1) {
+      if (tag.startsWith(text.slice(text.length - n))) {
+        maxKeep = n;
+        break;
+      }
+    }
   }
-  return 0;
+  return maxKeep;
 }
 
 export type JsonResult =
@@ -398,8 +454,28 @@ function normalizeCash(value: unknown): unknown {
   return eddies === undefined ? value : { ...fields, eddies };
 }
 
-/** 整包语法修复时，逐笔核对原文中的余额和增减。跳过证据字符串内的数字。 */
+/** 整包语法修复时，逐笔核对原文中的余额和增减（兼容按域分桶 cash 与旧版 eddies）。跳过证据字符串内的数字。 */
 export function preservesCashEntries(raw: string, repaired: ExtractShape): boolean {
+  const actual: string[] = [];
+  for (const row of repaired.narrativeChanges.updates) {
+    if (row.target.kind !== "economy") continue;
+    const set = objectOf(row.set);
+    if (typeof set?.eddies === "number") actual.push(`set:${set.eddies}`);
+    const delta = "delta" in row ? objectOf(row.delta) : undefined;
+    if (typeof delta?.eddies === "number") actual.push(`delta:${delta.eddies}`);
+  }
+  // 新版分桶格式："cash": { "balance": ..., "deltas": [{ "delta": ... }] }
+  if (/"cash"\s*:/.test(raw) && !/"eddies"\s*:/.test(raw)) {
+    const expected: string[] = [];
+    const tokens = /"(balance|delta)"\s*:\s*("[^"\\]*"|[^},\s"]+)|"(?:[^"\\]|\\.)*"/g;
+    for (const [, key, value] of raw.matchAll(tokens)) {
+      if (!key || !value || value === "null") continue;
+      const amount = cashAmount(value.startsWith('"') ? value.slice(1, -1) : value);
+      if (amount === undefined) return false;
+      expected.push(`${key === "balance" ? "set" : "delta"}:${amount}`);
+    }
+    return expected.length === actual.length && expected.every((entry, i) => entry === actual[i]);
+  }
   const expected: string[] = [];
   // economy 的 set、delta 都只有 eddies 一个字段（允许同对象内携带 null 占位键）。无法还原归属或金额时不接受整包重写。
   const nullField = `"(?:[^"\\\\]|\\\\.)*"\\s*:\\s*null`;
@@ -416,14 +492,6 @@ export function preservesCashEntries(raw: string, repaired: ExtractShape): boole
     const amount = cashAmount(value.startsWith('"') ? value.slice(1, -1) : value);
     if (amount === undefined) return false;
     expected.push(`${operation}:${amount}`);
-  }
-  const actual: string[] = [];
-  for (const row of repaired.narrativeChanges.updates) {
-    if (row.target.kind !== "economy") continue;
-    const set = objectOf(row.set);
-    if (typeof set?.eddies === "number") actual.push(`set:${set.eddies}`);
-    const delta = "delta" in row ? objectOf(row.delta) : undefined;
-    if (typeof delta?.eddies === "number") actual.push(`delta:${delta.eddies}`);
   }
   return expected.length === actual.length && expected.every((entry, i) => entry === actual[i]);
 }
@@ -535,13 +603,45 @@ function changeIssues(issue: z.ZodIssue, changes: JsonObject): z.ZodIssue[] {
   }));
 }
 
-/** 原生结构的可选字段为 null，普通 JSON 可直接省略。须显式交回完整变化集。 */
+/** 原生结构的可选字段为 null，稀疏/普通 JSON 可直接省略。兼容按域分桶新版协议与旧版 narrativeChanges。 */
 export function readExtractShape(value: unknown): ShapeResult {
   const input = objectOf(value);
   if (!input) return { ok: false, error: "抽取结果应为一个 JSON 对象" };
   const raw = extractEnvelope(input);
+  if (isBucketedExtractWire(raw)) {
+    const normalizedInput = normalizeBucketedWireInput(raw, cashAmount);
+    const wireNormalized = extractWireContract.normalize(normalizedInput);
+    const native = extractWireContract.schema.safeParse(wireNormalized);
+    const decoded = native.success
+      ? ExtractWireDocSchema.safeParse(extractWireContract.decode(native.data))
+      : ExtractWireDocSchema.safeParse(normalizedInput);
+    if (decoded.success) {
+      const converted = wireDocToNarrativeExtract(decoded.data);
+      const finalParsed = NarrativeExtractDocSchema.safeParse(converted);
+      if (finalParsed.success) return { ok: true, extract: finalParsed.data };
+      return {
+        ok: false,
+        error: `正文变化集格式有误，${issueText(finalParsed.error)}`,
+        issues: finalParsed.error.issues,
+        repairInput: normalizedInput,
+      };
+    }
+    let repairInput: unknown = normalizedInput;
+    const issues = native.success ? decoded.error.issues : native.error.issues;
+    if (!native.success) {
+      for (const detail of issues) {
+        repairInput = syncNormalizedArrayParents(repairInput, wireNormalized, detail.path);
+      }
+    }
+    return {
+      ok: false,
+      error: `正文变化集格式有误，${issueText({ issues })}`,
+      issues,
+      repairInput: objectOf(repairInput) ?? normalizedInput,
+    };
+  }
   const changes = objectOf(raw.narrativeChanges);
-  if (!changes) return { ok: false, error: "缺少正文变化集对象 narrativeChanges" };
+  if (!changes) return { ok: false, error: "缺少变化分桶或 narrativeChanges 对象" };
   const invalid: string[] = [];
   for (const key of changeLists) {
     const value = changes[key];

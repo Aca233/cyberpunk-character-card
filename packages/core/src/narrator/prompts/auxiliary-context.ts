@@ -2,14 +2,12 @@ import { stateOf } from "../../domains";
 import type { PlayerView } from "../../game";
 import type { LogRecord } from "../../kernel/turnlog";
 import type { WorldState } from "../../kernel/world";
-import { arcCatalog, arcOf, arcUnlocked, concernOf } from "../../systems/arcs/apply";
-import { ArcsStateSchema } from "../../systems/arcs/schema";
 import { CombatStateSchema } from "../../systems/combat";
 import { CommerceStateSchema } from "../../systems/commerce/schema";
 import { cyberwareCatalog, ripperdocList } from "../../systems/cyberware";
 import { CyberwareStateSchema } from "../../systems/cyberware/schema";
+import { FactionsStateSchema } from "../../systems/factions/schema";
 import { quickhackCatalog } from "../../systems/hacking";
-import { HackingStateSchema } from "../../systems/hacking/schema";
 import { HealthStateSchema } from "../../systems/health/schema";
 import { HeatStateSchema } from "../../systems/heat/schema";
 import { HumanityStateSchema } from "../../systems/humanity/schema";
@@ -35,11 +33,11 @@ import {
   onStage,
 } from "../../systems/npc";
 import { PhoneStateSchema } from "../../systems/phone/schema";
-import { PsychosisStateSchema } from "../../systems/psychosis/schema";
 import { registry } from "../../systems/registry";
+import { SafehouseStateSchema } from "../../systems/safehouse/schema";
 import { StealthStateSchema } from "../../systems/stealth/schema";
-import { TensionStateSchema } from "../../systems/tension/schema";
-import { projectedThreads } from "../../systems/threads/query";
+import { TraumaStateSchema } from "../../systems/trauma/schema";
+import { TravelStateSchema } from "../../systems/travel/schema";
 import {
   formatGameTime,
   locationCatalog,
@@ -374,19 +372,18 @@ function pickFacts(value: unknown, keys: readonly string[]): Facts {
 }
 
 /**
- * 抽取是核验已发生事实，不是另一次叙事。这里保留当前原始账目、状态和本轮引用的旧记录，
- * 不重复 UI 文案、整城地点/商家目录、人物演出资料或内部全历史去重数组。
- * 模块只影响只读上下文选取，字段写入范围由统一变化协议声明。
+ * 抽取是核验已发生事实，不是另一次叙事。拆分为半静态档案（跨轮稳定，利于缓存）与实时结算快照；
+ * 仅保留 NarrativeChangeSet 可写域所需的精简原始状态，不注入无写入口系统的原始大快照噪音。
  */
 function settlementFacts(
   world: WorldState,
   view: PlayerView,
-  data: Readonly<Record<string, unknown>>,
+  _data: Readonly<Record<string, unknown>>,
   text: string,
   candidates: readonly AuxiliaryEntityCandidate[],
   replyTo: number | undefined,
   modules?: ReadonlySet<string>,
-): string {
+): { readonly profile: string; readonly live: string } {
   const query = foldEntityAlias(text);
   const ids = new Set(candidates.map((candidate) => candidate.id));
   const mentioned = (value: unknown): boolean =>
@@ -411,13 +408,48 @@ function settlementFacts(
     ].some((key) => mentioned(row[key]));
   };
   const enabled = (id: string) => modules === undefined || modules.has(id);
-  const read = (id: Parameters<typeof stateOf>[1]) => factsOf(stateOf(world, id));
   const clock = WorldClockStateSchema.parse(stateOf(world, "world"));
   const inventory = InventoryStateSchema.parse(stateOf(world, "inventory"));
   const health = HealthStateSchema.parse(stateOf(world, "health"));
   const chrome = CyberwareStateSchema.parse(stateOf(world, "cyberware"));
+  const phone = PhoneStateSchema.parse(stateOf(world, "phone"));
+  const safehouse = SafehouseStateSchema.parse(stateOf(world, "safehouse"));
+  const travel = TravelStateSchema.parse(stateOf(world, "travel"));
   const nonEmptyObj = (value: Record<string, unknown>) =>
     Object.keys(value).length > 0 ? value : undefined;
+
+  // 1. 半静态档案：跨多轮变化极少，放在用户消息最前段提升前缀缓存命中
+  const profileObj: Record<string, unknown> = {
+    player: {
+      name: view.character.name,
+      ...(view.character.traits.length ? { sources: view.character.traits } : {}),
+      ...(view.character.brief ? { brief: view.character.brief } : {}),
+      ...(view.character.visual ? { visual: view.character.visual } : {}),
+      ...(view.character.flashback ? { flashback: view.character.flashback } : {}),
+      ...(view.character.pastFacts.length ? { pastFacts: view.character.pastFacts } : {}),
+    },
+    ...(chrome.installed.length > 0 ? { installedCyberware: chrome.installed } : {}),
+    ...(nonEmptyObj(phone.contacts) ? { contacts: phone.contacts } : {}),
+    ...(phone.blockedChannels.length > 0 ? { blockedChannels: phone.blockedChannels } : {}),
+    ...(safehouse.homes.length > 0
+      ? {
+          homes: safehouse.homes.map(({ id, name, location }) => ({ id, name, location })),
+        }
+      : {}),
+    ...(travel.vehicles.length > 0
+      ? {
+          vehicles: travel.vehicles.map(({ id, model, location, condition, abandoned }) => ({
+            id,
+            model,
+            location,
+            condition,
+            ...(abandoned ? { abandoned: true } : {}),
+          })),
+        }
+      : {}),
+  };
+
+  // 2. 每轮实时快照：仅包含可写域的当下数值与活跃条目
   const invPayload = Object.fromEntries(
     Object.entries({
       backpack: nonEmptyObj(inventory.backpack),
@@ -428,9 +460,8 @@ function settlementFacts(
       parts: inventory.parts > 0 ? inventory.parts : undefined,
     }).filter(([, v]) => v !== undefined),
   );
-  const chromePayload = Object.fromEntries(
+  const chromeLive = Object.fromEntries(
     Object.entries({
-      installed: chrome.installed.length > 0 ? chrome.installed : undefined,
       boost: chrome.boost ?? undefined,
       behaviorChips: chrome.behaviorChips ?? undefined,
     }).filter(([, v]) => v !== undefined),
@@ -452,17 +483,9 @@ function settlementFacts(
     at: formatGameTime(world.time),
     location: clock.location,
     scene: clock.scene,
-    player: {
-      name: view.character.name,
-      ...(view.character.traits.length ? { sources: view.character.traits } : {}),
-      ...(view.character.brief ? { brief: view.character.brief } : {}),
-      ...(view.character.visual ? { visual: view.character.visual } : {}),
-      ...(view.character.flashback ? { flashback: view.character.flashback } : {}),
-      ...(view.character.pastFacts.length ? { pastFacts: view.character.pastFacts } : {}),
-    },
     money: view.money.eddies,
     ...(Object.keys(invPayload).length > 0 ? { inventory: invPayload } : {}),
-    ...(Object.keys(chromePayload).length > 0 ? { cyberware: chromePayload } : {}),
+    ...(Object.keys(chromeLive).length > 0 ? { cyberwareLive: chromeLive } : {}),
     ...(Object.keys(healthPayload).length > 0 ? { health: healthPayload } : {}),
   };
   const objects = Object.entries(inventory.objects).filter(
@@ -491,64 +514,22 @@ function settlementFacts(
   const deadlines = clock.deadlines.filter((entry) => entry.handledAt === null || related(entry));
   if (deadlines.length) result.deadlines = deadlines;
   const humanity = HumanityStateSchema.parse(stateOf(world, "humanity"));
-  if (humanity.symptoms.length || humanity.immunosuppressantUntil !== undefined)
-    result.humanity = pickFacts(humanity, ["symptoms", "immunosuppressantUntil"]);
-  const psychosis = PsychosisStateSchema.parse(stateOf(world, "psychosis"));
-  if (
-    enabled("cyberpsychosis") ||
-    psychosis.episodeScene !== null ||
-    psychosis.blackouts.some((entry) => entry.to === null)
-  ) {
-    result.psychosis = pickFacts(psychosis, ["episodeScene", "doses", "blackouts"]);
-  }
-  const hacking = HackingStateSchema.parse(stateOf(world, "hacking"));
-  if (
-    enabled("hacking") ||
-    hacking.dive ||
-    hacking.thermal.heat > 0 ||
-    hacking.traceAlert ||
-    hacking.activeEffects.length ||
-    hacking.breachedTargets.length
-  ) {
-    result.hacking = pickFacts(hacking, [
-      "deck",
-      "programs",
-      "ownedPrograms",
-      "thermal",
-      "breachedTargets",
-      "activeEffects",
-      "traceAlert",
-      "dive",
-    ]);
-    const networks = hacking.breachedNetworks.filter(
-      (entry) => enabled("hacking") || related(entry),
-    );
-    if (networks.length) result.breachedNetworks = networks;
-  }
+  if (humanity.symptoms.length) result.humanity = { symptoms: humanity.symptoms };
   const combat = CombatStateSchema.parse(stateOf(world, "combat"));
   if (combat.active) result.combat = combat.active;
   const loot = combat.groundLoot.filter(
     (entry) => entry.location === clock.location || related(entry),
   );
   if (loot.length) result.groundLoot = loot;
-  if (enabled("combat") && combat.last) result.lastCombat = combat.last;
-  for (const key of ["dead", "rumors", "footage"] as const) {
-    const rows = combat[key].filter(related);
-    if (rows.length) result[key] = rows;
-  }
-  const tension = TensionStateSchema.parse(stateOf(world, "tension"));
   const stealth = StealthStateSchema.parse(stateOf(world, "stealth"));
-  for (const [id, sites] of [
-    ["tension", tension.sites],
-    ["stealth", stealth.sites],
-  ] as const) {
-    const selected = Object.entries(sites).filter(
-      ([location]) => location === clock.location || mentioned(location),
-    );
-    if (selected.length) result[id] = Object.fromEntries(selected);
-  }
+  const stealthSelected = Object.entries(stealth.sites).filter(
+    ([location]) => location === clock.location || mentioned(location),
+  );
+  if (stealthSelected.length) result.stealth = Object.fromEntries(stealthSelected);
   const heat = HeatStateSchema.parse(stateOf(world, "heat"));
-  if (enabled("events") || heat.stars > 0) result.heat = heat;
+  if (enabled("events") || enabled("heat") || heat.stars > 0) {
+    result.heat = { stars: heat.stars };
+  }
   const commerce = CommerceStateSchema.parse(stateOf(world, "commerce"));
   const quotes = Object.values(commerce.quotes).filter(
     (quote) =>
@@ -556,28 +537,14 @@ function settlementFacts(
       (quote.status === "offered" && (quote.expiresAt === null || quote.expiresAt > world.time)),
   );
   if (quotes.length) result.quotes = quotes;
-  const sessions = Object.values(commerce.sessions).filter(
-    (session) => related(session) || session.status === "active" || session.status === "paused",
-  );
-  if (sessions.length) result.serviceSessions = sessions;
-  if (chrome.debts.length) result.debts = chrome.debts;
-  const services = Object.values(chrome.services).filter(
-    (service) =>
-      related(service) || (service.status !== "completed" && service.status !== "cancelled"),
-  );
-  if (services.length) result.cyberwareOrders = services;
   const parts = Object.entries(chrome.parts).filter(
     ([id, part]) => part.holder === "player" || mentioned(id) || related(part),
   );
   if (parts.length) result.cyberwareParts = Object.fromEntries(parts);
-  const merchants = Object.entries(inventory.merchants).filter(([id]) => mentioned(id));
+  const merchants = Object.entries(inventory.merchants)
+    .filter(([id]) => mentioned(id))
+    .map(([id, m]) => [id, { open: m.open, stock: m.stock }] as const);
   if (merchants.length) result.merchants = Object.fromEntries(merchants);
-  const clinics = Object.entries(chrome.clinics).filter(([id]) => mentioned(id));
-  if (clinics.length) result.clinics = Object.fromEntries(clinics);
-  const supplyOrders = Object.entries(inventory.supplyOrders).filter(
-    ([id, row]) => mentioned(id) || related(row),
-  );
-  if (supplyOrders.length) result.supplyOrders = Object.fromEntries(supplyOrders);
   const jobs = JobsStateSchema.parse(stateOf(world, "jobs")).jobs.filter(
     (job) =>
       job.status === "active" ||
@@ -588,71 +555,35 @@ function settlementFacts(
   );
   if (jobs.length) result.jobs = jobs;
   // replyTo 优先于最近消息窗口；历史记录不能恢复已封禁的联络权限。
-  const phone = PhoneStateSchema.parse(stateOf(world, "phone"));
   const messages = phone.messages.filter(
     (message, index) =>
       message.id === replyTo || related(message) || index >= phone.messages.length - 5,
   );
-  const phonePayload = Object.fromEntries(
-    Object.entries({
-      contacts: nonEmptyObj(phone.contacts),
-      blockedChannels: phone.blockedChannels.length > 0 ? phone.blockedChannels : undefined,
-      messages: messages.length > 0 ? messages : undefined,
-      calls: view.calls.incoming || view.calls.history.length ? view.calls : undefined,
-    }).filter(([, v]) => v !== undefined),
-  );
-  if (Object.keys(phonePayload).length > 0) result.phone = phonePayload;
-  const arcs = ArcsStateSchema.parse(stateOf(world, "arcs"));
-  const npcs = NpcStateSchema.parse(stateOf(world, "npc")).npcs;
-  const concerns = [...arcCatalog(data).values()].flatMap((seed) => {
-    const card = npcs[seed.npc];
-    if (!card) return [];
-    const progress = arcOf(arcs, seed.npc);
-    const active = Object.values(progress.concerns).some((entry) => entry.onset !== null);
-    // 关闭且尚无本存档前因的种子不是待核验事实，同地身份索引不触发整套素材。
-    if (!enabled("arcs") && !active) return [];
-    if (!mentioned(seed.npc) && !active && !(enabled("arcs") && onStage(card, clock))) return [];
-    return [
-      {
-        npc: seed.npc,
-        unlocked: arcUnlocked(arcs, seed, card),
-        concerns: seed.concerns.map((seedConcern) => ({
-          id: seedConcern.id,
-          title: seedConcern.title,
-          trigger: seedConcern.trigger,
-          ...concernOf(progress, seedConcern.id),
-        })),
-      },
-    ];
-  });
-  if (concerns.length) result.arcs = concerns;
-  const threads = projectedThreads(world);
-  const district =
-    clock.location === null ? undefined : locationCatalog(data).get(clock.location)?.district;
-  const currentThreads = threads.threads.filter(
-    (thread) =>
-      enabled("threads") ||
-      related(thread) ||
-      mentioned(thread.owner) ||
-      (district !== undefined && thread.district === district),
-  );
-  const closedThreads = threads.closed.filter(
-    (thread) => related(thread) || mentioned(thread.owner),
-  );
-  if (currentThreads.length || closedThreads.length)
-    result.threads = { current: currentThreads, closed: closedThreads };
-  // 非本轮的场所/资产模板不注入；开放相应记账域时恢复真实状态供核验。
-  for (const [module, operation] of [
-    ["safehouse", "safehouse"],
-    ["travel", "travel"],
-    ["trauma", "trauma"],
-    ["shards", "shards"],
-    ["braindance", "braindance"],
-    ["factions", "factions"],
-  ] as const) {
-    if (enabled(module)) result[operation] = read(operation);
+  if (messages.length > 0) result.messages = messages;
+  if (view.calls.incoming || view.calls.history.length) result.calls = view.calls;
+  if (enabled("factions")) {
+    const factions = FactionsStateSchema.parse(stateOf(world, "factions"));
+    result.factions = {
+      stances: factions.stances,
+      ...(factions.membership
+        ? {
+            membership: {
+              faction: factions.membership.faction,
+              rank: factions.membership.rank,
+            },
+          }
+        : {}),
+    };
   }
-  return JSON.stringify(result);
+  if (enabled("trauma")) {
+    const trauma = TraumaStateSchema.parse(stateOf(world, "trauma"));
+    result.trauma = {
+      tier: trauma.tier,
+      paidUntil: trauma.paidUntil,
+      balanceDue: trauma.balanceDue,
+    };
+  }
+  return { profile: JSON.stringify(profileObj), live: JSON.stringify(result) };
 }
 
 /** 仅展开核验所需的当前账目，不把幕后动机当成已发生事实。 */
@@ -780,8 +711,18 @@ export function auxiliaryContext(
         `- ${cardIdentity(card)}；固定街坊，尚未建卡，不代表在场或玩家已认识。实际出场用 existingCard 引入原卡。`,
       ];
     });
+  const snapshot = settlementFacts(
+    world,
+    view,
+    data,
+    text,
+    candidates,
+    plan.input.replyTo,
+    modules,
+  );
   const parts = [
-    `【结算前快照】\n${settlementFacts(world, view, data, text, candidates, plan.input.replyTo, modules)}`,
+    `【角色与长期档案】\n${snapshot.profile}`,
+    `【结算前快照】\n${snapshot.live}`,
     ...registry.sections({
       world,
       data: extras.data,

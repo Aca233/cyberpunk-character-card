@@ -203,33 +203,38 @@ function withoutDescriptions(schema: Record<string, unknown>): Record<string, un
 /** 构造传给模型供应商的原生 JSON 输出约束；不传 schema 时仅约束返回合法 JSON */
 const nativeSchemas = new WeakMap<z.ZodType, Map<boolean, string>>();
 
+function compileNativeSchema(schema: z.ZodType, descriptions: boolean): Record<string, unknown> {
+  const cached = nativeSchemas.get(schema) ?? new Map<boolean, string>();
+  let serialized = cached.get(descriptions);
+  if (serialized === undefined) {
+    const generated = z.toJSONSchema(schema, { io: "input", unrepresentable: "any" }) as Record<
+      string,
+      unknown
+    >;
+    serialized = JSON.stringify(
+      compactNativeSchema(descriptions ? generated : withoutDescriptions(generated)),
+    );
+    cached.set(descriptions, serialized);
+    nativeSchemas.set(schema, cached);
+  }
+  // Return fresh data so adapter/caller mutation cannot poison another request.
+  return JSON.parse(serialized) as Record<string, unknown>;
+}
+
 export function responseJsonSchema(
   name: string,
   schema?: z.ZodType,
-  options: { readonly descriptions?: boolean } = {},
+  options: { readonly descriptions?: boolean; readonly sparseSchema?: z.ZodType } = {},
 ): LlmResponseFormat {
-  let nativeSchema: Record<string, unknown> | undefined;
-  if (schema) {
-    const descriptions = options.descriptions !== false;
-    const cached = nativeSchemas.get(schema) ?? new Map<boolean, string>();
-    let serialized = cached.get(descriptions);
-    if (serialized === undefined) {
-      const generated = z.toJSONSchema(schema, { io: "input", unrepresentable: "any" }) as Record<
-        string,
-        unknown
-      >;
-      serialized = JSON.stringify(
-        compactNativeSchema(descriptions ? generated : withoutDescriptions(generated)),
-      );
-      cached.set(descriptions, serialized);
-      nativeSchemas.set(schema, cached);
-    }
-    // Return fresh data so adapter/caller mutation cannot poison another request.
-    nativeSchema = JSON.parse(serialized) as Record<string, unknown>;
-  }
+  const descriptions = options.descriptions !== false;
+  const nativeSchema = schema ? compileNativeSchema(schema, descriptions) : undefined;
+  const sparseSchema = options.sparseSchema
+    ? compileNativeSchema(options.sparseSchema, descriptions)
+    : undefined;
   return {
     type: "json",
     name,
     ...(nativeSchema ? { schema: nativeSchema } : {}),
+    ...(sparseSchema ? { sparseSchema } : {}),
   };
 }

@@ -14,6 +14,7 @@ export interface ExtractStageContext {
   readonly extras: PromptExtras;
   readonly preparedData: PreparedCheckpointData;
   readonly narrative: string;
+  readonly ledger?: string | undefined;
   readonly inFlashback: boolean;
   readonly b: TurnBuilder;
   readonly onExtractProgress?:

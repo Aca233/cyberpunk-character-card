@@ -89,7 +89,7 @@ const PRESET_META_BLOCKS: readonly RegExp[] = [
   /<script(?:\s[^>]*)?>[\s\S]*?<\/script>/gi,
   /<style(?:\s[^>]*)?>[\s\S]*?<\/style>/gi,
   /<<<\|catgodml\|[\s\S]*?>>>/gi,
-  /<(options|choices|summary|sumUp|pose|comment|talk|background|run_tool_replacement)(?:\s[^>]*)?>[\s\S]*?<\/\1\s*>/gi,
+  /<(options|choices|summary|sumUp|pose|comment|talk|background|run_tool_replacement|ledger)(?:\s[^>]*)?>[\s\S]*?(?:<\/\1\s*>|$)/gi,
   /<\|(?:sep|merge)\|>/gi,
 ];
 

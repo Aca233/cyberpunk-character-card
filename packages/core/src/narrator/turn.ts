@@ -293,6 +293,7 @@ async function runNarratorSteps(
     extras,
     preparedData,
     narrative,
+    ...(narratedData.ledger !== undefined ? { ledger: narratedData.ledger } : {}),
     inFlashback,
     b,
     onExtractProgress: async (extractProgress) => {

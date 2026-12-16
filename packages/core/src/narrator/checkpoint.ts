@@ -62,6 +62,7 @@ export interface PreparedCheckpointData {
 
 export interface NarratedCheckpointData {
   readonly narrative: string;
+  readonly ledger?: string | undefined;
   readonly thought?: string | undefined;
   readonly usage: LlmUsage | undefined;
   readonly notes: readonly string[];

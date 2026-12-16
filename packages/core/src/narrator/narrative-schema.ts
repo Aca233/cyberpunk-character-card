@@ -1,14 +1,14 @@
 import { z } from "zod";
 import { DamageTierSchema } from "../shared/physical";
 import { ArchetypeSchema, FoeStateSchema, FoeTierSchema } from "../systems/combat/schema";
-import { ArmSideSchema } from "../systems/cyberware/schema";
+import { ArmSideSchema, BehaviorChipTermsSchema } from "../systems/cyberware/schema";
 import { AttitudeSchema } from "../systems/factions/schema";
 import { BodyPartSchema, ConditionSchema, LimbSchema } from "../systems/health/schema";
 import { NeuralSymptomSchema } from "../systems/humanity/schema";
 import { ClothingSlotSchema, ItemDefSchema } from "../systems/inventory/schema";
 import { JobStatusSchema } from "../systems/jobs/schema";
 import { MemoryAnchorFieldsSchema, MemoryAnchorResolutionSchema } from "../systems/memory/schema";
-import { KnownSourceSchema, NpcCardSchema } from "../systems/npc/schema";
+import { KnownSourceSchema, LedgerKindSchema, NpcCardSchema } from "../systems/npc/schema";
 import { TraumaTierSchema } from "../systems/trauma/schema";
 import { TravelModeSchema, VehicleConditionSchema } from "../systems/travel/schema";
 import { NewPlaceSchema } from "../systems/world/schema";
@@ -48,6 +48,7 @@ const npcProfile = {
   cyberware: z.array(id).max(14),
 };
 const injury = {
+  owner: id.optional().describe("可选：多个角色存在同名旧伤口时用于消歧，写 player 或人物 id"),
   tier: DamageTierSchema,
   part: BodyPartSchema,
   cause: text.max(240),
@@ -148,9 +149,39 @@ const update = z.union([
       knownDoing: text.max(120),
       memories: z.array(text).describe("仅本轮新增共同记忆"),
       known: z
-        .array(z.strictObject({ text: text.max(120), source: KnownSourceSchema }))
+        .array(
+          z.strictObject({
+            text: text.max(120),
+            source: KnownSourceSchema,
+            death: z.boolean().optional().describe("本条明确得知此人已死亡时写 true"),
+          }),
+        )
         .describe("仅本轮新增的玩家认知"),
       contact: z.enum(["connected", "blocked"]),
+      scanned: z.boolean().describe("本轮玩家用义眼扫描该人物时写 true"),
+      ledgerAdd: z
+        .array(
+          z.strictObject({
+            kind: LedgerKindSchema,
+            text: text.max(120),
+            amount: z.number().int().min(1).max(300_000).optional(),
+          }),
+        )
+        .max(4)
+        .describe("仅本轮新增的人情、欠款或仇怨"),
+      ledgerSettle: z
+        .array(
+          z.strictObject({
+            entry: z.number().int().min(1),
+            how: text.max(120),
+          }),
+        )
+        .max(4)
+        .describe("本轮了结的人情或仇怨（entry 填原序号）"),
+      behavior: z
+        .array(BehaviorChipTermsSchema)
+        .max(4)
+        .describe("已装行为芯片人物的四态切换、日志或查阅步骤"),
     },
     {},
   ),
@@ -263,7 +294,19 @@ const create = z.discriminatedUnion("kind", [
     cause: injury.cause,
     owner: id.optional().describe("省略为玩家，人物受伤写人物 id"),
   }),
-  creation("symptom", NeuralSymptomSchema.omit({ id: true, at: true }).shape),
+  creation("symptom", {
+    ...NeuralSymptomSchema.omit({ id: true, at: true }).shape,
+    owner: id.optional().describe("省略为玩家，人物神经症状写人物 id"),
+  }),
+  creation("tie", {
+    a: person,
+    b: person,
+    aToB: text.max(120),
+    bToA: text.max(120),
+    open: z.boolean().optional(),
+    aPlayerKnown: z.boolean().optional(),
+    bPlayerKnown: z.boolean().optional(),
+  }),
   creation("message", {
     from: person.describe("通信对方 id"),
     sender: z.enum(["npc", "player"]).optional(),
@@ -323,6 +366,9 @@ const fact = z.discriminatedUnion("action", [
 ]);
 const removal = z.strictObject({
   target: z.strictObject({ kind: z.enum(["holding", "injury", "symptom", "vehicle", "part"]), id }),
+  owner: id
+    .optional()
+    .describe("移除 injury 或 symptom 且多人存在同名编号时填归属人物 id 或 player"),
   evidence,
 });
 const unresolved = z.strictObject({

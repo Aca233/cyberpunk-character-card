@@ -128,7 +128,7 @@ export async function runNarrateStage(
   }
   b.checkAborted();
   const split = splitter.finish();
-  const { rest, block } = split;
+  const { rest, block, ledger } = split;
   if (rest !== "") emitBodyChunk(rest);
   const thoughtSplit = thoughtSplitter.finish();
   if (thoughtSplit.restThought !== "") {
@@ -184,6 +184,7 @@ export async function runNarrateStage(
     kind: "narrated",
     data: {
       narrative,
+      ...(ledger !== null ? { ledger } : {}),
       ...(thought !== undefined ? { thought } : {}),
       usage,
       notes: [...b.notes],

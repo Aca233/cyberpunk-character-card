@@ -1,14 +1,30 @@
+import { stateOf } from "../domains";
+import { equalDomainValue } from "../domains/values";
 import type { Rng } from "../kernel/ports";
 import type { WorldState } from "../kernel/world";
 import type { TurnInput } from "../schemas/turn";
 import { applyFlashback, tickFlashback } from "../systems/character/flashback";
 import { PAST_FACTS_MAX } from "../systems/character/schema";
+import type { CombatState } from "../systems/combat/schema";
+import type { CyberwareState } from "../systems/cyberware/schema";
+import type { FactionsState } from "../systems/factions/schema";
+import type { HealthState } from "../systems/health/schema";
+import type { InventoryState } from "../systems/inventory/schema";
+import type { JobsState } from "../systems/jobs/schema";
 import { MEMORY_ANCHOR_CHARS, MemoryAnchorSchema } from "../systems/memory/schema";
+import type { NpcState } from "../systems/npc/schema";
+import { registry } from "../systems/registry";
 import { endScene } from "../systems/world/apply";
 import { createPlace, markVisit, resolveLocation } from "../systems/world/places";
+import type { WorldClockState } from "../systems/world/schema";
 import { applyAssets } from "./narrative-assets";
 import { NarrativeChangeConflictError, NarrativeDraft, requireState } from "./narrative-draft";
-import { applyBody, applyPeople } from "./narrative-people";
+import {
+  applyBody,
+  applyNpcScans,
+  applyPeople,
+  syncFollowingAfterTravel,
+} from "./narrative-people";
 import { NarrativeChangeSetSchema } from "./narrative-schema";
 import { applySociety } from "./narrative-society";
 
@@ -27,6 +43,7 @@ export interface ApplyNarrativeChangeSetOptions {
   readonly data?: Readonly<Record<string, unknown>> | undefined;
   readonly input?: TurnInput | undefined;
   readonly sceneEnd?: boolean | undefined;
+  readonly narrative?: string | undefined;
 }
 
 function bindEntities(d: NarrativeDraft) {
@@ -106,23 +123,27 @@ function applyWorld(d: NarrativeDraft) {
   for (const { id, value } of d.creates("deadline")) {
     clock.deadlines.push({ ...value, id, handledAt: null });
   }
-  for (const { id, set } of d.updates("deadline")) {
-    const entry = requireState(
-      clock.deadlines.find((row) => row.id === id),
-      `期限 ${id}`,
-    );
-    if (set.due !== undefined) entry.due = set.due;
-    if (set.handled !== undefined) entry.handledAt = set.handled ? d.time : null;
+  for (const { id, set, evidence } of d.updates("deadline")) {
+    d.runSoft(`期限更新 ${id}`, evidence, () => {
+      const entry = requireState(
+        clock.deadlines.find((row) => row.id === id),
+        `期限 ${id}`,
+      );
+      if (set.due !== undefined) entry.due = set.due;
+      if (set.handled !== undefined) entry.handledAt = set.handled ? d.time : null;
+    });
   }
-  for (const { id, set } of d.updates("site")) {
-    const sites = d.edit("stealth").sites;
-    const location = d.place(id);
-    const level = requireState(set.alert, "警戒度");
-    sites[location] = {
-      level,
-      peak: Math.max(sites[location]?.peak ?? 0, level),
-      updatedAt: d.time,
-    };
+  for (const { id, set, evidence } of d.updates("site")) {
+    d.runSoft(`场地警戒 ${id}`, evidence, () => {
+      const sites = d.edit("stealth").sites;
+      const location = d.place(id);
+      const level = requireState(set.alert, "警戒度");
+      sites[location] = {
+        level,
+        peak: Math.max(sites[location]?.peak ?? 0, level),
+        updatedAt: d.time,
+      };
+    });
   }
 }
 
@@ -192,6 +213,78 @@ function applyFacts(d: NarrativeDraft) {
 }
 
 /** 只有定稿正文的变化能进入本轮草稿。所有引用和数值一起校验，日志仅保存结果。 */
+const DETERMINISTIC_RNG: Rng = { roll: () => 1 };
+
+/** 对比提交前后状态，派生应触发的跨系统纯确定性联动信号（不跑 tick，不重演收支/伤势）。 */
+function derivePostCommitSignals(
+  before: WorldState,
+  after: WorldState,
+  sceneEnd: boolean,
+): string[] {
+  const signals: string[] = [];
+  const beforeWorld = stateOf<WorldClockState>(before, "world");
+  const afterWorld = stateOf<WorldClockState>(after, "world");
+  if (afterWorld.location !== null && afterWorld.location !== beforeWorld.location) {
+    signals.push("world.arrived");
+  }
+  const beforeNpcs = stateOf<NpcState>(before, "npc").npcs;
+  const afterNpcs = stateOf<NpcState>(after, "npc").npcs;
+  if (
+    Object.entries(afterNpcs).some(([id, npc]) => !npc.alive && beforeNpcs[id]?.alive !== false)
+  ) {
+    signals.push("npc.died");
+  }
+  const beforeHealth = stateOf<HealthState>(before, "health");
+  const afterHealth = stateOf<HealthState>(after, "health");
+  if (beforeHealth.condition !== "dead" && afterHealth.condition === "dead") {
+    signals.push("health.died");
+  }
+  const beforeCombat = stateOf<CombatState>(before, "combat");
+  const afterCombat = stateOf<CombatState>(after, "combat");
+  if (beforeCombat.active === null && afterCombat.active !== null) {
+    signals.push("combat.start");
+  }
+  if (beforeCombat.active !== null && afterCombat.active === null) {
+    signals.push("combat.end");
+  }
+  const beforeFactions = stateOf<FactionsState>(before, "factions");
+  const afterFactions = stateOf<FactionsState>(after, "factions");
+  if (!equalDomainValue(beforeFactions.stances, afterFactions.stances)) {
+    signals.push("factions.changed");
+  }
+  const beforeJobs = stateOf<JobsState>(before, "jobs").jobs;
+  const afterJobs = stateOf<JobsState>(after, "jobs").jobs;
+  const openBefore = new Set(
+    beforeJobs
+      .filter((job) => job.status === "offered" || job.status === "active")
+      .map((job) => job.id),
+  );
+  if (
+    afterJobs.some(
+      (job) => openBefore.has(job.id) && job.status !== "offered" && job.status !== "active",
+    )
+  ) {
+    signals.push("job.ended");
+  }
+  const beforeInv = stateOf<InventoryState>(before, "inventory");
+  const afterInv = stateOf<InventoryState>(after, "inventory");
+  if (
+    !equalDomainValue(beforeInv.backpack, afterInv.backpack) ||
+    !equalDomainValue(beforeInv.objects, afterInv.objects)
+  ) {
+    signals.push("inventory.changed");
+  }
+  const beforeCyber = stateOf<CyberwareState>(before, "cyberware");
+  const afterCyber = stateOf<CyberwareState>(after, "cyberware");
+  if (!equalDomainValue(beforeCyber.installed, afterCyber.installed)) {
+    signals.push("cyberware.changed");
+  }
+  if (sceneEnd) {
+    signals.push("scene.end");
+  }
+  return signals;
+}
+
 export function applyNarrativeChangeSet(
   world: WorldState,
   raw: unknown,
@@ -221,14 +314,18 @@ export function applyNarrativeChangeSet(
     }
   }
   const turnId = options.turnId ?? JSON.stringify([options.saveId, options.baseVersion]);
-  const d = new NarrativeDraft(world, changes, options.data ?? {}, turnId);
+  const d = new NarrativeDraft(world, changes, options.data ?? {}, turnId, options.narrative);
   bindEntities(d);
   d.groupUpdates();
-  if (!flashback(d, !!options.sceneEnd)) {
+  const departedFrom = d.original("world").location;
+  const isFlashback = flashback(d, !!options.sceneEnd);
+  if (!isFlashback) {
     applyWorld(d);
     applyCash(d, options.input);
-    applyPeople(d);
+    const { explicitlyMoved, pendingScans } = applyPeople(d);
     applyBody(d);
+    applyNpcScans(d, pendingScans);
+    syncFollowingAfterTravel(d, departedFrom, explicitlyMoved);
     applyAssets(d);
     applySociety(d, options.input);
     applyFacts(d);
@@ -240,8 +337,30 @@ export function applyNarrativeChangeSet(
   for (const row of changes.creates)
     d.records.push({ type: "narrative.create", ...row, id: d.localIds[row.localId] });
   for (const row of changes.removals) d.records.push({ type: "narrative.remove", ...row });
+  const committed = d.commit();
+  let settledWorld = committed.world;
+  const settledPatches = [...committed.patches];
+  if (!isFlashback) {
+    const signals = derivePostCommitSignals(world, settledWorld, Boolean(options.sceneEnd));
+    if (signals.length > 0) {
+      const applyCtx = {
+        rng: options.rng ?? DETERMINISTIC_RNG,
+        ...(options.data ? { data: options.data } : {}),
+        facts: {
+          narrativeTravelSynced: true,
+          ...(departedFrom !== null ? { actionStartLocation: departedFrom } : {}),
+        },
+      };
+      for (const signal of signals) {
+        const reacted = registry.signal(settledWorld, signal, applyCtx);
+        settledWorld = reacted.world;
+        settledPatches.push(...reacted.patches);
+      }
+    }
+  }
   return {
-    ...d.commit(),
+    world: settledWorld,
+    patches: settledPatches,
     records: d.records,
     notes: d.notes,
     localIds: d.localIds,

@@ -217,7 +217,14 @@ function buildOpenAiResponseFormat(
   strictSchema: boolean,
 ): Record<string, unknown> | undefined {
   if (request.responseFormat?.type !== "json" || mode === "none") return undefined;
-  if (mode === "json_schema" && request.responseFormat.schema) {
+  if (
+    mode === "json_schema" &&
+    (request.responseFormat.schema || request.responseFormat.sparseSchema)
+  ) {
+    const selectedSchema = strictSchema
+      ? request.responseFormat.schema
+      : (request.responseFormat.sparseSchema ?? request.responseFormat.schema);
+    if (!selectedSchema) return { type: "json_object" };
     return {
       type: "json_schema",
       json_schema: {
@@ -227,7 +234,7 @@ function buildOpenAiResponseFormat(
         // Only a closed, already-required wire contract is safe for native strict.
         // Relay/model compatibility and optional/null semantics must not be guessed.
         strict: strictSchema,
-        schema: cleanOpenAiJsonSchema(request.responseFormat.schema),
+        schema: cleanOpenAiJsonSchema(selectedSchema),
       },
     };
   }

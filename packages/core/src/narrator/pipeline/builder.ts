@@ -54,14 +54,21 @@ interface RepairPath {
 }
 
 function isFactEvidencePath(path: readonly JsonPathPart[]): boolean {
-  return (
+  const legacy =
     path.length === 5 &&
     path[0] === "narrativeChanges" &&
     path[1] === "facts" &&
     typeof path[2] === "number" &&
     path[3] === "value" &&
-    path[4] === "evidence"
-  );
+    path[4] === "evidence";
+  const bucketed =
+    path.length === 5 &&
+    path[0] === "facts" &&
+    (path[1] === "creates" || path[1] === "updates" || path[1] === "resolves") &&
+    typeof path[2] === "number" &&
+    path[3] === "value" &&
+    path[4] === "evidence";
+  return legacy || bucketed;
 }
 
 /** 允许把 facts[].value.evidence 的字符串/单元素数组写法无损修正为 { source, quote }，禁止改写引文内容。 */
@@ -525,12 +532,15 @@ export class TurnBuilder {
   /** 调一次模型，收完全部文字 */
   async call(request: LlmRequest, trace?: { stage: TurnStage; label: string }): Promise<Reply> {
     this.checkAborted();
-    const auxWindow = this.deps.auxContextWindow ?? this.deps.contextWindow ?? DEFAULT_WINDOW;
+    const isNarrator = request.purpose === "narrator";
+    const callWindow = isNarrator
+      ? (this.deps.contextWindow ?? DEFAULT_WINDOW)
+      : (this.deps.auxContextWindow ?? this.deps.contextWindow ?? DEFAULT_WINDOW);
     // 辅助调用也可能把思考计入输出；未配置时与抽取共用窗口比例，避免固定 4K 提前截断。
     const output =
       request.maxOutputTokens ??
-      this.deps.auxMaxOutputTokens ??
-      Math.max(1, Math.min(16_384, Math.floor(auxWindow / 4)));
+      (isNarrator ? undefined : this.deps.auxMaxOutputTokens) ??
+      Math.max(1, Math.min(16_384, Math.floor(callWindow / 4)));
     request = { ...request, maxOutputTokens: output };
     const callStage = trace ?? generationCallStage(request);
     const stepId = this.beginStep(callStage.stage, callStage.label, generationInput(request), {
@@ -541,9 +551,11 @@ export class TurnBuilder {
         ? "格式修复阶段"
         : request.responseFormat?.name === "summary"
           ? "场景摘要阶段"
-          : "辅助阶段";
+          : isNarrator
+            ? "主模型兜底同步阶段"
+            : "辅助阶段";
     try {
-      assertRequestBudget(request, auxWindow, output, label);
+      assertRequestBudget(request, callWindow, output, label);
       let text = "";
       let thoughtChars = 0;
       let usage: LlmUsage | undefined;
@@ -631,6 +643,7 @@ export class TurnBuilder {
     task: string,
     raw: string,
     format?: { readonly schema?: z.ZodType; readonly doc: string },
+    purpose: "aux" | "narrator" = "aux",
   ): Promise<unknown> {
     this.repairSteps.delete(stage);
     const stageLabel =
@@ -649,14 +662,18 @@ export class TurnBuilder {
     const content = renderContent(format?.schema ? undefined : format?.doc);
     const fallbackContent = format?.schema ? renderContent(format.doc) : undefined;
     const system = `${REPAIR_SYSTEM}${format ? "根对象只含 value 字段，将指定的修复结果放入 value。无法保留全部事实时将 value 设为 null。" : "实在修不了就输出 null。"}`;
-    const auxWindow = this.deps.auxContextWindow ?? this.deps.contextWindow ?? DEFAULT_WINDOW;
+    const callWindow =
+      purpose === "narrator"
+        ? (this.deps.contextWindow ?? DEFAULT_WINDOW)
+        : (this.deps.auxContextWindow ?? this.deps.contextWindow ?? DEFAULT_WINDOW);
     const outputTokens = grounding
-      ? (this.deps.auxMaxOutputTokens ?? Math.max(1, Math.min(16_384, Math.floor(auxWindow / 4))))
+      ? ((purpose === "aux" ? this.deps.auxMaxOutputTokens : undefined) ??
+        Math.max(1, Math.min(16_384, Math.floor(callWindow / 4))))
       : REPAIR_OUTPUT_TOKENS;
     const denied = this.repairBudget.claim(
       stage,
       `${system}\n${fallbackContent ?? content}`,
-      grounding ? Math.max(0, auxWindow - outputTokens - 256) : undefined,
+      grounding ? Math.max(0, callWindow - outputTokens - 256) : undefined,
     );
     if (denied) {
       noteOnce(this.notes, `${stageLabel}：${denied}，未追加修复请求`);
@@ -669,7 +686,7 @@ export class TurnBuilder {
       detail: "修正结构化 JSON 输出",
     });
     const request: LlmRequest = {
-      purpose: "aux",
+      purpose,
       temperature: 0,
       reasoningEffort: "minimal",
       maxOutputTokens: outputTokens,
@@ -763,6 +780,7 @@ export class TurnBuilder {
       readonly schema: z.ZodType;
       readonly decode: (value: unknown) => ShapeResult;
     },
+    purpose: "aux" | "narrator" = "aux",
   ): Promise<ExtractShape | undefined> {
     const json = parseModelJson(text);
     const value = json.ok ? json.value : undefined;
@@ -801,9 +819,13 @@ export class TurnBuilder {
 - 每个补丁提供 path 与修正后的字段值 value。仅空的未知字段（null、""、[]、{}）可设 remove 为 true。无法保留全部事实时将根对象的 value 设为 null。
 - 保留所有未列出的字段、事件、金额、证据和顺序；不得新增事实、删除账目或改写正确字段。
 错误明细：${JSON.stringify(activeIssues)}`;
-        const patchResult = await this.repair("extract", patchTask, JSON.stringify(repairInput), {
-          doc: schemaDoc(ExtractPatchSchema),
-        });
+        const patchResult = await this.repair(
+          "extract",
+          patchTask,
+          JSON.stringify(repairInput),
+          { doc: schemaDoc(ExtractPatchSchema) },
+          purpose,
+        );
         const patchedValue = applyExtractPatches(repairInput, patchResult, activePaths);
         const patched = patchedValue === undefined ? undefined : contract.decode(patchedValue);
         this.repairResult(
@@ -833,6 +855,7 @@ export class TurnBuilder {
       `下面的 JSON 无法解析（${reason}）。只修复 JSON 语法，保留 narrativeChanges 的全部字段、金额、来源和次序，不能增删事项。`,
       text,
       contract,
+      purpose,
     );
     const second = fixed === undefined ? undefined : contract.decode(fixed);
     if (second?.ok && !preservesCashEntries(text, second.extract)) {

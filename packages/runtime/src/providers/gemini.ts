@@ -147,8 +147,12 @@ function hasOpenObject(raw: unknown, depth = 0): boolean {
   return Object.values(obj).some((v) => hasOpenObject(v, depth + 1));
 }
 
+function geminiSchemaOf(rf: LlmRequest["responseFormat"]): Record<string, unknown> | undefined {
+  return rf?.sparseSchema ?? rf?.schema;
+}
+
 function hasNativeGeminiSchema(request: LlmRequest): boolean {
-  const schema = request.responseFormat?.schema;
+  const schema = geminiSchemaOf(request.responseFormat);
   return request.responseFormat?.type === "json" && schema !== undefined && !hasOpenObject(schema);
 }
 
@@ -385,7 +389,7 @@ function splitGeminiMessages(request: LlmRequest): {
   readonly canCacheSystem: boolean;
   readonly conversation: LlmRequest["messages"];
 } {
-  const schema = request.responseFormat?.schema;
+  const schema = geminiSchemaOf(request.responseFormat);
   const messages = messagesForSchema(request, schema !== undefined && !hasOpenObject(schema));
   const firstConversation = messages.findIndex((m) => m.role !== "system");
   const prefixLength = firstConversation < 0 ? messages.length : firstConversation;
@@ -516,7 +520,7 @@ export function geminiBody(
   })();
   const nativeSchema =
     includeNativeSchema && hasNativeGeminiSchema(request)
-      ? request.responseFormat?.schema
+      ? geminiSchemaOf(request.responseFormat)
       : undefined;
   const modernSchema = usesGeminiJsonSchema(profile);
   const responseSchema =

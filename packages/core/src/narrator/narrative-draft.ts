@@ -18,8 +18,9 @@ import {
 } from "../shared/entity-ref";
 import { normalizeEvidenceText } from "../shared/evidence";
 import { factionCatalog } from "../systems/factions/apply";
+import { MEMORY_ANCHOR_CHARS, MemoryAnchorSchema } from "../systems/memory/schema";
 import { NO_FACTION, NO_FACTION_LABEL, NpcCardSchema } from "../systems/npc/schema";
-import { locationForTravel } from "../systems/world/places";
+import { createPlace, locationForTravel } from "../systems/world/places";
 import { locationCatalog } from "../systems/world/schema";
 import { turnNarrativeFingerprint } from "./checkpoint";
 import type { NarrativeChangeSet, NarrativeChangeTarget } from "./narrative-schema";
@@ -54,6 +55,8 @@ export class NarrativeDraft {
   readonly records: Command[] = [];
   readonly notes: string[] = [];
   readonly localIds: Record<string, string> = Object.create(null);
+  private readonly turnPrefix: string;
+  private softCounter = 0;
   time: number;
   expenses = 0;
 
@@ -62,9 +65,11 @@ export class NarrativeDraft {
     readonly changes: NarrativeChangeSet,
     readonly data: Readonly<Record<string, unknown>>,
     turnId: string,
+    readonly narrative?: string | undefined,
   ) {
     this.time = base.time;
     const prefix = turnNarrativeFingerprint(turnId).replaceAll(":", "-");
+    this.turnPrefix = prefix;
     for (const row of [...changes.creates, ...changes.facts]) {
       if (!("localId" in row)) continue;
       const { localId } = row;
@@ -81,7 +86,7 @@ export class NarrativeDraft {
     return stateOf(this.base, key);
   }
 
-  private current<K extends OperationStateId>(key: K): Operation<K> {
+  current<K extends OperationStateId>(key: K): Operation<K> {
     return (
       this.operations.has(key) ? this.operations.get(key) : stateOf(this.base, key)
     ) as Operation<K>;
@@ -166,6 +171,45 @@ export class NarrativeDraft {
     throw new NarrativeChangeConflictError(`${label} ${ref} 无法在本轮基线或新增实体中定位`);
   }
 
+  /** 软状态单条失败时降级记录为长期事实锚点并留痕，避免边缘字段拼错导致整轮回滚。 */
+  degradeToFact(label: string, reason: string, evidence?: readonly string[]): void {
+    const id = `soft-${this.turnPrefix}-${++this.softCounter}`;
+    const text = `${label}：${reason}`.trim().slice(0, MEMORY_ANCHOR_CHARS);
+    const quote =
+      evidence
+        ?.find((line) => line.trim() !== "")
+        ?.trim()
+        .slice(0, 240) ?? text;
+    const { scene, location: place } = this.current("world");
+    this.edit("memory").anchors[id] = MemoryAnchorSchema.parse({
+      id,
+      kind: "fact",
+      text,
+      people: [],
+      keywords: [],
+      scene,
+      place,
+      at: this.time,
+      resolution: null,
+      evidence: { source: "narrative", quote },
+    });
+    this.notes.push(`已容错降级「${label}」为文本记忆：${reason}`);
+  }
+
+  /** 执行单条软状态变更：遇 NarrativeChangeConflictError 自动降级进 facts，不连坐回滚整轮。 */
+  runSoft(label: string, evidence: readonly string[] | undefined, fn: () => void): boolean {
+    try {
+      fn();
+      return true;
+    } catch (error) {
+      if (error instanceof NarrativeChangeConflictError) {
+        this.degradeToFact(label, error.message, evidence);
+        return false;
+      }
+      throw error;
+    }
+  }
+
   place(ref: string): string {
     const id = this.resolve("place", ref);
     const clock = this.current("world");
@@ -185,6 +229,34 @@ export class NarrativeDraft {
       throw new NarrativeChangeConflictError(
         formatAmbiguousPersonError("地点", ref, match.candidates),
       );
+    // 确定性自动纠偏：若正文出现尚未建档的新地点名，且当前地点所属城区明确，自动登记为轻量新地点
+    const trimmed = id.trim();
+    const currentDistrict =
+      clock.location === null
+        ? undefined
+        : (clock.places.find((p) => p.id === clock.location)?.district ??
+          locationCatalog(this.data).get(clock.location)?.district);
+    if (
+      !ref.startsWith("new:") &&
+      trimmed.length >= 2 &&
+      trimmed.length <= 36 &&
+      currentDistrict !== undefined
+    ) {
+      const editClock = this.edit("world");
+      const prevLoc = editClock.location;
+      const created = createPlace(
+        editClock,
+        { name: trimmed, in: currentDistrict, note: "正文自动登记地点" },
+        this.data,
+        this.time,
+      );
+      const createdId = editClock.location;
+      editClock.location = prevLoc;
+      if (created.ok && createdId) {
+        this.notes.push(`自动登记新地点：${trimmed}（${currentDistrict}）`);
+        return createdId;
+      }
+    }
     throw new NarrativeChangeConflictError(`找不到地点 ${id}`);
   }
 
@@ -297,11 +369,20 @@ export class NarrativeDraft {
           set.holder = this.resolve("npc", set.holder);
         }
       }
+      if (kind === "injury" && typeof set.owner === "string") {
+        set.owner = this.personOrPlayer(set.owner);
+      }
       const delta = "delta" in row && row.delta ? Object.entries(row.delta) : [];
       if (!Object.keys(set).length && !delta.length)
         throw new NarrativeChangeConflictError(`${kind} ${id} 缺少变化字段`);
       const subkey =
-        kind === "shopStock" ? set.item : kind === "placement" ? set.holder : undefined;
+        kind === "shopStock"
+          ? set.item
+          : kind === "placement"
+            ? set.holder
+            : kind === "injury" && typeof set.owner === "string"
+              ? set.owner
+              : undefined;
       const key = JSON.stringify([kind, id, subkey]);
       const group: Group = this.groups.get(key) ?? {
         target,
@@ -337,11 +418,22 @@ export class NarrativeDraft {
       }
       this.groups.set(key, group);
     }
-    for (const { target } of this.changes.removals) {
+    for (const row of this.changes.removals) {
+      const { target } = row;
       if (target.kind === "holding") continue;
       const id = this.resolve(target.kind, target.id);
-      if (this.groups.has(JSON.stringify([target.kind, id, null])))
-        throw new NarrativeChangeConflictError(`${target.kind} ${id} 同时被修改和移除`);
+      const ownerKey =
+        (target.kind === "injury" || target.kind === "symptom") && row.owner !== undefined
+          ? this.personOrPlayer(row.owner)
+          : null;
+      for (const group of this.groups.values()) {
+        if (group.target.kind !== target.kind || group.target.id !== id) continue;
+        const groupOwner =
+          target.kind === "injury" && typeof group.set.owner === "string" ? group.set.owner : null;
+        if (ownerKey === null || groupOwner === null || ownerKey === groupOwner) {
+          throw new NarrativeChangeConflictError(`${target.kind} ${id} 同时被修改和移除`);
+        }
+      }
     }
   }
 

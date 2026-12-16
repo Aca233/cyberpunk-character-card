@@ -17,6 +17,7 @@ import {
   type PlacedItem,
   WorldObjectSchema,
 } from "../systems/inventory/schema";
+import { NPC_GEAR_MAX } from "../systems/npc/schema";
 import { TRIPS_KEPT } from "../systems/travel/schema";
 import { vehicleCatalog } from "../systems/travel/vehicles";
 import { NarrativeChangeConflictError, type NarrativeDraft, requireState } from "./narrative-draft";
@@ -71,71 +72,81 @@ function custody(d: NarrativeDraft, ref: string, site?: string) {
 }
 
 function applyVehicles(d: NarrativeDraft) {
-  for (const { id, value } of d.creates("vehicle")) {
-    const model = requireState(vehicleCatalog(d.data).get(value.model), `车型 ${value.model}`);
-    d.edit("travel").vehicles.push({
-      id,
-      model: model.id,
-      capacity: model.capacity,
-      condition: value.condition ?? "intact",
-      location: value.location ? d.place(value.location) : d.edit("world").location,
-      stolen: value.stolen ?? false,
-      abandoned: value.abandoned ?? false,
-      since: d.time,
+  for (const { id, value, evidence } of d.creates("vehicle")) {
+    d.runSoft(`登记车辆 ${id}`, evidence, () => {
+      const model = requireState(vehicleCatalog(d.data).get(value.model), `车型 ${value.model}`);
+      d.edit("travel").vehicles.push({
+        id,
+        model: model.id,
+        capacity: model.capacity,
+        condition: value.condition ?? "intact",
+        location: value.location ? d.place(value.location) : d.edit("world").location,
+        stolen: value.stolen ?? false,
+        abandoned: value.abandoned ?? false,
+        since: d.time,
+      });
     });
   }
-  for (const { id, set } of d.updates("vehicle")) {
-    const vehicle = requireState(
-      d.edit("travel").vehicles.find((row) => row.id === id),
-      `车辆 ${id}`,
-    );
-    Object.assign(vehicle, set);
-    if (set.location) {
-      vehicle.location = d.place(set.location);
-      relocateVehiclePlaced(d.edit("inventory"), id, vehicle.location);
-      for (const part of Object.values(d.edit("cyberware").parts))
-        if (part.holder === `vehicle:${id}`) part.location = vehicle.location;
-    }
-  }
-  for (const { value } of d.creates("trip")) {
-    const travel = d.edit("travel");
-    const vehicle = value.vehicle ? d.resolve("vehicle", value.vehicle) : undefined;
-    if (vehicle)
-      requireState(
-        travel.vehicles.find((row) => row.id === vehicle),
-        `车辆 ${vehicle}`,
+  for (const { id, set, evidence } of d.updates("vehicle")) {
+    d.runSoft(`车辆更新 ${id}`, evidence, () => {
+      const vehicle = requireState(
+        d.edit("travel").vehicles.find((row) => row.id === id),
+        `车辆 ${id}`,
       );
-    travel.trips.push({
-      ...value,
-      from: d.place(value.from),
-      to: d.place(value.to),
-      ...(vehicle ? { vehicle } : {}),
-      at: d.time,
-      encounter: null,
+      Object.assign(vehicle, set);
+      if (set.location) {
+        vehicle.location = d.place(set.location);
+        relocateVehiclePlaced(d.edit("inventory"), id, vehicle.location);
+        for (const part of Object.values(d.edit("cyberware").parts))
+          if (part.holder === `vehicle:${id}`) part.location = vehicle.location;
+      }
     });
-    travel.trips = travel.trips.slice(-TRIPS_KEPT);
+  }
+  for (const { value, evidence } of d.creates("trip")) {
+    d.runSoft("出行记录", evidence, () => {
+      const travel = d.edit("travel");
+      const vehicle = value.vehicle ? d.resolve("vehicle", value.vehicle) : undefined;
+      if (vehicle)
+        requireState(
+          travel.vehicles.find((row) => row.id === vehicle),
+          `车辆 ${vehicle}`,
+        );
+      travel.trips.push({
+        ...value,
+        from: d.place(value.from),
+        to: d.place(value.to),
+        ...(vehicle ? { vehicle } : {}),
+        at: d.time,
+        encounter: null,
+      });
+      travel.trips = travel.trips.slice(-TRIPS_KEPT);
+    });
   }
   for (const { id, value, evidence } of d.creates("part")) {
-    requireState(cyberwareCatalog(d.data).get(value.model), `义体型号 ${value.model}`);
-    const { holder, location } = custody(d, value.holder, value.location);
-    d.edit("cyberware").parts[id] = {
-      id,
-      model: value.model,
-      condition: value.condition ?? "intact",
-      holder,
-      location,
-      source: evidence?.[0] ?? "正文",
-      at: d.time,
-    };
+    d.runSoft(`义体零件 ${id}`, evidence, () => {
+      requireState(cyberwareCatalog(d.data).get(value.model), `义体型号 ${value.model}`);
+      const { holder, location } = custody(d, value.holder, value.location);
+      d.edit("cyberware").parts[id] = {
+        id,
+        model: value.model,
+        condition: value.condition ?? "intact",
+        holder,
+        location,
+        source: evidence?.[0] ?? "正文",
+        at: d.time,
+      };
+    });
   }
-  for (const { id, set } of d.updates("part")) {
-    const part = requireState(d.edit("cyberware").parts[id], `义体零件 ${id}`);
-    if (set.holder) {
-      const { holder, location } = custody(d, set.holder, set.location);
-      part.holder = holder;
-      part.location = location;
-    } else if (set.location) part.location = d.place(set.location);
-    if (set.condition) part.condition = set.condition;
+  for (const { id, set, evidence } of d.updates("part")) {
+    d.runSoft(`义体零件更新 ${id}`, evidence, () => {
+      const part = requireState(d.edit("cyberware").parts[id], `义体零件 ${id}`);
+      if (set.holder) {
+        const { holder, location } = custody(d, set.holder, set.location);
+        part.holder = holder;
+        part.location = location;
+      } else if (set.location) part.location = d.place(set.location);
+      if (set.condition) part.condition = set.condition;
+    });
   }
 }
 
@@ -149,17 +160,28 @@ function carried(state: InventoryState) {
 
 function applyObjects(d: NarrativeDraft, inv: InventoryState, total: Map<string, number>) {
   const moved = new Map<string, number>();
-  function transfer(id: string, ref: string, site?: string) {
+  function transfer(id: string, ref: string, site?: string, isNew = false) {
     const obj = requireState(inv.objects[id], id);
     const { holder, location, placement } = custody(d, ref, site);
-    const previous = d.original("inventory").objects[id]?.holder;
-    if (
-      previous &&
-      previous !== holder &&
-      d.original("npc").npcs[previous]?.body?.gear.includes(id)
-    ) {
-      const body = d.person(previous).body;
-      if (body) body.gear = body.gear.filter((item) => item !== id);
+    const previous = isNew ? undefined : obj.holder;
+    if (previous && previous !== holder) {
+      const prevNpc = d.edit("npc").npcs[previous];
+      if (prevNpc?.body?.gear.includes(id)) {
+        prevNpc.body.gear = prevNpc.body.gear.filter((item) => item !== id);
+      }
+    }
+    if (placement?.kind === "npc") {
+      const ownerNpc = d.person(placement.target);
+      const npcBody = ownerNpc.body ?? { gear: [], cyberware: [] };
+      if (!npcBody.gear.includes(id)) {
+        if (npcBody.gear.length >= NPC_GEAR_MAX) {
+          throw new NarrativeChangeConflictError(
+            `${ownerNpc.name} 随身装备已达上限（${NPC_GEAR_MAX} 件），无法再接手 ${id}`,
+          );
+        }
+        npcBody.gear.push(id);
+      }
+      ownerNpc.body = npcBody;
     }
     inv.placed = inv.placed.filter((row) => row.item !== id);
     if (placement) inv.placed.push({ ...placement, item: id, count: 1, location, since: d.time });
@@ -172,53 +194,61 @@ function applyObjects(d: NarrativeDraft, inv: InventoryState, total: Map<string,
     syncWeaponModCustody(inv, id, d.time, obj.lastChange);
   }
   for (const { id, value, evidence } of d.creates("item")) {
-    if (inv.objects[id]) throw new NarrativeChangeConflictError(`重复的独立物品 ${id}`);
-    const origin = value.origin ?? evidence?.[0]?.slice(0, 240) ?? "正文";
-    const definition = { id, kind: "misc", ...value.definition };
-    if (definition.art && !ITEM_ART_IDS.some((art) => art === definition.art))
-      definition.art = "notify.inventory";
-    // 未量化的物品保留名称与能力描述，后续可据正文补全。
-    const parsed = ItemDefSchema.safeParse(definition);
-    const { category, weaponType, clothingSlot, ...simple } = definition;
-    const item = parsed.success
-      ? parsed.data
-      : {
-          ...simple,
-          kind: "misc",
-          ability: [definition.kind, definition.ability].filter(Boolean).join(" · "),
-        };
-    inv.objects[id] = WorldObjectSchema.parse({
-      definition: item,
-      origin,
-      holder: value.holder,
-      location: null,
-      changedAt: d.time,
-      lastChange: origin,
-      remaining: value.remaining ?? null,
+    d.runSoft(`独立物品 ${id}`, evidence, () => {
+      if (inv.objects[id]) {
+        d.notes.push(`物品 ${id} 已登记，已转为更新其流向`);
+        transfer(id, value.holder, value.location, false);
+        return;
+      }
+      const origin = value.origin ?? evidence?.[0]?.slice(0, 240) ?? "正文";
+      const definition = { id, kind: "misc", ...value.definition };
+      if (definition.art && !ITEM_ART_IDS.some((art) => art === definition.art))
+        definition.art = "notify.inventory";
+      // 未量化的物品保留名称与能力描述，后续可据正文补全。
+      const parsed = ItemDefSchema.safeParse(definition);
+      const { category, weaponType, clothingSlot, ...simple } = definition;
+      const item = parsed.success
+        ? parsed.data
+        : {
+            ...simple,
+            kind: "misc",
+            ability: [definition.kind, definition.ability].filter(Boolean).join(" · "),
+          };
+      inv.objects[id] = WorldObjectSchema.parse({
+        definition: item,
+        origin,
+        holder: "world",
+        location: null,
+        changedAt: d.time,
+        lastChange: origin,
+        remaining: value.remaining ?? null,
+      });
+      transfer(id, value.holder, value.location, true);
     });
-    transfer(id, value.holder, value.location);
   }
   for (const { id, set, evidence } of d.updates(
     "item",
     (id) => inv.objects[id]?.remaining ?? undefined,
   )) {
-    const obj = requireState(inv.objects[id], `独立物品 ${id}`);
-    obj.changedAt = d.time;
-    obj.lastChange = evidence[0]?.slice(0, 240) ?? "正文";
-    if (set.holder) transfer(id, set.holder, set.location);
-    else if (set.location) {
-      obj.location = custody(d, obj.holder, set.location).location;
-      for (const row of inv.placed) if (row.item === id) row.location = obj.location;
-      syncWeaponModCustody(inv, id, d.time, obj.lastChange);
-    }
-    if (set.remaining !== undefined) {
-      if (obj.definition.charges !== undefined && set.remaining > obj.definition.charges)
-        throw new NarrativeChangeConflictError(`物品 ${id} 的剩余用量超过完整数量`);
-      obj.remaining = set.remaining;
-      for (const slot of [inv.healing, inv.grenade])
-        if (slot?.id === id) slot.charges = set.remaining;
-    }
-    if (set.ability) obj.definition.ability = set.ability;
+    d.runSoft(`独立物品更新 ${id}`, evidence, () => {
+      const obj = requireState(inv.objects[id], `独立物品 ${id}`);
+      obj.changedAt = d.time;
+      obj.lastChange = evidence[0]?.slice(0, 240) ?? "正文";
+      if (set.holder) transfer(id, set.holder, set.location);
+      else if (set.location) {
+        obj.location = custody(d, obj.holder, set.location).location;
+        for (const row of inv.placed) if (row.item === id) row.location = obj.location;
+        syncWeaponModCustody(inv, id, d.time, obj.lastChange);
+      }
+      if (set.remaining !== undefined) {
+        if (obj.definition.charges !== undefined && set.remaining > obj.definition.charges)
+          throw new NarrativeChangeConflictError(`物品 ${id} 的剩余用量超过完整数量`);
+        obj.remaining = set.remaining;
+        for (const slot of [inv.healing, inv.grenade])
+          if (slot?.id === id) slot.charges = set.remaining;
+      }
+      if (set.ability) obj.definition.ability = set.ability;
+    });
   }
   const original = carried(d.original("inventory"));
   const catalog = itemCatalog(
@@ -311,41 +341,52 @@ function applyStock(d: NarrativeDraft, inv: InventoryState, catalog: ReadonlyMap
     const { kind, target } = requireState(placement, "留置容器");
     return inv.placed.find((row) => row.item === id && row.kind === kind && row.target === target);
   }
-  for (const { id, set } of d.updates(
-    "placement",
-    (id, _, fields) => placement(id, fields.holder)?.count ?? 0,
-  )) {
-    requireState(catalog.get(id), id);
-    if (inv.objects[id]) throw new NarrativeChangeConflictError(`独立物品 ${id} 应直接更新保管者`);
-    const current = placement(id, set.holder);
-    const count = requireState(set.quantity ?? current?.count, "留置数量");
-    if (current) {
-      if (!count) inv.placed = inv.placed.filter((row) => row !== current);
-      else {
-        current.count = count;
-        if (set.note) current.note = set.note;
-      }
-    } else if (count) {
-      const { placement, location } = custody(d, requireState(set.holder, "留置目标"));
-      const item: PlacedItem = {
-        ...requireState(placement, "留置容器"),
-        item: id,
-        count,
-        location,
-        since: d.time,
-        ...(set.note ? { note: set.note } : {}),
-      };
-      inv.placed.push(item);
+  for (const { id, set, evidence } of d.updates("placement", (id, _, fields) => {
+    try {
+      return placement(id, fields.holder)?.count ?? 0;
+    } catch {
+      return undefined;
     }
+  })) {
+    d.runSoft(`留置物品 ${id}`, evidence, () => {
+      requireState(catalog.get(id), id);
+      if (inv.objects[id])
+        throw new NarrativeChangeConflictError(`独立物品 ${id} 应直接更新保管者`);
+      const current = placement(id, set.holder);
+      const count = requireState(set.quantity ?? current?.count, "留置数量");
+      if (current) {
+        if (!count) inv.placed = inv.placed.filter((row) => row !== current);
+        else {
+          current.count = count;
+          if (set.note) current.note = set.note;
+        }
+      } else if (count) {
+        const { placement, location } = custody(d, requireState(set.holder, "留置目标"));
+        const item: PlacedItem = {
+          ...requireState(placement, "留置容器"),
+          item: id,
+          count,
+          location,
+          since: d.time,
+          ...(set.note ? { note: set.note } : {}),
+        };
+        inv.placed.push(item);
+      }
+    });
   }
-  for (const { id, set } of d.updates(
-    "shopStock",
-    (id, _, fields) => merchant(id).stock[requireState(fields.item, "商品")],
-  )) {
-    const item = requireState(set.item, "商品");
-    const { stock } = merchant(id);
-    requireState(catalog.get(item), item);
-    stock[item] = requireState(set.quantity, "商品数量");
+  for (const { id, set, evidence } of d.updates("shopStock", (id, _, fields) => {
+    try {
+      return merchant(id).stock[requireState(fields.item, "商品")];
+    } catch {
+      return undefined;
+    }
+  })) {
+    d.runSoft(`商店库存 ${id}`, evidence, () => {
+      const item = requireState(set.item, "商品");
+      const { stock } = merchant(id);
+      requireState(catalog.get(item), item);
+      stock[item] = requireState(set.quantity, "商品数量");
+    });
   }
 }
 
@@ -370,31 +411,42 @@ export function applyAssets(d: NarrativeDraft) {
   }
   for (const owner of owners) {
     const { objects } = d.edit("inventory");
-    for (const item of d.person(owner).body?.gear ?? []) {
-      if (objects[item] && objects[item]?.holder !== owner)
-        throw new NarrativeChangeConflictError(`人物 ${owner} 的装备 ${item} 与实际保管者不一致`);
+    const person = d.person(owner);
+    if (!person.body?.gear.length) continue;
+    const filtered: string[] = [];
+    for (const item of person.body.gear) {
+      if (objects[item] && objects[item]?.holder !== owner) {
+        d.notes.push(`人物 ${owner} 的装备 ${item} 与实际保管者不一致，已按物品保管者为准修正`);
+        continue;
+      }
+      filtered.push(item);
     }
+    person.body.gear = filtered;
   }
-  for (const { target } of d.changes.removals) {
+  for (const { target, evidence } of d.changes.removals) {
     if (target.kind === "part") {
-      const parts = d.edit("cyberware").parts;
-      const id = d.resolve("part", target.id);
-      requireState(parts[id], `义体零件 ${id}`);
-      delete parts[id];
+      d.runSoft(`移除义体零件 ${target.id}`, evidence, () => {
+        const parts = d.edit("cyberware").parts;
+        const id = d.resolve("part", target.id);
+        requireState(parts[id], `义体零件 ${id}`);
+        delete parts[id];
+      });
     }
     if (target.kind === "vehicle") {
-      const id = d.resolve("vehicle", target.id);
-      const { vehicles } = d.edit("travel");
-      const index = vehicles.findIndex((row) => row.id === id);
-      if (index < 0) throw new NarrativeChangeConflictError(`找不到车辆 ${id}`);
-      if (
-        d
-          .edit("inventory")
-          .placed.some((entry) => entry.kind === "vehicle" && entry.target === id) ||
-        Object.values(d.edit("cyberware").parts).some((part) => part.holder === `vehicle:${id}`)
-      )
-        throw new NarrativeChangeConflictError(`移除车辆 ${id} 需交代车内物品去向`);
-      vehicles.splice(index, 1);
+      d.runSoft(`移除车辆 ${target.id}`, evidence, () => {
+        const id = d.resolve("vehicle", target.id);
+        const { vehicles } = d.edit("travel");
+        const index = vehicles.findIndex((row) => row.id === id);
+        if (index < 0) throw new NarrativeChangeConflictError(`找不到车辆 ${id}`);
+        if (
+          d
+            .edit("inventory")
+            .placed.some((entry) => entry.kind === "vehicle" && entry.target === id) ||
+          Object.values(d.edit("cyberware").parts).some((part) => part.holder === `vehicle:${id}`)
+        )
+          throw new NarrativeChangeConflictError(`移除车辆 ${id} 需交代车内物品去向`);
+        vehicles.splice(index, 1);
+      });
     }
   }
 }

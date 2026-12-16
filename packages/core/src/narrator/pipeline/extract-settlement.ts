@@ -7,7 +7,12 @@ import {
 } from "../../shared/entity-ref";
 import type { CharacterState } from "../../systems/character/schema";
 import type { NpcState } from "../../systems/npc/schema";
-import { type WorldClockState, WorldClockStateSchema } from "../../systems/world";
+import {
+  locationForTravel,
+  type WorldClockState,
+  WorldClockStateSchema,
+  withSavedPlaces,
+} from "../../systems/world";
 import { type ExtractShape, emptyExtract } from "../block";
 import { type ExtractedCheckpointData, turnNarrativeFingerprint } from "../checkpoint";
 import { applyNarrativeChangeSet } from "../narrative-change-set";
@@ -25,15 +30,22 @@ export function withOnsiteMeetings(
 ): ExtractShape {
   if (!lines.some((line) => line.channel === "现场")) return shape;
   const changes = shape.narrativeChanges;
-  const start = stateOf<WorldClockState>(ctx.world, "world").location;
+  const clock = stateOf<WorldClockState>(ctx.world, "world");
+  const start = clock.location;
+  const dataWithPlaces = withSavedPlaces(ctx.deps.data ?? {}, ctx.world);
+  const normalizePlace = (ref: string | null | undefined): string | null => {
+    if (!ref) return null;
+    return locationForTravel(dataWithPlaces, ref)?.id ?? ref;
+  };
   let destination = start;
   const skip = new Set<string>();
   const places = new Map<string, string>();
   const candidates: PersonRefCandidate[] = [];
   function recordPlace(id: string, place?: string) {
-    if (!place) return;
-    if (places.has(id) && places.get(id) !== place) skip.add(id);
-    places.set(id, place);
+    const normalized = normalizePlace(place);
+    if (!normalized) return;
+    if (places.has(id) && places.get(id) !== normalized) skip.add(id);
+    places.set(id, normalized);
   }
   for (const npc of Object.values(npcs)) {
     candidates.push({ id: npc.id, name: npc.name, alias: npc.alias });
@@ -58,7 +70,9 @@ export function withOnsiteMeetings(
   for (const { target, set } of changes.updates) {
     if (!set) continue;
     if (target.kind === "character" && "flashback" in set) return shape;
-    if (target.kind === "world" && "location" in set && set.location) destination = set.location;
+    if (target.kind === "world" && "location" in set && set.location) {
+      destination = normalizePlace(set.location);
+    }
     if (target.kind !== "npc") continue;
     const targetId = resolveNpcRef(target.id) ?? target.id;
     if (
@@ -68,7 +82,6 @@ export function withOnsiteMeetings(
     )
       skip.add(targetId);
     if ("location" in set) recordPlace(targetId, set.location);
-    if ("lastKnownLocation" in set) recordPlace(targetId, set.lastKnownLocation);
   }
   // 先统一身份再按顺序看渠道，同一人物最后改由电话或消息发言时交给抽取判断。
   const onsite = new Map<string, string>();
@@ -77,7 +90,8 @@ export function withOnsiteMeetings(
     if (!id || skip.has(id)) continue;
     // 未转场时除非变化集明确移往别处，否则现场发言视为在当前地点；
     // 发生转场时，仅补记明确位于终点（变化集写入或基线本就在终点）的人物，避免把起点对话带到终点。
-    const npcPlace = places.get(id) ?? (start === destination ? destination : npcs[id]?.location);
+    const npcPlace =
+      places.get(id) ?? (start === destination ? destination : normalizePlace(npcs[id]?.location));
     if (npcPlace !== destination) continue;
     if (channel === "现场") onsite.set(id, quote);
     else onsite.delete(id);
@@ -107,6 +121,7 @@ export function settleNarrative(
         data,
         input: plan.input,
         sceneEnd: shape.sceneEnd,
+        narrative,
       });
   const before = WorldClockStateSchema.parse(stateOf(world, "world"));
   const after = WorldClockStateSchema.parse(stateOf(result.world, "world"));

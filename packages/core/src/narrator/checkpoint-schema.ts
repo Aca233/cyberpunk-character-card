@@ -209,6 +209,7 @@ const PreparedSchema: z.ZodType<PreparedCheckpointData> = z
 const NarratedSchema: z.ZodType<NarratedCheckpointData> = z
   .strictObject({
     narrative: z.string().refine((value) => value.trim() !== "", "已完成正文不能为空"),
+    ledger: z.string().optional(),
     thought: z.string().optional(),
     usage: UsageSchema.optional(),
     notes: strings,
