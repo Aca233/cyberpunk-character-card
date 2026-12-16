@@ -591,7 +591,7 @@ export function BioMonitor({
         if (
           event.target instanceof Element &&
           event.target.closest(`.${styles.grow}`) &&
-          !event.target.closest(`.${styles.bioDrawerHead}`)
+          !event.target.closest(`.${styles.bioDrawerMeta}`)
         ) {
           return;
         }
@@ -772,7 +772,7 @@ export function BioMonitor({
               {tabs ?? <span className={styles.bioDrawerTitle}>人物</span>}
               <span className={styles.bioDrawerMeta}>
                 {character.name && <em>{character.name}</em>}
-                <kbd title="点击顶栏、按 P 或 Esc 收起">ESC</kbd>
+                <kbd title="快捷键 P 或 Esc 收起，Q/E 切换页签">ESC</kbd>
               </span>
             </header>
           }
@@ -1736,7 +1736,11 @@ export function Unread({
       {...tilt}
     >
       <BlockShadow />
-      <NineSlice id="map.panelBg" tint="var(--cp-surface)" slice={PANEL_SLICE} />
+      <NineSlice
+        id="map.panelBg"
+        tint={p.open ? "var(--cp-panel-strong)" : "var(--cp-surface)"}
+        slice={PANEL_SLICE}
+      />
       <CardGlare maskId="map.panelBg" slice={PANEL_SLICE} tone="red" />
       <NineSlice id="map.panelFg" tint="var(--cp-red)" slice={PANEL_SLICE} />
       <CardBorderFx maskId="map.panelFg" slice={PANEL_SLICE} tone="red" phase={-3.4} />
@@ -2411,7 +2415,7 @@ export function Weapon({
           p.open &&
           event.target instanceof Element &&
           event.target.closest(`.${styles.grow}`) &&
-          !event.target.closest(`.${styles.weaponDrawerHead}`)
+          !event.target.closest(`.${styles.weaponDrawerMeta} kbd`)
         ) {
           return;
         }

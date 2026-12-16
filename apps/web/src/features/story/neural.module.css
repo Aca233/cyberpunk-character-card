@@ -337,6 +337,7 @@
   display: grid;
   grid-template-rows: auto minmax(0, 1fr);
   gap: 10px;
+  flex: 1 1 0%;
   min-height: 0;
   height: 100%;
   padding: 2px 0 0;
@@ -1951,8 +1952,8 @@
 
 .mapLayer {
   position: fixed;
-  top: var(--corner-edge, 32px);
-  right: var(--corner-edge, 32px);
+  top: max(12px, calc(var(--corner-edge, 24px) - 8px));
+  right: 8px;
   bottom: var(--corner-edge, 32px);
   left: calc(var(--corner-edge, 32px) + var(--corner-w, 360px) + var(--corner-gap, 32px));
   z-index: var(--z-drawer);
@@ -1984,6 +1985,13 @@
 @media (width < 960px) {
   .split {
     grid-template-columns: minmax(0, 1fr);
+  }
+
+  .mapLayer {
+    top: 12px;
+    right: 12px;
+    bottom: 12px;
+    left: 12px;
   }
 }
 
@@ -2243,8 +2251,10 @@
 .v2Split {
   display: grid;
   grid-template-columns: minmax(220px, 0.3fr) minmax(0, 0.7fr);
+  grid-template-rows: minmax(0, 1fr);
   gap: 10px;
   min-height: 0;
+  overflow: hidden;
   align-items: stretch;
 }
 
@@ -2440,18 +2450,35 @@
   font-variant-numeric: tabular-nums;
 }
 
-/* 右栏：一整块统一的 2077 暖暗工作台（告别嵌套套框） */
+/* 右栏：一整块统一的 2077 暖暗工作台（外框固定 CellFrame，内容由 v2RightScroll 统一滚动） */
 .v2Right {
   position: relative;
   isolation: isolate;
   display: flex;
   flex-direction: column;
+  min-width: 0;
+  min-height: 0;
+  padding: 2px;
+  overflow: hidden;
+  --box-fill: var(--cp-surface-strong);
+  --box-line: var(--cp-red-dim);
+}
+
+.v2RightScroll {
+  position: relative;
+  z-index: 1;
+  display: flex;
+  flex: 1 1 0%;
+  flex-direction: column;
   gap: 12px;
   min-width: 0;
   min-height: 0;
-  padding: 12px 14px;
-  --box-fill: var(--cp-surface-strong);
-  --box-line: var(--cp-red-dim);
+  padding: 10px 12px 12px;
+  overflow-x: hidden;
+  overflow-y: auto;
+  overscroll-behavior-y: contain;
+  scrollbar-width: thin;
+  scrollbar-color: var(--cp-red-dim) transparent;
 }
 
 .v2Block {
@@ -2806,12 +2833,7 @@
 }
 
 .zoneScroll {
-  flex: 1;
   min-height: 0;
-  overflow-y: auto;
-  padding-right: 4px;
-  scrollbar-width: thin;
-  scrollbar-color: var(--cp-red-dim) transparent;
 }
 
 .v2List {
@@ -3005,15 +3027,32 @@
 
 @media (width < 920px) {
   .v2Split {
-    grid-template-columns: minmax(0, 1fr);
+    display: flex;
+    flex-direction: column;
+    overflow-y: auto;
+    overscroll-behavior-y: contain;
+    scrollbar-width: thin;
+    scrollbar-color: var(--cp-red-dim) transparent;
+  }
+  .v2Left,
+  .v2Right {
+    flex: none;
+  }
+  .v2Right {
+    overflow: visible;
+  }
+  .v2RightScroll {
+    flex: none;
+    overflow: visible;
   }
   .coreGrid {
     grid-template-columns: minmax(0, 1fr);
   }
   .silhouettePane {
-    min-height: 240px;
+    min-height: 0;
   }
   .silhouetteStage {
-    height: clamp(180px, 36dvh, 360px);
+    flex: none;
+    height: clamp(180px, 32dvh, 280px);
   }
 }

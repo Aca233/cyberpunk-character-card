@@ -578,7 +578,7 @@ div.frame {
   }
 
   .eyebrow {
-    font-size: 8px;
+    font-size: 10px;
     letter-spacing: 0.1em;
   }
 
@@ -610,13 +610,13 @@ div.frame {
   }
 
   .planCode {
-    font-size: 9px;
+    font-size: 10.5px;
     letter-spacing: 0.08em;
   }
 
   .planSelection {
     padding-inline: 3px;
-    font-size: 9px;
+    font-size: 10.5px;
   }
 
   .planName {

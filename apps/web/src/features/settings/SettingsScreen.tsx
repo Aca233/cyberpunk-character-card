@@ -149,7 +149,7 @@ export function SettingsScreen() {
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       if (e.key !== "Escape" || e.defaultPrevented) return;
-      if (document.querySelector("[role=dialog]")) return;
+      if (document.querySelector('[role="dialog"], [role="alertdialog"]')) return;
       if (e.target instanceof HTMLElement && e.target.closest("input, textarea, select")) return;
       if (dirty) setLeaving(escTarget);
       else navigate(canReturnBack ? backTarget : "/menu");

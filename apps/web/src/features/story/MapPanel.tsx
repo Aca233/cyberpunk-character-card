@@ -661,29 +661,46 @@ export function MapBody({
   };
 
   useEffect(() => {
-    if (picked !== null) setFocusedArea(null);
-  }, [picked]);
+    if (picked !== null) {
+      setFocusedArea(null);
+      if (size.w > 0 && size.w < 920) setLegendOpen(false);
+    }
+  }, [picked, size.w]);
 
-  // Esc 分层退回：先收起搜索下拉 → 再取消选中地点 → 再取消聚焦区域 → 最后关闭地图
+  // Esc 分层退回：先收起搜索下拉 → 再收起图例 → 再取消选中地点 → 再取消聚焦区域 → 最后关闭地图
   useLayer(() => setSearchOpen(false), searchOpen);
-  useLayer(() => setPicked(null), !searchOpen && picked !== null);
-  useLayer(() => setFocusedArea(null), !searchOpen && picked === null && focusedArea !== null);
+  useLayer(() => setLegendOpen(false), !searchOpen && legendOpen);
+  useLayer(() => setPicked(null), !searchOpen && !legendOpen && picked !== null);
+  useLayer(
+    () => setFocusedArea(null),
+    !searchOpen && !legendOpen && picked === null && focusedArea !== null,
+  );
 
   // 瓦片和边界 SVG 的视野（共用 mapCamera.ts，算法照旧）
   const tileImgs = tileImages(tiles, cam, size, toScreen(0, 0));
   const shapesBox = shapesViewBox(cam, size);
 
   // 图例里关掉的地点不画；选中的那个照样画，免得路线卡指着一个看不见的点。
-  // 信噪比分级：未访问过的非地铁站 ft: 数据终端归入「数据终端」开关，且放大到 POI_ZOOM 以上才铺出来；
-  // 核心地点、已去过的地点、NCART 地铁站和当前选中目标常驻「地点」层，保持低倍全城总览清爽。
+  // 信噪比分级：
+  // - 1.0x 全城总览（zoom < SUB_ZOOM）：仅展示核心地标、当前位置、已选目标，以及挂有委托/住处/车辆的点位，
+  //   避免几十枚街头快速移动终端（ft）与地铁站糊成一片、盖住城区名称；
+  // - 放大至 SUB_ZOOM（1.35×）以上：展开全部已解锁传送点与 NCART 地铁站；
+  // - 放大至 POI_ZOOM（1.6×）以上：展开未到访的数据终端。
+  const priorityDestIds = new Set<string>([
+    ...jobsAt.keys(),
+    ...view.safehouse.homes.map((h) => h.location),
+    ...view.travel.vehicles.map((v) => v.location).filter((l): l is string => Boolean(l)),
+  ]);
   const visibleDests = destinations.filter((d) => {
     if (d.id === picked) return true;
     if (d.here) return !hidden.has("here");
+    const isPriority = priorityDestIds.has(d.id);
     if (d.firstVisit) {
       if (d.layer !== "ft") return false;
-      if (d.metro) return !hidden.has("dest");
+      if (d.metro) return !hidden.has("dest") && (isPriority || zoom >= SUB_ZOOM);
       return !hidden.has("terminals") && zoom >= POI_ZOOM;
     }
+    if (d.layer === "ft" && !isPriority && zoom < SUB_ZOOM) return false;
     return !hidden.has("dest");
   });
   const firstVisits = new Map(destinations.filter((d) => d.firstVisit).map((d) => [d.id, d]));
@@ -704,8 +721,15 @@ export function MapBody({
         ? 16
         : Number.parseFloat(getComputedStyle(document.documentElement).fontSize) || 16;
     const m = labelMetrics(rootFontPx);
-    // 先把所有图钉本身占的位置记进障碍表，名字不要盖住旁边的图钉
+    // 先把所有图钉本身与城区大名占的位置记进障碍表，地标名字不压住图钉也不遮挡城区名称
     const boxes: Box[] = [];
+    if (shapes && size.w > 0) {
+      for (const ds of DISTRICT_SHAPES) {
+        const at = toScreen(ds.label[0], ds.label[1]);
+        const halfW = Math.max(26, ds.name.length * 10);
+        boxes.push({ x0: at.left - halfW, y0: at.top - 12, x1: at.left + halfW, y1: at.top + 12 });
+      }
+    }
     for (const d of visibleDests) {
       const at = toScreen(d.x, d.y);
       boxes.push({ x0: at.left - 12, y0: at.top - 12, x1: at.left + 12, y1: at.top + 12 });
@@ -730,10 +754,10 @@ export function MapBody({
     }
   }
 
-  // 服务点：1 倍就显示，不再等放大（用户 2026-11-02 选的"降低门槛"）；挤在一起的只留第一个，避免糊成一片；
-  // 图例里关掉的类别不占位置
+  // 服务点：低倍总览仅展示义体医生与好车终端并放大聚类格，保持城区轮廓清爽；放大至 SUB_ZOOM 以上铺开全部商铺
   const pois: { readonly poi: MapPoi; readonly style: CSSProperties; extra: number }[] = [];
   {
+    const cellSize = zoom < SUB_ZOOM ? 56 : zoom < POI_ZOOM ? 34 : 24;
     const cellEntry = new Map<string, (typeof pois)[number]>();
     // 已经去过、记下的原作店作为目的地图钉画，装饰图标不再重复画
     const booked = new Set(destinations.filter((d) => !d.firstVisit).map((d) => d.id));
@@ -741,9 +765,10 @@ export function MapBody({
       // 选中的第一次去的店已经当图钉画了
       if (hidden.has(poi.kind) || booked.has(`poi:${poi.id}`) || picked === `poi:${poi.id}`)
         continue;
+      if (zoom < SUB_ZOOM && poi.kind !== "ripperdoc" && poi.kind !== "autofixer") continue;
       const at = toScreen(poi.x, poi.y);
       if (!onScreen(at)) continue;
-      const cell = `${Math.round(at.left / 24)}:${Math.round(at.top / 24)}`;
+      const cell = `${Math.round(at.left / cellSize)}:${Math.round(at.top / cellSize)}`;
       const existing = cellEntry.get(cell);
       if (existing) {
         existing.extra += 1;
@@ -1991,7 +2016,11 @@ export function MapBody({
         </div>
 
         <p className={styles.mapStatusBar}>
-          <span>滚轮缩放 · 拖拽平移 · Esc 取消</span>
+          <span>
+            {zoom < SUB_ZOOM
+              ? "滚轮放大至 1.4× 展开全部传送点与商铺 · 拖拽平移 · Esc 取消"
+              : "滚轮缩放 · 拖拽平移 · Esc 取消"}
+          </span>
           <span className={styles.mapStatusSep} aria-hidden="true">
             /
           </span>

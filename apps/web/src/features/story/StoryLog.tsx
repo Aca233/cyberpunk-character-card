@@ -12,10 +12,12 @@ import {
 import { useQuery } from "@tanstack/react-query";
 import {
   type CSSProperties,
+  createContext,
   Fragment,
   memo,
   type RefObject,
   useCallback,
+  useContext,
   useEffect,
   useLayoutEffect,
   useMemo,
@@ -38,6 +40,7 @@ import { characterPortraitOf, portraitOf } from "./art";
 import { ContentMediaList } from "./ContentMedia";
 import mediaStyles from "./content-media.module.css";
 import { type DialoguePart, dialogueParagraphs as paragraphs } from "./dialogue";
+import entityHoverStyles from "./entity-hover.module.css";
 import { GenerationSteps } from "./GenerationSteps";
 import { buildGearMatcher, type GearMatcher, type InlineGearItem, splitGear } from "./inlineGear";
 import { LiveStageBar } from "./LiveStageBar";
@@ -54,6 +57,7 @@ import styles from "./story.module.css";
 import { ThoughtBlock } from "./ThoughtBlock";
 import {
   type Choice,
+  districtIcon,
   formatInput,
   type GlossMatcher,
   glossMatcher,
@@ -124,15 +128,189 @@ interface GearHoverState {
 
 type OnGearHover = (next: GearHoverState | null) => void;
 
+interface MarkHoverState {
+  readonly speaker: Speaker;
+  readonly rect: DOMRect;
+}
+
+type OnMarkHover = (next: MarkHoverState | null) => void;
+
+const MarkHoverContext = createContext<OnMarkHover | null>(null);
+
+/** 悬浮在正文人名或地名上方的全息迷你档案卡，Portal 到 body 避免被滚动容器裁剪 */
+function EntityHoverCard({ hover, view }: { readonly hover: MarkHoverState; readonly view: View }) {
+  const saveImages = useSaveImages();
+  const { speaker, rect } = hover;
+  const margin = 12;
+  const width = Math.min(308, Math.max(220, window.innerWidth - margin * 2));
+  const centerX = rect.left + rect.width / 2;
+  const left = Math.max(margin, Math.min(window.innerWidth - width - margin, centerX - width / 2));
+  const preferBelow = rect.top < 220 && window.innerHeight - rect.bottom > rect.top;
+  const rawTop = preferBelow ? rect.bottom + 8 : rect.top - 8;
+  const top = preferBelow
+    ? Math.min(window.innerHeight - margin - 140, Math.max(margin, rawTop))
+    : Math.max(margin + 140, Math.min(window.innerHeight - margin, rawTop));
+
+  const style: CSSProperties = {
+    left: `${left}px`,
+    top: `${top}px`,
+    width: `${width}px`,
+    transform: preferBelow ? "translateY(0)" : "translateY(-100%)",
+  };
+
+  if (speaker.npc !== undefined) {
+    const npc = view.npcs.find((n) => n.id === speaker.npc);
+    if (!npc) return null;
+    const statusPill = !npc.alive
+      ? { label: "已故", tone: "dead" as const }
+      : npc.following
+        ? { label: "同行中", tone: "good" as const }
+        : npc.here
+          ? { label: "当前在场", tone: "good" as const }
+          : npc.met
+            ? { label: "已见面", tone: undefined }
+            : { label: "仅听说", tone: "warn" as const };
+    const meta = [npc.role, npc.faction].filter(Boolean).join(" · ");
+    const desc =
+      npc.relation ??
+      npc.doing ??
+      (npc.met ? "已建立面识的夜之城人物。" : "目前仅从传闻中听说过其名号。");
+    const placeLine = npc.here
+      ? "就在你身边"
+      : (npc.lastPlace ?? npc.homePlace)
+        ? `最近位置：${npc.lastPlace ?? npc.homePlace}`
+        : "行踪未知";
+
+    return createPortal(
+      <aside
+        className={entityHoverStyles.card}
+        data-kind="npc"
+        data-dead={!npc.alive || undefined}
+        style={style}
+        role="tooltip"
+      >
+        <div className={entityHoverStyles.head}>
+          <Portrait
+            imageId={saveImages?.bindings.npcs[npc.id] ?? null}
+            assetId={portraitOf(npc.id, {
+              name: npc.name,
+              pronoun: npc.pronoun,
+              portraitId: npc.portraitId,
+            })}
+            name={npc.name}
+            size="sm"
+            dead={!npc.alive}
+            line={npc.alive ? "var(--cp-cyan)" : "var(--cp-danger)"}
+            tint="var(--cp-surface)"
+          />
+          <div className={entityHoverStyles.titleWrap}>
+            <div className={entityHoverStyles.kickerRow}>
+              <span className={entityHoverStyles.kicker}>{"DOSSIER // NPC"}</span>
+              <span className={entityHoverStyles.pill} data-tone={statusPill.tone}>
+                {statusPill.label}
+              </span>
+              {view.phone.contacts.some((c) => c.npc === npc.id || c.from === npc.id) && (
+                <span className={entityHoverStyles.pill}>已连线</span>
+              )}
+            </div>
+            <strong className={entityHoverStyles.name}>{npc.name}</strong>
+            {meta && <span className={entityHoverStyles.meta}>{meta}</span>}
+          </div>
+        </div>
+        <p className={entityHoverStyles.desc}>{desc}</p>
+        <div className={entityHoverStyles.foot}>
+          <span>{placeLine}</span>
+          <span>点击查看档案</span>
+        </div>
+      </aside>,
+      document.body,
+    );
+  }
+
+  if (speaker.place !== undefined) {
+    const dest = view.travel.destinations.find((d) => d.id === speaker.place);
+    if (!dest) return null;
+    const statusPill = dest.here
+      ? { label: "当前所在", tone: "good" as const }
+      : !dest.firstVisit
+        ? { label: "已到访", tone: undefined }
+        : { label: "未踏足", tone: "warn" as const };
+    const meta = [dest.district, dest.sub, dest.kind].filter(Boolean).join(" · ");
+    const routeHint =
+      dest.routes.length > 0
+        ? `可达路线：${dest.routes.map((r) => `${r.label} ${r.minutes}分`).join(" / ")}`
+        : null;
+
+    return createPortal(
+      <aside className={entityHoverStyles.card} data-kind="place" style={style} role="tooltip">
+        <div className={entityHoverStyles.head}>
+          <div className={entityHoverStyles.iconBox}>
+            <Asset id={districtIcon(dest.id)} height={24} tint="var(--cp-success)" />
+          </div>
+          <div className={entityHoverStyles.titleWrap}>
+            <div className={entityHoverStyles.kickerRow}>
+              <span className={entityHoverStyles.kicker}>{"MAP // LOCATION"}</span>
+              <span className={entityHoverStyles.pill} data-tone={statusPill.tone}>
+                {statusPill.label}
+              </span>
+              {dest.metro && <span className={entityHoverStyles.pill}>近地铁</span>}
+            </div>
+            <strong className={entityHoverStyles.name}>{dest.name}</strong>
+            {meta && <span className={entityHoverStyles.meta}>{meta}</span>}
+          </div>
+        </div>
+        {routeHint && <p className={entityHoverStyles.desc}>{routeHint}</p>}
+        <div className={entityHoverStyles.foot}>
+          <span>{dest.here ? "当前位于此地" : "可从地图规划路线"}</span>
+          <span>点击地图定位</span>
+        </div>
+      </aside>,
+      document.body,
+    );
+  }
+
+  if (speaker.area !== undefined) {
+    const area = speaker.area;
+    return createPortal(
+      <aside className={entityHoverStyles.card} data-kind="area" style={style} role="tooltip">
+        <div className={entityHoverStyles.head}>
+          <div className={entityHoverStyles.iconBox}>
+            <Asset id={districtIcon(area.id)} height={24} tint="var(--cp-success)" />
+          </div>
+          <div className={entityHoverStyles.titleWrap}>
+            <div className={entityHoverStyles.kickerRow}>
+              <span className={entityHoverStyles.kicker}>{"MAP // SECTOR"}</span>
+              <span className={entityHoverStyles.pill} data-tone="good">
+                {area.level === "district" ? "城区" : "街区"}
+              </span>
+            </div>
+            <strong className={entityHoverStyles.name}>{area.name}</strong>
+          </div>
+        </div>
+        <div className={entityHoverStyles.foot}>
+          <span>夜之城区域坐标</span>
+          <span>点击地图聚焦</span>
+        </div>
+      </aside>,
+      document.body,
+    );
+  }
+
+  return null;
+}
+
 /** 悬浮在正文武器/义体名上方的赛博信息卡，Portal 到 body 以免被滚动容器裁剪 */
 function GearHoverCard({ hover }: { readonly hover: GearHoverState }) {
   const { item, rect } = hover;
-  const width = 304;
   const margin = 12;
+  const width = Math.min(304, Math.max(220, window.innerWidth - margin * 2));
   const centerX = rect.left + rect.width / 2;
   const left = Math.max(margin, Math.min(window.innerWidth - width - margin, centerX - width / 2));
-  const preferBelow = rect.top < 210;
-  const top = preferBelow ? rect.bottom + 8 : rect.top - 8;
+  const preferBelow = rect.top < 210 && window.innerHeight - rect.bottom > rect.top;
+  const rawTop = preferBelow ? rect.bottom + 8 : rect.top - 8;
+  const top = preferBelow
+    ? Math.min(window.innerHeight - margin - 140, Math.max(margin, rawTop))
+    : Math.max(margin + 140, Math.min(window.innerHeight - margin, rawTop));
 
   const style: CSSProperties = {
     left: `${left}px`,
@@ -197,6 +375,7 @@ function InlineText({
   readonly gearMatcher: GearMatcher | null | undefined;
   readonly onGearHover?: OnGearHover | undefined;
 }) {
+  const onMarkHover = useContext(MarkHoverContext);
   return (
     <>
       {splitSpeakers(text, speakers).map((part, i) => {
@@ -210,8 +389,18 @@ function InlineText({
               type="button"
               className={`${styles.speaker} ${styles.mark}`}
               data-place={isPlace || undefined}
-              title={isPlace ? `在地图上定位 ${part.text}` : `查看 ${part.text} 的档案`}
-              onClick={() => onMark(s)}
+              onMouseEnter={(e) =>
+                onMarkHover?.({ speaker: s, rect: e.currentTarget.getBoundingClientRect() })
+              }
+              onMouseLeave={() => onMarkHover?.(null)}
+              onFocus={(e) =>
+                onMarkHover?.({ speaker: s, rect: e.currentTarget.getBoundingClientRect() })
+              }
+              onBlur={() => onMarkHover?.(null)}
+              onClick={() => {
+                onMarkHover?.(null);
+                onMark(s);
+              }}
             >
               {part.text}
             </button>
@@ -1408,11 +1597,16 @@ export function StoryLog({
 
   const [gearHover, setGearHover] = useState<GearHoverState | null>(null);
   const onGearHover = useCallback<OnGearHover>((next) => setGearHover(next), []);
+  const [markHover, setMarkHover] = useState<MarkHoverState | null>(null);
+  const onMarkHover = useCallback<OnMarkHover>((next) => setMarkHover(next), []);
 
   useEffect(() => {
     const el = box.current;
     if (!el) return;
-    const hide = () => setGearHover(null);
+    const hide = () => {
+      setGearHover(null);
+      setMarkHover(null);
+    };
     el.addEventListener("scroll", hide, { passive: true });
     return () => el.removeEventListener("scroll", hide);
   }, []);
@@ -1437,125 +1631,131 @@ export function StoryLog({
   );
 
   return (
-    <div className={styles.logShell}>
-      <div className={styles.log} ref={box} aria-live="polite" aria-busy={generating}>
-        <div className={styles.logInner}>
-          {earlier > 0 && (
-            <p className={styles.earlier}>
-              <span>ARCHIVE</span>
-              更早的 {earlier} 轮已归档
-            </p>
-          )}
-          {view.turns.length === 0 && !generating && (
-            <OpeningGuide
-              view={view}
-              busy={generating}
-              actions={openingGuide ?? {}}
-              onMark={onMark}
-            />
-          )}
-          {view.turns.map((t, i) => {
-            const trailingCount = view.turns.length - 1 - i;
-            return (
-              <TurnBlock
-                key={t.seq}
-                turn={t}
-                view={view}
-                saveId={saveId}
-                speakers={speakers}
-                actors={actors}
-                gearMatcher={gearMatcher}
-                onGearHover={onGearHover}
-                onRegenerate={trailingCount === 0 && !generating ? onRegenerate : undefined}
-                onUndo={onUndo && !generating ? () => onUndo(t.seq) : undefined}
-                trailingCount={trailingCount}
-                onMark={onMark}
-                articleRef={trailingCount === 0 ? lastTurnArticleRef : undefined}
-              />
-            );
-          })}
-
-          {!generating && view.pendingUiActions && view.pendingUiActions.length > 0 && (
-            <UiActionsStrip actions={view.pendingUiActions} pending />
-          )}
-
-          {!generating && view.offers.read && (
-            <aside className={styles.read} aria-label="局势感知">
-              <span className={styles.readTag}>{"KIROSHI // 局势感知"}</span>
-              <p className={styles.readText}>
-                <InlineText
-                  text={view.offers.read}
-                  speakers={speakers}
-                  onMark={onMark}
-                  glossary={glossary}
-                  gearMatcher={gearMatcher}
-                  onGearHover={onGearHover}
-                />
+    <MarkHoverContext.Provider value={onMarkHover}>
+      <div className={styles.logShell}>
+        <div className={styles.log} ref={box} aria-live="polite" aria-busy={generating}>
+          <div className={styles.logInner}>
+            {earlier > 0 && (
+              <p className={styles.earlier}>
+                <span>ARCHIVE</span>
+                更早的 {earlier} 轮已归档
               </p>
-            </aside>
-          )}
-
-          {!generating &&
-            view.checkpoint &&
-            view.checkpoint.baseVersion === view.version &&
-            cpDisplay &&
-            (cpDisplay.body !== "" || cpDisplay.thought !== "") && (
-              <article className={styles.turn} data-live>
-                <p className={styles.input} data-mode={view.checkpoint.input.mode}>
-                  {formatInput(view.checkpoint.input)}
-                </p>
-                {cpDisplay.thought !== "" && <ThoughtBlock thought={cpDisplay.thought} />}
-                <StoryBlocks
-                  text={cpDisplay.body}
+            )}
+            {view.turns.length === 0 && !generating && (
+              <OpeningGuide
+                view={view}
+                busy={generating}
+                actions={openingGuide ?? {}}
+                onMark={onMark}
+                onMarkHover={onMarkHover}
+              />
+            )}
+            {view.turns.map((t, i) => {
+              const trailingCount = view.turns.length - 1 - i;
+              return (
+                <TurnBlock
+                  key={t.seq}
+                  turn={t}
                   view={view}
-                  actors={actors}
+                  saveId={saveId}
                   speakers={speakers}
-                  onMark={onMark}
+                  actors={actors}
                   gearMatcher={gearMatcher}
                   onGearHover={onGearHover}
+                  onRegenerate={trailingCount === 0 && !generating ? onRegenerate : undefined}
+                  onUndo={onUndo && !generating ? () => onUndo(t.seq) : undefined}
+                  trailingCount={trailingCount}
+                  onMark={onMark}
+                  articleRef={trailingCount === 0 ? lastTurnArticleRef : undefined}
                 />
-                <p className={styles.dim}>
-                  {view.checkpoint.stage === "narrated"
-                    ? "正文已保留，状态待同步"
-                    : "状态已同步，等待保存"}
-                </p>
-              </article>
+              );
+            })}
+
+            {!generating && view.pendingUiActions && view.pendingUiActions.length > 0 && (
+              <UiActionsStrip actions={view.pendingUiActions} pending />
             )}
 
-          <LiveTurn
-            view={view}
-            speakers={speakers}
-            actors={actors}
-            gearMatcher={gearMatcher}
-            onGearHover={onGearHover}
-            onContentUpdate={handleLiveUpdate}
-            articleRef={liveArticleRef}
-            suppressed={liveSuppressed}
-          />
-          <CurrentGenerationSteps
-            saveId={saveId}
-            checkpoint={view.checkpoint?.baseVersion === view.version ? view.checkpoint : undefined}
-          />
+            {!generating && view.offers.read && (
+              <aside className={styles.read} aria-label="局势感知">
+                <span className={styles.readTag}>{"KIROSHI // 局势感知"}</span>
+                <p className={styles.readText}>
+                  <InlineText
+                    text={view.offers.read}
+                    speakers={speakers}
+                    onMark={onMark}
+                    glossary={glossary}
+                    gearMatcher={gearMatcher}
+                    onGearHover={onGearHover}
+                  />
+                </p>
+              </aside>
+            )}
+
+            {!generating &&
+              view.checkpoint &&
+              view.checkpoint.baseVersion === view.version &&
+              cpDisplay &&
+              (cpDisplay.body !== "" || cpDisplay.thought !== "") && (
+                <article className={styles.turn} data-live>
+                  <p className={styles.input} data-mode={view.checkpoint.input.mode}>
+                    {formatInput(view.checkpoint.input)}
+                  </p>
+                  {cpDisplay.thought !== "" && <ThoughtBlock thought={cpDisplay.thought} />}
+                  <StoryBlocks
+                    text={cpDisplay.body}
+                    view={view}
+                    actors={actors}
+                    speakers={speakers}
+                    onMark={onMark}
+                    gearMatcher={gearMatcher}
+                    onGearHover={onGearHover}
+                  />
+                  <p className={styles.dim}>
+                    {view.checkpoint.stage === "narrated"
+                      ? "正文已保留，状态待同步"
+                      : "状态已同步，等待保存"}
+                  </p>
+                </article>
+              )}
+
+            <LiveTurn
+              view={view}
+              speakers={speakers}
+              actors={actors}
+              gearMatcher={gearMatcher}
+              onGearHover={onGearHover}
+              onContentUpdate={handleLiveUpdate}
+              articleRef={liveArticleRef}
+              suppressed={liveSuppressed}
+            />
+            <CurrentGenerationSteps
+              saveId={saveId}
+              checkpoint={
+                view.checkpoint?.baseVersion === view.version ? view.checkpoint : undefined
+              }
+            />
+          </div>
         </div>
+        <FloorRail
+          turns={view.turns}
+          earlier={earlier}
+          currentSeq={currentSeq}
+          onJump={jumpToFloor}
+        />
+        {gearHover && <GearHoverCard hover={gearHover} />}
+        {markHover && <EntityHoverCard hover={markHover} view={view} />}
+        {!atBottom && (
+          <button
+            type="button"
+            className={styles.scrollBottomBtn}
+            data-live={generating || undefined}
+            onClick={scrollToBottom}
+          >
+            {generating ? "↓ 跟随最新生成" : "↓ 回到最新"}
+          </button>
+        )}
       </div>
-      <FloorRail
-        turns={view.turns}
-        earlier={earlier}
-        currentSeq={currentSeq}
-        onJump={jumpToFloor}
-      />
-      {gearHover && <GearHoverCard hover={gearHover} />}
-      {!atBottom && (
-        <button
-          type="button"
-          className={styles.scrollBottomBtn}
-          data-live={generating || undefined}
-          onClick={scrollToBottom}
-        >
-          {generating ? "↓ 跟随最新生成" : "↓ 回到最新"}
-        </button>
-      )}
-    </div>
+    </MarkHoverContext.Provider>
   );
 }
 

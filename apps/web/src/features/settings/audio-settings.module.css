@@ -49,12 +49,12 @@
   background: rgb(255 62 77 / 18%);
   border: 1px solid rgb(255 62 77 / 36%);
   outline: none;
-  cursor: pointer;
+  cursor: var(--cp-cursor-hand);
 }
 
 .range:disabled {
   opacity: 0.42;
-  cursor: not-allowed;
+  cursor: var(--cp-cursor-invalid);
 }
 
 .range::-webkit-slider-thumb {
@@ -65,7 +65,7 @@
   background: var(--cp-cyan);
   border: 1px solid rgb(10 14 20 / 90%);
   box-shadow: 0 0 8px color-mix(in srgb, var(--cp-cyan) 60%, transparent);
-  cursor: pointer;
+  cursor: var(--cp-cursor-hand);
 }
 
 .range::-moz-range-thumb {
@@ -75,7 +75,7 @@
   border: 1px solid rgb(10 14 20 / 90%);
   border-radius: 0;
   box-shadow: 0 0 8px color-mix(in srgb, var(--cp-cyan) 60%, transparent);
-  cursor: pointer;
+  cursor: var(--cp-cursor-hand);
 }
 
 .trackList {
@@ -98,7 +98,7 @@
   font: inherit;
   font-size: 13px;
   text-align: left;
-  cursor: pointer;
+  cursor: var(--cp-cursor-hand);
   transition:
     border-color 140ms ease,
     background-color 140ms ease,
@@ -125,7 +125,7 @@
 
 .trackBtn:disabled {
   opacity: 0.42;
-  cursor: not-allowed;
+  cursor: var(--cp-cursor-invalid);
 }
 
 .trackLeft {
@@ -168,7 +168,7 @@
   font: inherit;
   font-size: 12.5px;
   text-align: left;
-  cursor: pointer;
+  cursor: var(--cp-cursor-hand);
   transition:
     border-color 140ms ease,
     background-color 140ms ease,
@@ -183,7 +183,7 @@
 
 .sfxBtn:disabled {
   opacity: 0.42;
-  cursor: not-allowed;
+  cursor: var(--cp-cursor-invalid);
 }
 
 .sfxTag {

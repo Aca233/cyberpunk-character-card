@@ -206,7 +206,7 @@
 .bioCodeTag {
   flex: none;
   font-family: var(--font-mono);
-  font-size: 9.5px;
+  font-size: 10.5px;
   font-weight: 700;
   letter-spacing: 0.16em;
   line-height: 1;
@@ -372,7 +372,7 @@ button.bioUrgent:focus-visible {
 }
 
 .bioCellKey {
-  font-size: 9px;
+  font-size: 10.5px;
   font-weight: 700;
   letter-spacing: 0.12em;
   line-height: 1.05;
@@ -433,7 +433,7 @@ button.bioUrgent:focus-visible {
 
 .bioNeuroKey {
   font-family: var(--font-mono);
-  font-size: 9.5px;
+  font-size: 10.5px;
   font-weight: 700;
   letter-spacing: 0.12em;
   color: var(--cp-text-dim);
@@ -1345,10 +1345,11 @@ button.bioUrgent:focus-visible {
 .unreadTabs {
   position: relative;
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   justify-content: space-between;
-  gap: 10px;
-  padding-top: 8px;
+  gap: 6px 12px;
+  padding-top: 10px;
   border-top: 1px solid rgb(255 97 88 / 22%);
 }
 
@@ -1371,6 +1372,7 @@ button.bioUrgent:focus-visible {
   display: inline-flex;
   align-items: center;
   gap: 8px;
+  margin-left: auto;
   font-family: var(--font-ui);
   font-size: 12px;
   letter-spacing: 0.08em;
@@ -2827,7 +2829,17 @@ button.bioUrgent:focus-visible {
 }
 
 .bio:where([data-open]) .growBody {
-  padding-top: 2px;
+  padding: 2px 6px 4px 0;
+}
+
+/* 展开的四角抽屉提升底板不透明度与背景虚化，防止底层剧情文字与角块边框透底重影 */
+:where(.side > .block[data-open], .person[data-open]) {
+  --cp-panel: var(--cp-panel-strong);
+  --cp-surface: var(--cp-panel-strong);
+}
+
+:where(.side > .block[data-open], .person[data-open]) .growBody {
+  backdrop-filter: blur(10px);
 }
 
 /* 追踪展开区：高度仍按内容自适应并受 useRoomLeft 行内 maxHeight 约束，长内容由内部列表独立滚动、筛选栏固定吸顶 */
@@ -3151,10 +3163,15 @@ button.bioUrgent:focus-visible {
   }
 }
 
-/* 窄屏（< 960px）：四周常驻角块在未展开时退到后台，避免压住正文；通过底部 KeyBar 快捷键或点击即可按需唤出 */
+/* 窄屏（< 960px）：四周常驻角块在未展开时退到后台，避免压住正文；展开时舒展至可用全宽，不再被锁死在 360px 窄条 */
 @media (width < 960px) {
   .side {
     width: min(360px, calc(100vw - 24px));
+  }
+
+  .side:has(> [data-open]),
+  .side:has([data-open]) {
+    width: min(740px, calc(100vw - 24px));
   }
 
   .side:where([data-side="left"]) {
@@ -3165,7 +3182,7 @@ button.bioUrgent:focus-visible {
     right: 12px;
   }
 
-  .side:not(:has(> [data-open])) {
+  .side:not(:has([data-open])) {
     pointer-events: none;
   }
 
@@ -3173,7 +3190,8 @@ button.bioUrgent:focus-visible {
     display: none;
   }
 
-  .side > .block[data-open] {
+  .side > .block[data-open],
+  .person[data-open] {
     width: 100%;
   }
 }
@@ -3662,7 +3680,7 @@ button.bioUrgent:focus-visible {
 
 .holoBtn:disabled {
   opacity: 0.45;
-  cursor: not-allowed;
+  cursor: var(--cp-cursor-invalid);
 }
 
 .holoAccept {

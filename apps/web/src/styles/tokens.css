@@ -25,8 +25,8 @@
   --cp-yellow-dim: #7a7300;
   /* 近黑背景、半透明面板底 */
   --cp-bg: #0c080e;
-  --cp-panel: rgb(18 10 16 / 88%);
-  --cp-panel-strong: rgb(12 6 10 / 96%);
+  --cp-panel: rgb(15 9 15 / 93%);
+  --cp-panel-strong: rgb(11 7 12 / 97%);
   /* 统一暖暗紫黑表面色阶：与 --cp-bg / --cp-panel 同色温，避免子面板漂移成冷蓝灰 */
   --cp-surface: rgb(16 10 16 / 82%);
   --cp-surface-raised: rgb(22 13 20 / 90%);
@@ -48,7 +48,7 @@
   /* 正文近白（对背景约 16:1）、次要文字灰（约 7:1） */
   --cp-text: #ece8e4;
   --cp-text-dim: #a8a3a0;
-  --cp-text-faint: #6e6a68;
+  --cp-text-faint: #8a8480;
   /* 血条、低血量 */
   --cp-hp: #ff6158;
   --cp-hp-low: #ff2a3c;

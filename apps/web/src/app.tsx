@@ -1,4 +1,4 @@
-import { useEffect } from "react";
+import { lazy, Suspense, useEffect } from "react";
 import { createHashRouter, Outlet, useLocation } from "react-router";
 import { useRoutePreload } from "./assets/usePreload";
 import {
@@ -11,12 +11,8 @@ import {
   setThemeBgmOverride,
   toggleMute,
 } from "./audio";
-import { CharactersScreen } from "./features/characters/CharactersScreen";
-import { Calibrate } from "./features/dev/Calibrate";
-import { NeuralMock } from "./features/dev/NeuralMock";
 import { MainMenu } from "./features/menu/MainMenu";
 import { useNarrativePrefs } from "./features/settings/prefs";
-import { SettingsScreen } from "./features/settings/SettingsScreen";
 import { SpoilerBadge } from "./features/settings/SpoilerBadge";
 import { Splash } from "./features/splash/Splash";
 import {
@@ -25,10 +21,49 @@ import {
   RouteError,
   TabNotice,
 } from "./features/status/StatusParts";
-import { StoryScreen } from "./features/story/StoryScreen";
 import { useStory } from "./features/story/store";
 import { themeById, useShellTheme } from "./features/theme";
-import { WorkshopScreen } from "./features/workshop/WorkshopScreen";
+
+const CharactersScreen = lazy(() =>
+  import("./features/characters/CharactersScreen").then((m) => ({ default: m.CharactersScreen })),
+);
+const StoryScreen = lazy(() =>
+  import("./features/story/StoryScreen").then((m) => ({ default: m.StoryScreen })),
+);
+const SettingsScreen = lazy(() =>
+  import("./features/settings/SettingsScreen").then((m) => ({ default: m.SettingsScreen })),
+);
+const WorkshopScreen = lazy(() =>
+  import("./features/workshop/WorkshopScreen").then((m) => ({ default: m.WorkshopScreen })),
+);
+const Calibrate = lazy(() =>
+  import("./features/dev/Calibrate").then((m) => ({ default: m.Calibrate })),
+);
+const NeuralMock = lazy(() =>
+  import("./features/dev/NeuralMock").then((m) => ({ default: m.NeuralMock })),
+);
+
+function RouteLoadingFallback() {
+  return (
+    <div
+      role="status"
+      aria-live="polite"
+      style={{
+        minHeight: "100dvh",
+        display: "grid",
+        placeItems: "center",
+        background: "var(--cp-bg, #0c080e)",
+        color: "var(--cp-cyan, #5ef6ff)",
+        fontFamily: "var(--font-mono, monospace)",
+        fontSize: "0.82rem",
+        letterSpacing: "0.18em",
+        textTransform: "uppercase",
+      }}
+    >
+      <span>{"NETLINK // 正在接入模块…"}</span>
+    </div>
+  );
+}
 
 function isShellThemedPath(path: string): boolean {
   return (
@@ -105,7 +140,9 @@ function Shell() {
 
   return (
     <>
-      <Outlet />
+      <Suspense fallback={<RouteLoadingFallback />}>
+        <Outlet />
+      </Suspense>
       <MissingAssetsAlert />
       <FanNotice />
       <SpoilerBadge />

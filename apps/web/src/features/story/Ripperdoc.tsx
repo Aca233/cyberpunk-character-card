@@ -1,6 +1,6 @@
 import { cyberwareRules } from "@cp/core";
-import { type CSSProperties, useMemo, useState } from "react";
-import { Asset } from "../../ui/Asset";
+import { type CSSProperties, useEffect, useMemo, useRef, useState } from "react";
+import { Asset, cssUrl } from "../../ui/Asset";
 import { Button } from "../../ui/Button";
 import { Dialog } from "../../ui/Dialog";
 import { CellFrame } from "../../ui/FrameBox";
@@ -54,7 +54,6 @@ export function Ripperdoc({
   onRemove,
   onRepay,
   onRepair,
-  onPayChromeCare,
   onClose,
 }: {
   readonly view: View;
@@ -75,7 +74,6 @@ export function Ripperdoc({
   readonly onRemove?: ((id: string) => Promise<void>) | undefined;
   readonly onRepay?: (() => Promise<void>) | undefined;
   readonly onRepair?: ((id: string) => Promise<void>) | undefined;
-  readonly onPayChromeCare?: (() => Promise<void>) | undefined;
   readonly onClose: () => void;
 }) {
   const [catFilter, setCatFilter] = useState<CategoryFilter>(initialCategory);
@@ -84,6 +82,28 @@ export function Ripperdoc({
   const [onlyAffordable, setOnlyAffordable] = useState(false);
   const [onlyInStock, setOnlyInStock] = useState(false);
   const [query, setQuery] = useState("");
+  const searchRef = useRef<HTMLInputElement>(null);
+  const inspectorRef = useRef<HTMLElement>(null);
+  const gridUrl = cssUrl("fx.grid");
+  const hasActiveFilter =
+    catFilter !== "all" ||
+    rarityFilter !== "all" ||
+    onlyInStock ||
+    onlyAffordable ||
+    query.trim().length > 0;
+  const resetFilters = () => {
+    setCatFilter("all");
+    setRarityFilter("all");
+    setOnlyInStock(false);
+    setOnlyAffordable(false);
+    setQuery("");
+  };
+  const selectCard = (next: FocusRef) => {
+    setFocus(next);
+    if (typeof window !== "undefined" && window.innerWidth < 920) {
+      inspectorRef.current?.scrollIntoView({ behavior: "smooth", block: "nearest" });
+    }
+  };
   const [variantChoice, setVariantChoice] = useState<
     Readonly<Record<string, cyberwareRules.ElementVariantKey>>
   >({});
@@ -116,8 +136,6 @@ export function Ripperdoc({
   const targetCompanion = companions.find((n) => n.id === installForNpcId) ?? null;
 
   const eddies = view.money.eddies;
-  const chromeCareCost = doc.chromeCare?.cost ?? view.money.chromeCare?.cost ?? 0;
-  const chromeCareLock = doc.chromeCare?.blocked ?? null;
   const brokenCount = view.cyberware.filter((c) => c.broken).length;
   const neuralRisk = view.humanity.stage !== "stable" && !view.humanity.suppressed;
 
@@ -193,7 +211,34 @@ export function Ripperdoc({
       : "欧元不够";
   const owed = confirming ? Math.max(0, confirming.item.net - eddies) : 0;
 
-  useLayer(onClose, !confirming);
+  // Esc 分层：有检索词先清空搜索，再关闭诊所；按 `/` 快速聚焦检索框
+  useLayer(() => setQuery(""), !confirming && query.length > 0);
+  useLayer(onClose, !confirming && query.length === 0);
+
+  useEffect(() => {
+    if (confirming) return;
+    const onKey = (event: KeyboardEvent) => {
+      if (event.key !== "/" || event.ctrlKey || event.metaKey || event.altKey) return;
+      const target = event.target;
+      if (
+        target instanceof HTMLElement &&
+        (target.tagName === "INPUT" ||
+          target.tagName === "TEXTAREA" ||
+          target.tagName === "SELECT" ||
+          target.isContentEditable)
+      ) {
+        return;
+      }
+      event.preventDefault();
+      event.stopPropagation();
+      requestAnimationFrame(() => {
+        searchRef.current?.focus();
+        searchRef.current?.select();
+      });
+    };
+    window.addEventListener("keydown", onKey, true);
+    return () => window.removeEventListener("keydown", onKey, true);
+  }, [confirming]);
 
   const run = async (task: () => Promise<void>) => {
     setWorking(true);
@@ -314,45 +359,92 @@ export function Ripperdoc({
         side,
       );
 
+      const loadDelta = afterLoad
+        ? afterLoad.activeLoadScore - currentLoad.activeLoadScore
+        : itemLoad;
+      const curPct = Math.min(
+        100,
+        Math.round((currentLoad.activeLoadScore / Math.max(1, currentLoad.hardCap)) * 100),
+      );
+      const nextCap = afterLoad?.hardCap ?? currentLoad.hardCap;
+      const nextPct = afterLoad
+        ? Math.min(100, Math.round((afterLoad.activeLoadScore / Math.max(1, nextCap)) * 100))
+        : curPct;
+      const safePct = Math.min(
+        100,
+        Math.round(((afterLoad?.safeCap ?? currentLoad.safeCap) / Math.max(1, nextCap)) * 100),
+      );
+      const afterEddies = targetCompanion ? eddies - item.price : eddies - item.net;
+      const effectiveCost = targetCompanion ? item.price : item.net;
+      const effectiveShort = targetCompanion ? item.price > eddies : short;
+      const effectiveCredit = !targetCompanion && credit;
+
       return (
         <div
           key={`shelf-${item.id}`}
           className={rip.inspector}
+          data-rarity={item.rarity ?? undefined}
+          data-iconic={item.iconic || undefined}
           style={{ "--rarity": rarityTint } as CSSProperties}
         >
           <CellFrame />
-          <div className={rip.showcaseFlat}>
-            {art ? (
-              <Asset id={art} alt={item.name} className={rip.showcaseArt} />
-            ) : (
-              <Asset id={CYBER_SLOT_ICON[item.slot]} height={48} tint={rarityTint} />
+          <div className={rip.showcaseStage}>
+            {gridUrl && (
+              <span
+                className={rip.showcaseGrid}
+                style={{ backgroundImage: gridUrl }}
+                aria-hidden="true"
+              />
             )}
+            <div className={rip.showcaseTopBar}>
+              <span className={rip.showcaseCode}>
+                {targetCompanion ? `TARGET // ${targetCompanion.name}` : "SURGICAL PREVIEW // 01"}
+              </span>
+              <span className={rip.showcaseRarityPill}>
+                {item.iconic ? "★ " : ""}
+                {rarityLabel}
+              </span>
+            </div>
+            <div className={rip.showcaseArtWrap}>
+              {art ? (
+                <Asset id={art} alt={item.name} className={rip.showcaseArt} />
+              ) : (
+                <Asset id={CYBER_SLOT_ICON[item.slot]} height={56} tint={rarityTint} />
+              )}
+            </div>
+            <div className={rip.showcaseFootBar}>
+              <span className={rip.showcaseSlotChip}>{item.categoryLabel}</span>
+              <span
+                className={rip.showcaseStockChip}
+                data-tone={
+                  effectiveLock ? "bad" : item.installed ? "cyan" : item.inStock > 0 ? "ok" : "bad"
+                }
+              >
+                {item.installed
+                  ? "已装机"
+                  : effectiveLock
+                    ? "不可手术"
+                    : item.inStock > 0
+                      ? `现货 ${item.inStock} 件`
+                      : "暂无现货"}
+              </span>
+            </div>
           </div>
 
           <div className={rip.inspectorHead}>
             <h3 className={rip.inspectorTitle}>{item.name}</h3>
-            <p className={rip.inspectorSub} data-tone={effectiveLock ? "bad" : undefined}>
-              {[
-                rarityLabel,
-                item.categoryLabel,
-                itemLoad > 0 ? `承载 ${itemLoad}` : null,
-                item.installed ? "已装备" : null,
-                effectiveLock
-                  ? "不可手术"
-                  : item.inStock > 0
-                    ? `现货 ${item.inStock} 件`
-                    : "无现货",
-              ]
-                .filter(Boolean)
-                .join(" · ")}
-            </p>
+            {itemLoad > 0 && (
+              <span className={rip.inspectorLoadChip}>
+                神经承载 <b>{itemLoad}</b>
+              </span>
+            )}
           </div>
 
           <p className={rip.inspectorAbility}>{item.ability}</p>
 
-          {isArm && !item.installed && (
+          {isArm && !item.installed && !targetCompanion && (
             <fieldset className={rip.armChoiceBar} aria-label="选择手臂手术侧别">
-              <span>手术侧别</span>
+              <span className={rip.armChoiceLabel}>手术侧别</span>
               {(["left", "right", "both"] as const).map((s) => (
                 <button
                   key={s}
@@ -362,59 +454,109 @@ export function Ripperdoc({
                   onClick={() => setSelectedArmSide(s)}
                 >
                   {cyberwareRules.ARM_SIDE_LABELS[s]}
-                  {s === "both" ? " (100%)" : " (60%)"}
+                  {s === "both" ? " · 100%" : " · 60%"}
                 </button>
               ))}
             </fieldset>
           )}
 
+          {afterLoad && !item.installed && !targetCompanion && (
+            <div
+              className={rip.loadDeltaBox}
+              data-tone={
+                afterLoad.activeLoadScore > afterLoad.hardCap
+                  ? "bad"
+                  : afterLoad.overloaded
+                    ? "warn"
+                    : "ok"
+              }
+            >
+              <div className={rip.loadDeltaHead}>
+                <span className={rip.loadDeltaLabel}>术后神经承载预演</span>
+                <span className={rip.loadDeltaNums}>
+                  {currentLoad.activeLoadScore} → <b>{afterLoad.activeLoadScore}</b> / {nextCap}
+                  <em className={rip.loadDeltaTag}>
+                    {loadDelta > 0 ? `+${loadDelta}` : loadDelta < 0 ? `${loadDelta}` : "±0"}
+                  </em>
+                </span>
+              </div>
+              <div className={rip.loadDeltaTrack} aria-hidden="true">
+                <span
+                  className={rip.loadDeltaBase}
+                  style={{ width: `${Math.min(curPct, nextPct)}%` }}
+                />
+                {nextPct > curPct && (
+                  <span
+                    className={rip.loadDeltaGain}
+                    style={{ left: `${curPct}%`, width: `${nextPct - curPct}%` }}
+                  />
+                )}
+                {nextPct < curPct && (
+                  <span
+                    className={rip.loadDeltaSave}
+                    style={{ left: `${nextPct}%`, width: `${curPct - nextPct}%` }}
+                  />
+                )}
+                <span className={rip.loadDeltaSafeMark} style={{ left: `${safePct}%` }} />
+              </div>
+              <div className={rip.loadDeltaFoot}>
+                <span>安全线 {afterLoad.safeCap}</span>
+                <span>{afterLoad.label}</span>
+              </div>
+            </div>
+          )}
+
           <div className={rip.impactList}>
             <div className={rip.impactRow}>
               <span>装配方式</span>
-              <strong data-tone={replaceName ? undefined : "cyan"}>
-                {replaceName
-                  ? `换下旧件 · ${replaceName}`
-                  : isArm && side
-                    ? `直接加装 · ${cyberwareRules.ARM_SIDE_LABELS[side]}`
-                    : "直接加装"}
+              <strong data-tone={replaceName ? "warn" : "cyan"}>
+                {targetCompanion
+                  ? `同伴手术 · ${targetCompanion.name}`
+                  : replaceName
+                    ? `替换旧件 · ${replaceName}`
+                    : isArm && side
+                      ? `直接加装 · ${cyberwareRules.ARM_SIDE_LABELS[side]}`
+                      : "直接加装"}
               </strong>
             </div>
-            {afterLoad && !item.installed && (
-              <div className={rip.impactRow}>
-                <span>术后承载</span>
-                <strong
-                  data-tone={
-                    afterLoad.activeLoadScore > afterLoad.hardCap
-                      ? "bad"
-                      : afterLoad.overloaded
-                        ? undefined
-                        : "cyan"
-                  }
-                >
-                  {currentLoad.activeLoadScore} → {afterLoad.activeLoadScore} / {afterLoad.hardCap}
-                  （{afterLoad.label}）
-                </strong>
-              </div>
-            )}
             <div className={rip.impactRow}>
-              <span>手术报价</span>
-              <strong>{money(item.price)} 欧元</strong>
+              <span>手术标价</span>
+              <strong>€$ {money(item.price)}</strong>
             </div>
-            {item.tradeIn > 0 && replaceName && (
+            {!targetCompanion && item.tradeIn > 0 && replaceName && (
               <div className={rip.impactRow}>
-                <span>旧件折抵 · {replaceName}</span>
-                <strong data-tone="cyan">折抵 −{money(item.tradeIn)} 欧元</strong>
+                <span>旧件折抵（{replaceName}）</span>
+                <strong data-tone="ok">−€$ {money(item.tradeIn)}</strong>
               </div>
             )}
-            <div className={rip.impactRow}>
+            <div className={rip.impactRow} data-total>
               <span>实际应付</span>
-              <strong data-tone={short && !credit ? "bad" : credit ? "cyan" : undefined}>
-                {money(item.net)} 欧元{credit ? `（需赊 ${money(item.net - eddies)}）` : ""}
+              <strong
+                className={rip.totalPrice}
+                data-tone={
+                  effectiveShort && !effectiveCredit ? "bad" : effectiveCredit ? "cyan" : "yellow"
+                }
+              >
+                €$ {money(effectiveCost)}
               </strong>
             </div>
-            {afterLoad?.overloaded && check.ok && (
+            <div className={rip.impactRow}>
+              <span>{effectiveCredit ? "赊账额度" : "术后余额"}</span>
+              <strong
+                data-tone={
+                  effectiveShort && !effectiveCredit ? "bad" : effectiveCredit ? "cyan" : undefined
+                }
+              >
+                {effectiveCredit
+                  ? `实付 €$ ${money(eddies)} · 赊账 €$ ${money(item.net - eddies)}`
+                  : afterEddies >= 0
+                    ? `€$ ${money(afterEddies)}`
+                    : `尚差 €$ ${money(-afterEddies)}`}
+              </strong>
+            </div>
+            {!targetCompanion && afterLoad?.overloaded && check.ok && (
               <p className={rip.impactWarn}>
-                术后将进入超载红线（
+                术后将越过安全线进入超载（
                 {afterLoad.alertReason ?? `${afterLoad.activeLoadScore}/${afterLoad.hardCap}`}
                 ），高强度行动或断药时可能诱发排异症状。
               </p>
@@ -432,7 +574,7 @@ export function Ripperdoc({
                     reason={(doc.repair[item.id] ?? 0) > eddies ? "欧元不够" : undefined}
                     onClick={() => onRepair && void run(() => onRepair(item.id))}
                   >
-                    维修（{money(doc.repair[item.id] ?? 0)} 欧元）
+                    维修（€$ {money(doc.repair[item.id] ?? 0)}）
                   </Button>
                 )}
                 <Button
@@ -440,15 +582,22 @@ export function Ripperdoc({
                   onClick={() => onRemove && void run(() => onRemove(item.id))}
                 >
                   {doc.buyback[item.id]
-                    ? `卸下（回收 ${money(doc.buyback[item.id] ?? 0)}）`
+                    ? `卸下并回收 €$ ${money(doc.buyback[item.id] ?? 0)}`
                     : "卸下此义体"}
                 </Button>
               </>
             ) : (
               <Button
                 primary
-                disabled={!onBuy || working || effectiveLock !== null || (short && !credit)}
-                reason={effectiveLock ?? (short && !credit ? shortReason : undefined)}
+                disabled={
+                  !onBuy ||
+                  working ||
+                  effectiveLock !== null ||
+                  (effectiveShort && !effectiveCredit)
+                }
+                reason={
+                  effectiveLock ?? (effectiveShort && !effectiveCredit ? shortReason : undefined)
+                }
                 onClick={() =>
                   setConfirming({
                     item,
@@ -458,7 +607,11 @@ export function Ripperdoc({
                   })
                 }
               >
-                {credit ? "赊账安装此义体" : "预约安装手术"}
+                {targetCompanion
+                  ? `为 ${targetCompanion.name} 手术 · €$ ${money(item.price)}`
+                  : effectiveCredit
+                    ? `赊账安装 · 实付 €$ ${money(eddies)}`
+                    : `预约安装手术 · €$ ${money(item.net)}`}
               </Button>
             )}
           </div>
@@ -478,57 +631,75 @@ export function Ripperdoc({
         <div
           key={`inst-${part.id}`}
           className={rip.inspector}
+          data-rarity={part.rarity ?? undefined}
+          data-iconic={part.iconic || undefined}
+          data-broken={part.broken || undefined}
           style={{ "--rarity": rarityTint } as CSSProperties}
         >
           <CellFrame />
-          <div className={rip.showcaseFlat}>
-            {art ? (
-              <Asset id={art} alt={part.name} className={rip.showcaseArt} />
-            ) : (
-              <Asset id={CYBER_SLOT_ICON[part.slot]} height={48} tint={rarityTint} />
+          <div className={rip.showcaseStage}>
+            {gridUrl && (
+              <span
+                className={rip.showcaseGrid}
+                style={{ backgroundImage: gridUrl }}
+                aria-hidden="true"
+              />
             )}
+            <div className={rip.showcaseTopBar}>
+              <span className={rip.showcaseCode}>{"INSTALLED // 机载义体"}</span>
+              {rarityLabel && (
+                <span className={rip.showcaseRarityPill}>
+                  {part.iconic ? "★ " : ""}
+                  {rarityLabel}
+                </span>
+              )}
+            </div>
+            <div className={rip.showcaseArtWrap}>
+              {art ? (
+                <Asset id={art} alt={part.name} className={rip.showcaseArt} />
+              ) : (
+                <Asset id={CYBER_SLOT_ICON[part.slot]} height={56} tint={rarityTint} />
+              )}
+            </div>
+            <div className={rip.showcaseFootBar}>
+              <span className={rip.showcaseSlotChip}>
+                {[part.categoryLabel, part.armSideLabel].filter(Boolean).join(" · ")}
+              </span>
+              <span className={rip.showcaseStockChip} data-tone={part.broken ? "bad" : "ok"}>
+                {part.broken ? "已损毁 · 待修" : "正常运行"}
+              </span>
+            </div>
           </div>
 
           <div className={rip.inspectorHead}>
             <h3 className={rip.inspectorTitle}>{part.name}</h3>
-            <p className={rip.inspectorSub} data-tone={part.broken ? "bad" : undefined}>
-              {[
-                rarityLabel,
-                part.categoryLabel,
-                part.armSideLabel,
-                part.broken ? "已损毁 · 待修" : "正常运行",
-              ]
-                .filter(Boolean)
-                .join(" · ")}
-            </p>
+            {part.effectiveLoad > 0 && (
+              <span className={rip.inspectorLoadChip}>
+                占用承载 <b>{part.effectiveLoad}</b>
+              </span>
+            )}
           </div>
 
           {part.ability && <p className={rip.inspectorAbility}>{part.ability}</p>}
 
           <div className={rip.impactList}>
-            {part.effectiveLoad > 0 && (
-              <div className={rip.impactRow}>
-                <span>占用神经承载</span>
-                <strong>{part.effectiveLoad}</strong>
-              </div>
-            )}
             <div className={rip.impactRow}>
               <span>硬件状况</span>
-              <strong data-tone={part.broken ? "bad" : "cyan"}>
+              <strong data-tone={part.broken ? "bad" : "ok"}>
                 {part.broken ? "已损毁（失去功能）" : "正常运行"}
               </strong>
             </div>
             {buyback > 0 && (
               <div className={rip.impactRow}>
                 <span>折价回收</span>
-                <strong>+{money(buyback)} 欧元</strong>
+                <strong data-tone="ok">+€$ {money(buyback)}</strong>
               </div>
             )}
             {repairPrice !== undefined && (
               <div className={rip.impactRow}>
                 <span>维修报价</span>
-                <strong data-tone={repairPrice > eddies ? "bad" : "cyan"}>
-                  {money(repairPrice)} 欧元
+                <strong data-tone={repairPrice > eddies ? "bad" : "yellow"}>
+                  €$ {money(repairPrice)}
                 </strong>
               </div>
             )}
@@ -542,14 +713,14 @@ export function Ripperdoc({
                 reason={repairPrice > eddies ? "欧元不够" : undefined}
                 onClick={() => onRepair && void run(() => onRepair(part.id))}
               >
-                修好（{money(repairPrice)} 欧元）
+                修好 · €$ {money(repairPrice)}
               </Button>
             )}
             <Button
               disabled={!onRemove || working}
               onClick={() => onRemove && void run(() => onRemove(part.id))}
             >
-              {buyback > 0 ? `卸下并回收 ${money(buyback)} 欧元` : "卸下此义体"}
+              {buyback > 0 ? `卸下并回收 €$ ${money(buyback)}` : "卸下此义体"}
             </Button>
           </div>
         </div>
@@ -560,8 +731,20 @@ export function Ripperdoc({
   };
 
   return (
-    <div className={styles.journalBackdrop}>
-      <div role="dialog" aria-label={`义体医生${doc.name}`} className={rip.clinicModal}>
+    // biome-ignore lint/a11y/noStaticElementInteractions: 点击半透明遮罩关闭诊所，键盘 Esc 由 useLayer 负责
+    // biome-ignore lint/a11y/useKeyWithClickEvents: Esc 已由 useLayer 注册
+    <div
+      className={styles.journalBackdrop}
+      onClick={(e) => {
+        if (e.target === e.currentTarget && !confirming && !working) onClose();
+      }}
+    >
+      <div
+        role="dialog"
+        aria-modal="true"
+        aria-label={`义体医生${doc.name}`}
+        className={rip.clinicModal}
+      >
         <Panel as="div" title={`义体诊所 · ${doc.name}`} line="var(--cp-cyan)" frame>
           <div className={rip.clinicShell}>
             <header className={rip.clinicTop}>
@@ -598,40 +781,52 @@ export function Ripperdoc({
                   })()}
                 </div>
                 <div className={rip.docMeta}>
-                  <p
-                    className={rip.docMetaLine}
-                    data-warn={
-                      doc.blackMarket ||
-                      doc.mood?.factor === null ||
-                      (doc.mood?.factor !== undefined && doc.mood.factor > 1) ||
-                      undefined
-                    }
-                  >
-                    {[
-                      doc.blackMarket ? "黑市货源 · −20%（无保修）" : "认证诊所",
-                      doc.mood ? doc.mood.label : null,
-                      doc.credit > 0
-                        ? creditFrozen
-                          ? "逾期冻结赊账"
-                          : `剩余可赊 ${money(availableCredit)} 欧元`
-                        : null,
-                    ]
-                      .filter(Boolean)
-                      .join(" · ")}
-                  </p>
+                  <span className={rip.docKicker}>{"RIPPERDOC // SURGERY TERMINAL"}</span>
+                  <div className={rip.docBadges}>
+                    <span className={rip.docBadge} data-tone={doc.blackMarket ? "warn" : "cyan"}>
+                      {doc.blackMarket ? "黑市货源 · −20% 无保修" : "认证诊所"}
+                    </span>
+                    {doc.mood && (
+                      <span
+                        className={rip.docBadge}
+                        data-tone={
+                          doc.mood.factor === null || doc.mood.factor > 1 ? "bad" : "neutral"
+                        }
+                      >
+                        {doc.mood.label}
+                      </span>
+                    )}
+                    {doc.credit > 0 && (
+                      <span className={rip.docBadge} data-tone={creditFrozen ? "bad" : "ok"}>
+                        {creditFrozen ? "逾期冻结赊账" : `可赊 €$ ${money(availableCredit)}`}
+                      </span>
+                    )}
+                  </div>
                 </div>
               </div>
 
               <div className={rip.vitalsLine}>
-                <span>
-                  <b>{money(eddies)}</b> 欧元
-                </span>
-                <span data-tone={neuralRisk ? "bad" : "cyan"}>
-                  神经：{view.humanity.stageLabel}
-                </span>
-                {brokenCount > 0 && <span data-tone="bad">损毁 {brokenCount}</span>}
+                <div className={rip.vitalChip} data-tone="yellow">
+                  <small>账户余额</small>
+                  <b>€$ {money(eddies)}</b>
+                </div>
+                <div className={rip.vitalChip} data-tone={neuralRisk ? "bad" : "cyan"}>
+                  <small>神经稳态</small>
+                  <b>{view.humanity.stageLabel}</b>
+                </div>
+                {brokenCount > 0 && (
+                  <button
+                    type="button"
+                    className={rip.vitalChipBtn}
+                    data-tone="bad"
+                    onClick={() => setCatFilter("installed")}
+                  >
+                    <small>待修义体</small>
+                    <b>{brokenCount} 件 →</b>
+                  </button>
+                )}
                 <Button small onClick={onClose}>
-                  离开
+                  离开 · ESC
                 </Button>
               </div>
             </header>
@@ -666,45 +861,6 @@ export function Ripperdoc({
                   onClick={() => onRepay && void run(onRepay)}
                 >
                   还清欠款
-                </Button>
-              </div>
-            )}
-
-            {view.money.chromeCare && (
-              <div className={rip.debtBanner} role="status">
-                <CellFrame />
-                <Asset
-                  id={view.money.chromeCare.overdue ? "notify.warning" : "map.poi.ripperdoc"}
-                  height={18}
-                  tint={view.money.chromeCare.overdue ? "var(--cp-red)" : "var(--cp-cyan)"}
-                />
-                <span className={rip.debtText}>
-                  {view.money.chromeCare.label}：
-                  {view.money.chromeCare.overdue
-                    ? "已逾期，高压义体接口易排异发抖"
-                    : view.money.chromeCare.calibrated
-                      ? `已校准，距下次校准还有 ${view.money.chromeCare.daysLeft} 天`
-                      : `尚未校准，距本期维护到期还有 ${view.money.chromeCare.daysLeft} 天`}
-                  （诊所报价 <b>{money(chromeCareCost)}</b> 欧元，校准后稳固 14 天）
-                </span>
-                <Button
-                  small
-                  primary={view.money.chromeCare.overdue || view.money.chromeCare.dueSoon}
-                  disabled={
-                    !onPayChromeCare ||
-                    !doc.chromeCare ||
-                    working ||
-                    Boolean(chromeCareLock) ||
-                    eddies < chromeCareCost
-                  }
-                  reason={chromeCareLock ?? (eddies < chromeCareCost ? "欧元不够" : undefined)}
-                  onClick={() => onPayChromeCare && void run(onPayChromeCare)}
-                >
-                  {working
-                    ? "校准中…"
-                    : view.money.chromeCare.calibrated && !view.money.chromeCare.dueSoon
-                      ? "已校准"
-                      : "上椅校准"}
                 </Button>
               </div>
             )}
@@ -852,11 +1008,20 @@ export function Ripperdoc({
                       </button>
                     </>
                   )}
+                  {hasActiveFilter && (
+                    <button type="button" className={rip.resetFilterBtn} onClick={resetFilters}>
+                      重置筛选
+                    </button>
+                  )}
                 </div>
 
                 <div className={rip.searchWrap}>
                   <CellFrame />
+                  <span className={rip.searchSlash} aria-hidden="true">
+                    /
+                  </span>
                   <input
+                    ref={searchRef}
                     type="search"
                     className={rip.searchInput}
                     aria-label="筛选义体名称或效果"
@@ -864,6 +1029,19 @@ export function Ripperdoc({
                     value={query}
                     onChange={(e) => setQuery(e.target.value)}
                   />
+                  {query && (
+                    <button
+                      type="button"
+                      className={rip.searchClear}
+                      aria-label="清空检索"
+                      onClick={() => {
+                        setQuery("");
+                        searchRef.current?.focus();
+                      }}
+                    >
+                      ×
+                    </button>
+                  )}
                 </div>
               </div>
             </nav>
@@ -887,13 +1065,15 @@ export function Ripperdoc({
                             key={c.id}
                             className={rip.card}
                             data-selected={isSelected || undefined}
+                            data-broken={c.broken || undefined}
+                            data-installed-card=""
                             style={{ "--rarity": rarityTint } as CSSProperties}
                           >
                             <CellFrame />
                             <button
                               type="button"
                               className={rip.cardMain}
-                              onClick={() => setFocus({ kind: "installed", id: c.id })}
+                              onClick={() => selectCard({ kind: "installed", id: c.id })}
                             >
                               <CyberItemCell
                                 id={c.id}
@@ -908,22 +1088,30 @@ export function Ripperdoc({
                               <span className={rip.cardInfo}>
                                 <span className={rip.cardNameRow}>
                                   <strong className={rip.cardName}>{c.name}</strong>
-                                  {c.broken && (
-                                    <span className={rip.cardState} data-tone="bad">
-                                      已损毁
+                                  <span
+                                    className={rip.cardBadge}
+                                    data-tone={c.broken ? "bad" : "ok"}
+                                  >
+                                    {c.broken ? "已损毁" : "已装机"}
+                                  </span>
+                                </span>
+                                <span className={rip.cardTags}>
+                                  {rarityLabel && (
+                                    <span
+                                      className={rip.cardRarityTag}
+                                      style={{ color: rarityTint }}
+                                    >
+                                      {rarityLabel}
                                     </span>
                                   )}
+                                  <span className={rip.cardMetaTag}>
+                                    {[c.categoryLabel, c.armSideLabel].filter(Boolean).join(" · ")}
+                                  </span>
+                                  {c.effectiveLoad > 0 && (
+                                    <span className={rip.cardLoadTag}>承载 {c.effectiveLoad}</span>
+                                  )}
                                 </span>
-                                <span className={rip.cardSub}>
-                                  {[
-                                    rarityLabel,
-                                    c.categoryLabel,
-                                    c.armSideLabel,
-                                    c.effectiveLoad > 0 ? `承载 ${c.effectiveLoad}` : null,
-                                  ]
-                                    .filter(Boolean)
-                                    .join(" · ")}
-                                </span>
+                                {c.ability && <span className={rip.cardSnippet}>{c.ability}</span>}
                               </span>
                             </button>
                             <div className={rip.cardActions}>
@@ -988,7 +1176,7 @@ export function Ripperdoc({
                                   <button
                                     type="button"
                                     className={rip.cardMain}
-                                    onClick={() => setFocus({ kind: "shelf", id: item.id })}
+                                    onClick={() => selectCard({ kind: "shelf", id: item.id })}
                                   >
                                     <CyberItemCell
                                       id={item.id}
@@ -1003,21 +1191,38 @@ export function Ripperdoc({
                                       <span className={rip.cardNameRow}>
                                         <strong className={rip.cardName}>{item.name}</strong>
                                         {item.installed && (
-                                          <span className={rip.cardState}>已装</span>
+                                          <span className={rip.cardBadge} data-tone="ok">
+                                            已装机
+                                          </span>
+                                        )}
+                                        {replaceName && !item.installed && (
+                                          <span className={rip.cardBadge} data-tone="cyan">
+                                            ⇄ 换下 {replaceName}
+                                          </span>
                                         )}
                                       </span>
-                                      <span className={rip.cardSub}>
-                                        {[
-                                          item.rarityLabel,
-                                          item.humanityCost > 0
-                                            ? `承载 ${item.humanityCost}`
-                                            : null,
-                                          item.inStock > 0 ? `现货 ${item.inStock}` : "缺货",
-                                          replaceName ? `换下 ${replaceName}` : null,
-                                        ]
-                                          .filter(Boolean)
-                                          .join(" · ")}
+                                      <span className={rip.cardTags}>
+                                        <span
+                                          className={rip.cardRarityTag}
+                                          style={{ color: rarityTint }}
+                                        >
+                                          {item.rarityLabel}
+                                        </span>
+                                        {item.humanityCost > 0 && (
+                                          <span className={rip.cardLoadTag}>
+                                            承载 {item.humanityCost}
+                                          </span>
+                                        )}
+                                        <span
+                                          className={rip.cardMetaTag}
+                                          data-tone={item.inStock > 0 ? undefined : "bad"}
+                                        >
+                                          {item.inStock > 0 ? `现货 ${item.inStock}` : "缺货"}
+                                        </span>
                                       </span>
+                                      {item.ability && (
+                                        <span className={rip.cardSnippet}>{item.ability}</span>
+                                      )}
                                       {lockMsg && <p className={rip.lockNote}>{lockMsg}</p>}
                                     </span>
                                   </button>
@@ -1028,11 +1233,11 @@ export function Ripperdoc({
                                         data-credit={credit || undefined}
                                         data-short={(short && !credit) || undefined}
                                       >
-                                        {money(item.net)} 欧元
+                                        €$ {money(item.net)}
                                       </span>
                                       {item.tradeIn > 0 && replaceName && (
                                         <span className={rip.priceSub}>
-                                          旧件抵 {money(item.tradeIn)}
+                                          <s>{money(item.price)}</s> · 抵 {money(item.tradeIn)}
                                         </span>
                                       )}
                                     </div>
@@ -1095,7 +1300,7 @@ export function Ripperdoc({
                   ))}
               </div>
 
-              <aside className={rip.rightCol} aria-label="手术详情预览">
+              <aside ref={inspectorRef} className={rip.rightCol} aria-label="手术详情预览">
                 {renderInspector()}
               </aside>
             </div>

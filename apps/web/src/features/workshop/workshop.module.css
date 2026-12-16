@@ -7,7 +7,7 @@
   position: relative;
   display: grid;
   grid-template-columns: minmax(0, 1fr);
-  grid-template-rows: 52px auto minmax(0, 1fr) auto;
+  grid-template-rows: minmax(52px, auto) auto minmax(0, 1fr);
   height: 100dvh;
   overflow: hidden;
   padding: 44px 64px 18px;
@@ -197,6 +197,7 @@
   padding-right: 4px;
   overflow-y: auto;
   overscroll-behavior: contain;
+  scrollbar-gutter: stable;
   scrollbar-width: thin;
   scrollbar-color: var(--cp-red-dim) transparent;
 }

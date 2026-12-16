@@ -2480,6 +2480,11 @@
   }
 }
 
+.dossierBackdrop,
+.asideCloseBtn {
+  display: none;
+}
+
 @media (max-width: 1180px) {
   .screen {
     padding: 40px 36px 22px;
@@ -2506,6 +2511,33 @@
 
   .mainSplit {
     grid-template-columns: minmax(0, 1fr);
+  }
+
+  .dossierBackdrop {
+    position: fixed;
+    inset: 0;
+    z-index: calc(var(--z-drawer) - 1);
+    display: block;
+    background: rgb(5 5 10 / 68%);
+  }
+
+  .asideCloseBtn {
+    display: inline-flex;
+    align-items: center;
+    padding: 2px 8px;
+    border: 1px solid var(--cp-line-subtle);
+    background: var(--cp-surface-inset);
+    color: var(--cp-text-dim);
+    font-family: var(--font-ui);
+    font-size: 11.5px;
+    font-weight: 600;
+    cursor: var(--cp-cursor-hand);
+  }
+
+  .asideCloseBtn:hover,
+  .asideCloseBtn:focus-visible {
+    border-color: var(--cp-cyan);
+    color: var(--cp-cyan);
   }
 
   .dossierAside {

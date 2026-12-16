@@ -2090,7 +2090,7 @@
 }
 
 .shortcutNote {
-  color: rgb(168 163 160 / 42%);
+  color: rgb(196 192 188 / 76%);
   white-space: nowrap;
   user-select: none;
 }
@@ -2926,7 +2926,8 @@
   z-index: var(--z-float);
   display: grid;
   place-items: center;
-  background: rgb(0 0 0 / 70%);
+  background: radial-gradient(ellipse at 50% 42%, rgb(12 7 16 / 68%) 0%, rgb(4 2 7 / 88%) 100%);
+  backdrop-filter: blur(5px);
   animation: backdropIn 160ms ease-out both;
 }
 
@@ -4577,8 +4578,8 @@
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  gap: 0.5rem 0.9rem;
-  padding: 0.55rem 1.15rem;
+  gap: 0.42rem 0.65rem;
+  padding: 0.48rem 0.9rem;
   border-bottom: 1px solid rgb(255 0 60 / 38%);
   background: linear-gradient(
     90deg,
@@ -4681,9 +4682,9 @@
 
 .mapSearch {
   position: relative;
-  flex: 1 1 16rem;
-  max-width: 22rem;
-  min-width: 11rem;
+  flex: 1 1 10.5rem;
+  max-width: 19rem;
+  min-width: 8.5rem;
 }
 
 .mapSearchBox {
@@ -4924,9 +4925,10 @@
 
 .mapTools {
   display: flex;
-  flex-wrap: wrap;
+  flex: none;
+  flex-wrap: nowrap;
   align-items: center;
-  gap: 0.4rem;
+  gap: 0.35rem;
   margin-left: auto;
 }
 
@@ -5841,6 +5843,7 @@
 
 .mapLegendBox[data-open] {
   --panel-bg: #0c0d16;
+  z-index: 6;
 }
 
 /* 贴图层垫在内容下面 */
@@ -5949,13 +5952,19 @@
   position: absolute;
   left: 0.85rem;
   bottom: 0.85rem;
-  z-index: 4;
+  z-index: 5;
   isolation: isolate;
   display: flex;
   flex-direction: column;
   width: min(24rem, calc(100% - 1.7rem));
   max-height: calc(100% - 2.2rem);
   cursor: var(--cp-cursor);
+}
+
+@media (max-width: 1024px) {
+  .mapRouteCard {
+    bottom: 3.6rem;
+  }
 }
 
 /* 贴图层垫在内容下面；底和阴影不透明度 0.99、框 0.4，保持通透又清晰 */
@@ -6567,7 +6576,7 @@ ul.mapLegend > li {
   font-family: var(--font-ui);
   font-size: 11px;
   letter-spacing: 0.04em;
-  cursor: pointer;
+  cursor: var(--cp-cursor-hand);
   transition:
     border-color var(--dur-flash),
     background-color var(--dur-flash),
@@ -6694,7 +6703,7 @@ ul.mapLegend > li {
   color: var(--cp-text);
   font-family: var(--font-ui);
   font-size: 11px;
-  cursor: pointer;
+  cursor: var(--cp-cursor-hand);
   transition:
     border-color var(--dur-flash),
     background-color var(--dur-flash),

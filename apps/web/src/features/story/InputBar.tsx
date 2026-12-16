@@ -1,5 +1,13 @@
 import type { TurnInput } from "@cp/core";
-import { type RefObject, useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
+import {
+  type RefObject,
+  useCallback,
+  useEffect,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  useState,
+} from "react";
 import { playSfx } from "../../audio/engine";
 import { Asset, cssUrl, NineSlice } from "../../ui/Asset";
 import { Button } from "../../ui/Button";
@@ -7,6 +15,13 @@ import { CellFrame } from "../../ui/FrameBox";
 import { ITEM_CELL_SLICE } from "../../ui/Panel";
 import { useCardTilt } from "../../ui/useCardTilt";
 import { DeckQuickbar, type HackingView, type HackTarget } from "./DeckQuickbar";
+import mentionStyles from "./mention-menu.module.css";
+import {
+  type ActiveMention,
+  activeMentionAtCursor,
+  filterMentionItems,
+  type MentionItem,
+} from "./mentionItems";
 import styles from "./story.module.css";
 
 const MAX = 2000;
@@ -58,6 +73,7 @@ export function InputBar({
   onScanTarget,
   onScanAllTargets,
   onOpenDeckTab,
+  mentionItems,
   lastSentText,
   inputRef,
 }: {
@@ -87,6 +103,8 @@ export function InputBar({
   readonly onScanAllTargets?: (() => void) | undefined;
   /** 打开左上角「接入仓」独立页签 */
   readonly onOpenDeckTab?: (() => void) | undefined;
+  /** `@` 快捷引用候选（人物、义体、随身物、委托、地点） */
+  readonly mentionItems?: readonly MentionItem[] | undefined;
   /** 本存档最近一条玩家发出的自由行动（空框按 ↑ 调回） */
   readonly lastSentText?: string | undefined;
   /** 外部快捷键（如 /）聚焦用 */
@@ -97,6 +115,8 @@ export function InputBar({
   const [expanded, setExpanded] = useState(false);
   const [deckOpen, setDeckOpen] = useState(false);
   const [selectedTargetKey, setSelectedTargetKey] = useState<string | null>(null);
+  const [mention, setMention] = useState<ActiveMention | null>(null);
+  const [mentionIndex, setMentionIndex] = useState(0);
   const tilt = useCardTilt<HTMLDivElement>({
     disabled: disabled || expanded || busy,
     maxRotate: 4.8,
@@ -122,6 +142,67 @@ export function InputBar({
   const activeDeckOpen = deckAvailable && deckOpen;
   const canSend = !busy && !disabled && text !== "" && !tooLong;
   const hasRawText = draft.text !== "";
+  const mentionMatches = useMemo(
+    () => (mention && mentionItems?.length ? filterMentionItems(mentionItems, mention.query) : []),
+    [mention, mentionItems],
+  );
+  const mentionOpen = mention !== null && (mentionItems?.length ?? 0) > 0;
+  const clampedMentionIndex =
+    mentionMatches.length > 0 ? Math.min(mentionIndex, mentionMatches.length - 1) : 0;
+
+  const syncMention = useCallback(
+    (nextText: string, caret: number | null) => {
+      if (!mentionItems?.length || caret === null) {
+        setMention(null);
+        return;
+      }
+      const found = activeMentionAtCursor(nextText, caret);
+      setMention(found);
+      if (found) setMentionIndex(0);
+    },
+    [mentionItems],
+  );
+
+  const applyMention = useCallback(
+    (item: MentionItem) => {
+      if (!mention) return;
+      const before = draft.text.slice(0, mention.start);
+      const after = draft.text.slice(mention.end);
+      const nextText = `${before}${item.insertText}${after}`;
+      const nextCaret = before.length + item.insertText.length;
+      onDraft({ text: nextText });
+      setMention(null);
+      setMentionIndex(0);
+      requestAnimationFrame(() => {
+        const el = area.current;
+        if (!el) return;
+        el.focus();
+        el.setSelectionRange(nextCaret, nextCaret);
+      });
+    },
+    [draft.text, mention, onDraft],
+  );
+
+  const triggerMentionButton = useCallback(() => {
+    const el = area.current;
+    if (!el) return;
+    if (mentionOpen) {
+      setMention(null);
+      el.focus();
+      return;
+    }
+    const start = el.selectionStart ?? draft.text.length;
+    const end = el.selectionEnd ?? draft.text.length;
+    const nextText = `${draft.text.slice(0, start)}@${draft.text.slice(end)}`;
+    const nextCaret = start + 1;
+    onDraft({ text: nextText });
+    setMention({ start, end: nextCaret, query: "" });
+    setMentionIndex(0);
+    requestAnimationFrame(() => {
+      el.focus();
+      el.setSelectionRange(nextCaret, nextCaret);
+    });
+  }, [draft.text, mentionOpen, onDraft]);
 
   // 加速义体损坏或卸下时自动取消未发送草稿里的开关
   useEffect(() => {
@@ -201,6 +282,7 @@ export function InputBar({
 
   const send = () => {
     if (!canSend) return;
+    if (mention) setMention(null);
     if (expanded) setExpanded(false);
     if (deckOpen) {
       setDeckOpen(false);
@@ -230,6 +312,7 @@ export function InputBar({
   };
 
   const clearDraft = () => {
+    setMention(null);
     onDraft({ text: "" });
     area.current?.focus();
   };
@@ -300,6 +383,48 @@ export function InputBar({
             setSelectedTargetKey(null);
           }}
         />
+      )}
+
+      {mentionOpen && (
+        <div className={mentionStyles.menu} role="listbox" aria-label="快捷引用候选">
+          <div className={mentionStyles.header}>
+            <span>{"NETLINK // @快捷引用"}</span>
+            <span className={mentionStyles.headerHint}>↑↓ 选择 · Enter / Tab 插入 · Esc 关闭</span>
+          </div>
+          {mentionMatches.length > 0 ? (
+            <ul className={mentionStyles.list}>
+              {mentionMatches.map((item, idx) => (
+                <li key={item.key}>
+                  <button
+                    type="button"
+                    role="option"
+                    aria-selected={idx === clampedMentionIndex}
+                    data-active={idx === clampedMentionIndex || undefined}
+                    className={mentionStyles.option}
+                    onMouseEnter={() => setMentionIndex(idx)}
+                    onMouseDown={(e) => {
+                      e.preventDefault();
+                      applyMention(item);
+                    }}
+                  >
+                    <span className={mentionStyles.kindTag} data-kind={item.kind}>
+                      {item.kindLabel}
+                    </span>
+                    <span className={mentionStyles.main}>
+                      <span className={mentionStyles.label}>{item.label}</span>
+                      <span className={mentionStyles.sub}>{item.subtitle}</span>
+                    </span>
+                    {item.badge && <span className={mentionStyles.badge}>{item.badge}</span>}
+                  </button>
+                </li>
+              ))}
+            </ul>
+          ) : (
+            <div className={mentionStyles.empty}>
+              没有匹配「{mention?.query}」的人物、义体、物品或地点
+            </div>
+          )}
+        </div>
       )}
 
       <div className={styles.composerShell} {...tilt}>
@@ -405,9 +530,58 @@ export function InputBar({
               placeholder={placeholder}
               aria-label="你的行动"
               aria-invalid={tooLong || undefined}
-              onChange={(e) => onDraft({ text: e.target.value })}
+              onChange={(e) => {
+                const next = e.target.value;
+                onDraft({ text: next });
+                syncMention(next, e.target.selectionStart);
+              }}
+              onClick={(e) => syncMention(e.currentTarget.value, e.currentTarget.selectionStart)}
+              onKeyUp={(e) => {
+                if (
+                  e.key === "ArrowLeft" ||
+                  e.key === "ArrowRight" ||
+                  e.key === "Home" ||
+                  e.key === "End"
+                ) {
+                  syncMention(e.currentTarget.value, e.currentTarget.selectionStart);
+                }
+              }}
+              onBlur={() => {
+                // 让选项点击优先通过 onMouseDown 触发，随后再收起浮层
+                setMention(null);
+              }}
               onKeyDown={(e) => {
                 if (e.nativeEvent.isComposing) return;
+                if (mentionOpen) {
+                  if (e.key === "Escape") {
+                    e.preventDefault();
+                    setMention(null);
+                    return;
+                  }
+                  if (mentionMatches.length > 0) {
+                    if (e.key === "ArrowDown") {
+                      e.preventDefault();
+                      setMentionIndex((i) => (i + 1) % mentionMatches.length);
+                      return;
+                    }
+                    if (e.key === "ArrowUp") {
+                      e.preventDefault();
+                      setMentionIndex(
+                        (i) => (i - 1 + mentionMatches.length) % mentionMatches.length,
+                      );
+                      return;
+                    }
+                    if (
+                      (e.key === "Enter" && !e.shiftKey && !e.ctrlKey && !e.metaKey) ||
+                      e.key === "Tab"
+                    ) {
+                      e.preventDefault();
+                      const chosen = mentionMatches[clampedMentionIndex];
+                      if (chosen) applyMention(chosen);
+                      return;
+                    }
+                  }
+                }
                 if (e.key === "Escape") {
                   e.preventDefault();
                   if (activeDeckOpen) {
@@ -529,6 +703,20 @@ export function InputBar({
                   >
                     {sendMode === "enter" ? "Enter 发送" : "Ctrl+Enter 发送"}
                   </button>
+                  {(mentionItems?.length ?? 0) > 0 && (
+                    <button
+                      type="button"
+                      className={styles.metaLink}
+                      data-active={mentionOpen || undefined}
+                      title="输入 @ 或点击此处，快速引用在场人物、义体、物品、委托或地点"
+                      onMouseDown={(e) => {
+                        e.preventDefault();
+                        triggerMentionButton();
+                      }}
+                    >
+                      @ 引用
+                    </button>
+                  )}
                   <span className={styles.shortcutNote} aria-hidden="true">
                     · / 聚焦 · Esc 退出
                   </span>

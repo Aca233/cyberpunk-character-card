@@ -1457,7 +1457,7 @@
 }
 
 .shelfTileCost {
-  color: var(--cp-ink-muted);
+  color: var(--cp-text-dim);
 }
 
 .shelfTileCost[data-tone="ok"] {
@@ -1527,8 +1527,8 @@
   gap: 6px;
   padding: 3px 6px 3px 9px;
   border: 1px solid rgb(56 228 242 / 42%);
-  background: rgb(11 13 20 / 88%);
-  color: var(--cp-ink);
+  background: var(--cp-surface-strong);
+  color: var(--cp-text);
   font-family: var(--font-ui);
   font-size: var(--fs-label);
 }
@@ -1541,14 +1541,14 @@
   padding: 0;
   border: 0;
   background: transparent;
-  color: var(--cp-ink-dim);
+  color: var(--cp-text-dim);
   font-size: 14px;
   line-height: 1;
-  cursor: pointer;
+  cursor: var(--cp-cursor-hand);
 }
 
 .equippedChipDel:hover {
-  color: var(--cp-coral);
+  color: var(--cp-red);
   background: rgb(255 92 106 / 14%);
 }
 

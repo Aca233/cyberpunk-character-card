@@ -6,6 +6,7 @@ import { CellFrame } from "../../ui/FrameBox";
 import { Avatar } from "./Phone";
 import { Profile } from "./Profile";
 import styles from "./phone.module.css";
+import { RelationGraph } from "./RelationGraph";
 import { type PeopleFilter, type PersonDirectoryItem, peopleDirectory, type View } from "./view";
 
 const { NPC_CIRCLES, NPC_CIRCLE_LABELS } = npcRules;
@@ -130,6 +131,7 @@ export function PeopleBody({
   const { counts, tabs } = useMemo(() => computePeopleFilters(people), [people]);
   const [filter, setFilter] = useState<PeopleFilter>("all");
   const [query, setQuery] = useState("");
+  const [viewMode, setViewMode] = useState<"roster" | "graph">("roster");
   const activeFilter: PeopleFilter = filter !== "all" && counts[filter] > 0 ? filter : "all";
   const filterRule =
     PEOPLE_FILTER_OPTIONS.find((opt) => opt.id === activeFilter) ?? PEOPLE_FILTER_OPTIONS[0];
@@ -202,19 +204,88 @@ export function PeopleBody({
     </div>
   );
 
+  if (viewMode === "graph") {
+    return (
+      <div
+        style={{
+          display: "grid",
+          gridTemplateRows: "auto minmax(0, 1fr)",
+          gap: "0.55rem",
+          height: "100%",
+          minHeight: 0,
+          minWidth: 0,
+          overflow: "hidden",
+        }}
+      >
+        <div
+          style={{
+            display: "flex",
+            alignItems: "center",
+            justifyContent: "space-between",
+            gap: "0.5rem",
+            flexWrap: "wrap",
+          }}
+        >
+          <span className={styles.rosterKicker}>{"DOSSIER // PEOPLE"}</span>
+          <div style={{ display: "inline-flex", gap: "0.35rem" }}>
+            <button
+              type="button"
+              className={styles.filterBtn}
+              aria-pressed={false}
+              onClick={() => setViewMode("roster")}
+            >
+              名录视图
+            </button>
+            <button
+              type="button"
+              className={styles.filterBtn}
+              aria-pressed={true}
+              onClick={() => setViewMode("graph")}
+            >
+              关系网
+            </button>
+          </div>
+        </div>
+        <RelationGraph
+          view={view}
+          people={people}
+          selectedKey={current.key}
+          onSelectKey={setPicked}
+          onInspectRoster={(key) => {
+            setPicked(key);
+            setViewMode("roster");
+          }}
+          onOpenChat={onOpenChat}
+          onLocatePlace={onLocatePlace}
+        />
+      </div>
+    );
+  }
+
   return (
     <div className={styles.layout}>
       <aside className={styles.roster} aria-label="已知人物筛选与目录">
         <div className={styles.rosterBar}>
           <span className={styles.rosterKicker}>{"DOSSIER // PEOPLE"}</span>
-          <span className={styles.rosterStats}>
-            {counts.linked > 0 ? (
-              <>
-                <b>{counts.linked}</b> 连线 · {people.length} 人
-              </>
-            ) : (
-              `${people.length} 人物`
-            )}
+          <span style={{ display: "inline-flex", alignItems: "center", gap: "0.4rem" }}>
+            <span className={styles.rosterStats}>
+              {counts.linked > 0 ? (
+                <>
+                  <b>{counts.linked}</b> 连线 · {people.length} 人
+                </>
+              ) : (
+                `${people.length} 人物`
+              )}
+            </span>
+            <button
+              type="button"
+              className={styles.filterBtn}
+              aria-pressed={false}
+              title="切换为全息人物关系图谱"
+              onClick={() => setViewMode("graph")}
+            >
+              关系网
+            </button>
           </span>
         </div>
 

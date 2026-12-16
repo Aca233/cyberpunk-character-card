@@ -208,7 +208,7 @@ function BillCard({
         )}
         {atDocHere && onOpenRipperdoc && (
           <Button small primary onClick={onOpenRipperdoc}>
-            {item.source === "chromeCare" ? "打开诊所校准" : "打开诊所还款"}
+            打开诊所还款
           </Button>
         )}
         {!atDocHere && item.locationId && onLocatePlace && (
@@ -1149,10 +1149,9 @@ export function TrackerPanel({
               {billItems.map((item) => {
                 const atDocHere =
                   view.ripperdoc !== null &&
-                  (item.source === "chromeCare" ||
-                    (item.source === "debt" &&
-                      item.docId !== undefined &&
-                      view.ripperdoc.id === item.docId));
+                  item.source === "debt" &&
+                  item.docId !== undefined &&
+                  view.ripperdoc.id === item.docId;
                 return (
                   <BillCard
                     key={item.id}

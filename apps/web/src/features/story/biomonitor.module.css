@@ -63,7 +63,8 @@
 }
 
 .bannerAvatar:focus-visible {
-  outline: none;
+  outline: 2px solid var(--cp-cyan);
+  outline-offset: 2px;
 }
 
 .bannerCrest {
@@ -93,7 +94,7 @@
 }
 
 .bannerCode {
-  font-size: 9.5px;
+  font-size: 10.5px;
   font-weight: 700;
   letter-spacing: 0.16em;
   color: var(--cp-cyan);
@@ -177,7 +178,7 @@
 }
 
 .neuralReaderBadge {
-  font-size: 9.5px;
+  font-size: 10.5px;
   letter-spacing: 0.04em;
   color: var(--cp-text-dim);
   white-space: nowrap;
@@ -273,8 +274,8 @@
 }
 
 .neuralSlotSub {
-  font-size: 9.5px;
-  line-height: 1.2;
+  font-size: 10.5px;
+  line-height: 1.25;
   color: var(--cp-text-dim);
   overflow: hidden;
   text-overflow: ellipsis;
@@ -1496,7 +1497,7 @@
   overflow-wrap: anywhere;
 }
 
-@media (max-width: 520px) {
+@container pin (width < 520px) {
   .vitalBody,
   .bottomGrid,
   .dossierGrid {

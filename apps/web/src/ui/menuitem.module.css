@@ -34,16 +34,21 @@
 }
 
 .label {
-  flex: none;
+  flex: 1 1 auto;
+  min-width: 0;
+  overflow: hidden;
   font-family: var(--font-ui);
   font-size: var(--fs-menu);
   font-weight: 600;
   letter-spacing: 0.04em;
+  text-overflow: ellipsis;
+  white-space: nowrap;
   transition: letter-spacing 190ms var(--ease-snap);
 }
 
 .hint {
-  max-width: 150px;
+  flex: none;
+  max-width: 220px;
   margin-left: auto;
   overflow: hidden;
   color: var(--cp-text-dim);

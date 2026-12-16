@@ -26,7 +26,6 @@ import { Asset, cssUrl, NineSlice } from "../../ui/Asset";
 import { Button } from "../../ui/Button";
 import { Dialog } from "../../ui/Dialog";
 import { CellFrame, FrameBox } from "../../ui/FrameBox";
-import { KeyBar, KeyHint } from "../../ui/KeyHint";
 import { useLayer } from "../../ui/layers";
 import { ToggleCheck } from "../../ui/ToggleCheck";
 import { ShellBackdrop } from "../theme/ShellBackdrop";
@@ -1215,12 +1214,6 @@ export function WorkshopScreen() {
             </>
           )}
         </section>
-      </div>
-
-      <div className={styles.keys}>
-        <KeyBar>
-          <KeyHint keyId="key.esc" label="返回主菜单" onClick={() => navigate("/menu")} />
-        </KeyBar>
       </div>
 
       {/* ———— 三合一发布弹窗 ———— */}

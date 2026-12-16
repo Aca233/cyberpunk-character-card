@@ -524,12 +524,10 @@
 
 .progReq {
   margin: 0;
-  color: var(--cp-text-faint);
-  font-size: 10px;
-  line-height: 1.35;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
+  color: var(--cp-text-dim);
+  font-size: 11px;
+  line-height: 1.4;
+  overflow-wrap: anywhere;
 }
 
 .emptySlotCell {
@@ -546,7 +544,7 @@
   letter-spacing: 0.06em;
 }
 
-@media (max-width: 480px) {
+@container pin (width < 480px) {
   .progGrid {
     grid-template-columns: minmax(0, 1fr);
   }

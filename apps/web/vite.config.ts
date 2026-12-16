@@ -107,6 +107,36 @@ function communityWorkshopDevPlugin(): Plugin {
 export default defineConfig({
   base: BASE,
   plugins: [react(), relayDevPlugin(), communityWorkshopDevPlugin()],
+  build: {
+    rolldownOptions: {
+      output: {
+        codeSplitting: {
+          groups: [
+            {
+              name: "vendor-react",
+              test: /[\\/]node_modules[\\/](react|react-dom|react-router|scheduler)[\\/]/,
+              priority: 30,
+            },
+            {
+              name: "vendor-state",
+              test: /[\\/]node_modules[\\/](@tanstack|zustand|zod)[\\/]/,
+              priority: 25,
+            },
+            {
+              name: "cp-content",
+              test: /[\\/]packages[\\/]content[\\/]/,
+              priority: 20,
+            },
+            {
+              name: "cp-core",
+              test: /[\\/]packages[\\/]core[\\/]/,
+              priority: 15,
+            },
+          ],
+        },
+      },
+    },
+  },
   server: {
     host: "127.0.0.1",
     port: 5177,

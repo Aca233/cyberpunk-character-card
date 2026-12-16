@@ -28,5 +28,6 @@
 }
 
 .panel:where([data-frame]) {
-  padding: 36px 40px 40px;
+  --cp-panel: var(--cp-panel-strong);
+  padding: 42px 40px 40px;
 }

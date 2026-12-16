@@ -1095,6 +1095,7 @@ export function InventoryPage({
 
       if (event.key === "/") {
         event.preventDefault();
+        event.stopPropagation();
         searchRef.current?.focus();
         searchRef.current?.select();
         return;

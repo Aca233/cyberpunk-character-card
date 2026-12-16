@@ -70,6 +70,7 @@ import {
   partitionStorageGroups,
 } from "./InventoryPage";
 import { MapBody } from "./MapPanel";
+import { buildMentionItems } from "./mentionItems";
 import { CharacterPage, CyberwarePage, MessagesPage, ShardsPanel } from "./NeuralPages";
 import neuralStyles from "./neural.module.css";
 import { PeopleBody } from "./PeoplePanel";
@@ -77,6 +78,7 @@ import type { PhoneSendResult } from "./Phone";
 import { Profile } from "./Profile";
 import { type Expand, peekOnTop } from "./peek";
 import { Ripperdoc } from "./Ripperdoc";
+import { SceneTransitionBanner } from "./SceneTransitionBanner";
 import {
   type EndedNemesis,
   NemesisSettlementCard,
@@ -405,6 +407,8 @@ export function StoryScreen() {
     readonly itemId?: string;
     readonly nonce: number;
   } | null>(null);
+  const mentionItems = useMemo(() => (view ? buildMentionItems(view) : []), [view]);
+
   const hackTargets: readonly HackTarget[] = useMemo(() => {
     if (!view?.hacking) return [];
     const breached = view.hacking.breachedTargets;
@@ -1383,16 +1387,45 @@ export function StoryScreen() {
       if (k === "o") {
         e.preventDefault();
         showGear("carried");
-      } else if ((k === "q" || k === "e") && expand === "weapon") {
-        if (inventoryViewKeys.length <= 1) return;
-        e.preventDefault();
-        setInventoryView((cur) => {
-          const i = inventoryViewKeys.indexOf(cur);
-          const curIdx = Math.max(i, 0);
-          const next =
-            (curIdx + (k === "e" ? 1 : -1) + inventoryViewKeys.length) % inventoryViewKeys.length;
-          return inventoryViewKeys[next] ?? "carried";
-        });
+      } else if (k === "q" || k === "e") {
+        const delta = k === "e" ? 1 : -1;
+        if (expand === "weapon") {
+          if (inventoryViewKeys.length <= 1) return;
+          e.preventDefault();
+          setInventoryView((cur) => {
+            const i = inventoryViewKeys.indexOf(cur);
+            const curIdx = Math.max(i, 0);
+            const next = (curIdx + delta + inventoryViewKeys.length) % inventoryViewKeys.length;
+            return inventoryViewKeys[next] ?? "carried";
+          });
+        } else if (expand === "bio") {
+          const bioKeys: readonly BioTab[] = view?.hacking
+            ? ["character", "deck", "cyberware", "chronicle"]
+            : ["character", "cyberware", "chronicle"];
+          e.preventDefault();
+          setBioTab((cur) => {
+            const i = bioKeys.indexOf(cur);
+            const curIdx = Math.max(i, 0);
+            return bioKeys[(curIdx + delta + bioKeys.length) % bioKeys.length] ?? "character";
+          });
+        } else if (expand === "unread") {
+          const unreadKeys: readonly UnreadTab[] = [
+            "messages",
+            "people",
+            "news",
+            "factions",
+            "shards",
+          ];
+          e.preventDefault();
+          setUnreadTab((cur) => {
+            const i = unreadKeys.indexOf(cur);
+            const curIdx = Math.max(i, 0);
+            const next =
+              unreadKeys[(curIdx + delta + unreadKeys.length) % unreadKeys.length] ?? "messages";
+            if (next === "news") void readNews();
+            return next;
+          });
+        }
       } else if (k === "p") {
         e.preventDefault();
         pinBlock("bio");
@@ -1408,10 +1441,10 @@ export function StoryScreen() {
       } else if (k === "h") {
         e.preventDefault();
         setFocusMode((v) => !v);
-      } else if (/^[1-5]$/.test(e.key)) {
+      } else if (/^[1-5]$/.test(e.key) && expand === null) {
         e.preventDefault();
         choose(Number(e.key) - 1);
-      } else if (e.key === "Escape" && !story.failure) {
+      } else if (e.key === "Escape") {
         if (scan) setScan(false);
         else setAtEsc(true);
       }
@@ -1424,9 +1457,10 @@ export function StoryScreen() {
     choose,
     expand,
     inventoryViewKeys,
+    view?.hacking,
+    readNews,
     scan,
     toggleScan,
-    story.failure,
     showGear,
     pinBlock,
     openMap,
@@ -2012,6 +2046,7 @@ export function StoryScreen() {
         )}
 
         <main className={styles.column}>
+          <SceneTransitionBanner saveId={saveId} view={view} />
           {/* 横幅：潜网、闪回、神经异常，同时只出一个 */}
           <Banner view={view} />
           {view.background && view.background.status !== "idle" && (
@@ -2207,6 +2242,7 @@ export function StoryScreen() {
                 busy || view.death || view.ended ? undefined : () => void scanAllPresent()
               }
               onOpenDeckTab={view.hacking ? openDeckTab : undefined}
+              mentionItems={mentionItems}
               lastSentText={lastSentText}
               inputRef={inputRef}
               onSend={send}
@@ -2425,15 +2461,6 @@ export function StoryScreen() {
                     const doc = view.ripperdoc;
                     if (!doc) return;
                     await act({ type: "repairCyberware", id, doc: doc.id }, "ripperdoc", true);
-                  }
-            }
-            onPayChromeCare={
-              busy || view.death || view.ended || view.combat.active
-                ? undefined
-                : async () => {
-                    const doc = view.ripperdoc;
-                    if (!doc) return;
-                    await act({ type: "payChromeCare", doc: doc.id }, "ripperdoc", true);
                   }
             }
             onClose={() => {

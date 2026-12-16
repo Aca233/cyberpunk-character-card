@@ -92,7 +92,7 @@ export function EndStoryModal({
 
   return (
     <div className={styles.journalBackdrop}>
-      <div role="dialog" aria-label="结束故事" className={styles.journal}>
+      <div role="dialog" aria-modal="true" aria-label="结束故事" className={styles.journal}>
         <Panel as="div" title="结束这个角色的故事" line="var(--cp-red)" frame>
           <div className={styles.memoryForm}>
             {ENDS.map(([id, label, hint]) => (

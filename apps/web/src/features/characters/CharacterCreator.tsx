@@ -25,6 +25,7 @@ import { ActionButton } from "../../ui/ActionButton";
 import { Asset, cssUrl } from "../../ui/Asset";
 import { Button } from "../../ui/Button";
 import { CellFrame, FrameBox } from "../../ui/FrameBox";
+import { useLayer } from "../../ui/layers";
 import { Portrait } from "../../ui/Portrait";
 import { useCardTilt } from "../../ui/useCardTilt";
 import { ImageLightbox } from "../images/GeneratedImage";
@@ -526,6 +527,8 @@ export function CharacterCreator({
   const tabLineMask = cssUrl("tab.line");
   const gridUrl = cssUrl("fx.grid");
   const displaySaveError = saveError ?? localSaveError;
+
+  useLayer(() => setSidebarOpen(false), sidebarOpen);
 
   return (
     <div className={wb.bench}>
@@ -1398,6 +1401,13 @@ export function CharacterCreator({
           </section>
         </div>
 
+        {/* 窄屏（<= 1180px）档案抽屉遮罩：点击空白关闭 */}
+        {sidebarOpen && (
+          // biome-ignore lint/a11y/noStaticElementInteractions: 点击半透明遮罩关闭窄屏档案抽屉，键盘 Esc 由 useLayer 负责
+          // biome-ignore lint/a11y/useKeyWithClickEvents: Esc 已由 useLayer 注册
+          <div className={wb.dossierBackdrop} onClick={() => setSidebarOpen(false)} />
+        )}
+
         {/* —————— 右侧常驻实时档案栏（NC LIVE DOSSIER，跨全部 4 步常驻） —————— */}
         <aside
           className={wb.dossierAside}
@@ -1411,6 +1421,14 @@ export function CharacterCreator({
               <span className={wb.asideStatus} data-ready={checks.length === 0 ? "" : undefined}>
                 {checks.length === 0 ? "✓ READY" : `待完善 ${checks.length} 项`}
               </span>
+              <button
+                type="button"
+                className={wb.asideCloseBtn}
+                onClick={() => setSidebarOpen(false)}
+                aria-label="收起实时角色档案"
+              >
+                收起 ×
+              </button>
             </div>
 
             {/* 顶部视觉焦点：3:4 切角立绘展示窗 + 右侧身份铭牌、人性条与操作 */}

@@ -45,7 +45,7 @@ export function EscMenu({
         if (e.target === e.currentTarget) onResume();
       }}
     >
-      <div role="dialog" aria-label="菜单" className={styles.escMenu}>
+      <div role="dialog" aria-modal="true" aria-label="菜单" className={styles.escMenu}>
         <Panel as="div" line="var(--cp-red)">
           {context && (
             <header className={styles.escContext}>

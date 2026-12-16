@@ -14,7 +14,7 @@
 
 .modal {
   width: min(1240px, calc(100vw - 28px));
-  max-height: calc(100vh - 28px);
+  max-height: calc(100dvh - 28px);
   display: grid;
   animation: shopModalIn var(--dur-modal) var(--ease-snap) both;
 }
@@ -30,7 +30,7 @@
   display: grid;
   grid-template-rows: auto auto minmax(0, 1fr);
   gap: 11px;
-  max-height: calc(100vh - 112px);
+  max-height: calc(100dvh - 112px);
   min-height: 0;
 }
 

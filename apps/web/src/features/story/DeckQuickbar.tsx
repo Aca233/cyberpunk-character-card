@@ -1,5 +1,5 @@
-import { useEffect } from "react";
 import { Asset, cssUrl, NineSlice } from "../../ui/Asset";
+import { useLayer } from "../../ui/layers";
 import { ITEM_CELL_SLICE } from "../../ui/Panel";
 import styles from "./deck-quickbar.module.css";
 import type { View } from "./view";
@@ -174,17 +174,8 @@ export function DeckQuickbar({
     (t) => t.kind === "person" && Boolean(t.npcId) && t.netStatus == null,
   ).length;
 
-  // 焦点不在输入框时按 Esc 也能直接收起快捷栏，不误触暂停菜单
-  useEffect(() => {
-    const onKeyDown = (event: KeyboardEvent) => {
-      if (event.key !== "Escape") return;
-      event.preventDefault();
-      event.stopPropagation();
-      onClose();
-    };
-    window.addEventListener("keydown", onKeyDown, true);
-    return () => window.removeEventListener("keydown", onKeyDown, true);
-  }, [onClose]);
+  // 接入全局面板层级栈：Esc 收起并屏蔽背后剧情单键（1–5 / P / O / J / T / M / H）误触发
+  useLayer(onClose);
 
   return (
     <section

@@ -135,11 +135,15 @@ export function OpeningGuide({
   busy,
   actions,
   onMark,
+  onMarkHover,
 }: {
   readonly view: View;
   readonly busy: boolean;
   readonly actions: OpeningGuideActions;
   readonly onMark?: ((mark: Speaker) => void) | undefined;
+  readonly onMarkHover?:
+    | ((next: { readonly speaker: Speaker; readonly rect: DOMRect } | null) => void)
+    | undefined;
 }) {
   const prompts = useMemo(() => buildOpeningPrompts(view), [view]);
   const loc = view.names.location ?? view.location ?? "夜之城";
@@ -175,8 +179,24 @@ export function OpeningGuide({
               type="button"
               className={`${styles.speaker} ${styles.mark}`}
               data-place=""
-              title={`在地图上定位 ${loc}`}
-              onClick={() => onMark({ name: loc, self: false, place: hereDest.id })}
+              onMouseEnter={(e) =>
+                onMarkHover?.({
+                  speaker: { name: loc, self: false, place: hereDest.id },
+                  rect: e.currentTarget.getBoundingClientRect(),
+                })
+              }
+              onMouseLeave={() => onMarkHover?.(null)}
+              onFocus={(e) =>
+                onMarkHover?.({
+                  speaker: { name: loc, self: false, place: hereDest.id },
+                  rect: e.currentTarget.getBoundingClientRect(),
+                })
+              }
+              onBlur={() => onMarkHover?.(null)}
+              onClick={() => {
+                onMarkHover?.(null);
+                onMark({ name: loc, self: false, place: hereDest.id });
+              }}
             >
               {loc}
             </button>
@@ -194,8 +214,24 @@ export function OpeningGuide({
                     <button
                       type="button"
                       className={`${styles.speaker} ${styles.mark}`}
-                      title={`查看 ${npc.name} 的档案`}
-                      onClick={() => onMark({ name: npc.name, self: false, npc: npc.id })}
+                      onMouseEnter={(e) =>
+                        onMarkHover?.({
+                          speaker: { name: npc.name, self: false, npc: npc.id },
+                          rect: e.currentTarget.getBoundingClientRect(),
+                        })
+                      }
+                      onMouseLeave={() => onMarkHover?.(null)}
+                      onFocus={(e) =>
+                        onMarkHover?.({
+                          speaker: { name: npc.name, self: false, npc: npc.id },
+                          rect: e.currentTarget.getBoundingClientRect(),
+                        })
+                      }
+                      onBlur={() => onMarkHover?.(null)}
+                      onClick={() => {
+                        onMarkHover?.(null);
+                        onMark({ name: npc.name, self: false, npc: npc.id });
+                      }}
                     >
                       {npc.name}
                     </button>
