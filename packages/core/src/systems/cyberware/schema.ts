@@ -1168,6 +1168,8 @@ export const CyberwareStateSchema = z.object({
         armSide: ArmSideSchema.optional(),
         /** 装上时的游戏时间（分钟） */
         installedAt: z.number().int(),
+        /** 被打坏、还没修；修好前失去对应能力 */
+        broken: z.boolean().optional(),
       }),
     )
     .default([]),
@@ -1187,12 +1189,13 @@ export const CyberwareStateSchema = z.object({
     })
     .nullable()
     .default(null),
-  /** 大型义体/全身义体术后恢复截止时刻（分钟），期间剧烈动作易发排异虚弱 */
-  recoveryUntil: z.number().int().nullable().optional(),
-  /** 术后恢复期说明 */
-  recoveryNote: z.string().nullable().optional(),
 });
 export type CyberwareState = z.infer<typeof CyberwareStateSchema>;
+
+/** 取出当前已安装且处于损坏状态的义体 id 列表 */
+export function brokenChromeIds(state: Pick<CyberwareState, "installed">): string[] {
+  return state.installed.filter((c) => c.broken === true).map((c) => c.id);
+}
 
 /** 模型和按钮共用的义体交易；成交金额由当前医生报价决定。 */
 export const CyberwareCommandSchema = CyberwareTermsSchema.extend({
@@ -1213,6 +1216,15 @@ export const InstallCyberwareSchema = z.object({
   id: z.string().min(1),
   armSide: ArmSideSchema.optional(),
 });
+
+/** 只能由代码发出：标记或清除已安装义体的损坏状态 */
+export const CyberwareDamageSchema = z.object({
+  type: z.literal("cyberware.damage"),
+  id: z.string().min(1),
+  broken: z.boolean(),
+  name: z.string().min(1).optional(),
+});
+export type CyberwareDamage = z.infer<typeof CyberwareDamageSchema>;
 export type InstallCyberware = z.infer<typeof InstallCyberwareSchema>;
 
 /** 只能由代码发出：在义体医生那里赊账（add）或还清（repay） */

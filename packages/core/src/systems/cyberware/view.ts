@@ -1,7 +1,6 @@
 import { stateOf } from "../../domains";
 import type { ViewContext } from "../../kernel/system";
 import { RARITY_LABELS } from "../economy";
-import { HealthStateSchema } from "../health";
 import { cyberwareCatalog } from "./apply";
 import {
   ARM_SIDE_LABELS,
@@ -54,7 +53,6 @@ export function cyberwareView({ world, data }: ViewContext) {
   const { installed, behaviorChips } = CyberwareStateSchema.parse(
     stateOf(world, "cyberware") ?? {},
   );
-  const health = HealthStateSchema.parse(stateOf(world, "health"));
   const parts = cyberwareCatalog(data);
   const armSideMap = resolveArmSides(
     installed.map((c) => {
@@ -134,7 +132,7 @@ export function cyberwareView({ world, data }: ViewContext) {
             }
           : null,
       /** 被打坏了：修好前失去能力 */
-      broken: health.brokenChrome.includes(c.id),
+      broken: c.broken === true,
       art: def?.art ?? null,
       customImage: def?.customImage ?? null,
     };

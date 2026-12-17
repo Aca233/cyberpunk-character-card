@@ -75,6 +75,11 @@ export function InputBar({
   onOpenDeckTab,
   mentionItems,
   lastSentText,
+  turnAction = null,
+  pendingUiActionsCount = 0,
+  onUndoLast,
+  onResendLast,
+  onOpenRepair,
   inputRef,
 }: {
   readonly busy: boolean;
@@ -107,6 +112,16 @@ export function InputBar({
   readonly mentionItems?: readonly MentionItem[] | undefined;
   /** 本存档最近一条玩家发出的自由行动（空框按 ↑ 调回） */
   readonly lastSentText?: string | undefined;
+  /** 正在执行的回合撤回/重发操作 */
+  readonly turnAction?: "undo" | "resend" | null | undefined;
+  /** 上回合之后尚未入账正文的界面操作数，用于提示将一并退回 */
+  readonly pendingUiActionsCount?: number | undefined;
+  /** 退回上回合（将原输入填回输入框） */
+  readonly onUndoLast?: (() => void) | undefined;
+  /** 作废上回合并用原输入重新发送 */
+  readonly onResendLast?: (() => void) | undefined;
+  /** 打开手动调整/修复变量面板 */
+  readonly onOpenRepair?: (() => void) | undefined;
   /** 外部快捷键（如 /）聚焦用 */
   readonly inputRef?: RefObject<HTMLTextAreaElement | null> | undefined;
 }) {
@@ -117,6 +132,7 @@ export function InputBar({
   const [selectedTargetKey, setSelectedTargetKey] = useState<string | null>(null);
   const [mention, setMention] = useState<ActiveMention | null>(null);
   const [mentionIndex, setMentionIndex] = useState(0);
+  const [confirmTurnAction, setConfirmTurnAction] = useState<"undo" | "resend" | null>(null);
   const tilt = useCardTilt<HTMLDivElement>({
     disabled: disabled || expanded || busy,
     maxRotate: 4.8,
@@ -140,7 +156,8 @@ export function InputBar({
   const boostOn = boostAvailable && draft.sandevistan === true;
   const deckAvailable = hacking != null;
   const activeDeckOpen = deckAvailable && deckOpen;
-  const canSend = !busy && !disabled && text !== "" && !tooLong;
+  const actionPending = turnAction !== null;
+  const canSend = !busy && !actionPending && !disabled && text !== "" && !tooLong;
   const hasRawText = draft.text !== "";
   const mentionMatches = useMemo(
     () => (mention && mentionItems?.length ? filterMentionItems(mentionItems, mention.query) : []),
@@ -203,6 +220,16 @@ export function InputBar({
       el.setSelectionRange(nextCaret, nextCaret);
     });
   }, [draft.text, mentionOpen, onDraft]);
+
+  useEffect(() => {
+    if (!confirmTurnAction) return;
+    if (busy || actionPending || (!onUndoLast && !onResendLast)) {
+      setConfirmTurnAction(null);
+      return;
+    }
+    const timer = window.setTimeout(() => setConfirmTurnAction(null), 4500);
+    return () => window.clearTimeout(timer);
+  }, [confirmTurnAction, busy, actionPending, onUndoLast, onResendLast]);
 
   // 加速义体损坏或卸下时自动取消未发送草稿里的开关
   useEffect(() => {
@@ -345,11 +372,15 @@ export function InputBar({
 
   const sendDisabledReason = busy
     ? "正在推演当前回合，可先起草下一步行动"
-    : tooLong
-      ? `已超过 ${MAX} 字上限，请精简后再发送`
-      : text === ""
-        ? "输入你的行动或对白"
-        : undefined;
+    : actionPending
+      ? turnAction === "undo"
+        ? "正在退回上一回合，请稍候"
+        : "正在重新发送上一回合，请稍候"
+      : tooLong
+        ? `已超过 ${MAX} 字上限，请精简后再发送`
+        : text === ""
+          ? "输入你的行动或对白"
+          : undefined;
 
   const scanUrl = cssUrl("fx.scanlines");
 
@@ -584,7 +615,9 @@ export function InputBar({
                 }
                 if (e.key === "Escape") {
                   e.preventDefault();
-                  if (activeDeckOpen) {
+                  if (confirmTurnAction !== null) {
+                    setConfirmTurnAction(null);
+                  } else if (activeDeckOpen) {
                     setDeckOpen(false);
                     setSelectedTargetKey(null);
                   } else if (expanded) {
@@ -716,6 +749,127 @@ export function InputBar({
                     >
                       @ 引用
                     </button>
+                  )}
+                  {(onUndoLast || onResendLast || onOpenRepair) && (
+                    <span className={styles.turnQuickActions}>
+                      {onUndoLast &&
+                        (confirmTurnAction === "undo" ? (
+                          <span className={styles.regenConfirm}>
+                            <button
+                              type="button"
+                              className={`${styles.regenerate} ${styles.regenDanger}`}
+                              disabled={actionPending}
+                              onClick={() => {
+                                setConfirmTurnAction(null);
+                                onUndoLast();
+                              }}
+                            >
+                              {turnAction === "undo" ? "退回中…" : "确认退回上回合"}
+                            </button>
+                            <button
+                              type="button"
+                              className={styles.regenerate}
+                              disabled={actionPending}
+                              onClick={() => setConfirmTurnAction(null)}
+                            >
+                              取消
+                            </button>
+                          </span>
+                        ) : (
+                          <button
+                            type="button"
+                            className={`${styles.metaLink} ${styles.turnActionLink}`}
+                            disabled={actionPending}
+                            title={
+                              pendingUiActionsCount > 0
+                                ? `退回上一回合及之后的 ${pendingUiActionsCount} 项界面操作，并将原输入填回输入框`
+                                : "退回上一回合，恢复到上回合前的状态并将原输入填回输入框"
+                            }
+                            onClick={() => setConfirmTurnAction("undo")}
+                          >
+                            <svg viewBox="0 0 14 14" width="12" height="12" aria-hidden="true">
+                              <path
+                                d="M5.2 3.2 2 6.2l3.2 3M2.4 6.2H8.8a3 3 0 1 1 0 6H6.2"
+                                fill="none"
+                                stroke="currentColor"
+                                strokeWidth="1.4"
+                                strokeLinecap="square"
+                                strokeLinejoin="miter"
+                              />
+                            </svg>
+                            <span>{turnAction === "undo" ? "退回中…" : "退回上回合"}</span>
+                          </button>
+                        ))}
+                      {onResendLast &&
+                        (confirmTurnAction === "resend" ? (
+                          <span className={styles.regenConfirm}>
+                            <button
+                              type="button"
+                              className={`${styles.regenerate} ${styles.regenDanger}`}
+                              disabled={actionPending}
+                              onClick={() => {
+                                setConfirmTurnAction(null);
+                                onResendLast();
+                              }}
+                            >
+                              {turnAction === "resend" ? "重发中…" : "确认重新发送"}
+                            </button>
+                            <button
+                              type="button"
+                              className={styles.regenerate}
+                              disabled={actionPending}
+                              onClick={() => setConfirmTurnAction(null)}
+                            >
+                              取消
+                            </button>
+                          </span>
+                        ) : (
+                          <button
+                            type="button"
+                            className={`${styles.metaLink} ${styles.turnActionLink}`}
+                            disabled={actionPending}
+                            title={
+                              pendingUiActionsCount > 0
+                                ? `作废上一回合及之后的 ${pendingUiActionsCount} 项界面操作，并用同样的输入重新发送`
+                                : "作废上一回合，用同样的输入重新发送并重新生成"
+                            }
+                            onClick={() => setConfirmTurnAction("resend")}
+                          >
+                            <svg viewBox="0 0 14 14" width="12" height="12" aria-hidden="true">
+                              <path
+                                d="M11.6 6.8A4.6 4.6 0 1 1 10.3 3.6M11.4 1.8v2.6H8.8"
+                                fill="none"
+                                stroke="currentColor"
+                                strokeWidth="1.4"
+                                strokeLinecap="square"
+                                strokeLinejoin="miter"
+                              />
+                            </svg>
+                            <span>{turnAction === "resend" ? "重发中…" : "重新发送"}</span>
+                          </button>
+                        ))}
+                      {onOpenRepair && (
+                        <button
+                          type="button"
+                          className={`${styles.metaLink} ${styles.turnActionLink}`}
+                          disabled={actionPending}
+                          title="手动调整欧元、伤势、时间、位置、战斗或直接编辑世界变量 JSON（不消耗模型调用）"
+                          onClick={onOpenRepair}
+                        >
+                          <svg viewBox="0 0 14 14" width="12" height="12" aria-hidden="true">
+                            <path
+                              d="M9.6 2.2a2.8 2.8 0 0 0-3.4 3.6L2.4 9.6l2 2 3.8-3.8a2.8 2.8 0 0 0 3.6-3.4l-1.5 1.5-1.7-1.7 1-2Z"
+                              fill="none"
+                              stroke="currentColor"
+                              strokeWidth="1.25"
+                              strokeLinecap="square"
+                              strokeLinejoin="miter"
+                            />
+                          </svg>
+                          <span>变量修复</span>
+                        </button>
+                      )}
+                    </span>
                   )}
                   <span className={styles.shortcutNote} aria-hidden="true">
                     · / 聚焦 · Esc 退出

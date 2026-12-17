@@ -1,6 +1,5 @@
 import type { Draft } from "immer";
 import type { ApplyOutcome, Command, SystemContext } from "../../kernel/system";
-import { checkNarratedPurchase } from "../commerce";
 import type { WorldClockState } from "../world";
 import { stopBehaviorChip } from "./behavior";
 import { quoteCyberware } from "./quote";
@@ -22,7 +21,7 @@ import {
   SLOT_LABELS,
   TRADE_IN_RATE,
 } from "./schema";
-import { beginService, cyberwareSettlement, finishService, serviceWorld } from "./service";
+import { beginService, finishService, serviceWorld } from "./service";
 
 const catalogs = new WeakMap<object, ReadonlyMap<string, CyberwareDef>>();
 
@@ -203,7 +202,6 @@ export function install(
       if (control && control.mode !== "off") {
         stopBehaviorChip(control, catalog.get(prev.id), now);
       }
-      emit.push({ type: "health.limb", action: "clear", id: prev.id });
     }
   }
   draft.installed.push({
@@ -270,7 +268,6 @@ export function remove(
   return {
     ok: true,
     notes: [`卸下${name}`],
-    emit: [{ type: "health.limb", action: "clear", id }],
     signals: ["cyberware.changed"],
   };
 }
@@ -335,8 +332,6 @@ export function applyCyberware(
   const q = result.quote;
   if (q.blocked) return { ok: false, reason: q.blocked };
   if (command.action === "repay") {
-    const changed = checkNarratedPurchase(ctx.facts, cyberwareSettlement(q, command));
-    if (changed) return { ok: false, reason: changed };
     const paid = applyDebt(
       draft,
       { type: "cyberware.debt", action: "repay", doc: q.doc, docName: q.docName },

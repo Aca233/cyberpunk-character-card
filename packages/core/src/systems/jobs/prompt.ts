@@ -83,17 +83,12 @@ interface FixerTemperamentEntry {
   readonly taboo: string;
 }
 
-const FIXER_TEMPERAMENT_ALIASES: Readonly<Record<string, string>> = {
-  "mr-hands": "hands",
-};
-
 function temperamentOf(
   id: string,
   list: readonly FixerTemperamentEntry[] | undefined,
 ): FixerTemperamentEntry | undefined {
   if (!list || list.length === 0) return undefined;
-  const canonical = FIXER_TEMPERAMENT_ALIASES[id] ?? id;
-  return list.find((t) => t.id === id || t.id === canonical);
+  return list.find((t) => t.id === id);
 }
 
 export interface JobsSectionFilter {

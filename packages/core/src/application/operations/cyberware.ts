@@ -25,8 +25,11 @@ import {
   BehaviorChipCommandSchema,
   type BoostCommand,
   BoostCommandSchema,
+  brokenChromeIds,
   type CyberwareCommand,
   CyberwareCommandSchema,
+  type CyberwareDamage,
+  CyberwareDamageSchema,
   type CyberwareState,
   CyberwareStateSchema,
   type InstallCyberware,
@@ -51,7 +54,6 @@ import {
   SupplyCommandSchema,
   type WorkshopCommand,
 } from "../../systems/cyberware/workshop-schema";
-import type { HealthState } from "../../systems/health";
 import type { InventoryState } from "../../systems/inventory";
 import { deathKnown, type NpcState } from "../../systems/npc";
 import { merchantAt } from "../../systems/world";
@@ -61,6 +63,7 @@ export const cyberwareOperations = defineOperationModule<
   CyberwareState,
   CyberwareCommand | WorkshopCommand | BehaviorChipCommand,
   | InstallCyberware
+  | CyberwareDamage
   | RipperdocDebtCommand
   | BoostCommand
   | CyberwarePlaceCommand
@@ -93,6 +96,7 @@ export const cyberwareOperations = defineOperationModule<
   },
   internal: {
     "cyberware.install": InstallCyberwareSchema,
+    "cyberware.damage": CyberwareDamageSchema,
     "cyberware.debt": RipperdocDebtCommandSchema,
     "cyberware.boost": BoostCommandSchema,
     "cyberware.place": CyberwarePlaceSchema,
@@ -156,6 +160,13 @@ export const cyberwareOperations = defineOperationModule<
       }
       return { ok: true };
     }
+    if (command.type === "cyberware.damage") {
+      const entry = draft.installed.find((c) => c.id === command.id);
+      if (!entry) return { ok: false, reason: `没有装着${command.name ?? command.id}` };
+      if (command.broken) entry.broken = true;
+      else delete entry.broken;
+      return { ok: true, signals: ["cyberware.changed"] };
+    }
     const ctx = _ctx;
     const catalog = cyberwareCatalog(ctx.data);
     if (command.type === "cyberware.behavior") {
@@ -166,15 +177,14 @@ export const cyberwareOperations = defineOperationModule<
         command,
         catalog,
         ctx.now,
-        ctx.read<HealthState>("health").brokenChrome,
+        brokenChromeIds(draft),
       );
       if (result.ok) draft.behaviorChips = states;
       return result;
     }
     if (command.type === "cyberware.debt") return applyDebt(draft, command, ctx);
     if (command.type === "cyberware.boost") {
-      const broken = ctx.read<HealthState>("health").brokenChrome;
-      return applyBoost(draft, command.id, catalog, ctx.now, broken);
+      return applyBoost(draft, command.id, catalog, ctx.now, brokenChromeIds(draft));
     }
     return command.type === "cyberware.install"
       ? install(draft, command.id, catalog, ctx.now, undefined, command.armSide)
@@ -204,11 +214,6 @@ export const cyberwareOperations = defineOperationModule<
           (s) => !["completed", "cancelled"].includes(s.status),
         );
         const lines = [
-          ...(state.recoveryUntil != null && state.recoveryUntil > world.time && state.recoveryNote
-            ? [
-                `术后适应期（剩约 ${Math.max(1, Math.ceil((state.recoveryUntil - world.time) / 60))} 小时）：${state.recoveryNote}`,
-              ]
-            : []),
           ...behaviorChipLines(
             state.installed.map((entry) => entry.id),
             state.behaviorChips,
@@ -295,7 +300,7 @@ export const cyberwareOperations = defineOperationModule<
       const chips = draft.behaviorChips;
       if (!chips) return;
       const installedIds = new Set(draft.installed.map((entry) => entry.id));
-      const brokenIds = new Set(ctx.read<HealthState>("health").brokenChrome);
+      const brokenIds = new Set(brokenChromeIds(draft));
       const catalog = cyberwareCatalog(ctx.data);
       for (const [deviceId, state] of Object.entries(chips)) {
         if (state.mode === "off") continue;
@@ -307,9 +312,5 @@ export const cyberwareOperations = defineOperationModule<
   },
   tick(draft, span, ctx) {
     tickWorkshop(draft, span.to, ctx);
-    if (draft.recoveryUntil != null && span.to >= draft.recoveryUntil) {
-      draft.recoveryUntil = null;
-      draft.recoveryNote = null;
-    }
   },
 });

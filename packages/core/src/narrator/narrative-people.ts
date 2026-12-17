@@ -3,14 +3,17 @@ import { NpcPortraitIdSchema } from "../shared/npc-portraits";
 import { cyberwareCatalog } from "../systems/cyberware/apply";
 import { applyBehaviorChip } from "../systems/cyberware/behavior";
 import {
+  brokenChromeIds,
   type CyberwareDef,
   CyberwareDefSchema,
   type CyberwareSlot,
   checkCyberwareInstall,
+  cyberwareLoadProfile,
   SLOT_LABELS,
 } from "../systems/cyberware/schema";
 import { INJURY_HEAL_MINUTES } from "../systems/health/injuries";
 import { InjurySchema } from "../systems/health/schema";
+import { applySyncHumanity } from "../systems/humanity/apply";
 import { itemCatalog } from "../systems/inventory/apply";
 import { type ClothingSlot, type ItemDef, ItemDefSchema } from "../systems/inventory/schema";
 import { applyTie } from "../systems/npc/apply";
@@ -30,6 +33,7 @@ import {
   TIMELINE_KEPT,
 } from "../systems/npc/schema";
 import { addContact, removeContact } from "../systems/phone/apply";
+import { BLACKOUTS_KEPT, DEPENDENCE_WINDOW } from "../systems/psychosis/schema";
 import { catalogNameAliases, foldEntityAlias } from "./entity-aliases";
 import { NarrativeChangeConflictError, type NarrativeDraft, requireState } from "./narrative-draft";
 
@@ -528,10 +532,9 @@ const CANON_LOCKED_FIELDS = new Set(["role", "look", "voice", "samples", "want",
 
 function hasWorkingOptics(d: NarrativeDraft): boolean {
   const installed = d.current("cyberware").installed;
-  const broken = d.current("health").brokenChrome;
   const catalog = cyberwareCatalog(d.data);
   const eyes = installed.filter((c) => c.slot === "eyes" && catalog.has(c.id));
-  return eyes.length > 0 && eyes.some((c) => !broken.includes(c.id));
+  return eyes.length > 0 && eyes.some((c) => !c.broken);
 }
 
 export function applyNpcScans(d: NarrativeDraft, npcIds: readonly string[]) {
@@ -910,8 +913,7 @@ function applyChrome(d: NarrativeDraft, broken?: string[]) {
   const changes = [...d.updates("cyberware")];
   if (!changes.length && !broken) return;
   const state = d.edit("cyberware");
-  const health = d.edit("health");
-  const damaged = new Set(broken ?? health.brokenChrome);
+  const damaged = new Set(broken ?? brokenChromeIds(state));
   for (const { id, set, evidence } of changes) {
     d.runSoft(`义体状态 ${id}`, evidence, () => {
       let entry = state.installed.find((row) => row.id === id);
@@ -949,9 +951,54 @@ function applyChrome(d: NarrativeDraft, broken?: string[]) {
       d.notes.push(`忽略未安装义体的损坏标记 ${id}`);
     }
   }
-  health.brokenChrome = [...damaged];
+  for (const entry of state.installed) {
+    if (damaged.has(entry.id)) entry.broken = true;
+    else delete entry.broken;
+  }
   if (state.boost && (damaged.has(state.boost.id) || !installed.has(state.boost.id)))
     state.boost = null;
+  const beforeIds = d.original("cyberware").installed.map((row) => row.id);
+  const afterIds = state.installed.map((row) => row.id);
+  const installedChanged =
+    beforeIds.length !== afterIds.length || beforeIds.some((id, idx) => afterIds[idx] !== id);
+  if (installedChanged) {
+    const catalog = cyberwareCatalog(d.data);
+    const activeDefs = state.installed.flatMap((entry) => {
+      const def = catalog.get(entry.id);
+      return def ? [entry.armSide ? { ...def, armSide: entry.armSide } : def] : [];
+    });
+    const loadProfile = cyberwareLoadProfile(activeDefs);
+    if (loadProfile.tier === "extreme" || loadProfile.overloaded || loadProfile.fullBorg !== null) {
+      const synced = applySyncHumanity(
+        d.edit("humanity"),
+        {
+          type: "humanity.sync",
+          id: "chrome-overload",
+          action: "set",
+          stage: loadProfile.tier === "extreme" ? "edge" : "unstable",
+          symptom:
+            loadProfile.fullBorg !== null
+              ? `全身义体（${loadProfile.fullBorg}）带来持续肢体异化与神经高压，需休养与压制`
+              : `神经承载超线（${loadProfile.activeLoadScore}/${loadProfile.safeCap}），出现耳鸣、情绪抽离与偶尔感官失真`,
+          reason: `义体变更后神经负荷进入${loadProfile.label}`,
+        },
+        d.time,
+      );
+      if (synced.ok && synced.notes) d.notes.push(...synced.notes);
+    } else if (d.current("humanity").symptoms.some((s) => s.id === "chrome-overload")) {
+      const synced = applySyncHumanity(
+        d.edit("humanity"),
+        {
+          type: "humanity.sync",
+          id: "chrome-overload",
+          action: "clear",
+          reason: "卸下高压义体后，神经承载回落到安全范围",
+        },
+        d.time,
+      );
+      if (synced.ok && synced.notes) d.notes.push(...synced.notes);
+    }
+  }
 }
 
 export function applyBody(d: NarrativeDraft) {
@@ -1057,5 +1104,58 @@ export function applyBody(d: NarrativeDraft) {
         }
       });
     }
+  }
+  for (const { set, evidence } of d.updates("psychosis")) {
+    d.runSoft("赛博精神病状态", evidence, () => {
+      const psy = d.edit("psychosis");
+      const scene = d.current("world").scene;
+      if (set.action === "episode") {
+        psy.episodeScene = scene;
+      } else if (set.action === "blackoutStart") {
+        psy.episodeScene = scene;
+        if (!psy.blackouts.some((b) => b.to === null)) {
+          psy.blackouts.push({ scene, from: d.time, to: null });
+          if (psy.blackouts.length > BLACKOUTS_KEPT) {
+            psy.blackouts.splice(0, psy.blackouts.length - BLACKOUTS_KEPT);
+          }
+        }
+      } else if (set.action === "blackoutEnd") {
+        for (const b of psy.blackouts) {
+          if (b.to === null) b.to = d.time;
+        }
+        psy.episodeScene = null;
+      } else if (set.action === "lostControl") {
+        psy.lostControl += 1;
+        psy.episodeScene = scene;
+      } else if (set.action === "suppressant") {
+        psy.doses = psy.doses.filter((t) => d.time - t <= DEPENDENCE_WINDOW);
+        psy.doses.push(d.time);
+      }
+    });
+  }
+  for (const { set, evidence } of d.updates("rest")) {
+    d.runSoft("休整与药物", evidence, () => {
+      const clock = d.edit("world");
+      if (set.rested) {
+        clock.phasesAwake = 0;
+        clock.awakeMinutes = 0;
+        clock.restMinutes = 0;
+        clock.restUntil = d.time;
+      }
+      if (set.blackLace) {
+        clock.blackLaceDoses = [
+          ...clock.blackLaceDoses.filter((t) => d.time - t <= 7 * 1440),
+          d.time,
+        ];
+        clock.blackLaceActiveUntil = Math.max(clock.blackLaceActiveUntil ?? 0, d.time + 240);
+      }
+      if (set.caffeine) {
+        clock.caffeineDoses = [
+          ...(clock.caffeineDoses ?? []).filter((t) => d.time - t <= 1440),
+          d.time,
+        ];
+        clock.caffeineUntil = Math.max(clock.caffeineUntil ?? 0, d.time + 240);
+      }
+    });
   }
 }

@@ -1,11 +1,12 @@
 import { ActionRequestSchema, PhoneChatRequestSchema, TurnRequestSchema } from "@cp/core";
 import type { Context } from "hono";
 import { Hono } from "hono";
-import { streamSSE } from "hono/streaming";
 import type { z } from "zod";
 import {
+  CommitCheckpointManualSchema,
   CreateSaveSchema,
   type GameService,
+  ManualPatchRequestSchema,
   RegenerateRequestSchema,
   type Reply,
   RestartRequestSchema,
@@ -13,7 +14,6 @@ import {
   UndoTurnRequestSchema,
 } from "../game";
 import { isSaveId, SaveExistsError, SaveNotFoundError } from "../ports";
-import type { TurnHub } from "../turns";
 
 function issues(error: z.ZodError): string[] {
   return error.issues.map((i) =>
@@ -44,7 +44,7 @@ const reply = (c: Context, r: Reply) => c.json(r.body, r.status);
 const SPOILER_HEADER = "x-cp-spoilers";
 const SPOILER_LOCKED = "这是剧透调试视图：先到设置的叙事偏好里打开「显示剧透」";
 
-export function saveRoutes(game: GameService, hub: TurnHub): Hono {
+export function saveRoutes(game: GameService): Hono {
   const locked = (c: Context) => c.req.header(SPOILER_HEADER) !== "1";
   const app = new Hono();
 
@@ -94,6 +94,20 @@ export function saveRoutes(game: GameService, hub: TurnHub): Hono {
     reply(c, await game.clearCheckpoint(c.req.param("id"))),
   );
 
+  app.post("/:id/checkpoint/commit-manual", async (c) => {
+    const parsed = await body(c, CommitCheckpointManualSchema);
+    if (!parsed.ok) return c.json({ error: "提交的内容不对", details: parsed.errors }, 400);
+    return reply(c, await game.commitCheckpointManual(c.req.param("id"), parsed.value));
+  });
+
+  app.get("/:id/world", async (c) => reply(c, await game.worldSnapshot(c.req.param("id"))));
+
+  app.post("/:id/manual-patch", async (c) => {
+    const parsed = await body(c, ManualPatchRequestSchema);
+    if (!parsed.ok) return c.json({ error: "提交的变量数据不对", details: parsed.errors }, 400);
+    return reply(c, await game.manualPatch(c.req.param("id"), parsed.value));
+  });
+
   app.post("/:id/turns", async (c) => {
     const parsed = await body(c, TurnRequestSchema);
     if (!parsed.ok) return c.json({ error: "提交的内容不对", details: parsed.errors }, 400);
@@ -128,23 +142,6 @@ export function saveRoutes(game: GameService, hub: TurnHub): Hono {
     const parsed = await body(c, UndoTurnRequestSchema);
     if (!parsed.ok) return c.json({ error: "提交的内容不对", details: parsed.errors }, 400);
     return reply(c, await game.undoTurn(c.req.param("id"), parsed.value));
-  });
-
-  app.get("/:id/turns/:turnId/events", (c) => {
-    const run = hub.get(c.req.param("id"), c.req.param("turnId"));
-    if (!run) return c.json({ error: "没有这一轮，可能已经过期；刷新存档状态即可" }, 404);
-    // EventSource 重连时带 Last-Event-ID；手动续收可以用 ?after=，含义相同：从这个 id 的下一个开始
-    const last = Number.parseInt(c.req.header("last-event-id") ?? c.req.query("after") ?? "", 10);
-    const from = Number.isInteger(last) && last >= 0 ? last + 1 : 0;
-    return streamSSE(c, async (stream) => {
-      let closed = false;
-      stream.onAbort(() => {
-        closed = true;
-      });
-      for await (const [id, event] of hub.follow(run, from, () => closed)) {
-        await stream.writeSSE({ id: String(id), event: event.type, data: JSON.stringify(event) });
-      }
-    });
   });
 
   app.get("/:id/turns/:seq/context", async (c) => {

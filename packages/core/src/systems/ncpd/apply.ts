@@ -1,4 +1,5 @@
 import type { Draft } from "immer";
+import { districtLawFor } from "../../district-laws";
 import type { ApplyOutcome, Command, SystemContext, TimeSpan } from "../../kernel/system";
 import { rulingFact } from "../../shared/physical";
 import { cityEventDistricts } from "../city";
@@ -60,13 +61,12 @@ function post(draft: Draft<NcpdState>, at: number, ctx: SystemContext): void {
   const template = pickWeighted(alertCatalog(ctx.data), ctx.rng.roll.bind(ctx.rng));
   if (!template) return;
   const taken = new Set(draft.alerts.map((a) => a.location));
-  const places = [...locationCatalog(ctx.data).values()].filter(
-    (p) =>
-      p.x !== undefined &&
-      !ALERT_EXCLUDED_DISTRICTS.includes(p.district) &&
-      (template.districts === undefined || template.districts.includes(p.district)) &&
-      !taken.has(p.id),
-  );
+  const places = [...locationCatalog(ctx.data).values()].filter((p) => {
+    if (p.x === undefined || taken.has(p.id)) return false;
+    if (ALERT_EXCLUDED_DISTRICTS.includes(p.district)) return false;
+    if (districtLawFor(ctx.data, p.district)?.securityTier === 0) return false;
+    return template.districts === undefined || template.districts.includes(p.district);
+  });
   if (places.length === 0) return;
   // 正在升温的城中局势所在城区给予 2x 权重加成，让街头治安与城中动荡产生呼应
   const hotDistricts = cityEventDistricts(ctx.read("city"), "heating");

@@ -30,7 +30,7 @@ export const DISTRICT_LAWS: Readonly<Record<string, DistrictLaw>> = {
   },
   westbrook: {
     id: "westbrook",
-    name: "威斯布鲁克",
+    name: "威斯特布鲁克",
     securityTier: 3,
     forbidsOpenLongArms: true,
     traumaCoverage: "full",
@@ -48,7 +48,7 @@ export const DISTRICT_LAWS: Readonly<Record<string, DistrictLaw>> = {
   },
   watson: {
     id: "watson",
-    name: "沃森区",
+    name: "沃森",
     securityTier: 1,
     forbidsOpenLongArms: false,
     traumaCoverage: "full",
@@ -105,14 +105,14 @@ export const FIXER_TEMPERAMENTS: readonly FixerTemperament[] = [
   {
     id: "wakako",
     name: "冈田和歌子",
-    district: "威斯布鲁克",
+    district: "威斯特布鲁克",
     preferredStyle: "讲究规矩、干净利落、不惊动虎爪帮高层面子",
     taboo: "最恨佣兵在她的地盘乱开火引来条子或对委托人讨价还价",
   },
   {
     id: "regina",
     name: "瑞吉娜·琼斯",
-    district: "沃森区",
+    district: "沃森",
     preferredStyle: "偏爱活捉赛博精神病、保护平民与收集真相",
     taboo: "厌恶无差别屠杀平民与滥用致命暴力的疯狗行径",
   },
@@ -131,7 +131,7 @@ export const FIXER_TEMPERAMENTS: readonly FixerTemperament[] = [
     taboo: "害死队友、临阵脱逃或把尾巴带回来生酒吧",
   },
   {
-    id: "hands",
+    id: "mr-hands",
     name: "汉兹先生",
     district: "太平洲 / 狗镇",
     preferredStyle: "看重政治杠杆、保密性与利益最大化",

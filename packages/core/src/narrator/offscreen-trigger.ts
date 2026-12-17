@@ -98,19 +98,6 @@ export function nextRetrySeq(records: readonly LogRecord[]): number {
 /** 检测本轮是否出现了足以立刻激起城中余波的高烈度事件 */
 export function hasMajorFallout(accepted: readonly Command[]): boolean {
   return accepted.some((c) => {
-    if (
-      c.type === "jobEnd" ||
-      c.type === "jobPayment" ||
-      c.type === "npcDeath" ||
-      c.type === "hack" ||
-      c.type === "breach" ||
-      c.type === "faction" ||
-      c.type === "shopBusiness" ||
-      (c.type === "nemesis" && c.action === "rise") ||
-      (c.type === "combat" && c.action === "end")
-    ) {
-      return true;
-    }
     if (c.type === "narrative.update") {
       const target = c.target as { readonly kind?: string } | undefined;
       const set = (c.set ?? {}) as Record<string, unknown>;
@@ -252,19 +239,6 @@ export function trackOffscreenDue(
   }
 
   return false;
-}
-
-/** 任一通道到点即触发场外演化 */
-export function offscreenDue(
-  before: WorldState,
-  after: WorldState,
-  every: number = OFFSCREEN_SCENES,
-  opts?: { readonly records?: readonly LogRecord[]; readonly accepted?: readonly Command[] },
-): boolean {
-  return (
-    trackOffscreenDue(before, after, { track: "macro", every, ...opts }) ||
-    trackOffscreenDue(before, after, { track: "social", every, ...opts })
-  );
 }
 
 /** ⑥ 没推演时给剧透视图的原因；没收场且未处于退避期返回 undefined，不记 */

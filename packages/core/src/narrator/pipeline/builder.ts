@@ -6,7 +6,6 @@ import {
   type ExtractPatch,
   ExtractPatchSchema,
   type ExtractShape,
-  issueText,
   parseModelJson,
   preservesCashEntries,
   type ShapeResult,
@@ -22,13 +21,7 @@ import { completeFinish, incompleteFinishDetail, isLengthFinish } from "../compl
 import { responseJsonSchema, schemaDoc } from "../doc";
 import { preservesRepairContainerValue } from "../repair-preservation";
 import { modelJsonBody } from "../thought";
-import {
-  REPAIR_OUTPUT_TOKENS,
-  RepairBudget,
-  type RepairStage,
-  type ValidationEntry,
-  validateEntries,
-} from "../validation";
+import { REPAIR_OUTPUT_TOKENS, RepairBudget, type RepairStage } from "../validation";
 import {
   addUsage,
   type Dropped,
@@ -744,32 +737,6 @@ export class TurnBuilder {
       fixed !== undefined && fixed !== null,
     );
     return fixed ?? undefined;
-  }
-
-  /** 可选建议直接本地校验，不占用事实修复额度。 */
-  validate<T>(where: string, raw: unknown, schema: z.ZodType<T>): T | undefined {
-    const first = schema.safeParse(raw);
-    if (first.success) return first.data;
-    this.drop(where, raw, issueText(first.error), "format");
-    return undefined;
-  }
-
-  async validateBatch(stage: RepairStage, entries: readonly ValidationEntry[]) {
-    const result = await validateEntries(entries, (task, raw) => this.repair(stage, task, raw));
-    if (result.repaired.length > 0 || result.failures.length > 0) {
-      this.repairResult(
-        stage,
-        JSON.stringify({
-          adopted: result.repaired,
-          rejected: result.failures.map(({ entry, reason }) => ({ key: entry.key, reason })),
-        }),
-        result.repaired.length > 0,
-      );
-    }
-    for (const key of result.repaired) this.notes.push(`${key} 的格式已批量修正`);
-    for (const { entry, reason } of result.failures)
-      this.drop(entry.key, entry.raw, `${reason}；有限批量修复未解决`, "format");
-    return result.values;
   }
 
   /** 抽取格式修复失败时保留定稿正文，等待继续同步。 */

@@ -2,8 +2,9 @@ import type { Draft } from "immer";
 import type { ApplyOutcome, Command, SystemContext } from "../../kernel/system";
 import type { CyberwareState } from "../cyberware";
 import type { HealthState } from "../health";
-import { HumanityStateSchema, isImmunosuppressed, neuralStage, STAGE_LABELS } from "../humanity";
+import { HumanityStateSchema, neuralStage, STAGE_LABELS } from "../humanity";
 import { type InventoryState, InventoryStateSchema, itemCatalog } from "../inventory";
+import { PsychosisStateSchema, suppressantStatus } from "../psychosis";
 import { chipContentCatalog, type ShardsState, ShardsStateSchema } from "../shards";
 import { merchantAt, merchantSites, type WorldClockState, WorldClockStateSchema } from "../world";
 import {
@@ -212,7 +213,8 @@ function settleXbdImpact(
     return { notes: [], emit: [] };
   }
   const stage = neuralStage(humanity);
-  if (isImmunosuppressed(humanity, ctx.now)) {
+  const psychosis = PsychosisStateSchema.parse(ctx.read("psychosis"));
+  if (suppressantStatus(psychosis.doses, ctx.now).until !== null) {
     return {
       notes: [
         `警告：地下黑超梦《${work.title}》触发强感官冲击，但体内神经压制剂暂时压住了失控（当前神经阶段：${STAGE_LABELS[stage]}）`,
@@ -287,10 +289,7 @@ export function applyBraindance(
 
   if (command.action === "record") {
     const installed = ctx.read<CyberwareState>("cyberware").installed;
-    const broken = ctx.read<HealthState>("health").brokenChrome;
-    const hasRecorder =
-      installed.some((c) => c.id === "braindance-recorder") &&
-      !broken.includes("braindance-recorder");
+    const hasRecorder = installed.some((c) => c.id === "braindance-recorder" && !c.broken);
     if (!hasRecorder) {
       return fail("现场录制超梦需要已安装且完好的义体「超梦录制器（braindance-recorder）」");
     }

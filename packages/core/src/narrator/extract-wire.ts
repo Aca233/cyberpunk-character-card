@@ -1,9 +1,13 @@
 import { z } from "zod";
 import { DamageTierSchema } from "../shared/physical";
+import { ConcernFateSchema } from "../systems/arcs/schema";
+import { BdLayerSchema, BdModeSchema } from "../systems/braindance/schema";
 import { ArchetypeSchema, FoeStateSchema, FoeTierSchema } from "../systems/combat/schema";
 import { ArmSideSchema, BehaviorChipTermsSchema } from "../systems/cyberware/schema";
 import { AttitudeSchema } from "../systems/factions/schema";
+import { BreachGainSchema } from "../systems/hacking/schema";
 import { BodyPartSchema, ConditionSchema, LimbSchema } from "../systems/health/schema";
+import { BountyResolutionSchema, WarrantSeveritySchema } from "../systems/heat/schema";
 import { NeuralSymptomSchema } from "../systems/humanity/schema";
 import { ClothingSlotSchema, ItemDefSchema } from "../systems/inventory/schema";
 import { JobStatusSchema } from "../systems/jobs/schema";
@@ -14,7 +18,10 @@ import {
   SceneMemoryUpdateSchema,
   SceneSummaryProposalSchema,
 } from "../systems/memory/schema";
+import { NemesisEndSchema, NemesisStyleSchema } from "../systems/nemesis/schema";
 import { KnownSourceSchema, LedgerKindSchema, NpcCardSchema } from "../systems/npc/schema";
+import { HomeTenureSchema } from "../systems/safehouse/schema";
+import { ChipCategorySchema, ShardKindSchema } from "../systems/shards/schema";
 import { TraumaTierSchema } from "../systems/trauma/schema";
 import { TravelModeSchema, VehicleConditionSchema } from "../systems/travel/schema";
 import { NewPlaceSchema } from "../systems/world/schema";
@@ -130,7 +137,13 @@ const WorldBucketSchema = z
       .array(
         z.strictObject({
           location,
-          alert: count.max(3),
+          alert: count.max(3).optional().describe("警戒度 0–3；仅更新增援或硬件损坏时可省略"),
+          backupEtaMinutes: count.max(240).optional().describe("对方呼叫增援预计抵达分钟数"),
+          backupCause: text.max(160).optional().describe("增援来源与响应者"),
+          backupArrived: z.boolean().optional().describe("增援实际到场填 true"),
+          cancelBackup: z.boolean().optional().describe("增援被阻止/取消填 true"),
+          disableChrome: text.max(60).optional().describe("现场被瘫痪/烧毁的敌方义体或安保硬件"),
+          repairChrome: text.max(60).optional().describe("现场已修好的硬件"),
           evidence,
         }),
       )
@@ -444,8 +457,26 @@ const BodyBucketSchema = z
         }),
       )
       .optional(),
+    psychosis: z
+      .strictObject({
+        action: z
+          .enum(["episode", "blackoutStart", "blackoutEnd", "suppressant", "lostControl"])
+          .describe("神经发作/记忆断片起止/服用压制剂/短暂失控"),
+        note: text.max(160).optional(),
+        durationMinutes: count.min(30).max(1440).optional().describe("压制剂药效分钟数（默认360）"),
+        evidence,
+      })
+      .optional(),
+    rest: z
+      .strictObject({
+        rested: z.boolean().optional().describe("完成充分睡眠/休整写 true"),
+        blackLace: z.boolean().optional().describe("本轮吸食/注射黑蕾丝写 true"),
+        caffeine: z.boolean().optional().describe("本轮饮用咖啡/提神剂写 true"),
+        evidence,
+      })
+      .optional(),
   })
-  .describe("伤势、神经症状与玩家义体状态；无变化省略");
+  .describe("伤势、神经症状、赛博精神病、休整用药与玩家义体状态；无变化省略");
 
 const ItemsBucketSchema = z
   .strictObject({
@@ -683,23 +714,42 @@ const SocietyBucketSchema = z
         z.strictObject({
           id: id.describe("势力 id"),
           attitude: AttitudeSchema.optional().describe("更新后的势力态度"),
-          reason: text.optional().describe("导致势力态度改变的具体事件原因"),
-          evidence,
-        }),
-      )
-      .optional(),
-    quotes: z
-      .array(
-        z.strictObject({
-          id,
-          status: z.enum(["used", "withdrawn"]),
+          reason: text.optional().describe("导致势力态度或成员状态改变的具体原因"),
+          membershipAction: z
+            .enum(["join", "rank", "leave", "strike", "clearStrike"])
+            .optional()
+            .describe("正式入帮/升迁头衔/退帮/记违纪/销违纪"),
+          rank: text.max(40).optional().describe("入帮或变更后的头衔"),
+          sponsor: person.optional().describe("引荐人或靠山人物 id"),
+          betrayal: z.boolean().optional().describe("leave 时是否属背叛叛帮"),
           evidence,
         }),
       )
       .optional(),
     heat: z
       .strictObject({
-        stars: z.number().min(0).max(5).multipleOf(0.5),
+        stars: z.number().min(0).max(5).multipleOf(0.5).optional(),
+        newWarrant: z
+          .strictObject({
+            severity: WarrantSeveritySchema,
+            reason: text.max(160),
+            district: text.max(40).optional(),
+            identified: z.boolean().optional(),
+          })
+          .optional()
+          .describe("警方立案留下的新通缉案底"),
+        clearWarrantId: id.optional().describe("销案的通缉令 id"),
+        clearWarrantHow: text.max(80).optional(),
+        newBounty: z
+          .strictObject({
+            reward: count,
+            reason: text.max(160),
+            hunter: person.optional(),
+          })
+          .optional()
+          .describe("新增悬赏"),
+        resolveBountyId: id.optional().describe("了结的悬赏 id"),
+        resolveBountyHow: BountyResolutionSchema.optional(),
         evidence,
       })
       .optional(),
@@ -758,8 +808,193 @@ const SocietyBucketSchema = z
         evidence,
       })
       .optional(),
+    sidegigs: z
+      .array(
+        z.strictObject({
+          id: id.describe("拳赛或赛车赛事 id"),
+          action: z.enum(["enter", "win", "lose", "quit"]),
+          vehicle: id.optional().describe("赛车参赛车辆 id"),
+          evidence,
+        }),
+      )
+      .optional()
+      .describe("拳赛/赛车报名与胜负（资金扣付仍走 cash）"),
+    ncpd: z
+      .array(
+        z.strictObject({
+          id: id.describe("警情 id"),
+          action: z.enum(["clear", "drop"]),
+          reason: text.max(120).optional(),
+          evidence,
+        }),
+      )
+      .optional()
+      .describe("现场摆平或放弃的 NCPD 警情"),
+    arcs: z
+      .array(
+        z.strictObject({
+          npc: person.describe("原作人物 id"),
+          concern: id.describe("心事 id"),
+          action: z.enum(["start", "tell", "join", "decline", "note", "resolve", "hear"]),
+          text: text.max(160).optional(),
+          fate: ConcernFateSchema.optional(),
+          evidence,
+        }),
+      )
+      .optional()
+      .describe("人物个人心事进展与结局"),
+    nemeses: z
+      .array(
+        z.strictObject({
+          npc: person.describe("宿敌人物 id"),
+          action: z.enum(["rise", "prep", "reveal", "end"]),
+          how: text.max(80).optional(),
+          against: NemesisStyleSchema.optional(),
+          prep: text.max(60).optional(),
+          end: NemesisEndSchema.optional(),
+          text: text.max(120).optional(),
+          evidence,
+        }),
+      )
+      .optional()
+      .describe("宿敌结仇、反制准备、情报揭露与了结"),
+    homes: z
+      .array(
+        z.strictObject({
+          id: id.describe("住所 id（公寓目录 id 或新住所短名）"),
+          action: z.enum(["acquire", "lose", "payRent"]),
+          name: text.max(40).optional(),
+          location: location.optional(),
+          tenure: HomeTenureSchema.optional(),
+          rentAmount: count.optional(),
+          rentPaidUntil: amount.optional(),
+          evidence,
+        }),
+      )
+      .optional()
+      .describe("正文购置/租住/退租安全屋或缴清房租"),
   })
-  .describe("委托、手机消息、势力、报价、热度、创伤小组、载具行程与闪回；无变化省略");
+  .describe(
+    "委托、消息、势力、通缉悬赏、创伤、载具行程、闪回、赛事、NCPD、心事、宿敌与住处；无变化省略",
+  );
+
+const NetspaceBucketSchema = z
+  .strictObject({
+    hacking: z
+      .strictObject({
+        breaches: z
+          .array(
+            z.strictObject({
+              network: text.max(40),
+              via: text.max(40).optional(),
+              gains: z.array(BreachGainSchema).min(1).max(5),
+            }),
+          )
+          .optional()
+          .describe("本轮入侵协议拿下的子网与权限"),
+        footholds: z
+          .array(
+            z.strictObject({
+              target: text.max(40),
+              npc: person.optional(),
+              via: text.max(40).optional(),
+            }),
+          )
+          .optional()
+          .describe("本轮捅穿个人黑冰建立立足点的目标"),
+        effects: z
+          .array(
+            z.strictObject({
+              program: text.max(40),
+              label: text.max(40).optional(),
+              target: text.max(40),
+              npc: person.optional(),
+              effect: text.max(140),
+            }),
+          )
+          .optional()
+          .describe("本轮生效的快速破解状态"),
+        heatDelta: z
+          .number()
+          .int()
+          .min(-6)
+          .max(6)
+          .optional()
+          .describe("接入仓热负荷变化（0–6 刻度）"),
+        dive: z
+          .strictObject({
+            action: z.enum(["start", "deeper", "surface"]),
+            chair: text.max(40).optional(),
+            guard: text.max(40).optional(),
+            note: text.max(120).optional(),
+          })
+          .optional()
+          .describe("潜网开始、深入或退出"),
+        traceAlert: z
+          .strictObject({
+            active: z.boolean(),
+            target: text.max(40).optional(),
+            exposed: z.boolean().optional(),
+          })
+          .optional()
+          .describe("敌方反追踪警报起止与暴露"),
+        acquirePrograms: z.array(id).max(6).optional().describe("本轮新获得的快速破解程序 id"),
+        evidence,
+      })
+      .optional()
+      .describe("电子战骇入、入侵协议、潜网与热负荷"),
+    shards: z
+      .strictObject({
+        reads: z
+          .array(
+            z.strictObject({
+              contentId: id,
+              partId: id,
+              carrier: id.optional(),
+              category: ChipCategorySchema.optional(),
+              kind: ShardKindSchema.optional(),
+              title: text.max(80),
+              from: text.max(120).optional(),
+              text: text.max(4000),
+              related: z.array(id).max(10).optional(),
+            }),
+          )
+          .optional()
+          .describe("角色实际读到的芯片/邮件/日记/录音正文"),
+        carriers: z
+          .array(
+            z.strictObject({
+              carrier: id,
+              action: z.enum(["inspect", "decrypt", "cleanse", "drain", "equip", "unequip"]),
+              parts: z.array(id).max(20).optional(),
+            }),
+          )
+          .optional()
+          .describe("实体芯片查毒、破译、清毒、提空欧元或插拔神经槽"),
+        evidence,
+      })
+      .optional()
+      .describe("芯片资料阅读与神经槽/加密芯片操作"),
+    braindance: z
+      .strictObject({
+        action: z.enum(["play", "progress", "scan", "pause", "exit", "finish", "record"]),
+        work: id.optional(),
+        title: text.max(80).optional(),
+        mode: BdModeSchema.optional(),
+        passage: id.optional(),
+        passageText: text.max(4000).optional(),
+        layer: BdLayerSchema.optional(),
+        finding: text.max(600).optional().describe("编辑模式扫描发现的线索内容"),
+        detail: id.optional(),
+        venue: id.optional(),
+        carrier: id.optional(),
+        device: id.optional(),
+        evidence,
+      })
+      .optional()
+      .describe("超梦播放、推进、三层扫描线索、停退或录制"),
+  })
+  .describe("电子战骇入、芯片资料与超梦体验；无变化省略");
 
 const FactsBucketSchema = z
   .strictObject({
@@ -797,6 +1032,7 @@ export const ExtractWireDocSchema = z.strictObject({
   items: ItemsBucketSchema.optional(),
   combat: CombatBucketSchema.optional(),
   society: SocietyBucketSchema.optional(),
+  netspace: NetspaceBucketSchema.optional(),
   facts: FactsBucketSchema.optional(),
   unresolved: z.array(WireUnresolvedSchema).optional(),
   choices: z
@@ -836,6 +1072,7 @@ const WIRE_BUCKET_KEYS = new Set([
   "items",
   "combat",
   "society",
+  "netspace",
   "facts",
   "unresolved",
 ]);
@@ -958,7 +1195,8 @@ export function wireDocToNarrativeExtract(doc: ExtractWireDoc): {
       pushCreate("deadline", lid, rest, rowEv);
     }
     for (const row of siteAlerts ?? []) {
-      pushUpdate("site", row.location, { alert: row.alert }, undefined, row.evidence);
+      const { location: siteLoc, evidence: rowEv, ...rest } = row;
+      pushUpdate("site", siteLoc, rest, undefined, rowEv);
     }
   }
 
@@ -1030,6 +1268,14 @@ export function wireDocToNarrativeExtract(doc: ExtractWireDoc): {
     for (const row of doc.body.cyberware ?? []) {
       const { id: targetId, evidence: rowEv, ...rest } = row;
       pushUpdate("cyberware", targetId, rest, undefined, rowEv);
+    }
+    if (doc.body.psychosis) {
+      const { evidence: rowEv, ...rest } = doc.body.psychosis;
+      pushUpdate("psychosis", "player", rest, undefined, rowEv);
+    }
+    if (doc.body.rest) {
+      const { evidence: rowEv, ...rest } = doc.body.rest;
+      pushUpdate("rest", "player", rest, undefined, rowEv);
     }
   }
 
@@ -1121,17 +1367,9 @@ export function wireDocToNarrativeExtract(doc: ExtractWireDoc): {
       const { id: targetId, evidence: rowEv, ...rest } = row;
       pushUpdate("faction", targetId, rest, undefined, rowEv);
     }
-    for (const row of doc.society.quotes ?? []) {
-      pushUpdate("quote", row.id, { status: row.status }, undefined, row.evidence);
-    }
     if (doc.society.heat) {
-      pushUpdate(
-        "heat",
-        "player",
-        { stars: doc.society.heat.stars },
-        undefined,
-        doc.society.heat.evidence,
-      );
+      const { evidence: rowEv, ...rest } = doc.society.heat;
+      pushUpdate("heat", "player", rest, undefined, rowEv);
     }
     if (doc.society.trauma) {
       const { balanceDueDelta, evidence: rowEv, ...rest } = doc.society.trauma;
@@ -1155,6 +1393,42 @@ export function wireDocToNarrativeExtract(doc: ExtractWireDoc): {
     if (doc.society.character) {
       const { evidence: rowEv, ...rest } = doc.society.character;
       pushUpdate("character", "player", rest, undefined, rowEv);
+    }
+    for (const row of doc.society.sidegigs ?? []) {
+      const { id: targetId, evidence: rowEv, ...rest } = row;
+      pushUpdate("sidegig", targetId, rest, undefined, rowEv);
+    }
+    for (const row of doc.society.ncpd ?? []) {
+      const { id: targetId, evidence: rowEv, ...rest } = row;
+      pushUpdate("ncpd", targetId, rest, undefined, rowEv);
+    }
+    for (const row of doc.society.arcs ?? []) {
+      const { npc: targetId, evidence: rowEv, ...rest } = row;
+      pushUpdate("arc", targetId, rest, undefined, rowEv);
+    }
+    for (const row of doc.society.nemeses ?? []) {
+      const { npc: targetId, evidence: rowEv, ...rest } = row;
+      pushUpdate("nemesis", targetId, rest, undefined, rowEv);
+    }
+    for (const row of doc.society.homes ?? []) {
+      const { id: targetId, evidence: rowEv, ...rest } = row;
+      pushUpdate("home", targetId, rest, undefined, rowEv);
+    }
+  }
+
+  // 7.5 netspace
+  if (doc.netspace) {
+    if (doc.netspace.hacking) {
+      const { evidence: rowEv, ...rest } = doc.netspace.hacking;
+      pushUpdate("hacking", "player", rest, undefined, rowEv);
+    }
+    if (doc.netspace.shards) {
+      const { evidence: rowEv, ...rest } = doc.netspace.shards;
+      pushUpdate("shards", "player", rest, undefined, rowEv);
+    }
+    if (doc.netspace.braindance) {
+      const { evidence: rowEv, ...rest } = doc.netspace.braindance;
+      pushUpdate("braindance", "player", rest, undefined, rowEv);
     }
   }
 
@@ -1258,11 +1532,15 @@ export function normalizeBucketedWireInput(
       "newJobs",
       "newMessages",
       "factions",
-      "quotes",
       "vehicles",
       "newVehicles",
       "removeVehicles",
       "trips",
+      "sidegigs",
+      "ncpd",
+      "arcs",
+      "nemeses",
+      "homes",
     ]) {
       if (s[k] !== undefined) s[k] = normArr(s[k]);
     }
@@ -1294,6 +1572,8 @@ export function normalizeBucketedWireInput(
   if (body) {
     const b: JsonObject = { ...body };
     if (b.health) b.health = normEv(b.health);
+    if (b.psychosis) b.psychosis = normEv(b.psychosis);
+    if (b.rest) b.rest = normEv(b.rest);
     for (const k of [
       "injuries",
       "newInjuries",
@@ -1334,6 +1614,31 @@ export function normalizeBucketedWireInput(
       if (cb[k] !== undefined) cb[k] = normArr(cb[k]);
     }
     next.combat = cb;
+  }
+
+  const netspace = objectOf(next.netspace);
+  if (netspace) {
+    const ns: JsonObject = { ...netspace };
+    if (ns.hacking) {
+      const h = objectOf(normEv(ns.hacking));
+      if (h) {
+        for (const k of ["breaches", "footholds", "effects"]) {
+          if (h[k] !== undefined) h[k] = normArr(h[k], (x) => x);
+        }
+        ns.hacking = h;
+      }
+    }
+    if (ns.shards) {
+      const sh = objectOf(normEv(ns.shards));
+      if (sh) {
+        for (const k of ["reads", "carriers"]) {
+          if (sh[k] !== undefined) sh[k] = normArr(sh[k], (x) => x);
+        }
+        ns.shards = sh;
+      }
+    }
+    if (ns.braindance) ns.braindance = normEv(ns.braindance);
+    next.netspace = ns;
   }
 
   if (next.unresolved !== undefined) {

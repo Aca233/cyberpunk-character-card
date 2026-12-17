@@ -9,6 +9,14 @@ export const AlertSiteSchema = z.object({
   peak: z.number().int().min(0).max(ALERT_MAX).default(0),
   /** 最近一次警戒变化或交火结束时刻（分钟），用于无后续惊动时的自然平息 */
   updatedAt: z.number().int().optional(),
+  /** 安保/快速反应增援预计抵达倒计时（分钟）；null 或省略表示未呼叫增援 */
+  backupEtaMinutes: z.number().int().min(0).nullable().optional(),
+  /** 已发生的呼叫/警报与响应者来源 */
+  backupCause: z.string().nullable().optional(),
+  /** 增援是否已实际抵达 */
+  backupArrived: z.boolean().optional(),
+  /** 现场已被瘫痪/烧毁的敌方义体或安保硬件 */
+  disabledEnemyChrome: z.array(z.string()).optional(),
 });
 export type AlertSite = z.infer<typeof AlertSiteSchema>;
 export const StealthStateSchema = z.object({

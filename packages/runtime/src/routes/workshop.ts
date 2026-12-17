@@ -135,36 +135,6 @@ export function workshopRoutes(store: WorkshopStore, clock: Clock, llm?: LlmClie
       return c.json({ error: error instanceof Error ? error.message : "内容包安装失败" }, 409);
     }
   });
-  app.put("/:id", async (c) => {
-    const id = c.req.param("id");
-    let raw: unknown;
-    try {
-      raw = await c.req.json();
-    } catch {
-      return c.json({ error: "内容包不是合法的 JSON" }, 400);
-    }
-    const parsed = WorkshopPackSchema.safeParse(raw);
-    if (!parsed.success) {
-      return c.json(
-        {
-          error: "内容包结构不合格",
-          details: parsed.error.issues.map((issue) => `${issue.path.join(".")}：${issue.message}`),
-        },
-        400,
-      );
-    }
-    if (parsed.data.id !== id) {
-      return c.json({ error: "更新已安装内容包时不能修改包 id" }, 400);
-    }
-    const issues = validatePack(parsed.data, await store.list(), id);
-    if (issues.length > 0) return c.json({ error: "内容包引用校验失败", details: issues }, 400);
-    try {
-      const updated = await store.replace(id, parsed.data, clock.now());
-      return updated ? c.json({ package: updated }) : c.json({ error: "没有这个内容包" }, 404);
-    } catch (error) {
-      return c.json({ error: error instanceof Error ? error.message : "内容包更新失败" }, 400);
-    }
-  });
   app.patch("/:id", async (c) => {
     let raw: unknown;
     try {

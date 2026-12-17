@@ -6,6 +6,7 @@ import type { LogRecord } from "../kernel/turnlog";
 import type { WorldState } from "../kernel/world";
 import { ArcsStateSchema, arcOffscreenSection, ConcernFateSchema } from "../systems/arcs";
 import { DeedReachSchema } from "../systems/character";
+import { CHRONICLE_TEXT_CHARS, CHRONICLE_TITLE_CHARS } from "../systems/chronicle";
 import {
   BULLETIN_MAX,
   BulletinKindSchema,
@@ -144,11 +145,17 @@ const MacroMerchantChangeSchema = z.object({
   sourceEvent: z.string().min(1),
 });
 
+const MacroChronicleSchema = z.object({
+  title: z.string().trim().min(1).max(CHRONICLE_TITLE_CHARS),
+  text: z.string().trim().min(1).max(CHRONICLE_TEXT_CHARS),
+});
+
 export const MacroOffscreenDocSchema = z.object({
   situations: z.array(MacroSituationSchema),
   standaloneRumors: z.array(MacroRumorSchema).optional(),
   bulletin: MacroBulletinSchema.nullable().optional(),
   merchantChanges: z.array(MacroMerchantChangeSchema).optional(),
+  chronicle: MacroChronicleSchema.nullable().optional(),
 });
 
 const MACRO_STAGE = `【这一步：宏观世界局势推演】
@@ -166,7 +173,8 @@ const MACRO_STAGE = `【这一步：宏观世界局势推演】
 - 街头传闻：某局势产生值得街上传开的风声时，直接写在该局势的 rumors 数组里（0–2 条）；零星不挂靠局势的传闻写 standaloneRumors。truth 标属实/夸大/走样（true/exaggerated/garbled），reach 标 street/district/city；说的是玩家时标 player: true（只按街上人看到的写，不编玩家没做过的大事）。
 - 2077 背景时间线只是无人插手时的参考大势：若本局已有冲突事实（关键人物生死、阵营变化、玩家改写），一律以本局事实改写或跳过，绝不硬拉回原作；采纳或改写为本局事态时，通过 situations 与 bulletin 真实落地。
 - 节日与周年纪念：仅按游戏日期与已建立前因判断，不凭历史日历自动制造全城节庆；荒坂三郎追悼游行等剧情节点仅在当前事实支持时出现。
-- 新闻/电台快讯（bulletin）：主流媒体（N54/WNS，kind: news）按公司与赞助方立场报道；地下电台（kind: radio）写明台名与民间视角，但只说播出者有依据知道的内容，绝不泄露幕后秘密。本批写了 major 局势时应写一段快讯；其余时候有值得播的才写，否则写 null。若快讯确实播报了本批 step 推进或尚有未公开进展的局势，在 situationIds 里写它们的 id（仅 open 或 defer 的局势没有公开进展，不要写进 situationIds）。`;
+- 新闻/电台快讯（bulletin）：主流媒体（N54/WNS，kind: news）按公司与赞助方立场报道；地下电台（kind: radio）写明台名与民间视角，但只说播出者有依据知道的内容，绝不泄露幕后秘密。本批写了 major 局势时应写一段快讯；其余时候有值得播的才写，否则写 null。若快讯确实播报了本批 step 推进或尚有未公开进展的局势，在 situationIds 里写它们的 id（仅 open 或 defer 的局势没有公开进展，不要写进 situationIds）。
+- 角色履历章节（chronicle）：仅当本批正文或局势标志着一条重要剧情线正式落幕（大单结案、关键势力翻盘、宿敌了结或角色处境转折性巨变）时，写 1 段第三人称小结；大多数日常批次写 null。`;
 
 const MACRO_OUTPUT = `【输出格式】
 只输出一个 JSON 对象，不要代码块。situations 必须是数组（无变化写 []）：
@@ -176,7 +184,8 @@ const MACRO_OUTPUT = `【输出格式】
 - defer：{"op":"defer","id":"已有局势id","days":3,"why":"80字以内延期理由"}
 - close：{"op":"close","id":"已有局势id","truth":"160字以内实际结局","fate":"心事收场写better|canon|worse，其余省略","rumors":[...]}
 - standaloneRumors：[{"text":"80字以内传闻原话","truth":"true|exaggerated|garbled","reach":"street|district|city","district":"reach非city时写城区","player":false}]
-- bulletin：{"kind":"news|radio","title":"24字以内","text":"200字以内播报原文","situationIds":["已播报进展的局势id"]} 或 null`;
+- bulletin：{"kind":"news|radio","title":"24字以内","text":"200字以内播报原文","situationIds":["已播报进展的局势id"]} 或 null
+- chronicle：{"title":"24字以内章节名","text":"300字以内第三人称阶段小结"} 或 null（仅重大阶段落幕时填写）`;
 
 export const MACRO_OFFSCREEN_SYSTEM = [
   BOOKKEEPING_BASE,
@@ -756,6 +765,19 @@ export function readMacroOffscreen(
     }
   } else if (majors > 0) {
     notes.push("宏观推演：本批写了头条局势但未附带新闻快讯");
+  }
+
+  if (raw.chronicle !== undefined && raw.chronicle !== null) {
+    const parsedChronicle = MacroChronicleSchema.safeParse(raw.chronicle);
+    if (parsedChronicle.success) {
+      commands.push({
+        type: "chronicle",
+        title: parsedChronicle.data.title,
+        text: parsedChronicle.data.text,
+      });
+    } else {
+      notes.push("宏观推演：chronicle 格式不对已跳过");
+    }
   }
 
   commands.push(...deeds);

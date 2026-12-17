@@ -127,7 +127,7 @@ export interface Stage {
   readonly mentionText?: string | undefined;
   readonly referencedNpcs?: ReadonlySet<string> | undefined;
   /** 当前提示词阶段；非 extract 时不输出指令名 */
-  readonly stage?: "judge" | "narrate" | "extract" | undefined;
+  readonly stage?: "narrate" | "extract" | undefined;
   /**
    * 势力 id 换成「名字，对玩家什么态度」：
    * 由组合层按势力表和势力态度给，人物系统不引势力系统；不传只写 id
@@ -202,8 +202,7 @@ export function relationBrief(npc: Pick<Npc, "relation" | "ledger" | "memories">
 
 function fullCard(npc: Npc, stage: Stage, npcs: NpcState["npcs"] = {}): string {
   const isExtract = stage.stage === "extract";
-  const isJudge = stage.stage === "judge";
-  const isNarrate = !isExtract && !isJudge;
+  const isNarrate = !isExtract;
   const unfinalized =
     !npc.canon &&
     (npc.look.startsWith(NPC_UNDECIDED_PREFIX) || npc.voice.startsWith(NPC_UNDECIDED_PREFIX));
@@ -234,14 +233,13 @@ function fullCard(npc: Npc, stage: Stage, npcs: NpcState["npcs"] = {}): string {
   if (!isExtract) {
     lines.push(`  诉求：${npc.want}`, `  底线：${npc.limit}`);
     if (Array.isArray(stage.data?.fixerTemperaments)) {
-      const alias = npc.id === "mr-hands" ? "hands" : npc.id;
       const temp = (
         stage.data.fixerTemperaments as readonly {
           readonly id: string;
           readonly preferredStyle: string;
           readonly taboo: string;
         }[]
-      ).find((t) => t.id === npc.id || t.id === alias);
+      ).find((t) => t.id === npc.id);
       if (temp) {
         lines.push(`  中间人做派：偏好「${temp.preferredStyle}」；忌讳「${temp.taboo}」`);
       }

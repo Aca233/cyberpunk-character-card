@@ -1,6 +1,6 @@
 import type { Draft } from "immer";
 import type { ApplyOutcome, SystemContext } from "../../kernel/system";
-import { type HumanityState, isImmunosuppressed, neuralStage } from "../humanity";
+import { type HumanityState, neuralStage } from "../humanity";
 import {
   findSuppressantId,
   type InventoryState,
@@ -77,7 +77,6 @@ export function takeSuppressant(
   draft.doses.push(ctx.now);
   const after = suppressantStatus(draft.doses, ctx.now);
   const until = after.until ?? ctx.now;
-  const durationMinutes = Math.max(30, until - ctx.now);
   const notes = [`压制剂起效到 ${formatGameTime(until)}`];
   if (after.tolerant && !before.tolerant) notes.push("一周里用得太勤，开始耐受：药效减半");
   if (after.dependent && !before.dependent) {
@@ -87,10 +86,7 @@ export function takeSuppressant(
   return {
     ok: true,
     notes,
-    emit: [
-      { type: "item", action: "use", id: suppressantId, reason: command.reason },
-      { type: "humanity.suppress", durationMinutes },
-    ],
+    emit: [{ type: "item", action: "use", id: suppressantId, reason: command.reason }],
   };
 }
 
@@ -109,9 +105,7 @@ export function applyEpisode(
   }
   const stage = neuralStage(humanityState);
   if (stage === "stable" || stage === "detached") return fail("尚无不稳定的神经症状，不能凭空发作");
-  const suppressed =
-    suppressantStatus(draft.doses, ctx.now).until !== null ||
-    isImmunosuppressed(humanityState, ctx.now);
+  const suppressed = suppressantStatus(draft.doses, ctx.now).until !== null;
   if (suppressed && (stage !== "crisis" || command.severity === "mild")) {
     return fail("压制剂仍在起效，压住了这次神经失控");
   }

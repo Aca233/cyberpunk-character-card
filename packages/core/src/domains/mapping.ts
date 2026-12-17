@@ -7,7 +7,7 @@ import {
   inventoryAssetState,
 } from "./assets";
 import { type OperationStateId, operationStateSchemas } from "./operation-state";
-import type { DomainId } from "./schema";
+import { type DomainId, domainSchemas } from "./schema";
 import { parseOperationState } from "./validate";
 import { equalDomainValue, type JsonObject, objectOf, omitKeys } from "./values";
 
@@ -41,7 +41,6 @@ export const WHOLE_MAPPINGS = {
   heat: ["law", "wanted"],
   ncpd: ["law", "incidents"],
   threads: ["worldSim", "scheduler"],
-  fallout: ["memory", "working", "fallout"],
   chronicle: ["memory", "chapters"],
 } as const satisfies Partial<Record<OperationStateId, readonly [DomainId, ...string[]]>>;
 
@@ -60,12 +59,10 @@ export const SINGLE_OWNER_OF: Partial<Record<OperationStateId, DomainId>> = {
   arcs: "society",
   nemesis: "society",
   stealth: "tactical",
-  tension: "tactical",
   city: "worldSim",
   commerce: "commerce",
   phone: "phone",
   memory: "memory",
-  notes: "memory",
 };
 
 const INVENTORY_ASSET_KEYS = new Set([
@@ -82,7 +79,16 @@ const INVENTORY_NON_GEAR_KEYS = new Set([
   "supplyOrders",
   "nextSupply",
 ]);
-const WORLD_SPLIT_KEYS = new Set(["deadlines", "blackLaceDoses", "blackLaceActiveUntil"]);
+const WORLD_DRUG_KEYS = new Set([
+  "blackLaceDoses",
+  "blackLaceActiveUntil",
+  "caffeineDoses",
+  "caffeineUntil",
+  "adrenalineDoses",
+  "adrenalineUntil",
+]);
+const WORLD_FATIGUE_KEYS = new Set(["phasesAwake", "awakeMinutes", "restMinutes", "restUntil"]);
+const WORLD_SPLIT_KEYS = new Set(["deadlines", ...WORLD_DRUG_KEYS, ...WORLD_FATIGUE_KEYS]);
 
 function readSlice(slices: Readonly<Record<string, unknown>>, id: DomainId): JsonObject {
   return objectOf(slices[id]);
@@ -138,8 +144,10 @@ export function operationFields(id: string, raw: unknown): readonly OwnedField[]
               value: omitKeys(entry, ["due"]),
             });
           }
-        } else if (key === "blackLaceDoses" || key === "blackLaceActiveUntil") {
+        } else if (WORLD_DRUG_KEYS.has(key)) {
           put("body", ["drugs", key], item);
+        } else if (WORLD_FATIGUE_KEYS.has(key)) {
+          put("body", ["fatigue", key], item);
         } else {
           put("world", [key], item);
         }
@@ -204,15 +212,10 @@ export function operationFields(id: string, raw: unknown): readonly OwnedField[]
       put("society", ["recentCombatants"], value.recent);
       break;
     case "stealth":
-    case "tension":
       for (const [key, item] of Object.entries(objectOf(value.sites))) {
-        put("tactical", ["sites", `site:${key}`, id === "stealth" ? "alert" : "situation"], item);
+        put("tactical", ["sites", `site:${key}`], item);
       }
-      put(
-        "tactical",
-        [id === "stealth" ? "alertOrder" : "situationOrder"],
-        Object.keys(objectOf(value.sites)),
-      );
+      put("tactical", ["alertOrder"], Object.keys(objectOf(value.sites)));
       break;
     case "combat":
       for (const [key, item] of Object.entries(value)) {
@@ -244,15 +247,6 @@ export function operationFields(id: string, raw: unknown): readonly OwnedField[]
         } else put("memory", [key], item);
       }
       break;
-    case "notes":
-      for (const [index, item] of (value.notes as unknown[]).entries()) {
-        put("memory", ["anchors", `note:${index}`], {
-          kind: "note",
-          visibility: "gm",
-          value: item,
-        });
-      }
-      break;
     default:
       throw new Error(`操作输入没有字段所有者：${id}`);
   }
@@ -281,6 +275,7 @@ export function readOperation(slices: Readonly<Record<string, unknown>>, id: str
       return {
         ...readSlice(slices, "world"),
         ...objectOf(readSlice(slices, "body").drugs),
+        ...objectOf(readSlice(slices, "body").fatigue),
         deadlines,
       };
     }
@@ -348,17 +343,12 @@ export function readOperation(slices: Readonly<Record<string, unknown>>, id: str
         recent: society.recentCombatants,
       };
     }
-    case "stealth":
-    case "tension": {
-      const key = id === "stealth" ? "alert" : "situation";
+    case "stealth": {
       const tactical = readSlice(slices, "tactical");
       const sites = objectOf(tactical.sites);
       return {
         sites: Object.fromEntries(
-          (tactical[id === "stealth" ? "alertOrder" : "situationOrder"] as string[]).map((site) => [
-            site,
-            objectOf(sites[`site:${site}`])[key],
-          ]),
+          (tactical.alertOrder as string[]).map((site) => [site, sites[`site:${site}`]]),
         ),
       };
     }
@@ -374,7 +364,7 @@ export function readOperation(slices: Readonly<Record<string, unknown>>, id: str
       };
     case "commerce": {
       const commerce = readSlice(slices, "commerce");
-      return { quotes: commerce.quotes, parties: commerce.parties, sessions: commerce.sessions };
+      return { sessions: commerce.sessions };
     }
     case "phone":
       return readSlice(slices, "phone");
@@ -390,8 +380,6 @@ export function readOperation(slices: Readonly<Record<string, unknown>>, id: str
         corrections: memory.corrections,
       };
     }
-    case "notes":
-      return { notes: orderedRows(readSlice(slices, "memory").anchors, "note") };
     default:
       throw new Error(`未知操作输入：${id}`);
   }
@@ -425,9 +413,9 @@ export function ownsOperationField(
           shapeKeys.includes(a as string) &&
           !WORLD_SPLIT_KEYS.has(a as string)) ||
         (owner === "body" &&
-          a === "drugs" &&
           path.length === 2 &&
-          (b === "blackLaceDoses" || b === "blackLaceActiveUntil")) ||
+          ((a === "drugs" && WORLD_DRUG_KEYS.has(b as string)) ||
+            (a === "fatigue" && WORLD_FATIGUE_KEYS.has(b as string)))) ||
         (owner === "memory" && row("anchors", "deadline"))
       );
     case "inventory":
@@ -446,7 +434,8 @@ export function ownsOperationField(
       return (
         (owner === "cyberware" &&
           path.length === 1 &&
-          ["installed", "behaviorChips", "boost"].includes(a as string)) ||
+          typeof a === "string" &&
+          Object.hasOwn(domainSchemas.cyberware.shape, a)) ||
         (owner === "inventory" && (row("assets", "cyberware") || exact("partOrder"))) ||
         (owner === "commerce" &&
           (row("merchants", "clinic") ||
@@ -479,15 +468,7 @@ export function ownsOperationField(
           ["vendettaOrder", "vendettaArchive", "recentCombatants"].some((key) => exact(key)))
       );
     case "stealth":
-    case "tension":
-      return (
-        owner === "tactical" &&
-        ((a === "sites" &&
-          path.length === 3 &&
-          b?.startsWith("site:") === true &&
-          c === (operation === "stealth" ? "alert" : "situation")) ||
-          exact(operation === "stealth" ? "alertOrder" : "situationOrder"))
-      );
+      return owner === "tactical" && (row("sites", "site") || exact("alertOrder"));
     case "combat":
       return (
         (owner === "tactical" &&
@@ -513,8 +494,6 @@ export function ownsOperationField(
           ["scenes", "edits", "corrections"].some((key) => exact(key)) ||
           row("anchors", "fact"))
       );
-    case "notes":
-      return owner === "memory" && row("anchors", "note");
     default:
       return false;
   }

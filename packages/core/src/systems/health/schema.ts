@@ -110,14 +110,6 @@ export function limbSlot(limb: Limb): "arms" | "legs" {
   return limb.endsWith("arm") ? "arms" : "legs";
 }
 
-/** turn 放进事实的左右臂、腿部义体（health 不能直接读义体，会成环） */
-export const ChromeLimbsFactSchema = z.object({
-  leftArm: z.object({ id: z.string(), name: z.string() }).optional(),
-  rightArm: z.object({ id: z.string(), name: z.string() }).optional(),
-  arms: z.object({ id: z.string(), name: z.string() }).optional(),
-  legs: z.object({ id: z.string(), name: z.string() }).optional(),
-});
-
 export const HealthStateSchema = z.object({
   condition: ConditionSchema,
   nextInjuryId: z.number().int().min(1).default(1),
@@ -143,8 +135,10 @@ export const HealthStateSchema = z.object({
   scars: z.array(ScarSchema).default([]),
   /** 断了还没装义肢的部位 */
   lostLimbs: z.array(LimbSchema).default([]),
-  /** 被打坏、还没修的义体 id；修好前失去能力 */
-  brokenChrome: z.array(z.string()).default([]),
+  /** 大型义体/全身义体术后恢复截止时刻（分钟），期间剧烈动作易发排异虚弱 */
+  recoveryUntil: z.number().int().nullable().optional(),
+  /** 术后恢复期说明 */
+  recoveryNote: z.string().nullable().optional(),
 });
 export type HealthState = z.infer<typeof HealthStateSchema>;
 
@@ -184,7 +178,7 @@ export const HealthConditionCommandSchema = z
     reason: z.string().trim().min(1),
   })
   .describe(
-    "实际生命状态：down 已失去行动能力但未濒死，dying 已濒死需抢救，dead 已实际死亡；必须与现场裁决明确确认的 condition 一致，dying/dead 还须 lethal。只记正文已发生的后果，不把致命风险、昏迷、时间流逝或救援尚未抵达当成死亡；伤口仍须 damage/combat wound 登记，获救用医疗/救援指令",
+    "实际生命状态：down 已失去行动能力但未濒死，dying 已濒死需抢救，dead 已实际死亡；必须与现场裁决明确确认的 condition 一致，dying/dead 还须 lethal。只记正文已发生的后果，不把致命风险、昏迷、时间流逝或救援尚未抵达当成死亡；伤口仍须 damage 登记，获救用医疗/救援指令",
   );
 export type HealthConditionCommand = z.infer<typeof HealthConditionCommandSchema>;
 
@@ -192,14 +186,19 @@ export type HealthConditionCommand = z.infer<typeof HealthConditionCommandSchema
 export const HealthInternalSchemas = {
   "health.revive": z.object({ type: z.literal("health.revive") }),
   "health.die": z.object({ type: z.literal("health.die"), reason: z.string().min(1) }),
-  /** fit 装上手臂或腿部义体，补上断了的；repair 义体医生修好打坏的义体；clear 义体卸下时去掉损坏记录 */
+  /** fit 装上手臂或腿部义体，补上断了的 */
   "health.limb": z.object({
     type: z.literal("health.limb"),
-    action: z.enum(["fit", "repair", "clear"]),
-    slot: z.enum(["arms", "legs"]).optional(),
+    action: z.literal("fit"),
+    slot: z.enum(["arms", "legs"]),
     armSide: z.enum(["left", "right", "both"]).optional(),
-    id: z.string().min(1).optional(),
     name: z.string().min(1).optional(),
+  }),
+  /** 大型或全身义体手术后登记术后适应恢复期 */
+  "health.recovery": z.object({
+    type: z.literal("health.recovery"),
+    until: z.number().int(),
+    note: z.string().min(1),
   }),
   /** 代码内部记伤（战斗伤口或敌方神经快速破解等），和非战斗伤势共用身体事实 */
   "health.hit": z

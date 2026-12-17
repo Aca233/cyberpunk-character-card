@@ -9,12 +9,12 @@ import { evaluatePhysicsBoundaries, type NarrativeIntensity } from "../../physic
 import type { TurnInput } from "../../schemas/turn";
 import { CombatStateSchema, mentionsCombat } from "../../systems/combat";
 import {
+  brokenChromeIds,
   CyberwareStateSchema,
   cyberwareCatalog,
   cyberwareLoadProfile,
 } from "../../systems/cyberware";
 import { EconomyStateSchema } from "../../systems/economy/schema";
-import { consequenceSection } from "../../systems/fallout";
 import {
   attemptsHacking,
   deckOf,
@@ -46,15 +46,14 @@ import {
   type WeaponType,
   weaponGrantsSmartLink,
 } from "../../systems/inventory/schema";
-import { jobTemplateSection } from "../../systems/jobs";
 import { MemoryStateSchema, memoryRecords, recapSection } from "../../systems/memory";
 import { NpcStateSchema, onStage } from "../../systems/npc";
 import { registry } from "../../systems/registry";
 import { SafehouseStateSchema } from "../../systems/safehouse/schema";
-import { currentTension } from "../../systems/tension";
 import { locationCatalog, WorldClockStateSchema, withSavedPlaces } from "../../systems/world";
 import { pendingUiActions, type UiActionEntry } from "../../ui-actions";
 import { canonSection } from "../canon";
+import { consequenceSection } from "../consequence";
 import { twistSection } from "../examples";
 import { merchantContext } from "../merchant-context";
 import type { TavernPreset } from "../preset";
@@ -96,9 +95,6 @@ export function recapFor(
   return text === undefined ? undefined : `【前情】\n${text}`;
 }
 
-/** 常驻核心负责说明的指令；其余指令由各系统的规则模块说明 */
-export { CORE_COMMANDS } from "../core-commands";
-
 /**
  * 所有非 OOC 回合固定或准常驻激活的规则模块 id（判断 / 正文 / 抽取共用）：
  * 归入 system 静态前缀层以便跨回合稳定命中 KV 缓存，仅低频动态场景模块留在 user 消息。
@@ -114,12 +110,9 @@ export const ALWAYS_ON_MODULE_IDS: ReadonlySet<string> = new Set([
   "cyberware",
   "events",
   "phone",
-  "notes",
-  "chronicle",
   "arcs",
   "safehouse",
   "cyberpsychosis",
-  "merchant",
 ]);
 
 /** 写正文阶段常驻系统层的模块：剥离 cyberpsychosis，仅在高压义体负荷/已有症状/正文提及症状时随 stageModules 按需进入，避免日常戏份被神经症状规则干扰。 */
@@ -147,8 +140,6 @@ const MODE_LABELS: Readonly<Record<NonNullable<TurnInput["mode"]>, string>> = {
   ooc: "出戏",
 };
 
-export { catalogSection } from "../../systems/inventory";
-
 /** 提示词里随存档而定、但不在世界状态里的东西 */
 export interface PromptExtras {
   readonly context?: TurnContext | undefined;
@@ -161,8 +152,6 @@ export interface PromptExtras {
   readonly decided?: readonly string[] | undefined;
   /** 检索召回的旧记忆；写正文时单独放一栏 */
   readonly recalled?: readonly Memory[] | undefined;
-  /** 设定库查到的原作资料，已经拼成单独的引用块；只给写正文那一步 */
-  readonly lore?: string | undefined;
   /** 玩家导入的酒馆世界书：蓝灯常驻归入静态 system 缓存层，绿灯关键词动态命中放进 user 槽位 */
   readonly worldbookStaticBefore?: string | undefined;
   readonly worldbookStaticAfter?: string | undefined;
@@ -179,8 +168,6 @@ export interface PromptExtras {
   readonly historyPreset?: Pick<TavernPreset, "regex"> | undefined;
   /** 未启用预设时的柔性场景烈度 */
   readonly intensity?: NarrativeIntensity | undefined;
-  /** 可选的新人物装备参考（兼容旧调用方）；正文主链已升级为静态世界资源风向标与城区名录。 */
-  readonly includeNpcEquipment?: boolean | undefined;
   /** 正文 system 层静态世界资源参考（固定地标、势力、常见装备/义体/车型与知名人物），默认开启；紧窗口可撤下。 */
   readonly includeWorldGuide?: boolean | undefined;
   /** 正文 user 层当前城区既有店铺/诊所与其余内置人物名录，默认开启；紧窗口可先撤下。 */
@@ -240,18 +227,6 @@ export interface NarratorPrompt {
   readonly rules: number;
   /** 写正文那一步各部分粗估多少 token（上下文预算用）；别的步骤没有 */
   readonly parts?: Readonly<Record<string, number>> | undefined;
-}
-
-/** 委托类型模板（1.2K）：仅在输入/正文出现派单或委托语境时动态挂载给抽取，避免常态占满系统缓存。 */
-export function jobTemplatesForExtract(
-  data: Readonly<Record<string, unknown>> | undefined,
-  text: string,
-): string | undefined {
-  if (!data) return undefined;
-  if (!/委托|派单|接单|单子|活儿|中间人|雇主|赏金|酬劳|尾款|定金|任务/.test(text)) {
-    return undefined;
-  }
-  return jobTemplateSection(data);
 }
 
 /** 写正文只带剧情素材，不带 id 查阅表 */
@@ -429,9 +404,8 @@ export function physicsSection(
     ? itemCatalog(withWorldObjects(safeData, inv.success ? inv.data.objects : {}))
     : new Map<string, ItemDef>();
   const cyber = CyberwareStateSchema.safeParse(stateOf(world, "cyberware") ?? {});
-  const health = HealthStateSchema.safeParse(stateOf(world, "health") ?? {});
   const installed = cyber.success ? cyber.data.installed : [];
-  const brokenChrome = health.success ? health.data.brokenChrome : [];
+  const brokenChrome = cyber.success ? brokenChromeIds(cyber.data) : [];
   const chromeCatalog = cyberwareCatalog(safeData);
   const loadout = inv.success
     ? loadoutSummary(inv.data, items, { installed, brokenChrome, catalog: chromeCatalog })
@@ -488,20 +462,9 @@ export function physicsSection(
     const breachedHere = hacking.data.breachedNetworks
       .filter((b) => b.location === clock.location || b.location === null)
       .map((b) => b.name);
-    const tension = currentTension(world);
-    const activeEnemyChrome = tension.scannedEnemyChrome.filter(
-      (c) => !tension.disabledEnemyChrome.includes(c),
-    );
     const activeSceneText =
       MemoryStateSchema.safeParse(stateOf(world, "memory") ?? {}).data?.active?.text ?? "";
-    const sceneContext = [
-      place?.note ?? "",
-      activeSceneText,
-      ...tension.exposedWeakpoints,
-      ...activeEnemyChrome,
-    ]
-      .filter(Boolean)
-      .join("\n");
+    const sceneContext = [place?.note ?? "", activeSceneText].filter(Boolean).join("\n");
 
     const npcs = NpcStateSchema.safeParse(stateOf(world, "npc") ?? {});
     const stage = { location: clock.location, sceneStartedAt: clock.sceneStartedAt };
@@ -708,9 +671,6 @@ export function uiActionsSection(
   if (stage === "extract") {
     return `【上一轮之后已在界面完成并结算的操作（严禁重复记账）】\n以下操作已经写入快照。正文再次提及只作承接，仅记录新增后果。\n${lines}`;
   }
-  if (stage === "judge") {
-    return `【上一轮之后玩家刚刚在界面完成的操作（已实际生效）】\n以下事在玩家输入本轮行动之前已经完成并结算，相关物品、义体、资金与状态都已更新到【当前状态】；不要把这些已完成的操作再次当成本轮新的购买意图（buy）：\n${lines}`;
-  }
   return `【上一轮之后玩家刚刚在界面完成的操作（必须写进本轮正文）】\n在发本轮行动前，玩家刚在界面上完成了以下操作（钱、货、装备、义体与状态已由代码实际结算完毕）。请在写本轮正文时把这些刚发生的举动顺理成章、具体自然地写进开头或行文里（例如刚在柜台买下某物收进包里、刚装好义体、刚换上衣服等，不要跳过去不提，也不要用“界面/系统”等出戏词；如果刚叠装了高负荷义体且【当前状态】已进入高压重改或极限超载，同时如实写出刚下手术台时的神经排异与负荷反应）：\n${lines}`;
 }
 
@@ -786,11 +746,7 @@ export function situation(
 }
 
 /** 开了斯安威斯坦时的说明；没开或开不了时为 undefined */
-export function boostNote(
-  view: PlayerView,
-  plan: NarratorPlan,
-  stage: "judge" | "narrate",
-): string | undefined {
+export function boostNote(view: PlayerView, plan: NarratorPlan): string | undefined {
   if (plan.input.sandevistan !== true || !view.sandevistan) return undefined;
   const { name } = view.sandevistan;
   const load = cyberwareLoadProfile(
@@ -821,7 +777,7 @@ export function boostNote(
       : load.overloaded || load.tier === "heavy" || load.dualCore
         ? `当前神经承载处于「${load.label}」（${load.activeLoadScore}/${load.hardCap}）${load.dualCore ? "（双中枢并行）" : ""}，连续开启或同步并发其他高压硬件易起神经排异与感官失真。`
         : "";
-  return `【斯安威斯坦时刻】\n玩家要求开启${name}。根据实际距离、身体动作、设备状态和对手反应判断能完成什么，不设固定动作格；快速破解的上传、装填和物体运动各有实际耗时。${loadWarn}${stage === "narrate" ? "写出加速感知和动作的可见结果；高压/极限负荷下出现的过热、鼻血、感官色散或神经症状如实写出并由后续记账，不按固定次数抽象扣点。" : "在 ruling 中说明具体可行条件、阻碍以及高负荷反噬，不替玩家追加动作。"}`;
+  return `【斯安威斯坦时刻】\n玩家要求开启${name}。根据实际距离、身体动作、设备状态和对手反应判断能完成什么，不设固定动作格；快速破解的上传、装填和物体运动各有实际耗时。${loadWarn}写出加速感知和动作的可见结果；高压/极限负荷下出现的过热、鼻血、感官色散或神经症状如实写出并由后续记账，不按固定次数抽象扣点。`;
 }
 
 const NARRATIVE_VEHICLE =
@@ -835,11 +791,9 @@ const NARRATIVE_SHARD =
 function playerChromeLoad(world: WorldState, data: Readonly<Record<string, unknown>> | undefined) {
   const cyber = CyberwareStateSchema.safeParse(stateOf(world, "cyberware") ?? {});
   if (!cyber.success || cyber.data.installed.length === 0) return null;
-  const health = HealthStateSchema.safeParse(stateOf(world, "health") ?? {});
-  const broken = new Set(health.success ? health.data.brokenChrome : []);
   const catalog = cyberwareCatalog(data ?? {});
   const probes = cyber.data.installed
-    .filter((c) => !broken.has(c.id))
+    .filter((c) => !c.broken)
     .flatMap((c) => {
       const def = catalog.get(c.id);
       if (!def) return [];

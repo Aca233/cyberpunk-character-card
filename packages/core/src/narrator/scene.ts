@@ -1,6 +1,4 @@
 import { stateOf } from "../domains";
-import type { Command } from "../kernel/system";
-import type { Closeup, LogRecord } from "../kernel/turnlog";
 import type { WorldState } from "../kernel/world";
 import {
   locationCatalog,
@@ -25,14 +23,4 @@ export function sceneTitle(
   const def = locationCatalog(withSavedPlaces(data, world)).get(clock.location);
   const place = def ? `${def.district} · ${def.name}` : clock.location;
   return `${place} · ${clockText(world.time)} · ${weatherAt(world.time, def?.district ?? null).label}`;
-}
-
-/** 特写弹窗已退役，保留兼容签名返回 undefined */
-export function closeupFor(
-  _accepted: readonly Command[],
-  _world: WorldState,
-  _records: readonly LogRecord[],
-  _data: Readonly<Record<string, unknown>>,
-): Closeup | undefined {
-  return undefined;
 }

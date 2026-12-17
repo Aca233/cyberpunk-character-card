@@ -1,12 +1,13 @@
 import type { Draft } from "immer";
-import type { ApplyOutcome, SystemContext, TimeSpan } from "../../kernel/system";
+import type { ApplyOutcome, Command, SystemContext, TimeSpan } from "../../kernel/system";
 import { type DamageTier, rulingFact } from "../../shared/physical";
+import { cyberwareCatalog } from "../cyberware";
+import type { CyberwareState } from "../cyberware/schema";
 import { availableQuickSupply, type InventoryState } from "../inventory/schema";
 import { INJURY_HEAL_MINUTES, injuryOf, injuryRecovered } from "./injuries";
 import {
   BODY_PART_LABELS,
   type BodyPart,
-  ChromeLimbsFactSchema,
   type CombatInjurySource,
   type Condition,
   type DamageCommand,
@@ -135,51 +136,67 @@ export function applyDamage(
   const notes = [
     `${part ? BODY_PART_LABELS[part] : "身体"}${DAMAGE_LABELS[command.tier]}：${command.reason}`,
   ];
-  const chromeBefore = draft.brokenChrome.length;
-  if (command.limb) notes.push(loseLimb(draft, command.limb, ctx));
-  return draft.brokenChrome.length > chromeBefore
-    ? { ok: true, notes, signals: ["cyberware.changed"] }
-    : ok(...notes);
+  const emit: Command[] = [];
+  if (command.limb) {
+    const limbOutcome = loseLimb(draft, command.limb, ctx);
+    notes.push(limbOutcome.note);
+    if (limbOutcome.emit) emit.push(...limbOutcome.emit);
+  }
+  return emit.length > 0 ? { ok: true, notes, emit } : ok(...notes);
 }
-function loseLimb(draft: Health, limb: Limb, ctx: SystemContext): string {
-  const chrome = ChromeLimbsFactSchema.safeParse(ctx.facts.chrome ?? {});
-  const part = chrome.success
-    ? limb === "left-arm"
-      ? (chrome.data.leftArm ?? chrome.data.arms)
-      : limb === "right-arm"
-        ? (chrome.data.rightArm ?? chrome.data.arms)
-        : chrome.data.legs
-    : undefined;
+function loseLimb(
+  draft: Health,
+  limb: Limb,
+  ctx: SystemContext,
+): { readonly note: string; readonly emit?: Command[] } {
+  const cyber = ctx.read<CyberwareState>("cyberware");
+  const wantSlot = limbSlot(limb);
+  const wantSide = limb === "left-arm" ? "left" : limb === "right-arm" ? "right" : undefined;
+  const part = cyber.installed.find(
+    (entry) =>
+      entry.slot === wantSlot &&
+      (wantSlot !== "arms" ||
+        entry.armSide === undefined ||
+        entry.armSide === "both" ||
+        entry.armSide === wantSide),
+  );
   if (part) {
-    if (!draft.brokenChrome.includes(part.id)) draft.brokenChrome.push(part.id);
-    return `${LIMB_LABELS[limb]}的${part.name}损坏，修复前失去对应能力`;
+    const name = cyberwareCatalog(ctx.data).get(part.id)?.name ?? part.id;
+    return {
+      note: `${LIMB_LABELS[limb]}的${name}损坏，修复前失去对应能力`,
+      emit: [{ type: "cyberware.damage", id: part.id, broken: true, name }],
+    };
   }
   if (!draft.lostLimbs.includes(limb)) draft.lostLimbs.push(limb);
-  return `失去${LIMB_LABELS[limb]}，对应抓握、支撑或移动能力受限，需救治并安装义肢`;
+  return {
+    note: `失去${LIMB_LABELS[limb]}，对应抓握、支撑或移动能力受限，需救治并安装义肢`,
+  };
 }
 export function applyLimb(
   draft: Health,
   command: Extract<HealthInternal, { type: "health.limb" }>,
 ): ApplyOutcome {
-  if (command.action === "fit") {
-    const matches = (limb: Limb) =>
-      limbSlot(limb) === command.slot &&
-      (command.slot !== "arms" ||
-        command.armSide === undefined ||
-        command.armSide === "both" ||
-        limb === `${command.armSide}-arm`);
-    const fixed = draft.lostLimbs.filter(matches);
-    draft.lostLimbs = draft.lostLimbs.filter((limb) => !matches(limb));
-    return ok(
-      ...(fixed.length
-        ? [`装上${command.name ?? "义肢"}，补上${fixed.map((l) => LIMB_LABELS[l]).join("、")}`]
-        : []),
-    );
-  }
-  const i = command.id === undefined ? -1 : draft.brokenChrome.indexOf(command.id);
-  if (i < 0 && command.action === "repair") return fail(`${command.name ?? command.id}没坏`);
-  if (i >= 0) draft.brokenChrome.splice(i, 1);
-  return ok(...(command.action === "repair" ? [`${command.name ?? command.id}修好了`] : []));
+  const matches = (limb: Limb) =>
+    limbSlot(limb) === command.slot &&
+    (command.slot !== "arms" ||
+      command.armSide === undefined ||
+      command.armSide === "both" ||
+      limb === `${command.armSide}-arm`);
+  const fixed = draft.lostLimbs.filter(matches);
+  draft.lostLimbs = draft.lostLimbs.filter((limb) => !matches(limb));
+  return ok(
+    ...(fixed.length
+      ? [`装上${command.name ?? "义肢"}，补上${fixed.map((l) => LIMB_LABELS[l]).join("、")}`]
+      : []),
+  );
+}
+export function applyRecovery(
+  draft: Health,
+  command: Extract<HealthInternal, { type: "health.recovery" }>,
+): ApplyOutcome {
+  draft.recoveryUntil = Math.max(draft.recoveryUntil ?? 0, command.until);
+  draft.recoveryNote = command.note;
+  return ok();
 }
 export function applyHit(
   draft: Health,
@@ -250,7 +267,6 @@ export function treatInjury(
   return {
     ok: true,
     notes: [`已处理${injury.part ? BODY_PART_LABELS[injury.part] : "伤口"}，创口仍需恢复`],
-    signals: ["health.treated"],
   };
 }
 function atMedicalVenue(location: string | null, data: Readonly<Record<string, unknown>>): boolean {
@@ -400,7 +416,6 @@ export function applyHeal(
     return {
       ok: true,
       notes: ["医生完成清创和稳定处理，伤口进入恢复期；断肢和损坏义体仍需专门处理"],
-      signals: ["health.treated"],
     };
   }
   return ok("休整为恢复提供条件；现存伤口按恢复时间愈合，重伤仍需救治");
@@ -420,7 +435,6 @@ export function revive(draft: Health, now: number, rulingId?: string): ApplyOutc
         ? `救援稳定了生命体征，但尚有 ${remainingHeavy} 处重创未清创，需尽快前往诊所处理`
         : "救援稳定了生命体征，具体伤势仍在恢复中",
     ],
-    signals: ["health.treated"],
   };
 }
 export function die(draft: Health, reason: string): ApplyOutcome {
@@ -459,5 +473,9 @@ export function recoverInjuries(draft: Health, span: TimeSpan): void {
   if (draft.painSuppressedUntil !== null && span.to >= draft.painSuppressedUntil) {
     draft.painSuppressed = false;
     draft.painSuppressedUntil = null;
+  }
+  if (draft.recoveryUntil != null && span.to >= draft.recoveryUntil) {
+    draft.recoveryUntil = null;
+    draft.recoveryNote = null;
   }
 }

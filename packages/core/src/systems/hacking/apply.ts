@@ -3,12 +3,12 @@ import type { ApplyOutcome, Command, SystemContext, TimeSpan } from "../../kerne
 import { npcHackRulingFact, rulingFact } from "../../shared/physical";
 import type { CombatState } from "../combat";
 import {
+  brokenChromeIds,
   type CyberwareDef,
   type CyberwareState,
   cyberwareCatalog,
   type DeckTrait,
 } from "../cyberware";
-import type { HealthState } from "../health";
 import {
   type InventoryState,
   itemCatalog,
@@ -17,7 +17,6 @@ import {
 } from "../inventory";
 import { currentVitals, filledBody, type NpcState } from "../npc";
 import { ALERT_MAX, currentAlert, type StealthState } from "../stealth";
-import type { TensionState } from "../tension";
 import type { WorldClockState } from "../world";
 import {
   ACTIVE_HACK_KEEP,
@@ -232,11 +231,8 @@ export function syncClaimedQuickhacks(draft: Hacking, ctx: SystemContext): void 
 
 /** 只从完好的设备同步接入仓与出厂基础程序；没有义体表时不改 */
 export function syncDeck(draft: Hacking, ctx: SystemContext): DeckInfo | undefined {
-  const found = deckOf(
-    ctx.read<CyberwareState>("cyberware").installed,
-    ctx.data,
-    ctx.read<HealthState>("health").brokenChrome,
-  );
+  const cyberware = ctx.read<CyberwareState>("cyberware");
+  const found = deckOf(cyberware.installed, ctx.data, brokenChromeIds(cyberware));
   if (!found) return undefined;
   draft.deck = found.deck;
   if (found.deck) {
@@ -251,11 +247,8 @@ export function coolThermalOverTime(draft: Hacking, span: TimeSpan, ctx: SystemC
     draft.thermal.updatedAt = span.to;
     return;
   }
-  const found = deckOf(
-    ctx.read<CyberwareState>("cyberware").installed,
-    ctx.data,
-    ctx.read<HealthState>("health").brokenChrome,
-  );
+  const cyberware = ctx.read<CyberwareState>("cyberware");
+  const found = deckOf(cyberware.installed, ctx.data, brokenChromeIds(cyberware));
   const nextHeat = effectiveHeatAt(draft.thermal, span.to, {
     hasRecovery: (found?.traits.includes("recovery") ?? false) || (found?.hardwareTier ?? 0) >= 1,
     inDiveChair: draft.dive !== null,
@@ -880,7 +873,7 @@ export function applyNpcHack(
   if (!deck) return fail(`${npc.name} 没装网络接入仓，放不了快速破解：照他的装备和义体换个打法`);
   const siteKey = ctx.read<WorldClockState>("world").location ?? "unlocated";
   const disabledChrome =
-    ctx.read<TensionState>("tension").sites[siteKey]?.disabledEnemyChrome ?? [];
+    ctx.read<StealthState>("stealth").sites[siteKey]?.disabledEnemyChrome ?? [];
   const disabledHit = npcDeckDisabledAtSite(npc, deck, deckName, disabledChrome);
   if (disabledHit) {
     return fail(`${npc.name} 的接入仓已在现场受损瘫痪（${disabledHit}），修复前放不了快速破解`);
@@ -901,7 +894,7 @@ export function applyNpcHack(
     `${npc.name} 放快速破解「${def.name}」（${CATEGORY_LABELS[def.category]}）→ ${command.target}`,
   ];
   if (harmful) {
-    notes.push("本次快速破解统一登记已确认的神经损伤，不另记 damage 或 combat wound");
+    notes.push("本次快速破解统一登记已确认的神经损伤，不另记 damage");
   }
   const emit: Command[] = [];
   if (harmful && ruling?.harm !== undefined && ruling.harm !== "none") {

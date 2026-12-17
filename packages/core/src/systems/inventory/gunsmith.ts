@@ -3,16 +3,7 @@ import { z } from "zod";
 import { stateOf } from "../../domains";
 import type { WorldReadModel } from "../../kernel/query";
 import type { ApplyOutcome, Command } from "../../kernel/system";
-import {
-  agreedQuote,
-  CommerceStateSchema,
-  checkNarratedPurchase,
-  invalidQuote,
-  type NarratedPurchase,
-  type QuoteFailure,
-  quoteTermsConflict,
-  recoverableQuote,
-} from "../commerce";
+import { invalidQuote, type QuoteFailure } from "../commerce";
 import { EconomyStateSchema, MONEY_CAP } from "../economy";
 import { LogisticsStateSchema } from "../logistics";
 import type { NpcState } from "../npc/schema";
@@ -228,36 +219,6 @@ export function quoteGunsmith(
     if (request.conversion) return invalidQuote("安装改装件不接受改造模式参数");
     const modDef = catalog.get(request.mod);
     if (modDef?.kind !== "mod" || modDef.modSlot === undefined) {
-      const offers = CommerceStateSchema.parse(stateOf(world, "commerce")).quotes;
-      const dangling = Object.values(offers).find(
-        (quote) =>
-          (request.offer === undefined || quote.id === request.offer) &&
-          quote.status === "offered" &&
-          (quote.expiresAt === null || quote.expiresAt > world.time) &&
-          quote.seller === shop.id &&
-          quote.kind === "gunsmith" &&
-          quote.action === "install" &&
-          quote.target === request.mod,
-      );
-      if (
-        dangling &&
-        quoteTermsConflict(dangling, {
-          seller: shop.id,
-          kind: "gunsmith",
-          action: "install",
-          target: request.mod,
-          weapon: request.weapon,
-          source: request.source ?? "shelf",
-          lock: request.lock ?? false,
-          ...(request.slot ? { slot: request.slot } : {}),
-          ...(request.replace ? { replace: request.replace } : {}),
-        })
-      )
-        return invalidQuote("报价不存在或交易对象、物件、旧件条件不一致");
-      if (dangling)
-        return recoverableQuote(
-          `报价 ${dangling.id} 的改装件 ${request.mod} 缺少实物登记；须让卖方现场重新展示并确认原价、武器与安装条件后再付款`,
-        );
       return invalidQuote(`没有改装件 ${request.mod}`);
     }
     if (request.slot !== undefined && request.slot !== modDef.modSlot) {
@@ -421,41 +382,12 @@ export function quoteGunsmith(
     }
   }
 
-  const agreement = agreedQuote(world, {
-    seller: shop.id,
-    kind: "gunsmith",
-    action: request.action,
-    target: quoteTarget,
-    weapon: request.weapon,
-    ...(source ? { source } : {}),
-    ...(slot ? { slot } : {}),
-    ...(request.action === "install" ? { lock } : {}),
-    ...(replaces ? { replace: replaces.id } : {}),
-    ...(conversion ? { conversion } : {}),
-    ...(request.offer ? { offer: request.offer } : {}),
-  });
-  if (!agreement.ok) return agreement;
-
-  const computedTotal = partsFee !== undefined ? partsFee + serviceFee : undefined;
-  const total = agreement.quote?.price ?? computedTotal;
-  if (
-    total === undefined ||
-    total < 0 ||
-    (total === 0 && !agreement.quote) ||
-    !Number.isSafeInteger(total)
-  ) {
+  const total = partsFee !== undefined ? partsFee + serviceFee : undefined;
+  if (total === undefined || total <= 0 || !Number.isSafeInteger(total)) {
     return invalidQuote("这项枪匠服务没有有效现金报价，须先商定报价");
   }
-  let resolvedPartsFee = partsFee ?? 0;
-  let resolvedServiceFee = serviceFee;
-  if (agreement.quote) {
-    if (total < resolvedPartsFee) {
-      resolvedPartsFee = total;
-      resolvedServiceFee = 0;
-    } else {
-      resolvedServiceFee = total - resolvedPartsFee;
-    }
-  }
+  const resolvedPartsFee = partsFee ?? 0;
+  const resolvedServiceFee = serviceFee;
 
   const eddies = EconomyStateSchema.parse(stateOf(world, "economy")).eddies;
   let blocked: string | null = null;
@@ -485,31 +417,13 @@ export function quoteGunsmith(
       partsFee: resolvedPartsFee,
       serviceFee: resolvedServiceFee,
       total,
-      offer: agreement.quote?.id ?? null,
+      offer: null,
       blocked,
     },
   };
 }
 
-/** 转为与 commerce/quotes.ts 对账的不可变条款 */
-export function gunsmithSettlement(q: GunsmithQuote): NarratedPurchase {
-  return {
-    seller: q.shop,
-    kind: "gunsmith",
-    action: q.action,
-    target: q.quoteTarget,
-    price: q.total,
-    weapon: q.weapon,
-    ...(q.mod ? { mod: q.mod } : {}),
-    ...(q.source ? { source: q.source } : {}),
-    ...(q.slot ? { slot: q.slot } : {}),
-    ...(q.replaces ? { replace: q.replaces.id } : {}),
-    ...(q.conversion ? { conversion: q.conversion } : {}),
-    ...(q.lock ? { lock: true } : {}),
-  };
-}
-
-/** 一条 gunsmith 连同物化武器、货架库存、扣款和报价消耗，在 registry 的同一事务内生效 */
+/** 一条 gunsmith 连同物化武器、货架库存与扣款，在 registry 的同一事务内生效 */
 export function applyGunsmith(
   draft: Draft<InventoryState>,
   command: GunsmithCommand,
@@ -521,8 +435,6 @@ export function applyGunsmith(
   if (!quoted.ok) return quoted;
   const q = quoted.quote;
   if (q.blocked) return { ok: false, reason: q.blocked };
-  const changed = checkNarratedPurchase(facts, gunsmithSettlement(q));
-  if (changed) return { ok: false, reason: changed };
 
   const catalog = itemCatalog(withWorldObjects(rawData, draft.objects));
   const shop = shopList(withMerchants(rawData, draft.merchants)).find((s) => s.id === q.shop);
@@ -635,7 +547,6 @@ export function applyGunsmith(
       reason: `${q.shopName}：${q.label}，${command.reason}`,
     });
   }
-  if (q.offer) emit.push({ type: "commerce.used", id: q.offer });
 
   const workMinutes =
     q.action === "convert"

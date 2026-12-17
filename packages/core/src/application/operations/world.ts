@@ -79,7 +79,7 @@ export const worldOperations = defineOperationModule<
     {
       order: 75.5,
       title: "相关经营入口",
-      stages: ["judge", "narrate"],
+      stages: ["narrate"],
       render: ({ world, data, input, stage }) =>
         merchantEntranceText(
           WorldClockStateSchema.parse(stateOf(world, "world")),

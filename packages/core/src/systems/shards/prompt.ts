@@ -121,15 +121,10 @@ function chipKeywords(title: string, name: string): string[] {
 
 function hasIntactDeckInWorld(context: SectionContext): boolean {
   const cyber = CyberwareStateSchema.safeParse(stateOf(context.world, "cyberware") ?? {});
-  const health = HealthStateSchema.safeParse(stateOf(context.world, "health") ?? {});
   const hacking = HackingStateSchema.safeParse(stateOf(context.world, "hacking") ?? {});
-  if (!cyber.success || !health.success || !hacking.success) return false;
+  if (!cyber.success || !hacking.success) return false;
   const deck = hacking.data.deck;
-  return (
-    !!deck &&
-    cyber.data.installed.some((c) => c.id === deck) &&
-    !health.data.brokenChrome.includes(deck)
-  );
+  return !!deck && cyber.data.installed.some((c) => c.id === deck && !c.broken);
 }
 
 function carrierLines(
@@ -200,7 +195,6 @@ function carrierLines(
       lines.push(
         `  段落 ${part.id} ${part.label}：${readable ? "可读取" : `已加密（${CHIP_ENCRYPTION_LABELS[content.encryption]}，${context.stage === "narrate" ? "未破译前不可读" : "需先 decrypt"}）`}`,
       );
-      if (context.stage === "judge") continue;
       if (reading && selected && readable) {
         lines.push(`  【本轮可读取固定材料】${part.text}`);
         if (part.media?.length && context.stage === "extract")

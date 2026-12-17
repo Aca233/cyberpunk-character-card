@@ -181,7 +181,7 @@ export const NpcHackCommandSchema = z
     target: z.string().trim().min(1).max(40).describe("对谁放：对玩家角色写「你」，对别人写称呼"),
   })
   .describe(
-    "有卡的人放快速破解：他身上要装着完好的网络接入仓；黑墙攻击还须实际完好的黑墙原型接入仓，通用入侵能力不能替代。对玩家角色放时，个人防火墙与完好自我 ICE 是否挡下由本轮已确认的设备状态和独立反制裁决 counterHack 决定。对玩家的伤害类、终极类由代码统一依据 counterHack 结算神经创伤，同一裁决只结算一次，不另写 damage 或 combat wound；损坏的自我 ICE 无效；控制、隐蔽类照硬件与感官故障写",
+    "有卡的人放快速破解：他身上要装着完好的网络接入仓；黑墙攻击还须实际完好的黑墙原型接入仓，通用入侵能力不能替代。对玩家角色放时，个人防火墙与完好自我 ICE 是否挡下由本轮已确认的设备状态和独立反制裁决 counterHack 决定。对玩家的伤害类、终极类由代码统一依据 counterHack 结算神经创伤，同一裁决只结算一次，不另写 damage；损坏的自我 ICE 无效；控制、隐蔽类照硬件与感官故障写",
   );
 export type NpcHackCommand = z.infer<typeof NpcHackCommandSchema>;
 

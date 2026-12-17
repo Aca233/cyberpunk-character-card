@@ -8,6 +8,13 @@ import { CityStateSchema, OFFSCREEN_DEATHS } from "../systems/city";
 import { fixerBlocked, JobOfferSchema, JobsStateSchema } from "../systems/jobs";
 import { factionSide } from "../systems/jobs/side";
 import {
+  HOW_MAX,
+  NEMESES_MAX,
+  NemesisStateSchema,
+  NemesisStyleSchema,
+  PREP_MAX,
+} from "../systems/nemesis";
+import {
   NO_FACTION,
   NO_FACTION_LABEL,
   type Npc,
@@ -208,6 +215,15 @@ const SocialJobSchema = z.object({
   twist: z.string().trim().min(1).nullable().optional(),
 });
 
+const SocialNemesisSchema = z.object({
+  causes: z.array(OffscreenCauseSchema).min(1).max(4),
+  action: z.enum(["rise", "prep"]),
+  npc: z.string().trim().min(1),
+  how: z.string().trim().min(1).max(HOW_MAX).nullable().optional(),
+  against: NemesisStyleSchema.nullable().optional(),
+  prep: z.string().trim().min(1).max(PREP_MAX).nullable().optional(),
+});
+
 export const SocialOffscreenDocSchema = z.object({
   npcs: z.array(SocialNpcSchema),
   pasts: z.array(SocialPastSchema).optional(),
@@ -216,6 +232,7 @@ export const SocialOffscreenDocSchema = z.object({
   jobs: z.array(SocialJobSchema).optional(),
   messages: z.array(SocialMessageSchema),
   calls: z.array(SocialCallSchema).optional(),
+  nemeses: z.array(SocialNemesisSchema).optional(),
 });
 
 const SOCIAL_STAGE = `【这一步：人物生活与社交推演】
@@ -227,12 +244,13 @@ const SOCIAL_STAGE = `【这一步：人物生活与社交推演】
 - 经历压缩（pasts）：【该压成摘要的经历】里列出的人，把他较早经历压成 ${PAST_MAX} 字以内的摘要（接着旧摘要写，保留与玩家有关或改变他的事）。
 - 原作人物场外命运（deaths）：【人物】里标了「原作人物」且不在场、非同行的人，仅在局面确实走到绝境时才可写进 deaths（一次最多 ${OFFSCREEN_DEATHS} 个）；大多数时候留空 []。写了死亡可顺带写一句 rumor，让外界有机会传出风声；已死之人不再写近况或发消息。
 - 主动联系（messages / calls）：【能联系玩家的人】里谁发、发不发由你看局面定（交情深、积怨、挂着人情/仇、消息未回、分开后有新情况、中间人谈生意）。大多数时候没人发；发的可以是纯闲聊（吐槽、问近况、提一句街上的风声，口吻符合性格与交情），也可以托事或派单。messages 与 calls 合用本轮最多 ${MESSAGES_PER_TURN} 条额度（calls 最多 1 通，仅急需语音通话时发，且不要和同一件事的短信重复）。
-- 中间人派单与熟人托事（jobs，建议最多 ${OFFSCREEN_JOBS} 单）：从城中风波、人物近况或余波里自然长出，无合适生意就输出 []。中间人派单填 fixer（【能派单的中间人】里的 id）；熟人托事（【能联系玩家的人】里标「可以托事」者）不写 fixer，且托事不一定是真心的（可能是求助、交易，也可能是借口、圈套或拿玩家当枪使，真相写进 twist）。派单或托事必须配同一人发的带 job 字段的短信。`;
+- 中间人派单与熟人托事（jobs，建议最多 ${OFFSCREEN_JOBS} 单）：从城中风波、人物近况或余波里自然长出，无合适生意就输出 []。中间人派单填 fixer（【能派单的中间人】里的 id）；熟人托事（【能联系玩家的人】里标「可以托事」者）不写 fixer，且托事不一定是真心的（可能是求助、交易，也可能是借口、圈套或拿玩家当枪使，真相写进 twist）。派单或托事必须配同一人发的带 job 字段的短信。
+- 宿敌结仇与筹备（nemeses）：仅当【可升级宿敌的近战存活对手】里有人明确与玩家结下深仇，或已有宿敌针对玩家打法暗中筹备反制时写入；无变化输出 []。`;
 
 const SOCIAL_OUTPUT = `【输出格式】
 只输出一个 JSON 对象，不要代码块。npcs 与 messages 必须给出数组（无变化写 []）：
 除 pasts 压缩已有经历外，每一项均须加 causes:[{source,evidence}]；短信/来电/托事的来源须公开或发信者明确知情。日常闲聊也可引用该人物自身已登记的诉求、近况或关系，不编新的共同经历。
-{"npcs":[{"id":"人物id","doing":"一句话近况（80字以内）","location":"可选已有地点id或null"}],"pasts":[{"id":"人物id","text":"${PAST_MAX}字以内经历摘要"}],"ties":[{"a":"人物id","b":"人物id","aToB":"一句话","bToA":"一句话","open":true}],"deaths":[{"id":"原作人物id","cause":"80字以内死因","rumor":"可选：80字以内外界传闻"}],"jobs":[{"id":"小写英文连字符","title":"24字以内","kind":"escort|assassinate|abduct|steal|sabotage|investigate|negotiate|deliver或null","fixer":"中间人id或null","client":"雇主","location":"地点id或中文地名或null","risk":1,"reward":1500,"due":"YYYY-MM-DD HH:mm或null","conflict":"核心冲突","twist":"可选幕后真相或null"}],"messages":[{"from":"人物或中间人id","text":"口语短信原文","job":"派单/托事写委托id，闲聊写null"}],"calls":[{"from":"人物或中间人id","about":"200字以内来意，只给叙事模型"}]}`;
+{"npcs":[{"id":"人物id","doing":"一句话近况（80字以内）","location":"可选已有地点id或null"}],"pasts":[{"id":"人物id","text":"${PAST_MAX}字以内经历摘要"}],"ties":[{"a":"人物id","b":"人物id","aToB":"一句话","bToA":"一句话","open":true}],"deaths":[{"id":"原作人物id","cause":"80字以内死因","rumor":"可选：80字以内外界传闻"}],"jobs":[{"id":"小写英文连字符","title":"24字以内","kind":"escort|assassinate|abduct|steal|sabotage|investigate|negotiate|deliver或null","fixer":"中间人id或null","client":"雇主","location":"地点id或中文地名或null","risk":1,"reward":1500,"due":"YYYY-MM-DD HH:mm或null","conflict":"核心冲突","twist":"可选幕后真相或null"}],"messages":[{"from":"人物或中间人id","text":"口语短信原文","job":"派单/托事写委托id，闲聊写null"}],"calls":[{"from":"人物或中间人id","about":"200字以内来意，只给叙事模型"}],"nemeses":[{"action":"rise|prep","npc":"人物id","how":"rise时写结仇经过","against":"guns|blades|brawl|quickhack|stealth|talk|tech或null","prep":"反制准备（60字以内）或null"}]}`;
 
 export const SOCIAL_OFFSCREEN_SYSTEM = [
   BOOKKEEPING_BASE,
@@ -339,6 +357,22 @@ export function buildSocialOffscreenPrompt(
     )
     .slice(0, 6);
 
+  const nemesisState = NemesisStateSchema.parse(stateOf(world, "nemesis") ?? {});
+  const recentNemesisCandidates = (nemesisState.recent?.foes ?? [])
+    .filter(
+      (id) =>
+        roster[id]?.alive === true &&
+        !nemesisState.nemeses.some((n) => n.npc === id) &&
+        nemesisState.nemeses.length < NEMESES_MAX,
+    )
+    .map((id) => `- ${id}｜${roster[id]?.name ?? id}`);
+  const activeNemesisLines = nemesisState.nemeses
+    .filter((n) => roster[n.npc]?.alive !== false)
+    .map(
+      (n) =>
+        `- ${n.npc}｜${n.name}（结仇：${n.how}${n.prep ? `；已备：${n.prep.text}` : "；尚未针对准备"}）`,
+    );
+
   const since = cursor.lastAt ?? clock.startedAt ?? clock.sceneStartedAt;
   const elapsedHours = Math.max(0, Math.floor((world.time - since) / 60));
   const spanHint =
@@ -379,6 +413,10 @@ export function buildSocialOffscreenPrompt(
             `【当前委托及近期收场】\n${jobs.map((j) => `- ${j.id}｜${j.title}｜${j.status}｜派单：${j.fixer ?? j.asker ?? "无"}｜雇主：${j.client}｜冲突：${j.conflict}${j.summary ? `｜收场：${j.summary}` : ""}`).join("\n")}`,
           ]
         : []),
+      ...(recentNemesisCandidates.length > 0
+        ? [`【可升级宿敌的近战存活对手】\n${recentNemesisCandidates.join("\n")}`]
+        : []),
+      ...(activeNemesisLines.length > 0 ? [`【当前宿敌】\n${activeNemesisLines.join("\n")}`] : []),
       `【地点索引】（人物移动只用已有 id）\n${[...places.values()].map((p) => `${p.id}｜${p.name}｜${p.district}`).join("\n") || "（没有）"}`,
       `【能联系玩家的人】（仅限已互留联系方式的熟人；没在通讯录里的普通人物不主动发消息）\n${
         contactable(world, present)
@@ -826,6 +864,52 @@ export function readSocialOffscreen(
     commands.push({ type: "phone.call", from, ...call });
     sent += 1;
     called = true;
+  }
+
+  const nemesisState = NemesisStateSchema.parse(stateOf(world, "nemesis") ?? {});
+  const activeNemeses = new Set(nemesisState.nemeses.map((n) => n.npc));
+  const recentFoes = new Set(nemesisState.recent?.foes ?? []);
+  for (const [i, item] of list("nemeses").entries()) {
+    const parsed = SocialNemesisSchema.safeParse(item);
+    if (!parsed.success) {
+      notes.push(`人物推演：nemeses[${i}] 格式不对已跳过`);
+      continue;
+    }
+    const { action, npc: npcId, how, against, prep, causes } = parsed.data;
+    const sourceProblem = offscreenCauseProblem(causes, pulse, { actor: npcId });
+    if (sourceProblem) {
+      notes.push(`人物推演：nemeses[${i}] 前因不成立，已跳过（${sourceProblem}）`);
+      continue;
+    }
+    const person = npcs[npcId];
+    if (!person || gone(person)) {
+      notes.push(`人物推演：nemeses[${i}] ${npcId} 不在世或无卡，已跳过`);
+      continue;
+    }
+    if (action === "rise") {
+      if (!recentFoes.has(npcId) || activeNemeses.has(npcId) || activeNemeses.size >= NEMESES_MAX) {
+        notes.push(`人物推演：nemeses[${i}] ${person.name} 不满足宿敌升级条件，已跳过`);
+        continue;
+      }
+      if (!how) {
+        notes.push(`人物推演：nemeses[${i}] rise 缺少 how，已跳过`);
+        continue;
+      }
+      activeNemeses.add(npcId);
+      commands.push({
+        type: "nemesis",
+        action: "rise",
+        npc: npcId,
+        how,
+        ...(against && prep ? { against, prep } : {}),
+      });
+    } else if (action === "prep") {
+      if (!activeNemeses.has(npcId) || !against || !prep) {
+        notes.push(`人物推演：nemeses[${i}] ${person.name} 准备条件不完整，已跳过`);
+        continue;
+      }
+      commands.push({ type: "nemesis", action: "prep", npc: npcId, against, prep });
+    }
   }
 
   return { ok: true, commands, notes };

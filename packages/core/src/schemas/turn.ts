@@ -57,7 +57,6 @@ export interface TurnUsage {
 export type TurnCompletionOutcome = "complete" | "draft" | "unsettled" | "ooc";
 
 export type TurnStage =
-  | "judge"
   | "prepare"
   | "narrate"
   | "extract"

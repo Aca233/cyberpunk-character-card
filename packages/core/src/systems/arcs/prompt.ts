@@ -52,7 +52,7 @@ export function arcSection(
   data: Data,
   npcs: Readonly<Record<string, Npc>>,
   present: ReadonlySet<string>,
-  stage?: "judge" | "narrate" | "extract",
+  stage?: "narrate" | "extract",
 ): string {
   const lines: string[] = [];
   for (const seed of arcCatalog(data).values()) {

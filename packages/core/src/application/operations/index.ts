@@ -9,7 +9,6 @@ import { commerceOperations } from "./commerce";
 import { cyberwareOperations } from "./cyberware";
 import { economyOperations } from "./economy";
 import { factionsOperations } from "./factions";
-import { falloutOperations } from "./fallout";
 import { hackingOperations } from "./hacking";
 import { healthOperations } from "./health";
 import { heatOperations } from "./heat";
@@ -20,7 +19,6 @@ import { logisticsOperations } from "./logistics";
 import { memoryOperations } from "./memory";
 import { ncpdOperations } from "./ncpd";
 import { nemesisOperations } from "./nemesis";
-import { notesOperations } from "./notes";
 import { npcOperations } from "./npc";
 import { phoneOperations } from "./phone";
 import { psychosisOperations } from "./psychosis";
@@ -28,7 +26,6 @@ import { safehouseOperations } from "./safehouse";
 import { shardsOperations } from "./shards";
 import { sidegigsOperations } from "./sidegigs";
 import { stealthOperations } from "./stealth";
-import { tensionOperations } from "./tension";
 import { threadsOperations } from "./threads";
 import { traumaOperations } from "./trauma";
 import { travelOperations } from "./travel";
@@ -46,7 +43,6 @@ export const operationModules = [
   cyberwareOperations,
   economyOperations,
   factionsOperations,
-  falloutOperations,
   hackingOperations,
   healthOperations,
   heatOperations,
@@ -57,7 +53,6 @@ export const operationModules = [
   memoryOperations,
   ncpdOperations,
   nemesisOperations,
-  notesOperations,
   npcOperations,
   phoneOperations,
   psychosisOperations,
@@ -65,7 +60,6 @@ export const operationModules = [
   shardsOperations,
   sidegigsOperations,
   stealthOperations,
-  tensionOperations,
   threadsOperations,
   traumaOperations,
   travelOperations,

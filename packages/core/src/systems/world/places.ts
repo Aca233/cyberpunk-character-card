@@ -715,7 +715,7 @@ export function staticPlacesSection(data: Data | undefined): string | undefined 
 export function placesText(
   clock: Pick<WorldClockState, "location" | "places">,
   data: Data | undefined,
-  stage?: "judge" | "narrate" | "extract",
+  stage?: "narrate" | "extract",
 ): string | undefined {
   if (!data) return undefined;
   const areas = areasOf(data);
@@ -753,9 +753,7 @@ export function placesText(
   const header =
     stage === "narrate"
       ? "当前位置周边（1500 米内）及本存档已去过的新地点（全城固定地标见系统层【夜之城既有世界资源参考】）："
-      : stage === "judge"
-        ? "周边及本存档已登记地点（全城固定地标见系统层目录）："
-        : "周边及本存档已登记地点 id（全城固定地点见系统层【夜之城基础目录】）：";
+      : "周边及本存档已登记地点 id（全城固定地点见系统层【夜之城基础目录】）：";
   return `${header}\n${lines.join("\n")}`;
 }
 
@@ -763,7 +761,7 @@ export const placeSections: readonly SystemSection[] = [
   {
     order: 75,
     title: "地点",
-    stages: ["judge", "narrate"],
+    stages: ["narrate"],
     render: ({ world, data, stage }) =>
       placesText(WorldClockStateSchema.parse(stateOf(world, "world")), data, stage),
   },

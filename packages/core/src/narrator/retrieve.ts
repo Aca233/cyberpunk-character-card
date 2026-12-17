@@ -13,10 +13,19 @@ import {
 import { type Npc, NpcStateSchema, npcNamesOf, onStage } from "../systems/npc";
 import { withSavedPlaces } from "../systems/world/places";
 import { locationCatalog, WorldClockStateSchema } from "../systems/world/schema";
-import { clipAt } from "./lore";
 import { presentNpcs } from "./offscreen";
 import { memoryAnchorText, unresolvedMemoryAnchor } from "./scene-memory";
 import type { Memory } from "./stages";
+
+/** 传入已核对词边界的 UTF-16 偏移，按完整字符截取。 */
+function clipAt(text: string, at: number, max: number): string {
+  const all = [...text];
+  if (all.length <= max) return text;
+  const first = [...text.slice(0, at)].length;
+  const start = Math.max(0, Math.min(first - 40, all.length - (max - 2)));
+  const body = all.slice(start, start + max - (start > 0 ? 2 : 1)).join("");
+  return `${start > 0 ? "…" : ""}${body}…`;
+}
 
 /**
  * 扩展层：热层以外的旧记忆，覆盖不够时按分数补几条。

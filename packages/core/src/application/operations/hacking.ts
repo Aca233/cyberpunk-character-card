@@ -39,7 +39,7 @@ export const hackingOperations = defineOperationModule<
   HackCommand | BreachCommand | DiveCommand | NpcHackCommand | DeckLoadCommand
 >({
   id: "hacking",
-  queries: ["cyberware", "combat", "world", "npc", "health", "tension", "inventory", "stealth"],
+  queries: ["cyberware", "combat", "world", "npc", "health", "inventory", "stealth"],
   commands: {
     hack: HackCommandSchema,
     breach: BreachCommandSchema,

@@ -42,14 +42,18 @@ export function applyAlert(
   return { ok: true, notes };
 }
 
-/** 随时间自然平息无人继续惊动的地点警戒（正在交火的当前地点不衰减） */
+/** 随时间自然平息无人继续惊动的地点警戒，并推进现场增援倒计时（正在交火的当前地点警戒不衰减） */
 export function tickStealth(
   draft: Stealth,
   span: TimeSpan,
   lockedLocation: string | null = null,
 ): void {
   const lockedKey = lockedLocation !== null ? siteKey(lockedLocation) : null;
+  const elapsedMinutes = Math.max(0, span.to - span.from);
   for (const [key, site] of Object.entries(draft.sites)) {
+    if (elapsedMinutes > 0 && site.backupEtaMinutes != null && !site.backupArrived) {
+      site.backupEtaMinutes = Math.max(0, site.backupEtaMinutes - elapsedMinutes);
+    }
     if (site.level <= 0) continue;
     if (lockedKey !== null && key === lockedKey) {
       site.updatedAt = span.to;
@@ -64,5 +68,10 @@ export function tickStealth(
     const drops = Math.floor(elapsed / ALERT_DECAY_MINUTES);
     site.level = Math.max(0, site.level - drops);
     site.updatedAt = site.level === 0 ? span.to : base + drops * ALERT_DECAY_MINUTES;
+    if (site.level === 0 && site.backupArrived) {
+      site.backupArrived = false;
+      site.backupEtaMinutes = null;
+      site.backupCause = null;
+    }
   }
 }

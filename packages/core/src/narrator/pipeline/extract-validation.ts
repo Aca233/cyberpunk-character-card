@@ -72,8 +72,7 @@ export function verifyChoices(
   if (!choices.length) return [];
   const parts = cyberwareCatalog(data);
   const installedChrome = CyberwareStateSchema.parse(stateOf(world, "cyberware") ?? {}).installed;
-  const broken = new Set(HealthStateSchema.parse(stateOf(world, "health")).brokenChrome);
-  const working = installedChrome.filter((c) => !broken.has(c.id));
+  const working = installedChrome.filter((c) => !c.broken);
   const chromeNames = new Set<string>();
   const chromeById = new Map<string, string>();
   for (const item of working) {

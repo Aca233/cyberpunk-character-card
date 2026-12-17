@@ -63,7 +63,6 @@ export function CyberdeckPage({
 }: {
   readonly view: View;
   readonly onDeckLoad?: ((action: DeckLoadAction) => Promise<void>) | undefined;
-  readonly onActionDraft?: ((text: string) => void) | undefined;
   readonly busy?: boolean | undefined;
 }) {
   const { hacking, combat } = view;

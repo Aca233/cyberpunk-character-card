@@ -78,6 +78,7 @@ interface StoryState {
   readonly draft: TurnInput;
   setDraft(draft: Partial<TurnInput>): void;
   restoreDraft(saveId: string, draft: TurnInput): void;
+  clearTransient(saveId: string): void;
   dismiss(): void;
   /** 不花这笔钱：关掉确认框，输入留在输入框里 */
   enter(saveId: string): void;
@@ -472,6 +473,20 @@ export const useStory = create<StoryState>()((set, get) => {
         const next = mergeDraft(EMPTY_DRAFT, draft);
         persistDraft(saveId, next);
         return { draft: next };
+      }),
+    clearTransient: (saveId) =>
+      set((s) => {
+        if (s.saveId !== saveId || s.phase !== "idle") return s;
+        return {
+          text: "",
+          thought: "",
+          boost: null,
+          stage: null,
+          stageTrace: [],
+          generationSteps: [],
+          pending: null,
+          failure: null,
+        };
       }),
     dismiss: () => set({ failure: null }),
     enter: (saveId) => {

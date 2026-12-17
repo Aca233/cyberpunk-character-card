@@ -112,13 +112,29 @@ export function isFatigued(state: Pick<WorldClockState, "phasesAwake">): boolean
 const CAFFEINE_WINDOW_MINUTES = 12 * 60;
 const CAFFEINE_EFFECT_MINUTES = 180;
 const CAFFEINE_OVERDOSE_DOSES = 3;
+const ADRENALINE_EFFECT_MINUTES = 120;
+const ADRENALINE_OVERDOSE_DOSES = 2;
+
+function isDoseActive(until: number | null | undefined, now: number): boolean {
+  return typeof until === "number" && until > now;
+}
+
+function isDoseOverdose(
+  doses: readonly number[] | undefined,
+  now: number,
+  windowMinutes: number,
+  threshold: number,
+): boolean {
+  const cutoff = now - windowMinutes;
+  return (doses ?? []).filter((t) => t >= cutoff).length >= threshold;
+}
 
 /** 咖啡因是否正在暂时提神（压住部分困意，不能替代睡眠） */
 export function isCaffeineActive(
   state: Pick<WorldClockState, "caffeineUntil">,
   now: number,
 ): boolean {
-  return typeof state.caffeineUntil === "number" && state.caffeineUntil > now;
+  return isDoseActive(state.caffeineUntil, now);
 }
 
 /** 12 小时内摄入过多咖啡因引发心悸、胃紧等过量不适 */
@@ -126,19 +142,15 @@ export function isCaffeineOverdose(
   state: Pick<WorldClockState, "caffeineDoses">,
   now: number,
 ): boolean {
-  const cutoff = now - CAFFEINE_WINDOW_MINUTES;
-  return (state.caffeineDoses ?? []).filter((t) => t >= cutoff).length >= CAFFEINE_OVERDOSE_DOSES;
+  return isDoseOverdose(state.caffeineDoses, now, CAFFEINE_WINDOW_MINUTES, CAFFEINE_OVERDOSE_DOSES);
 }
-
-const ADRENALINE_EFFECT_MINUTES = 120;
-const ADRENALINE_OVERDOSE_DOSES = 2;
 
 /** 肾上腺素注射液是否仍在药效窗口内 */
 export function isAdrenalineActive(
   state: Pick<WorldClockState, "adrenalineUntil">,
   now: number,
 ): boolean {
-  return typeof state.adrenalineUntil === "number" && state.adrenalineUntil > now;
+  return isDoseActive(state.adrenalineUntil, now);
 }
 
 /** 12 小时内连续注射多针肾上腺素引发严重心悸与血管负荷告警 */
@@ -146,9 +158,11 @@ export function isAdrenalineOverdose(
   state: Pick<WorldClockState, "adrenalineDoses">,
   now: number,
 ): boolean {
-  const cutoff = now - CAFFEINE_WINDOW_MINUTES;
-  return (
-    (state.adrenalineDoses ?? []).filter((t) => t >= cutoff).length >= ADRENALINE_OVERDOSE_DOSES
+  return isDoseOverdose(
+    state.adrenalineDoses,
+    now,
+    CAFFEINE_WINDOW_MINUTES,
+    ADRENALINE_OVERDOSE_DOSES,
   );
 }
 
@@ -157,7 +171,7 @@ export function isBlackLaceActive(
   state: Pick<WorldClockState, "blackLaceActiveUntil">,
   now: number,
 ): boolean {
-  return typeof state.blackLaceActiveUntil === "number" && state.blackLaceActiveUntil > now;
+  return isDoseActive(state.blackLaceActiveUntil, now);
 }
 
 /** 是否频繁使用黑蕾丝后处于停药戒断期；供叙事描述症状，不扣属性点。 */

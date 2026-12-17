@@ -92,6 +92,7 @@ import styles from "./story.module.css";
 import { Toasts } from "./Toasts";
 import { TrackerPanel } from "./TrackerPanel";
 import { useStoryAudio } from "./useStoryAudio";
+import { VariableRepairModal } from "./VariableRepairModal";
 import {
   diffViews,
   type MapAreaTarget,
@@ -175,6 +176,7 @@ export function StoryScreen() {
       stop: s.stop,
       setDraft: s.setDraft,
       restoreDraft: s.restoreDraft,
+      clearTransient: s.clearTransient,
       dismiss: s.dismiss,
     })),
   );
@@ -185,6 +187,7 @@ export function StoryScreen() {
     stop: stopStory,
     setDraft,
     restoreDraft,
+    clearTransient,
   } = story;
 
   useEffect(() => enter(saveId), [enter, saveId]);
@@ -366,6 +369,7 @@ export function StoryScreen() {
   // 新的一轮写进存档后，和上一次看到的状态比，在右侧常驻列出变化通知，点一下即收起
   const [toasts, setToasts] = useState<readonly Toast[]>([]);
   const previous = useRef<{ saveId: string; view: View } | null>(null);
+  const suppressDiffRef = useRef(false);
   // 委托结束后排队弹出的结算卡
   const [settled, setSettled] = useState<readonly SettledJob[]>([]);
   const closeSettlement = useCallback(() => setSettled((q) => q.slice(1)), []);
@@ -376,8 +380,15 @@ export function StoryScreen() {
     if (!view) return;
     const prevEntry = previous.current;
     previous.current = { saveId, view };
-    if (!prevEntry || prevEntry.saveId !== saveId) return;
+    if (!prevEntry || prevEntry.saveId !== saveId) {
+      suppressDiffRef.current = false;
+      return;
+    }
     const prev = prevEntry.view;
+    if (suppressDiffRef.current || view.totalTurns < prev.totalTurns) {
+      suppressDiffRef.current = false;
+      return;
+    }
     const fresh = diffViews(prev, view);
     if (fresh.length > 0) {
       setToasts((t) => [...t, ...fresh].slice(-6));
@@ -579,13 +590,21 @@ export function StoryScreen() {
   const [focusMode, setFocusMode] = useState(false);
   const [atEsc, setAtEsc] = useState(false);
   const [atEndStory, setAtEndStory] = useState(false);
+  const [atRepair, setAtRepair] = useState(false);
 
   useStoryAudio({
     saveId,
     view,
     atEsc,
     overlayOpen:
-      atEsc || atMap || atDoc || atShop !== null || atAutofixer || person !== null || atEndStory,
+      atEsc ||
+      atMap ||
+      atDoc ||
+      atShop !== null ||
+      atAutofixer ||
+      person !== null ||
+      atEndStory ||
+      atRepair,
     scan,
     settledCount: settled.length,
     rivalsCount: rivalsDone.length,
@@ -611,11 +630,22 @@ export function StoryScreen() {
     setScan(false);
     setAtEsc(false);
     setAtEndStory(false);
+    setAtRepair(false);
   }, [saveId]);
 
   const warn = useCallback((key: string, error: unknown) => {
     const text = error instanceof Error ? error.message : String(error);
     const toast: Toast = { key: `${key}-${Date.now()}`, icon: "notify.warning", text, tone: "bad" };
+    setToasts((t) => [...t, toast].slice(-6));
+  }, []);
+
+  const notifyInfo = useCallback((key: string, text: string) => {
+    const toast: Toast = {
+      key: `${key}-${Date.now()}`,
+      icon: "notify.attention",
+      text,
+      tone: "info",
+    };
     setToasts((t) => [...t, toast].slice(-6));
   }, []);
 
@@ -965,15 +995,40 @@ export function StoryScreen() {
     setScan(next);
   }, [scan, view, busy, scanAllPresent, warn]);
 
+  // 退回上回合 / 重新发送的进行中互斥状态，防止连点重复请求
+  const [turnAction, setTurnAction] = useState<"undo" | "resend" | null>(null);
+  const turnActionRef = useRef<"undo" | "resend" | null>(null);
+  useEffect(() => {
+    void saveId;
+    turnActionRef.current = null;
+    setTurnAction(null);
+    suppressDiffRef.current = false;
+  }, [saveId]);
+
+  const resolveLatestVersion = useCallback(async (): Promise<number | null> => {
+    if (saveContext.readingPromise !== null) {
+      await saveContext.readingPromise;
+    }
+    if (saveContextRef.current !== saveContext) return null;
+    return Math.max(
+      version,
+      saveContext.readVersion ?? version,
+      client.getQueryData<View>(["state", saveId])?.version ?? version,
+    );
+  }, [client, saveContext, saveId, version]);
+
   // 夜之城难度死亡后重来：作废这个场景的回合，回到场景开头
   const restart = useCallback(async () => {
     try {
-      await api.restart(saveId, version);
+      const baseVersion = await resolveLatestVersion();
+      if (baseVersion === null) return;
+      await api.restart(saveId, baseVersion);
+      suppressDiffRef.current = true;
     } catch (error) {
       warn("restart", error);
     }
     await refresh();
-  }, [saveId, version, refresh, warn]);
+  }, [saveId, resolveLatestVersion, refresh, warn]);
 
   // 取消指定回合及之后回合挂起的手动/自动生图任务，避免撤回或重写后旧图继续回写
   const cancelTurnImagesFrom = useCallback(
@@ -993,26 +1048,75 @@ export function StoryScreen() {
     [saveId, view?.turns, cancelTurnAutoImage],
   );
 
-  // 重新生成最后一轮：后端作废它，再用当时的输入按原流程重推
+  // 重新发送上一轮：作废最后一轮并用原输入立刻重发；若草稿为空则先备份进输入框，失败/停止时不丢输入
   const regenerate = useCallback(async () => {
+    if (busy || turnActionRef.current !== null) return;
+    turnActionRef.current = "resend";
+    setTurnAction("resend");
+    let nextSubmit: { version: number; pending: { kind: "input"; input: TurnInput } } | null = null;
     try {
-      const r = await api.regenerate(saveId, version);
+      const baseVersion = await resolveLatestVersion();
+      if (baseVersion === null) return;
+      const r = await api.regenerate(saveId, baseVersion);
+      if (saveContextRef.current !== saveContext) return;
       cancelTurnImagesFrom(r.voided);
+      clearTransient(saveId);
+      const currentDraft = useStory.getState().draft;
+      const originalText = r.pending.input.text.trim();
+      if (currentDraft.text.trim() === "" && originalText !== "") {
+        restoreDraft(saveId, { ...r.pending.input, text: originalText });
+      }
+      suppressDiffRef.current = true;
       await refresh();
-      await submitStory(saveId, r.version, r.pending, refreshTurn);
+      if (saveContextRef.current !== saveContext) return;
+      nextSubmit = { version: r.version, pending: r.pending };
     } catch (error) {
+      if (saveContextRef.current !== saveContext) return;
       warn("regenerate", error);
       await refresh();
+    } finally {
+      if (saveContextRef.current === saveContext) {
+        turnActionRef.current = null;
+        setTurnAction(null);
+      }
     }
-  }, [saveId, version, cancelTurnImagesFrom, refresh, refreshTurn, warn, submitStory]);
+    if (nextSubmit && saveContextRef.current === saveContext) {
+      await submitStory(saveId, nextSubmit.version, nextSubmit.pending, refreshTurn);
+    }
+  }, [
+    busy,
+    saveId,
+    saveContext,
+    resolveLatestVersion,
+    cancelTurnImagesFrom,
+    clearTransient,
+    restoreDraft,
+    refresh,
+    refreshTurn,
+    warn,
+    submitStory,
+  ]);
 
-  // 删楼：撤回指定回合及之后所有有效记录，并把被删那一楼的原输入填回输入框便于修改重发
+  // 退回上回合（或指定历史回合之前）：作废目标回合及之后所有记录，并将原输入填回输入框便于修改重发
   const undoTurn = useCallback(
     async (fromSeq?: number) => {
+      if (busy || turnActionRef.current !== null) return;
+      turnActionRef.current = "undo";
+      setTurnAction("undo");
       try {
-        const r = await api.undoTurn(saveId, version, fromSeq);
+        const baseVersion = await resolveLatestVersion();
+        if (baseVersion === null) return;
+        const cachedTurns =
+          client.getQueryData<View>(["state", saveId])?.turns ?? view?.turns ?? [];
+        const targetIndex =
+          fromSeq !== undefined
+            ? cachedTurns.findIndex((t) => t.seq === fromSeq)
+            : cachedTurns.length - 1;
+        const trailingTurns = targetIndex >= 0 ? cachedTurns.length - 1 - targetIndex : 0;
+        const r = await api.undoTurn(saveId, baseVersion, fromSeq);
         if (saveContextRef.current !== saveContext) return;
         cancelTurnImagesFrom(r.fromSeq);
+        clearTransient(saveId);
         const restoredText = r.input?.text?.trim() ?? "";
         if (restoredText !== "") {
           restoreDraft(saveId, {
@@ -1028,14 +1132,47 @@ export function StoryScreen() {
             el.setSelectionRange(end, end);
           });
         }
+        suppressDiffRef.current = true;
         await refresh();
+        if (saveContextRef.current !== saveContext) return;
+        if (trailingTurns > 0) {
+          notifyInfo(
+            "undo",
+            restoredText !== ""
+              ? `已退回第 ${r.fromSeq + 1} 轮及后续 ${trailingTurns} 轮，原输入已填回输入框`
+              : `已退回第 ${r.fromSeq + 1} 轮及后续 ${trailingTurns} 轮`,
+          );
+        } else {
+          notifyInfo(
+            "undo",
+            restoredText !== "" ? "已退回上回合，原输入已填回输入框" : "已退回上回合",
+          );
+        }
       } catch (error) {
         if (saveContextRef.current !== saveContext) return;
         warn("undo", error);
         await refresh();
+      } finally {
+        if (saveContextRef.current === saveContext) {
+          turnActionRef.current = null;
+          setTurnAction(null);
+        }
       }
     },
-    [saveId, saveContext, version, cancelTurnImagesFrom, restoreDraft, refresh, warn],
+    [
+      busy,
+      client,
+      saveId,
+      saveContext,
+      view?.turns,
+      resolveLatestVersion,
+      cancelTurnImagesFrom,
+      clearTransient,
+      restoreDraft,
+      refresh,
+      notifyInfo,
+      warn,
+    ],
   );
 
   // 展开右下角装备块；再次按 O 或点击时若已在随身视图就收起，否则切回随身。
@@ -1279,24 +1416,72 @@ export function StoryScreen() {
     await api.clearCheckpoint(saveId);
     await refresh();
   }, [saveId, refresh]);
+  const commitCheckpointManual = useCallback(
+    async (openRepairAfter = false) => {
+      if (busy || turnActionRef.current !== null) return;
+      try {
+        const baseVersion = await resolveLatestVersion();
+        if (baseVersion === null) return;
+        await api.commitCheckpointManual(saveId, baseVersion);
+        if (saveContextRef.current !== saveContext) return;
+        clearTransient(saveId);
+        await refresh();
+        if (saveContextRef.current !== saveContext) return;
+        notifyInfo(
+          "manual-commit",
+          openRepairAfter
+            ? "已跳过同步并保存正文，可直接在下方手动调整变量"
+            : "已跳过自动同步并保存正文（如需改数值可点「变量修复」）",
+        );
+        if (openRepairAfter) setAtRepair(true);
+      } catch (error) {
+        if (saveContextRef.current !== saveContext) return;
+        warn("manual-commit", error);
+        await refresh();
+      }
+    },
+    [busy, saveId, saveContext, resolveLatestVersion, clearTransient, refresh, notifyInfo, warn],
+  );
   const discardAndRetry = useCallback(async () => {
+    if (busy || turnActionRef.current !== null) return;
     const pending =
       story.pending ??
       (view?.checkpoint && view.checkpoint.baseVersion === version
         ? ({ kind: "input", input: view.checkpoint.input } as const)
         : null);
     dismissStory();
-    await api.clearCheckpoint(saveId);
-    await refresh();
-    if (pending) void submitStory(saveId, version, pending, refreshTurn);
+    try {
+      await api.clearCheckpoint(saveId);
+      if (saveContextRef.current !== saveContext) return;
+      if (pending) {
+        const currentDraft = useStory.getState().draft;
+        const originalText = pending.input.text.trim();
+        if (currentDraft.text.trim() === "" && originalText !== "") {
+          restoreDraft(saveId, { ...pending.input, text: originalText });
+        }
+      }
+      await refresh();
+      if (saveContextRef.current !== saveContext) return;
+      const latestVersion = client.getQueryData<View>(["state", saveId])?.version ?? version;
+      if (pending) void submitStory(saveId, latestVersion, pending, refreshTurn);
+    } catch (error) {
+      if (saveContextRef.current !== saveContext) return;
+      warn("discard-retry", error);
+      await refresh();
+    }
   }, [
+    busy,
+    client,
+    saveContext,
     story.pending,
     dismissStory,
+    restoreDraft,
     submitStory,
     saveId,
     version,
     refresh,
     refreshTurn,
+    warn,
     view?.checkpoint,
   ]);
 
@@ -1492,6 +1677,8 @@ export function StoryScreen() {
   const failure = story.failure;
   const activeCheckpoint =
     view.checkpoint && view.checkpoint.baseVersion === version ? view.checkpoint : undefined;
+  const canCommitManual =
+    !busy && (activeCheckpoint?.stage === "narrated" || activeCheckpoint?.stage === "extracted");
   const pendingTurn = !busy && Boolean(activeCheckpoint || view.checkpointError);
 
   // 钉住块时块里放的完整内容：页签放进 BioMonitor 展开顶栏，不再上下叠两道标题
@@ -1541,12 +1728,7 @@ export function StoryScreen() {
       {/* 按页签重新挂载，切页签时新内容淡入 */}
       <div key={effectiveBioTab} className={neuralStyles.pinPane}>
         {effectiveBioTab === "deck" ? (
-          <CyberdeckPage
-            view={view}
-            busy={busy}
-            onDeckLoad={deckLoadHandler}
-            onActionDraft={draftAction}
-          />
+          <CyberdeckPage view={view} busy={busy} onDeckLoad={deckLoadHandler} />
         ) : effectiveBioTab === "cyberware" ? (
           <CyberwarePage
             view={view}
@@ -1699,6 +1881,24 @@ export function StoryScreen() {
               }
         }
         onActionDraft={draftAction}
+        onChipAction={
+          busy || view.death || view.ended || view.combat.active
+            ? undefined
+            : (action, carrier) =>
+                act(
+                  {
+                    type:
+                      action === "inspect"
+                        ? "inspectChip"
+                        : action === "equip"
+                          ? "equipChip"
+                          : "unequipChip",
+                    carrier,
+                  },
+                  "shards",
+                  true,
+                )
+        }
         onEquip={
           busy || view.death || view.ended || view.combat.active
             ? undefined
@@ -1825,8 +2025,6 @@ export function StoryScreen() {
           view={view}
           visible={expand === "unread"}
           initialTab={unreadTab === "news" ? "news" : "dm"}
-          hideTabs
-          onNews={() => void readNews()}
           onSendChat={sendPhoneChat}
           onReadThread={readThread}
           onReadCall={readCall}
@@ -2078,6 +2276,7 @@ export function StoryScreen() {
           <StoryLog
             view={view}
             saveId={saveId}
+            turnAction={turnAction}
             onRegenerate={
               pendingTurn || view.death || view.ended ? undefined : () => void regenerate()
             }
@@ -2111,7 +2310,15 @@ export function StoryScreen() {
                     : ""}
                 </span>
                 {failure.kind !== "refresh" && (failure.retryable || activeCheckpoint) && (
-                  <Button onClick={retry}>{activeCheckpoint ? "从断点重试" : "重试"}</Button>
+                  <Button onClick={retry}>{activeCheckpoint ? "从断点重试" : "重新发送"}</Button>
+                )}
+                {failure.kind !== "refresh" && activeCheckpoint && (
+                  <Button onClick={() => void discardAndRetry()}>重新发送</Button>
+                )}
+                {failure.kind !== "refresh" && canCommitManual && (
+                  <Button onClick={() => void commitCheckpointManual(true)}>
+                    跳过同步并手动修复
+                  </Button>
                 )}
                 {failure.kind !== "refresh" && activeCheckpoint && (
                   <Button onClick={() => void clearCheckpoint()}>丢弃断点</Button>
@@ -2157,6 +2364,12 @@ export function StoryScreen() {
               >
                 {activeCheckpoint.stage === "narrated" ? "继续同步" : "从断点继续"}
               </Button>
+              <Button onClick={() => void discardAndRetry()}>重新发送</Button>
+              {canCommitManual && (
+                <Button onClick={() => void commitCheckpointManual(true)}>
+                  跳过同步，直接保存
+                </Button>
+              )}
               <Button onClick={() => void clearCheckpoint()}>丢弃断点</Button>
             </div>
           )}
@@ -2181,8 +2394,13 @@ export function StoryScreen() {
                     ? "你死了。可以从这个场景开头重来一次：这个场景发生的事全部作废，所有抉择从这一刻重新推演，履历里记一笔“重来过”。"
                     : "你死了。这个场景已经重来过一次，这一次是真的死了；存档到此为止，只能回看。"}
                 </span>
+                {view.turns.length > 0 && !pendingTurn && (
+                  <Button onClick={() => void undoTurn()} disabled={busy || turnAction !== null}>
+                    {turnAction === "undo" ? "退回中…" : "退回上回合"}
+                  </Button>
+                )}
                 {view.death.canRestart && (
-                  <Button onClick={() => void restart()} disabled={busy}>
+                  <Button onClick={() => void restart()} disabled={busy || turnAction !== null}>
                     从场景开头重来
                   </Button>
                 )}
@@ -2244,6 +2462,23 @@ export function StoryScreen() {
               onOpenDeckTab={view.hacking ? openDeckTab : undefined}
               mentionItems={mentionItems}
               lastSentText={lastSentText}
+              turnAction={turnAction}
+              pendingUiActionsCount={view.pendingUiActions?.length ?? 0}
+              onUndoLast={
+                view.turns.length > 0 && !pendingTurn && !view.ended
+                  ? () => void undoTurn()
+                  : undefined
+              }
+              onResendLast={
+                view.turns.length > 0 && !pendingTurn && !view.death && !view.ended
+                  ? () => void regenerate()
+                  : undefined
+              }
+              onOpenRepair={
+                !busy && !pendingTurn && !(view.ended && !view.death)
+                  ? () => setAtRepair(true)
+                  : undefined
+              }
               inputRef={inputRef}
               onSend={send}
               onStop={() => void stopStory()}
@@ -2313,6 +2548,14 @@ export function StoryScreen() {
                     setAtEndStory(true);
                   }
             }
+            onRepairVariables={
+              busy || pendingTurn
+                ? undefined
+                : () => {
+                    setAtEsc(false);
+                    setAtRepair(true);
+                  }
+            }
             onSettings={() =>
               navigate(`/settings?tab=context&save=${encodeURIComponent(saveId)}`, {
                 state: { from: `/play/${encodeURIComponent(saveId)}` },
@@ -2333,6 +2576,19 @@ export function StoryScreen() {
               act({ type: "endStory", how, ...(epitaph ? { epitaph } : {}) }, "chronicle", true)
             }
             onClose={() => setAtEndStory(false)}
+          />
+        )}
+
+        {atRepair && (
+          <VariableRepairModal
+            saveId={saveId}
+            view={view}
+            onApplied={async (noteText) => {
+              suppressDiffRef.current = true;
+              await refresh();
+              notifyInfo("manual-patch", noteText);
+            }}
+            onClose={() => setAtRepair(false)}
           />
         )}
 
@@ -2599,6 +2855,11 @@ export function StoryScreen() {
                 )}
                 {activeCheckpoint && (
                   <Button onClick={() => void discardAndRetry()}>清除断点重头生成</Button>
+                )}
+                {canCommitManual && (
+                  <Button onClick={() => void commitCheckpointManual(true)}>
+                    跳过同步并手动修复
+                  </Button>
                 )}
                 <Button onClick={story.dismiss}>关闭</Button>
               </>

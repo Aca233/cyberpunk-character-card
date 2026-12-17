@@ -2,8 +2,7 @@ import { z } from "zod";
 import { stateOf } from "../../domains";
 import { defineAction } from "../../kernel/system";
 import { CombatStateSchema } from "../combat";
-import { CyberwareStateSchema } from "../cyberware";
-import { HealthStateSchema } from "../health";
+import { brokenChromeIds, CyberwareStateSchema } from "../cyberware";
 import { deckOf } from "./apply";
 import { DeckLoadCommandSchema, HackingStateSchema } from "./schema";
 
@@ -20,9 +19,8 @@ export const hackingActions = {
   deckLoad: defineAction({
     schema: DeckLoadActionSchema,
     commands: (action, { world, data }) => {
-      const installed = CyberwareStateSchema.parse(stateOf(world, "cyberware") ?? {}).installed;
-      const broken = HealthStateSchema.parse(stateOf(world, "health")).brokenChrome;
-      const found = deckOf(installed, data, broken);
+      const cyberware = CyberwareStateSchema.parse(stateOf(world, "cyberware") ?? {});
+      const found = deckOf(cyberware.installed, data, brokenChromeIds(cyberware));
       if (!found?.deck) return "没装完好的网络接入仓，无法插拔存储插槽里的程序芯片";
       if (CombatStateSchema.parse(stateOf(world, "combat")).active) {
         return "交火中没工夫腾手拆换接入仓里的程序芯片，脱战后再插拔";

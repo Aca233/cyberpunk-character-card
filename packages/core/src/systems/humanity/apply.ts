@@ -1,12 +1,6 @@
 import type { Draft } from "immer";
 import type { ApplyOutcome } from "../../kernel/system";
-import type {
-  HumanityCommand,
-  HumanityStage,
-  HumanityState,
-  SuppressHumanity,
-  SyncHumanity,
-} from "./schema";
+import type { HumanityCommand, HumanityStage, HumanityState, SyncHumanity } from "./schema";
 
 export type { HumanityStage } from "./schema";
 export const STAGE_LABELS: Readonly<Record<HumanityStage, string>> = {
@@ -44,12 +38,6 @@ export function humanityStage(value: number): HumanityStage {
 export function isGlitchZone(value: number, suppressed = false): boolean {
   return !suppressed && value < 40;
 }
-export function isImmunosuppressed(
-  state: Pick<HumanityState, "immunosuppressantUntil">,
-  now: number,
-): boolean {
-  return state.immunosuppressantUntil !== undefined && now < state.immunosuppressantUntil;
-}
 export function applyHumanity(
   draft: Draft<HumanityState>,
   command: HumanityCommand,
@@ -79,14 +67,6 @@ export function applyHumanity(
     signals: ["humanity.changed"],
     notes: [`${command.action === "recover" ? "症状缓解" : "神经状态变化"}：${command.reason}`],
   };
-}
-export function applySuppressHumanity(
-  draft: Draft<HumanityState>,
-  command: SuppressHumanity,
-  now: number,
-): ApplyOutcome {
-  draft.immunosuppressantUntil = now + command.durationMinutes;
-  return { ok: true, notes: ["压制剂暂时缓解神经症状，诱因与实际损伤仍需处理"] };
 }
 export function applySyncHumanity(
   draft: Draft<HumanityState>,

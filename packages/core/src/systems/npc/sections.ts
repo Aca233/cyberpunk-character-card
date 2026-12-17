@@ -131,7 +131,7 @@ export const npcSections: readonly SystemSection[] = [
   {
     order: 10,
     title: "人物",
-    stages: ["judge", "narrate"],
+    stages: ["narrate"],
     render: ({ world, data, input, stage, npcMentionText, referencedNpcs }) => {
       const clock = WorldClockStateSchema.parse(stateOf(world, "world"));
       return castSection(NpcStateSchema.parse(stateOf(world, "npc")), {
@@ -151,7 +151,7 @@ export const npcSections: readonly SystemSection[] = [
   {
     order: 11,
     title: "街坊与日常来往",
-    stages: ["judge", "narrate"],
+    stages: ["narrate"],
     render: ({ world, data, input }) => {
       const rows = EverydayLifeSchema.safeParse(data?.everydayLife);
       if (!rows.success) return undefined;

@@ -25,10 +25,7 @@ export function shardsView({ world, data }: ViewContext) {
   const state = ShardsStateSchema.parse(stateOf(world, "shards") ?? {});
   const inventory = InventoryStateSchema.parse(stateOf(world, "inventory") ?? {});
   const cyberware = CyberwareStateSchema.parse(stateOf(world, "cyberware") ?? {});
-  const health = HealthStateSchema.parse(stateOf(world, "health") ?? {});
-  const hasBehaviorChrome = Boolean(
-    intactBehaviorDevice(cyberware.installed, health.brokenChrome, data),
-  );
+  const hasBehaviorChrome = Boolean(intactBehaviorDevice(cyberware.installed, data));
   const catalog = data.items ? itemCatalog(data) : new Map();
   const contents = chipContentCatalog(data, state);
 

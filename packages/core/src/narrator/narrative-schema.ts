@@ -1,14 +1,21 @@
 import { z } from "zod";
 import { DamageTierSchema } from "../shared/physical";
+import { ConcernFateSchema } from "../systems/arcs/schema";
+import { BdLayerSchema, BdModeSchema } from "../systems/braindance/schema";
 import { ArchetypeSchema, FoeStateSchema, FoeTierSchema } from "../systems/combat/schema";
 import { ArmSideSchema, BehaviorChipTermsSchema } from "../systems/cyberware/schema";
 import { AttitudeSchema } from "../systems/factions/schema";
+import { BreachGainSchema } from "../systems/hacking/schema";
 import { BodyPartSchema, ConditionSchema, LimbSchema } from "../systems/health/schema";
+import { BountyResolutionSchema, WarrantSeveritySchema } from "../systems/heat/schema";
 import { NeuralSymptomSchema } from "../systems/humanity/schema";
 import { ClothingSlotSchema, ItemDefSchema } from "../systems/inventory/schema";
 import { JobStatusSchema } from "../systems/jobs/schema";
 import { MemoryAnchorFieldsSchema, MemoryAnchorResolutionSchema } from "../systems/memory/schema";
+import { NemesisEndSchema, NemesisStyleSchema } from "../systems/nemesis/schema";
 import { KnownSourceSchema, LedgerKindSchema, NpcCardSchema } from "../systems/npc/schema";
+import { HomeTenureSchema } from "../systems/safehouse/schema";
+import { ChipCategorySchema, ShardKindSchema } from "../systems/shards/schema";
 import { TraumaTierSchema } from "../systems/trauma/schema";
 import { TravelModeSchema, VehicleConditionSchema } from "../systems/travel/schema";
 import { NewPlaceSchema } from "../systems/world/schema";
@@ -200,16 +207,62 @@ const update = z.union([
   entity("vehicle", id, vehicle, {}),
   entity("job", id, job, { paid: amount }),
   entity("deadline", id, { due: amount, handled: z.boolean() }, {}),
-  entity("quote", id, { status: z.enum(["used", "withdrawn"]) }, {}),
-  entity("heat", player, { stars: z.number().min(0).max(5).multipleOf(0.5) }, {}),
+  entity(
+    "heat",
+    player,
+    {
+      stars: z.number().min(0).max(5).multipleOf(0.5),
+      newWarrant: z.strictObject({
+        severity: WarrantSeveritySchema,
+        reason: text.max(160),
+        district: text.max(40).optional(),
+        identified: z.boolean().optional(),
+      }),
+      clearWarrantId: id,
+      clearWarrantHow: text.max(80),
+      newBounty: z.strictObject({
+        reward: count,
+        reason: text.max(160),
+        hunter: person.optional(),
+      }),
+      resolveBountyId: id,
+      resolveBountyHow: BountyResolutionSchema,
+    },
+    {},
+  ),
   entity(
     "trauma",
     player,
     { tier: TraumaTierSchema, paidUntil: amount, balanceDue: count },
     { balanceDue: amount },
   ),
-  entity("faction", id, { attitude: AttitudeSchema, reason: text }, {}),
-  entity("site", location, { alert: count.max(3) }, {}),
+  entity(
+    "faction",
+    id,
+    {
+      attitude: AttitudeSchema,
+      reason: text,
+      membershipAction: z.enum(["join", "rank", "leave", "strike", "clearStrike"]),
+      rank: text.max(40),
+      sponsor: person,
+      betrayal: z.boolean(),
+    },
+    {},
+  ),
+  entity(
+    "site",
+    location,
+    {
+      alert: count.max(3),
+      backupEtaMinutes: count.max(240),
+      backupCause: text.max(160),
+      backupArrived: z.boolean(),
+      cancelBackup: z.boolean(),
+      disableChrome: text.max(60),
+      repairChrome: text.max(60),
+    },
+    {},
+  ),
   entity("combat", z.literal("scene"), { active: z.boolean() }, {}),
   entity("foe", id, { state: FoeStateSchema }, {}),
   entity(
@@ -235,6 +288,170 @@ const update = z.union([
     id.describe("目录物品 id，另记随身总量。独立物件仅使用 holder"),
     { holder, quantity: count, note: text.max(120) },
     { quantity: amount },
+  ),
+  entity(
+    "psychosis",
+    player,
+    {
+      action: z.enum(["episode", "blackoutStart", "blackoutEnd", "suppressant", "lostControl"]),
+      note: text.max(160),
+      durationMinutes: count.min(30).max(1440),
+    },
+    {},
+  ),
+  entity(
+    "rest",
+    player,
+    {
+      rested: z.boolean(),
+      blackLace: z.boolean(),
+      caffeine: z.boolean(),
+    },
+    {},
+  ),
+  entity(
+    "hacking",
+    player,
+    {
+      breaches: z.array(
+        z.strictObject({
+          network: text.max(40),
+          via: text.max(40).optional(),
+          gains: z.array(BreachGainSchema).min(1).max(5),
+        }),
+      ),
+      footholds: z.array(
+        z.strictObject({
+          target: text.max(40),
+          npc: person.optional(),
+          via: text.max(40).optional(),
+        }),
+      ),
+      effects: z.array(
+        z.strictObject({
+          program: text.max(40),
+          label: text.max(40).optional(),
+          target: text.max(40),
+          npc: person.optional(),
+          effect: text.max(140),
+        }),
+      ),
+      heatDelta: z.number().int().min(-6).max(6),
+      dive: z.strictObject({
+        action: z.enum(["start", "deeper", "surface"]),
+        chair: text.max(40).optional(),
+        guard: text.max(40).optional(),
+        note: text.max(120).optional(),
+      }),
+      traceAlert: z.strictObject({
+        active: z.boolean(),
+        target: text.max(40).optional(),
+        exposed: z.boolean().optional(),
+      }),
+      acquirePrograms: z.array(id).max(6),
+    },
+    {},
+  ),
+  entity(
+    "shards",
+    player,
+    {
+      reads: z.array(
+        z.strictObject({
+          contentId: id,
+          partId: id,
+          carrier: id.optional(),
+          category: ChipCategorySchema.optional(),
+          kind: ShardKindSchema.optional(),
+          title: text.max(80),
+          from: text.max(120).optional(),
+          text: text.max(4000),
+          related: z.array(id).max(10).optional(),
+        }),
+      ),
+      carriers: z.array(
+        z.strictObject({
+          carrier: id,
+          action: z.enum(["inspect", "decrypt", "cleanse", "drain", "equip", "unequip"]),
+          parts: z.array(id).max(20).optional(),
+        }),
+      ),
+    },
+    {},
+  ),
+  entity(
+    "braindance",
+    player,
+    {
+      action: z.enum(["play", "progress", "scan", "pause", "exit", "finish", "record"]),
+      work: id,
+      title: text.max(80),
+      mode: BdModeSchema,
+      passage: id,
+      passageText: text.max(4000),
+      layer: BdLayerSchema,
+      finding: text.max(600),
+      detail: id,
+      venue: id,
+      carrier: id,
+      device: id,
+    },
+    {},
+  ),
+  entity(
+    "sidegig",
+    id,
+    {
+      action: z.enum(["enter", "win", "lose", "quit"]),
+      vehicle: id,
+    },
+    {},
+  ),
+  entity(
+    "ncpd",
+    id,
+    {
+      action: z.enum(["clear", "drop"]),
+      reason: text.max(120),
+    },
+    {},
+  ),
+  entity(
+    "arc",
+    person,
+    {
+      concern: id,
+      action: z.enum(["start", "tell", "join", "decline", "note", "resolve", "hear"]),
+      text: text.max(160),
+      fate: ConcernFateSchema,
+    },
+    {},
+  ),
+  entity(
+    "nemesis",
+    person,
+    {
+      action: z.enum(["rise", "prep", "reveal", "end"]),
+      how: text.max(80),
+      against: NemesisStyleSchema,
+      prep: text.max(60),
+      end: NemesisEndSchema,
+      text: text.max(120),
+    },
+    {},
+  ),
+  entity(
+    "home",
+    id,
+    {
+      action: z.enum(["acquire", "lose", "payRent"]),
+      name: text.max(40),
+      location,
+      tenure: HomeTenureSchema,
+      rentAmount: count,
+      rentPaidUntil: amount,
+    },
+    {},
   ),
 ]);
 

@@ -11,7 +11,6 @@ const STATUS_LABELS: Readonly<Record<GenerationStep["status"], string>> = {
 };
 
 const STAGE_CHIPS: Readonly<Record<GenerationStep["stage"], string>> = {
-  judge: "判断",
   prepare: "准备",
   narrate: "正文",
   extract: "抽取",

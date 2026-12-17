@@ -52,7 +52,7 @@ import {
 import { shopsView } from "../../systems/inventory/shops";
 import { inventoryStatus } from "../../systems/inventory/status";
 import { applyShopOrder, progressSupplies, supplyOrderLines } from "../../systems/inventory/supply";
-import { applyTrade, registerOfferedItem } from "../../systems/inventory/trade";
+import { applyTrade } from "../../systems/inventory/trade";
 import { inventoryView } from "../../systems/inventory/view";
 import type { LogisticsState } from "../../systems/logistics";
 import type { NpcState } from "../../systems/npc";
@@ -125,7 +125,6 @@ export const inventoryOperations = defineOperationModule<
             ctx.read<WorldClockState>("world").location,
             ctx.read<NpcState>("npc").npcs,
           );
-        case "inventory.offerItem":
         case "inventory.buyForNpc":
         case "trade": {
           const world = querySnapshot(ctx.now, {
@@ -140,8 +139,6 @@ export const inventoryOperations = defineOperationModule<
             cyberware: ctx.read("cyberware"),
             character: ctx.read("character"),
           });
-          if (command.type === "inventory.offerItem")
-            return registerOfferedItem(draft, command, world, ctx.data, ctx.facts);
           return applyTrade(
             draft,
             command.type === "trade"

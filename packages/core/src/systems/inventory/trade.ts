@@ -3,16 +3,7 @@ import { stateOf } from "../../domains";
 import type { WorldReadModel } from "../../kernel/query";
 import type { ApplyOutcome, Command } from "../../kernel/system";
 import type { CharacterState } from "../character/schema";
-import {
-  agreedQuote,
-  type CommerceState,
-  CommerceStateSchema,
-  checkNarratedPurchase,
-  invalidQuote,
-  type QuoteFailure,
-  recoverableQuote,
-  registeredParty,
-} from "../commerce";
+import { invalidQuote, type QuoteFailure } from "../commerce";
 import {
   CyberwareStateSchema,
   clinicIdentityIds,
@@ -27,15 +18,7 @@ import { LogisticsStateSchema } from "../logistics";
 // NPC 入口经 perceived 反向初始化 inventory，读取独立 schema 避免循环。
 import { NPC_GEAR_MAX, NPC_NOTE_CHARS, type NpcState } from "../npc/schema";
 import { merchantAt, merchantServices, merchantSites, type WorldClockState } from "../world";
-import {
-  applyItem,
-  defaultInstanceStateFromDef,
-  itemCatalog,
-  shopList,
-  syncWeaponModCustody,
-  validateWeaponState,
-  withWorldObjects,
-} from "./apply";
+import { applyItem, itemCatalog, shopList, syncWeaponModCustody, withWorldObjects } from "./apply";
 import {
   ensureMerchant,
   merchantState,
@@ -46,7 +29,6 @@ import {
 import { moodLock, moodPrice, shopMood } from "./mood";
 import {
   carriedItemCounts,
-  type InventoryInternal,
   type InventoryState,
   InventoryStateSchema,
   type ItemDef,
@@ -97,7 +79,6 @@ export type TradeRequest = Pick<
 
 /** 自由剧情服务（打点/破译/定金/尾款、买情报）：任何在场存活的 NPC、店铺或诊所都可承接，且支持按本轮约定 amount 结算。 */
 const UNIVERSAL_STORY_SERVICES: ReadonlySet<string> = new Set(["favor", "info"]);
-type SavedQuote = Extract<ReturnType<typeof agreedQuote>, { ok: true }>["quote"];
 type Counterparty = {
   id: string;
   name: string;
@@ -118,7 +99,6 @@ export type TradeQuote =
       shop?: Shop;
       item?: ItemDef;
       left?: number;
-      quote: SavedQuote;
     }
   | (QuoteFailure & { price?: number });
 
@@ -264,7 +244,6 @@ function counterparty(
     (shop?.keeperNpc === npc.id ||
       shop?.serviceNpcs.includes(npc.id) ||
       clinicStaff.includes(npc.id));
-  const party = registeredParty(world, id);
   const exact: Counterparty[] = [
     ...(shop && !personalNpc
       ? [{ id: shop.id, name: shop.name, location: shop.location, shop }]
@@ -279,7 +258,6 @@ function counterparty(
         !clinicStaff.includes(npc.id)))
       ? [{ id: npc.id, name: npc.name, location: npc.location, npc }]
       : []),
-    ...(party && !shop && !npc && !clinic ? [party] : []),
   ];
   if (exact.length === 1) return exact[0] as Counterparty;
   if (exact.length > 1) return `交易对象 ${id} 的身份不唯一`;
@@ -325,84 +303,6 @@ function counterparty(
       : `没有登记交易对象 ${id}，需先确认真实身份与所在地点`;
 }
 
-/** 报价与真实货源同成同撤；先登记卖方持有，成交仍由 trade 原子交付。 */
-export function registerOfferedItem(
-  draft: Draft<InventoryState>,
-  command: Extract<InventoryInternal, { type: "inventory.offerItem" }>,
-  world: WorldReadModel,
-  data: Readonly<Record<string, unknown>>,
-  facts: Readonly<Record<string, unknown>> = {},
-): ApplyOutcome {
-  const offer = (stateOf(world, "commerce") as CommerceState).quotes[command.offer];
-  const def = command.definition;
-  if (
-    offer?.status !== "offered" ||
-    !(
-      (offer.kind === "item" && offer.action === "buy") ||
-      (offer.kind === "gunsmith" &&
-        offer.action === "install" &&
-        offer.source === "shelf" &&
-        def.kind === "mod")
-    ) ||
-    offer.target !== def.id
-  )
-    return invalidQuote("待售实物必须对应同一件有效购入或货架直装报价");
-  data = withMerchants(data, draft.merchants);
-  const catalog = itemCatalog(withWorldObjects(data, draft.objects));
-  if (catalog.has(def.id)) return invalidQuote("已有物件不可重新定义，报价直接引用原 id");
-  if (
-    def.rarity === "legendary" ||
-    def.iconic === true ||
-    def.grantsSmartLink === true ||
-    (def.price ?? 0) > 25_000
-  ) {
-    return invalidQuote(
-      "目录外自定义待售实物不能凭空设为传说、不朽、自带智能联锁或超过 25,000 欧元的高阶装备；名贵装备请使用目录内已有物件",
-    );
-  }
-  const party = counterparty(world, data, offer.seller);
-  if (typeof party === "string") return invalidQuote(party);
-  const location = (stateOf(world, "world") as WorldClockState).location;
-  if (
-    location === null ||
-    (party.shop
-      ? !merchantAt(data, party.id, party.location as string, location)
-      : party.location !== location)
-  )
-    return { ok: false, reason: "未在交易现场，不能登记卖方展示的实物" };
-  if (party.npc?.alive === false) return { ok: false, reason: "已死亡的人物不能展示待售实物" };
-  const initialWs = defaultInstanceStateFromDef(def);
-  if (initialWs) {
-    const issue = validateWeaponState(def, initialWs, catalog);
-    if (issue) return invalidQuote(issue);
-  }
-  if (party.shop) {
-    const unavailable = shopUnavailable(world, party.shop, data, Boolean(facts.inCombat));
-    if (unavailable) return { ok: false, reason: unavailable };
-    const merchant = ensureMerchant(draft, party.shop, catalog, world.time);
-    if (!merchant.open) return { ok: false, reason: merchant.closureReason ?? "商店当前停业" };
-    merchant.stock[def.id] = 1;
-  }
-  draft.objects[def.id] = {
-    kind: "story",
-    definition: def,
-    origin: command.origin,
-    holder: party.shop ? `shop:${party.id}` : party.id,
-    location: party.shop ? null : location,
-    changedAt: world.time,
-    lastChange: "卖方展示实物并报价，尚未向玩家交付",
-    remaining: def.charges ?? null,
-    ...(initialWs ? { weaponState: initialWs } : {}),
-  };
-  return {
-    ok: true,
-    notes: [`已登记${party.name}持有的${def.name}；尚未付款或交付`],
-    ...(party.npc
-      ? { emit: [{ type: "npcGear", id: party.npc.id, action: "add", item: def.id }] }
-      : {}),
-  };
-}
-
 /** 货架、正文和执行入口共用报价；checkFunds:false 用于展示仍可询价但暂时买不起的货。 */
 function quickhackAlreadyOwned(
   world: WorldReadModel,
@@ -443,12 +343,7 @@ export function quoteTrade(
   )
     return invalidQuote("amount 必须是单笔结算额度内的有效正整数金额");
   const inventory = InventoryStateSchema.parse(stateOf(world, "inventory"));
-  const referencedOffer = request.offer
-    ? CommerceStateSchema.parse(stateOf(world, "commerce") ?? {}).quotes[request.offer]
-    : undefined;
-  const serviceTarget =
-    request.serviceTarget ??
-    (referencedOffer?.kind === "service" ? referencedOffer.target : request.service);
+  const serviceTarget = request.serviceTarget ?? request.service;
   data = withMerchants(data, inventory.merchants);
   const party = counterparty(
     world,
@@ -464,28 +359,9 @@ export function quoteTrade(
       : catalog.get(request.item);
   const service = request.service === undefined ? undefined : SERVICES[request.service];
   if (request.action === "service" ? !service : !item) {
-    if (request.action === "service") return invalidQuote("服务不存在");
-    const quotes = CommerceStateSchema.parse(stateOf(world, "commerce") ?? {}).quotes;
-    const sellerAliases = new Set([
-      party.id,
-      ...(party.shop?.keeperNpc ? [party.shop.keeperNpc] : []),
-      ...(party.shop?.serviceNpcs ?? []),
-    ]);
-    const danglingOffer =
-      request.action === "buy" && request.item !== undefined
-        ? Object.values(quotes).find(
-            (q) =>
-              q.status === "offered" &&
-              (q.expiresAt === null || q.expiresAt > world.time) &&
-              q.kind === "item" &&
-              q.action === "buy" &&
-              q.target === request.item &&
-              (request.offer === undefined || q.id === request.offer) &&
-              sellerAliases.has(q.seller),
-          )
-        : undefined;
-    const reason = `未登记物件 ${request.item ?? ""}${danglingOffer ? `：已有报价 ${danglingOffer.id} 但缺待售实物记录，请先让卖方在现场重新展示并确认原报价，补全待售实物记录后再付款` : ""}`;
-    return danglingOffer ? recoverableQuote(reason) : invalidQuote(reason);
+    return invalidQuote(
+      request.action === "service" ? "服务不存在" : `未登记物件 ${request.item ?? ""}`,
+    );
   }
   const location = (stateOf(world, "world") as WorldClockState).location;
   const atMerchant =
@@ -531,51 +407,7 @@ export function quoteTrade(
     !services.includes(request.service ?? "")
   )
     return { ok: false, reason: `${party.name}没有已登记的这项服务` };
-  const quoteSelector = {
-    kind: request.action === "service" ? ("service" as const) : ("item" as const),
-    action: request.action,
-    target: request.action === "service" ? (serviceTarget as string) : (item?.id as string),
-    ...(request.action === "service" ? { service: request.service } : {}),
-    ...(request.offer ? { offer: request.offer } : {}),
-  };
-  // 明确经营人员与店铺/诊所共用报价，不能用另一身份绕过歧义或失效检查。
-  const aliasSellers = [
-    ...new Set([
-      ...(shop?.keeperNpc ? [shop.keeperNpc] : []),
-      ...(shop?.serviceNpcs ?? []),
-      ...(party.clinic && request.service === "medical"
-        ? clinicIdentityIds(
-            party.clinic,
-            CyberwareStateSchema.parse(stateOf(world, "cyberware") ?? {}),
-          )
-        : []),
-    ]),
-  ].filter((id) => id !== party.id);
-  const seller =
-    referencedOffer && aliasSellers.includes(referencedOffer.seller)
-      ? referencedOffer.seller
-      : party.id;
-  let match = agreedQuote(world, { seller, ...quoteSelector });
-  if (!request.offer && match.ok) {
-    for (const seller of aliasSellers) {
-      const candidate = agreedQuote(world, { seller, ...quoteSelector });
-      if (!candidate.ok) return candidate;
-      if (candidate.quote !== null) {
-        if (match.quote !== null)
-          return invalidQuote(
-            `经营方与服务人员名下有多个有效报价（${match.quote.id}、${candidate.quote.id}），须按玩家选择明确引用 offer，不能自动选价`,
-          );
-        match = candidate;
-      }
-    }
-  }
   const customAmount = universalService || options.narrated ? request.amount : undefined;
-  if (!match.ok) return match;
-  const matchedOffer = match.quote;
-  if (request.action === "service" && serviceTarget !== request.service && !matchedOffer)
-    return invalidQuote("具体服务必须先有同对象、同类型的有效报价，不能按通用服务默认价结算");
-  if (request.offer && request.amount !== undefined && matchedOffer?.price !== request.amount)
-    return invalidQuote("指定金额与已引用报价不一致，不能以 amount 改写报价条件");
   if (request.action === "service" && request.service === "adult-service" && party.npc) {
     const subject = party.npc;
     if (
@@ -599,19 +431,8 @@ export function quoteTrade(
           : shop
             ? moodPrice(Math.max(10, Math.round((refPrice * shop.priceFactor) / 10) * 10), mood)
             : refPrice;
-  const price = customAmount ?? matchedOffer?.price ?? base;
-  const matchedQuote =
-    customAmount !== undefined
-      ? matchedOffer?.price === customAmount
-        ? matchedOffer
-        : null
-      : matchedOffer;
-  if (
-    price === undefined ||
-    price < 0 ||
-    (price === 0 && !matchedQuote) ||
-    !Number.isSafeInteger(price)
-  )
+  const price = customAmount ?? base;
+  if (price === undefined || price <= 0 || !Number.isSafeInteger(price))
     return invalidQuote("这笔交易没有有效现金报价；赠与使用实际物件转交");
   const fail = (reason: string): TradeQuote => ({ ok: false, reason, price });
   const invalid = (reason: string): TradeQuote => ({ ...invalidQuote(reason), price });
@@ -671,7 +492,7 @@ export function quoteTrade(
         const trustedByShop =
           mood?.member === true ||
           (mood?.factor !== null && mood?.factor !== undefined && mood.factor < 1);
-        if (!hasStreetName && !trustedByShop && !matchedQuote) {
+        if (!hasStreetName && !trustedByShop) {
           return fail(
             `${shop.name}的尖货「${item.name}」只出给圈内熟客或街上叫得响名字的雇佣兵（需先与该势力混熟，或在街上闯出名号/由熟人报价引荐）`,
           );
@@ -717,7 +538,7 @@ export function quoteTrade(
       const carried = carriedItemCounts(inventory).get(item.id) ?? 0;
       if (carried < 1 || (object && object.holder !== "player"))
         return fail(`背包里没有${item.name}；穿着的衣服或快捷栏里的药/雷先脱下`);
-      if (shop && !matchedQuote) {
+      if (shop) {
         const buybackBlock = shopBuybackBlockReason(shop, item, price, catalog, data);
         if (buybackBlock) return fail(buybackBlock);
       }
@@ -743,7 +564,6 @@ export function quoteTrade(
     ...(shop ? { shop } : {}),
     ...(item ? { item } : {}),
     ...(left === undefined ? {} : { left }),
-    quote: matchedQuote,
   };
 }
 
@@ -778,15 +598,6 @@ export function applyTrade(
     if ((recipient.body?.gear.length ?? 0) >= NPC_GEAR_MAX)
       return { ok: false, reason: `${recipient.name}的随身装备栏已满（最多 ${NPC_GEAR_MAX} 件）` };
   }
-  const changed = checkNarratedPurchase(facts, {
-    seller: quoted.counterparty,
-    kind: command.action === "service" ? "service" : "item",
-    action: command.action,
-    target: quoted.target,
-    ...(quoted.service ? { service: quoted.service } : {}),
-    price: quoted.price,
-  });
-  if (changed) return invalidQuote(changed);
   const emitted: Command[] = [];
   const signals: string[] = [...(command.action === "sell" ? ["inventory.changed"] : [])];
   const serviceNotes: string[] = [];
@@ -989,7 +800,6 @@ export function applyTrade(
         break;
     }
   }
-  if (quoted.quote) emitted.push({ type: "commerce.used", id: quoted.quote.id });
   return {
     ok: true,
     notes: [

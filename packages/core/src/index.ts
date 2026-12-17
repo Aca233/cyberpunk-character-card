@@ -3,7 +3,6 @@ export * from "./authoring";
 export * from "./content-media-presentation";
 export * from "./domains";
 export * from "./game";
-export * from "./health-storage";
 export * from "./image-context";
 export * from "./kernel/ports";
 export * from "./kernel/rng";
@@ -12,6 +11,12 @@ export * from "./kernel/turnlog";
 export * from "./kernel/world";
 export * from "./ledger";
 export * from "./narrator";
+export {
+  ConsequenceTableSchema,
+  type ConsequenceTier,
+  ConsequenceTierSchema,
+  consequenceSection,
+} from "./narrator/consequence";
 export {
   type AccessVector,
   AccessVectorSchema,
@@ -65,7 +70,6 @@ export * as commerceRules from "./systems/commerce";
 export * as cyberwareRules from "./systems/cyberware";
 export * as economyRules from "./systems/economy";
 export * as factionsRules from "./systems/factions";
-export * as falloutRules from "./systems/fallout";
 export * as hackingRules from "./systems/hacking";
 export * as healthRules from "./systems/health";
 export * as heatRules from "./systems/heat";
@@ -76,7 +80,6 @@ export * as memoryRules from "./systems/memory";
 export * as ncpdRules from "./systems/ncpd";
 export * as nemesisRules from "./systems/nemesis";
 export * as npcRules from "./systems/npc";
-export { legacyNpcTieKnowledgeInitial, migrateNpcTieKnowledge } from "./systems/npc";
 export * as phoneRules from "./systems/phone";
 export * as psychosisRules from "./systems/psychosis";
 export { registry, systems } from "./systems/registry";
@@ -84,9 +87,7 @@ export * as safehouseRules from "./systems/safehouse";
 export * as shardsRules from "./systems/shards";
 export * as sidegigRules from "./systems/sidegigs";
 export * as stealthRules from "./systems/stealth";
-export * as tensionRules from "./systems/tension";
-export * from "./systems/tension";
-export { migrateCityThreadOwnership, validateThreadCityReferences } from "./systems/threads";
+export { validateThreadCityReferences } from "./systems/threads";
 export * as traumaRules from "./systems/trauma";
 export * as travelRules from "./systems/travel";
 export * as worldRules from "./systems/world";

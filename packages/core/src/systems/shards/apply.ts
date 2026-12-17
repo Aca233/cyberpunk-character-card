@@ -55,16 +55,13 @@ function heldDefinition(ctx: SystemContext, id: string): ItemDef | undefined {
 
 function hasIntactDeck(ctx: SystemContext, deviceId?: string): boolean {
   const installed = ctx.read<CyberwareState>("cyberware").installed;
-  const broken = ctx.read<HealthState>("health").brokenChrome;
   const deckId = ctx.read<HackingState>("hacking").deck;
   if (deviceId) {
     return (
-      installed.some((chrome) => chrome.id === deviceId) &&
-      !broken.includes(deviceId) &&
-      deckId === deviceId
+      installed.some((chrome) => chrome.id === deviceId && !chrome.broken) && deckId === deviceId
     );
   }
-  return !!deckId && installed.some((c) => c.id === deckId) && !broken.includes(deckId);
+  return !!deckId && installed.some((c) => c.id === deckId && !c.broken);
 }
 
 function readerDeviceAvailable(ctx: SystemContext, id: string, writing = false): boolean {
@@ -87,21 +84,16 @@ function contentFor(draft: ShardsState, ctx: SystemContext, carrier: string) {
 }
 
 export function intactBehaviorDevice(
-  installed: readonly { readonly id: string }[],
-  broken: readonly string[],
+  installed: readonly { readonly id: string; readonly broken?: boolean | undefined }[],
   data: Readonly<Record<string, unknown>>,
 ): string | undefined {
   if (!data.cyberware) return undefined;
   const catalog = cyberwareCatalog(data);
-  return installed.find((c) => catalog.get(c.id)?.behaviorChip && !broken.includes(c.id))?.id;
+  return installed.find((c) => catalog.get(c.id)?.behaviorChip && !c.broken)?.id;
 }
 
 function behaviorDeviceFromCtx(ctx: SystemContext): string | undefined {
-  return intactBehaviorDevice(
-    ctx.read<CyberwareState>("cyberware").installed,
-    ctx.read<HealthState>("health").brokenChrome,
-    ctx.data,
-  );
+  return intactBehaviorDevice(ctx.read<CyberwareState>("cyberware").installed, ctx.data);
 }
 
 export function readableChipPart(

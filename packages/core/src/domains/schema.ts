@@ -9,7 +9,6 @@ import { CommerceStateSchema } from "../systems/commerce/schema";
 import { CyberwareStateSchema } from "../systems/cyberware/schema";
 import { EconomyStateSchema } from "../systems/economy/schema";
 import { FactionsStateSchema } from "../systems/factions/schema";
-import { FalloutStateSchema } from "../systems/fallout/schema";
 import { HackingStateSchema } from "../systems/hacking/schema";
 import { HealthStateSchema } from "../systems/health/schema";
 import { HeatStateSchema } from "../systems/heat/schema";
@@ -24,7 +23,6 @@ import { LogisticsStateSchema } from "../systems/logistics/schema";
 import { MemoryAnchorSchema, MemoryStateSchema } from "../systems/memory/schema";
 import { NcpdStateSchema } from "../systems/ncpd/schema";
 import { NemesisSchema, NemesisStateSchema } from "../systems/nemesis/schema";
-import { NoteSchema } from "../systems/notes/schema";
 import { NpcSchema, NpcStateSchema } from "../systems/npc/schema";
 import { PhoneStateSchema } from "../systems/phone/schema";
 import { PsychosisStateSchema } from "../systems/psychosis/schema";
@@ -32,7 +30,6 @@ import { SafehouseStateSchema } from "../systems/safehouse/schema";
 import { ShardsStateSchema } from "../systems/shards/schema";
 import { SidegigsStateSchema } from "../systems/sidegigs/schema";
 import { AlertSiteSchema } from "../systems/stealth/schema";
-import { TensionSiteSchema } from "../systems/tension/schema";
 import { ThreadsStateSchema } from "../systems/threads/schema";
 import { TraumaStateSchema } from "../systems/trauma/schema";
 import { TravelStateSchema } from "../systems/travel/schema";
@@ -64,7 +61,6 @@ export const NarrativeAnchorSchema = z.discriminatedUnion("kind", [
     visibility: z.literal("player"),
     value: MemoryAnchorSchema,
   }),
-  z.strictObject({ kind: z.literal("note"), visibility: z.literal("gm"), value: NoteSchema }),
   z.strictObject({
     kind: z.literal("deadline"),
     visibility: z.literal("player"),
@@ -79,12 +75,6 @@ const PersonEntitySchema = z
     vendetta: NemesisSchema.optional(),
   })
   .refine((person) => Object.keys(person).length > 0, "人物聚合不能为空");
-const TacticalSiteSchema = z
-  .strictObject({
-    alert: AlertSiteSchema.optional(),
-    situation: TensionSiteSchema.optional(),
-  })
-  .refine((site) => Object.keys(site).length > 0, "现场聚合不能为空");
 const { rumors: _cityRumorArray, ...cityFactShape } = CityStateSchema.shape;
 
 export const domainSchemas = {
@@ -92,6 +82,14 @@ export const domainSchemas = {
     deadlines: true,
     blackLaceDoses: true,
     blackLaceActiveUntil: true,
+    caffeineDoses: true,
+    caffeineUntil: true,
+    adrenalineDoses: true,
+    adrenalineUntil: true,
+    phasesAwake: true,
+    awakeMinutes: true,
+    restMinutes: true,
+    restUntil: true,
   }).strict(),
   character: z.strictObject({ profile: CharacterStateSchema, wallet: EconomyStateSchema }),
   body: z.strictObject({
@@ -102,6 +100,16 @@ export const domainSchemas = {
     drugs: WorldClockStateSchema.pick({
       blackLaceDoses: true,
       blackLaceActiveUntil: true,
+      caffeineDoses: true,
+      caffeineUntil: true,
+      adrenalineDoses: true,
+      adrenalineUntil: true,
+    }).strict(),
+    fatigue: WorldClockStateSchema.pick({
+      phasesAwake: true,
+      awakeMinutes: true,
+      restMinutes: true,
+      restUntil: true,
     }).strict(),
   }),
   inventory: z.strictObject({
@@ -152,9 +160,8 @@ export const domainSchemas = {
   jobs: z.strictObject({ contracts: JobsStateSchema, activities: SidegigsStateSchema }),
   tactical: z.strictObject({
     combat: CombatStateSchema.omit({ rumors: true }).strict(),
-    sites: z.record(z.string(), TacticalSiteSchema),
+    sites: z.record(z.string(), AlertSiteSchema),
     alertOrder: z.array(z.string()),
-    situationOrder: z.array(z.string()),
   }),
   netspace: z.strictObject({
     hacking: HackingStateSchema,
@@ -172,7 +179,6 @@ export const domainSchemas = {
     working: z.strictObject({
       active: MemoryStateSchema.shape.active,
       pending: MemoryStateSchema.shape.pending,
-      fallout: FalloutStateSchema,
     }),
     anchors: z.record(z.string(), NarrativeAnchorSchema),
     scenes: MemoryStateSchema.shape.scenes,

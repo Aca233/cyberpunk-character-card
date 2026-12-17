@@ -26,7 +26,6 @@ import {
   PROTECTION_COVERAGE_LABELS,
   PROTECTION_LEVEL_LABELS,
   rarityOf,
-  summarizeAbility,
   summarizeGearEffects,
   WEAPON_CATEGORY_LABELS,
   WEAPON_TYPE_LABELS,
@@ -801,21 +800,10 @@ export function chromeDetails(ids: readonly string[], data: Data): ChromeDetail[
   });
 }
 
-function chromeText(
-  list: readonly ChromeDetail[],
-  stage?: "judge" | "narrate" | "extract",
-): string {
+function chromeText(list: readonly ChromeDetail[], stage?: "narrate" | "extract"): string {
   if (list.length === 0) return "没有";
   if (stage === "extract") {
     return list.map((c) => `${c.name}[${c.id}]`).join("、");
-  }
-  if (stage === "judge") {
-    return list
-      .map((c) => {
-        const summary = summarizeAbility(c.ability, 18);
-        return summary ? `${c.name}（${summary}）` : c.name;
-      })
-      .join("、");
   }
   return list
     .map((c) => (c.ability ? `${c.name}（${c.slot}：${c.ability.replace(/。$/, "")}）` : c.name))
@@ -860,7 +848,7 @@ export function bodyLine(
   npc: Pick<Npc, "body" | "vitals">,
   data: Data,
   now: number,
-  stage?: "judge" | "narrate" | "extract",
+  stage?: "narrate" | "extract",
 ): string {
   const body = filledBody(npc.body);
   const effectiveData = withNpcBodyDefs(data, body);

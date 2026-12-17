@@ -52,10 +52,7 @@ function elapsed(minutes: number): string {
 }
 
 /** 到期事实持续可查；只有实际发生并可感知的后果才进入当前镜头。 */
-export function dueSection(
-  world: WorldState,
-  stage?: "judge" | "narrate" | "extract",
-): string | undefined {
+export function dueSection(world: WorldState, stage?: "narrate" | "extract"): string | undefined {
   const due = dueEvents(world);
   if (due.length === 0) return undefined;
   const header =
@@ -78,7 +75,7 @@ export const jobsSections: readonly SystemSection[] = [
   {
     order: 20,
     title: "委托",
-    stages: ["judge", "narrate"],
+    stages: ["narrate"],
     render: ({ world, data, input, npcMentionText }) => {
       const npcs = NpcStateSchema.parse(stateOf(world, "npc")).npcs;
       const clock = WorldClockStateSchema.parse(stateOf(world, "world"));

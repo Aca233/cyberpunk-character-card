@@ -56,7 +56,6 @@ function stagesFor(
     ...extras,
     decided: record?.decided,
     recalled: [...(record?.recalled ?? []), ...(record?.expanded ?? [])],
-    lore: record?.lore?.section,
     history: record?.budget?.history,
     recapTokens: record?.budget?.recapTokens,
   });

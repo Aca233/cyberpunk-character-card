@@ -11,7 +11,7 @@ import { commandDoc } from "../doc";
  * 系统消息按 L0、L1、L3（和示例）、按状态挑的规则模块、表的顺序拼
  */
 
-export type PromptStage = "judge" | "narrate" | "extract";
+export type PromptStage = "narrate" | "extract";
 
 /** L0：世界事实、权限与知情边界；不规定文风、篇幅或描写技法。 */
 export const BASE_CONSTRAINTS = `你在《赛博朋克 2077》的夜之城运行一个持续演变的文字沙盘。玩家扮演自己建档的角色；除此之外的人物和世界由你描写。全程用简体中文，人名、地名和品牌沿用原作中文译名。
@@ -44,18 +44,13 @@ export const BOOKKEEPING_BASE = `你在帮一个《赛博朋克 2077》夜之城
 export const MODULE_NOTE =
   "下面的场景规则随当前状态激活，用以约束对应局面的事实、因果与人物表现；状态记账由后续步骤独立完成。";
 
-/** 规则模块按阶段取一半：判断拿 judge，写正文拿 narrate，显式写空串 "" 时本阶段省略；还没拆的给全文；抽取拿全文和指令说明（可按过滤集排除低频子指令） */
+/** 规则模块按阶段取一半：写正文拿 narrate，显式写空串 "" 时本阶段省略；还没拆的给全文；抽取拿全文和指令说明（可按过滤集排除低频子指令） */
 export function moduleSection(
   module: RuleModule,
   stage: PromptStage,
   excludeCommands?: ReadonlySet<string>,
 ): string | undefined {
-  const text =
-    stage === "judge"
-      ? (module.judge ?? module.text)
-      : stage === "narrate"
-        ? (module.narrate ?? module.text)
-        : module.text;
+  const text = stage === "narrate" ? (module.narrate ?? module.text) : module.text;
   if (text.trim() === "") return undefined;
   const commands =
     stage === "extract"
@@ -130,8 +125,6 @@ export interface PromptSlots {
   readonly decided?: readonly string[] | undefined;
   /** 检索结果：写正文时调出的旧记忆 */
   readonly recall?: string | undefined;
-  /** 设定库：本机官方文本库里查到的原作资料，单独一块，只供参考；不是记忆，也不算已经发生的事 */
-  readonly lore?: string | undefined;
   /** 玩家导入的酒馆世界书（绿灯关键词动态命中的条目，放进 user 侧不击穿静态缓存） */
   readonly worldbook?: string | undefined;
   /** 最近用过的写法，写正文时别再用 */
@@ -152,7 +145,6 @@ export function userMessage(slots: PromptSlots): string {
     ...slots.scene,
     decided.length > 0 ? `【本轮操作与条件】\n${decided.join("\n")}` : undefined,
     slots.recall,
-    slots.lore,
     slots.worldbook,
     slots.habits,
     slots.input,

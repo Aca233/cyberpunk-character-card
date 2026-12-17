@@ -4,6 +4,8 @@ import { applyNcpd, tickAlerts } from "../../systems/ncpd/apply";
 
 import { ncpdEvents } from "../../systems/ncpd/events";
 
+import { ncpdObjectives } from "../../systems/ncpd/objectives";
+
 import { ncpdRules } from "../../systems/ncpd/prompt";
 
 import { type NcpdCommand, NcpdCommandSchema, type NcpdState } from "../../systems/ncpd/schema";
@@ -22,5 +24,6 @@ export const ncpdOperations = defineOperationModule<NcpdState, NcpdCommand>({
   rules: [ncpdRules],
   view: { key: "ncpd", project: ncpdView },
   status: ncpdStatus,
+  objectives: ncpdObjectives,
   events: ncpdEvents,
 });

@@ -47,7 +47,7 @@ const publicWork = (work: BdWork) =>
 
 const fixedMedia = (
   media: readonly ContentMedia[] | undefined,
-  stage?: "judge" | "narrate" | "extract",
+  stage?: "narrate" | "extract",
 ): string =>
   media?.length && stage === "extract"
     ? `；同段固定媒体元数据：${JSON.stringify(media)}（不据链接补出未知内容）`
@@ -60,7 +60,7 @@ function sourceLabel(
     readonly carrier?: string;
     readonly device?: string;
   },
-  stage?: "judge" | "narrate" | "extract",
+  stage?: "narrate" | "extract",
 ): string {
   if (stage === "extract") return JSON.stringify(source);
   if (source.kind === "venue") return `场馆设备（${source.venue ?? "现场"}）`;
@@ -72,7 +72,7 @@ export function braindanceSection(
   data: Readonly<Record<string, unknown>>,
   input: { readonly text: string },
   world?: WorldState,
-  stage?: "judge" | "narrate" | "extract",
+  stage?: "narrate" | "extract",
 ): string {
   const all = [
     ...braindanceCatalog(data),

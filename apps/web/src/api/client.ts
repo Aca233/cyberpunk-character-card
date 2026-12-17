@@ -14,8 +14,6 @@ import type {
   Loadout,
   npcRules,
   PhoneChatRequest,
-  ProseBlock,
-  ProseMode,
   TurnCheckpointSummary,
   TurnInput,
   TurnUsage,
@@ -128,133 +126,6 @@ async function request<T>(
     ms: performance.now() - started,
   });
   return data as T;
-}
-
-export interface ProseInput {
-  readonly card: CharacterCard;
-  readonly block: ProseBlock;
-  readonly mode: ProseMode;
-  readonly instruction?: string;
-}
-
-/**
- * 角色正文：后端按行吐 JSON 事件，边收边交给 onText；停止时 fetch 抛 AbortError，由调用方处理。
- * 返回 truncated：模型写超了字数，后面的被截掉
- */
-function streamProse(
-  input: ProseInput,
-  onText: (text: string) => void,
-  signal: AbortSignal,
-): Promise<{ truncated: boolean }> {
-  return streamEvents("/characters/prose", input, onText, signal);
-}
-
-export interface DraftInput {
-  readonly card: CharacterCard;
-  readonly instruction?: string;
-}
-
-/**
- * 一键成稿（第三期，用户定的 2026-10-30）：和逐块写一样按行吐事件，原文带【外貌】这类标记，
- * 收齐后由调用方用 core 的 splitDraft 拆开
- */
-function streamDraft(
-  input: DraftInput,
-  onText: (text: string) => void,
-  signal: AbortSignal,
-): Promise<{ truncated: boolean }> {
-  return streamEvents("/characters/draft", input, onText, signal);
-}
-
-/** 逐块写和一键成稿共用：POST 之后按行读 JSON 事件（text / error / done） */
-async function streamEvents(
-  path: string,
-  input: unknown,
-  onText: (text: string) => void,
-  signal: AbortSignal,
-): Promise<{ truncated: boolean }> {
-  const started = performance.now();
-  let response: Response;
-  try {
-    response = await apiFetch(path, {
-      method: "POST",
-      headers: { "content-type": "application/json" },
-      body: JSON.stringify(input),
-      signal,
-    });
-  } catch (error) {
-    if (signal.aborted) throw error;
-    const msg = unreachable(error);
-    recordClientApiTrace({
-      method: "POST",
-      path,
-      status: 0,
-      ok: false,
-      ms: performance.now() - started,
-      error: msg,
-    });
-    throw new ApiError(msg, 0);
-  }
-  if (!response.ok || !response.body) {
-    const data = (await response.json().catch(() => ({}))) as Record<string, unknown>;
-    const message = typeof data.error === "string" ? data.error : `请求失败（${response.status}）`;
-    recordClientApiTrace({
-      method: "POST",
-      path,
-      status: response.status,
-      ok: false,
-      ms: performance.now() - started,
-      error: message,
-    });
-    throw new ApiError(message, response.status, data);
-  }
-  const reader = response.body.pipeThrough(new TextDecoderStream()).getReader();
-  let buffer = "";
-  for (;;) {
-    const { value, done } = await reader.read();
-    if (done) break;
-    buffer += value;
-    const lines = buffer.split("\n");
-    buffer = lines.pop() ?? "";
-    for (const line of lines) {
-      if (line.trim() === "") continue;
-      const event = JSON.parse(line) as
-        | { type: "text"; text: string }
-        | { type: "error"; message: string }
-        | { type: "done"; truncated: boolean };
-      if (event.type === "text") onText(event.text);
-      else if (event.type === "error") {
-        recordClientApiTrace({
-          method: "POST",
-          path,
-          status: 502,
-          ok: false,
-          ms: performance.now() - started,
-          error: event.message,
-        });
-        throw new ApiError(event.message, 502);
-      } else {
-        recordClientApiTrace({
-          method: "POST",
-          path,
-          status: response.status,
-          ok: true,
-          ms: performance.now() - started,
-        });
-        return { truncated: event.truncated };
-      }
-    }
-  }
-  const disconnectMsg = "连接中途断开了，可以重试";
-  recordClientApiTrace({
-    method: "POST",
-    path,
-    status: 0,
-    ok: false,
-    ms: performance.now() - started,
-    error: disconnectMsg,
-  });
-  throw new ApiError(disconnectMsg, 0);
 }
 
 export interface ImageCapabilities {
@@ -813,19 +684,6 @@ export interface TurnContext {
     readonly fallback: readonly string[];
     readonly picked: readonly string[];
   } | null;
-  /** 设定库：检索词、挑中的原作资料和分数、没给的原因；没接文本库或旧记录为 null，旧后端没有 */
-  readonly lore?: {
-    readonly terms: readonly string[];
-    readonly picked: readonly {
-      readonly source: string;
-      readonly title: string;
-      readonly kind: string;
-      readonly score: number;
-      readonly hits: readonly string[];
-    }[];
-    readonly candidates: number;
-    readonly note: string | null;
-  } | null;
   /** 上下文预算：窗口、带了几轮原文、各部分用量对上限、砍掉了什么；旧记录为 null，旧后端没有 */
   readonly budget?: {
     readonly sources?: readonly {
@@ -874,7 +732,7 @@ export interface StagePrompt {
   readonly stepId?: string;
   readonly usage?: TurnUsage;
   readonly estimatedInputTokens?: number;
-  readonly stage: "judge" | "narrate" | "extract" | "offscreen" | "summary";
+  readonly stage: "narrate" | "extract" | "offscreen" | "summary";
   readonly label: string;
   readonly messages: readonly {
     readonly role: string;
@@ -1094,7 +952,6 @@ export interface RuntimeDiagnosticsReport {
       readonly recalled?: readonly { readonly title: string; readonly text: string }[];
       readonly expanded?: readonly { readonly title: string; readonly text: string }[];
       readonly retrieval?: unknown;
-      readonly lore?: unknown;
       readonly offscreenSkip: string | null;
       readonly offscreen?: { readonly prompt: string; readonly reply: string } | null;
       readonly summary?: { readonly prompt: string; readonly reply: string } | null;
@@ -1264,8 +1121,6 @@ export const api = {
       overwrite ? "/workshop?overwrite=1" : "/workshop",
       pack,
     ),
-  updateWorkshopPack: (id: string, pack: WorkshopPack) =>
-    request<{ package: InstalledWorkshopPack }>("PUT", `/workshop/${encodeURIComponent(id)}`, pack),
   setWorkshopEnabled: (id: string, enabled: boolean) =>
     request<{ package: InstalledWorkshopPack }>("PATCH", `/workshop/${encodeURIComponent(id)}`, {
       enabled,
@@ -1304,10 +1159,6 @@ export const api = {
     request<{ npc: npcRules.NpcCard }>("POST", "/characters/interpret-npc", input).then(
       (r) => r.npc,
     ),
-  /** 角色正文的一个区块交给辅助模型写，流式；会花一次模型调用 */
-  streamProse,
-  /** 一键成稿：一次写外貌、背景故事、性格、说话方式并补旧识，流式；会花一次模型调用 */
-  draftCharacter: streamDraft,
   saves: () => request<{ saves: SaveSummary[] }>("GET", "/saves").then((r) => r.saves),
   /** 完整导出：整份存档（含剧透），网页原样下载成文件 */
   exportSave: (saveId: string) =>
@@ -1333,6 +1184,34 @@ export const api = {
     request<{ pending: number }>("POST", `/saves/${saveId}/background/retry`),
   clearCheckpoint: (saveId: string) =>
     request<{ cleared: boolean }>("DELETE", `/saves/${saveId}/checkpoint`),
+  /** 跳过自动状态同步，直接将断点里已生成的正文保存为正式回合（0 次模型调用） */
+  commitCheckpointManual: (saveId: string, baseVersion: number) =>
+    request<{ seq: number; version: number }>("POST", `/saves/${saveId}/checkpoint/commit-manual`, {
+      baseVersion,
+    }),
+  /** 读取当前存档的完整世界变量快照，供「手动调整 / 修复变量」面板使用 */
+  worldSnapshot: (saveId: string) =>
+    request<{
+      readonly version: number;
+      readonly time: number;
+      readonly slices: Readonly<Record<string, unknown>>;
+    }>("GET", `/saves/${saveId}/world`),
+  /** 手动调整/修复世界变量：按领域切片通过严格校验后写入 ActionRecord */
+  manualPatch: (
+    saveId: string,
+    body: {
+      readonly requestId: string;
+      readonly baseVersion: number;
+      readonly time?: number;
+      readonly slices?: Readonly<Record<string, unknown>>;
+      readonly note?: string;
+    },
+  ) =>
+    request<{ version: number; changed: boolean; notes?: string[] }>(
+      "POST",
+      `/saves/${saveId}/manual-patch`,
+      body,
+    ),
   async submit(saveId: string, body: TurnBody): Promise<SubmitResult> {
     const r = await request<Record<string, unknown>>("POST", `/saves/${saveId}/turns`, {
       ...body,
@@ -1508,8 +1387,6 @@ export const api = {
     request<{ readonly image: StoredImage }>("GET", `/images/${encodeURIComponent(id)}`).then(
       (r) => r.image,
     ),
-  deleteImage: (id: string) =>
-    request<{ readonly ok: boolean }>("DELETE", `/images/${encodeURIComponent(id)}`),
   saveImages: (saveId: string) =>
     request<{ readonly bindings: SaveImageBindings }>(
       "GET",

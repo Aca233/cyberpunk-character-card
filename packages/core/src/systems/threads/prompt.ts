@@ -127,7 +127,7 @@ export const threadSections: readonly SystemSection[] = [
   {
     order: 110,
     title: "眼前与本区实时风声",
-    stages: ["judge", "narrate"],
+    stages: ["narrate"],
     render: (ctx) => {
       const { focus } = partitionThreads(ctx);
       if (focus.length === 0) return undefined;
@@ -137,17 +137,8 @@ export const threadSections: readonly SystemSection[] = [
   {
     order: 110.5,
     title: "城中远方脉动",
-    stages: ["judge", "narrate"],
+    stages: ["narrate"],
     render: (ctx) => {
-      const state = projectedThreads(ctx.world);
-      if (ctx.stage === "extract") {
-        // 抽取阶段给全部活跃与近期收场局势的精简索引，便于核对 thread / threadTold id
-        const lines = [
-          ...state.threads.map(compactLine),
-          ...state.closed.slice(-3).map((t) => `- ${t.id}｜已收场·${t.title}：${t.end}`),
-        ];
-        return lines.length > 0 ? lines.join("\n") : undefined;
-      }
       const { distant, closed } = partitionThreads(ctx);
       const lines = [
         ...distant.map(compactLine),

@@ -9,16 +9,20 @@ import type { CombatState } from "../systems/combat/schema";
 import type { CyberwareState } from "../systems/cyberware/schema";
 import type { FactionsState } from "../systems/factions/schema";
 import type { HealthState } from "../systems/health/schema";
+import type { HumanityState } from "../systems/humanity/schema";
 import type { InventoryState } from "../systems/inventory/schema";
 import type { JobsState } from "../systems/jobs/schema";
 import { MEMORY_ANCHOR_CHARS, MemoryAnchorSchema } from "../systems/memory/schema";
 import type { NpcState } from "../systems/npc/schema";
 import { registry } from "../systems/registry";
+import { homeAt } from "../systems/safehouse/apply";
+import type { SafehouseState } from "../systems/safehouse/schema";
 import { endScene } from "../systems/world/apply";
 import { createPlace, markVisit, resolveLocation } from "../systems/world/places";
 import type { WorldClockState } from "../systems/world/schema";
 import { applyAssets } from "./narrative-assets";
 import { NarrativeChangeConflictError, NarrativeDraft, requireState } from "./narrative-draft";
+import { applyNetspace } from "./narrative-netspace";
 import {
   applyBody,
   applyNpcScans,
@@ -137,12 +141,32 @@ function applyWorld(d: NarrativeDraft) {
     d.runSoft(`场地警戒 ${id}`, evidence, () => {
       const sites = d.edit("stealth").sites;
       const location = d.place(id);
-      const level = requireState(set.alert, "警戒度");
-      sites[location] = {
+      const prev = sites[location] ?? { level: 0, peak: 0 };
+      const level = set.alert ?? prev.level;
+      const disabled = new Set(prev.disabledEnemyChrome ?? []);
+      if (set.disableChrome) disabled.add(set.disableChrome);
+      if (set.repairChrome) disabled.delete(set.repairChrome);
+      const next: (typeof sites)[string] = {
+        ...prev,
         level,
-        peak: Math.max(sites[location]?.peak ?? 0, level),
+        peak: Math.max(prev.peak, level),
         updatedAt: d.time,
+        ...(disabled.size > 0 ? { disabledEnemyChrome: [...disabled] } : {}),
       };
+      if (disabled.size === 0) delete next.disabledEnemyChrome;
+      if (set.cancelBackup) {
+        next.backupEtaMinutes = null;
+        next.backupCause = null;
+        next.backupArrived = false;
+      } else {
+        if (set.backupEtaMinutes !== undefined) next.backupEtaMinutes = set.backupEtaMinutes;
+        if (set.backupCause !== undefined) next.backupCause = set.backupCause;
+        if (set.backupArrived !== undefined) {
+          next.backupArrived = set.backupArrived;
+          if (set.backupArrived) next.backupEtaMinutes = 0;
+        }
+      }
+      sites[location] = next;
     });
   }
 }
@@ -212,10 +236,26 @@ function applyFacts(d: NarrativeDraft) {
   }
 }
 
-/** 只有定稿正文的变化能进入本轮草稿。所有引用和数值一起校验，日志仅保存结果。 */
-const DETERMINISTIC_RNG: Rng = { roll: () => 1 };
+/** 按 turnId 派生的确定性伪随机数：保证断点恢复重演与首轮结算结果完全一致，同时避免永远抽到第 1 项。 */
+function seededRng(seedText: string): Rng {
+  let state = 2_166_136_261;
+  for (let i = 0; i < seedText.length; i += 1) {
+    state = Math.imul(state ^ seedText.charCodeAt(i), 16_777_619);
+  }
+  state >>>= 0;
+  return {
+    roll(sides: number): number {
+      const n = Math.max(1, Math.floor(sides));
+      state = (state + 0x6d2b79f5) >>> 0;
+      let t = Math.imul(state ^ (state >>> 15), 1 | state);
+      t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
+      const u = ((t ^ (t >>> 14)) >>> 0) / 4_294_967_296;
+      return Math.floor(u * n) + 1;
+    },
+  };
+}
 
-/** 对比提交前后状态，派生应触发的跨系统纯确定性联动信号（不跑 tick，不重演收支/伤势）。 */
+/** 对比提交前后状态，派生应触发的跨系统纯确定性联动信号。 */
 function derivePostCommitSignals(
   before: WorldState,
   after: WorldState,
@@ -238,6 +278,11 @@ function derivePostCommitSignals(
   const afterHealth = stateOf<HealthState>(after, "health");
   if (beforeHealth.condition !== "dead" && afterHealth.condition === "dead") {
     signals.push("health.died");
+  }
+  const beforeHumanity = stateOf<HumanityState>(before, "humanity");
+  const afterHumanity = stateOf<HumanityState>(after, "humanity");
+  if (!equalDomainValue(beforeHumanity.symptoms, afterHumanity.symptoms)) {
+    signals.push("humanity.changed");
   }
   const beforeCombat = stateOf<CombatState>(before, "combat");
   const afterCombat = stateOf<CombatState>(after, "combat");
@@ -314,6 +359,7 @@ export function applyNarrativeChangeSet(
     }
   }
   const turnId = options.turnId ?? JSON.stringify([options.saveId, options.baseVersion]);
+  const rng = options.rng ?? seededRng(turnId);
   const d = new NarrativeDraft(world, changes, options.data ?? {}, turnId, options.narrative);
   bindEntities(d);
   d.groupUpdates();
@@ -327,7 +373,8 @@ export function applyNarrativeChangeSet(
     applyNpcScans(d, pendingScans);
     syncFollowingAfterTravel(d, departedFrom, explicitlyMoved);
     applyAssets(d);
-    applySociety(d, options.input);
+    applySociety(d, options.input, rng);
+    applyNetspace(d);
     applyFacts(d);
     if (options.sceneEnd) {
       endScene(d.edit("world"), d.time);
@@ -342,12 +389,24 @@ export function applyNarrativeChangeSet(
   const settledPatches = [...committed.patches];
   if (!isFlashback) {
     const signals = derivePostCommitSignals(world, settledWorld, Boolean(options.sceneEnd));
-    if (signals.length > 0) {
+    if ([...d.updates("rest")].some(({ set }) => set.rested === true)) {
+      signals.push("rest");
+    }
+    const timeAdvanced = settledWorld.time > world.time;
+    if (signals.length > 0 || timeAdvanced) {
+      const inCombat = stateOf<CombatState>(settledWorld, "combat").active !== null;
+      const currentLocation = stateOf<WorldClockState>(settledWorld, "world").location;
+      const homes = stateOf<SafehouseState>(settledWorld, "safehouse").homes;
+      const atUnlockedHome = homes.some(
+        (home) => !home.locked && homeAt(home, currentLocation, options.data ?? {}),
+      );
       const applyCtx = {
-        rng: options.rng ?? DETERMINISTIC_RNG,
+        rng,
         ...(options.data ? { data: options.data } : {}),
         facts: {
           narrativeTravelSynced: true,
+          inCombat,
+          hideout: atUnlockedHome && !inCombat,
           ...(departedFrom !== null ? { actionStartLocation: departedFrom } : {}),
         },
       };
@@ -355,6 +414,11 @@ export function applyNarrativeChangeSet(
         const reacted = registry.signal(settledWorld, signal, applyCtx);
         settledWorld = reacted.world;
         settledPatches.push(...reacted.patches);
+      }
+      if (timeAdvanced) {
+        const ticked = registry.advancePassiveClocks(settledWorld, world.time, applyCtx);
+        settledWorld = ticked.world;
+        settledPatches.push(...ticked.patches);
       }
     }
   }

@@ -20,16 +20,7 @@ export type GenerationUsage = z.infer<typeof GenerationUsageSchema>;
 /** 生成过程的观察记录；不参与世界结算或后续模型的事实上下文。 */
 export const GenerationStepSchema = z.strictObject({
   id: z.string().min(1),
-  stage: z.enum([
-    "judge",
-    "prepare",
-    "narrate",
-    "extract",
-    "repair",
-    "offscreen",
-    "summary",
-    "commit",
-  ]),
+  stage: z.enum(["prepare", "narrate", "extract", "repair", "offscreen", "summary", "commit"]),
   label: z.string().min(1),
   status: z.enum(["running", "complete", "error", "blocked", "stopped"]),
   startedAt: z.number().int().nonnegative(),

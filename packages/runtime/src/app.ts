@@ -409,6 +409,6 @@ export function createApp(deps: AppDeps): Hono {
   }
   app.route("/api/characters", characterRoutes(deps.characters, clock, llm, deps.workshop));
   if (deps.workshop) app.route("/api/workshop", workshopRoutes(deps.workshop, clock, llm));
-  app.route("/api/saves", saveRoutes(game, hub));
+  app.route("/api/saves", saveRoutes(game));
   return app;
 }

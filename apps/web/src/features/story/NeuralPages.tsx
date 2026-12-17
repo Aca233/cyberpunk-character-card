@@ -1,9 +1,8 @@
 import { characterRules, cyberwareRules, type PlayerAction } from "@cp/core";
-import { type CSSProperties, type ReactNode, useMemo, useState } from "react";
+import { type CSSProperties, useMemo, useState } from "react";
 import { cssUrl } from "../../ui/Asset";
 import { Button } from "../../ui/Button";
 import { CellFrame } from "../../ui/FrameBox";
-import { Panel } from "../../ui/Panel";
 import { BiomonitorPanel, HostDossierCard } from "./BiomonitorPanel";
 import { ContentMediaList, InlineContentText } from "./ContentMedia";
 import { type BodyFocusKey, CyberBodySilhouette, CyberItemCell, NeuralLoadBar } from "./CyberDoll";
@@ -896,30 +895,9 @@ export function CyberwarePage({
   );
 }
 
-/** 页内分栏：原作按钮素材，按下的那一栏 pressed */
-function SubTabs<T extends string>({
-  tabs,
-  value,
-  onChange,
-}: {
-  readonly tabs: readonly (readonly [T, ReactNode])[];
-  readonly value: T;
-  readonly onChange: (tab: T) => void;
-}) {
-  return (
-    <nav className={neural.sub}>
-      {tabs.map(([id, label]) => (
-        <Button key={id} small pressed={id === value} onClick={() => onChange(id)}>
-          {label}
-        </Button>
-      ))}
-    </nav>
-  );
-}
-
 type MessagesTab = "dm" | "news";
 
-/** 消息（T）：私信和新闻；四个频道的完整版在 U4 */
+/** 消息（T）：私信和新闻；页签由外层 PinTabs 承载 */
 export function MessagesPage({
   view,
   visible,
@@ -938,19 +916,12 @@ export function MessagesPage({
   onOpenPeople,
   focusContact,
   onConsumeFocus,
-  onNews,
   initialTab = "dm",
-  hideTabs = false,
 }: {
   readonly view: View;
   readonly visible: boolean;
-  /** 切到新闻栏：把新闻记成已读 */
-  readonly onNews: () => void;
   readonly initialTab?: MessagesTab;
-  /** 外面已经有页签（钉住的未读块）时不再出页内分栏 */
-  readonly hideTabs?: boolean;
 } & PhoneActions) {
-  const [tab, setTab] = useState<MessagesTab>(initialTab);
   const actions: PhoneActions = {
     onReply,
     onMessageNpc,
@@ -968,37 +939,10 @@ export function MessagesPage({
     focusContact,
     onConsumeFocus,
   };
-  return (
-    <>
-      {!hideTabs && (
-        <SubTabs<MessagesTab>
-          tabs={[
-            ["dm", view.phone.unread > 0 ? `私信 ${view.phone.unread}` : "私信"],
-            ["news", "新闻"],
-          ]}
-          value={tab}
-          onChange={(t) => {
-            setTab(t);
-            if (t === "news") onNews();
-          }}
-        />
-      )}
-      {hideTabs ? (
-        tab === "dm" ? (
-          <PhoneBody view={view} visible={visible} {...actions} />
-        ) : (
-          <NewsBody view={view} />
-        )
-      ) : (
-        <Panel as="section" title={tab === "dm" ? "私信" : "新闻"} line="var(--cp-cyan)" frame>
-          {tab === "dm" ? (
-            <PhoneBody view={view} visible={visible} {...actions} />
-          ) : (
-            <NewsBody view={view} />
-          )}
-        </Panel>
-      )}
-    </>
+  return initialTab === "dm" ? (
+    <PhoneBody view={view} visible={visible} {...actions} />
+  ) : (
+    <NewsBody view={view} />
   );
 }
 

@@ -1,4 +1,4 @@
-import { falloutRules, jobsRules, type Twist } from "@cp/core";
+import { ConsequenceTableSchema, jobsRules, type Twist } from "@cp/core";
 
 /** 转折和两难素材：叙事模型挂委托或推剧情时取用，不强制套用 */
 export const twists: readonly Twist[] = [
@@ -131,7 +131,7 @@ export const twists: readonly Twist[] = [
 ];
 
 /** 后果素材按影响程度组织；发生与否取决于世界因果，不按星级发放损伤或关系扣分。 */
-export const consequences = falloutRules.ConsequenceTableSchema.parse([
+export const consequences = ConsequenceTableSchema.parse([
   {
     risk: 1,
     label: "吃点小亏",

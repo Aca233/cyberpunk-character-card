@@ -4,8 +4,6 @@ export * from "./apply";
 
 export * from "./body";
 
-export * from "./migration";
-
 export * from "./perceived";
 
 export * from "./portraits";

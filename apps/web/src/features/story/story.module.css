@@ -1131,11 +1131,21 @@
   transition: opacity var(--dur-flash);
 }
 
+.turnMeta[data-latest] {
+  opacity: 0.78;
+}
+
 .turn:hover .turnMeta,
 .turn:focus-within .turnMeta,
 .turnMeta:has(.regenConfirm),
 .turnMeta:has(.unsettled) {
   opacity: 1;
+}
+
+@media (hover: none) {
+  .turnMeta {
+    opacity: 0.86;
+  }
 }
 
 .turnMeta a {
@@ -2134,6 +2144,38 @@
 .metaLink[data-active] {
   outline: none;
   color: var(--cp-cyan);
+}
+
+.metaLink:disabled {
+  opacity: 0.45;
+  cursor: default;
+}
+
+.turnQuickActions {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.55rem;
+  padding-left: 0.55rem;
+  border-left: 1px solid rgb(255 255 255 / 12%);
+}
+
+.turnActionLink {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.28rem;
+  color: var(--cp-text-dim);
+}
+
+.turnActionLink > svg {
+  flex: none;
+}
+
+@media (width < 560px) {
+  .turnQuickActions {
+    padding-left: 0;
+    border-left: 0;
+  }
 }
 
 .footerAction {

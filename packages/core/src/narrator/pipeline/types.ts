@@ -16,7 +16,6 @@ import type { TurnStage } from "../../schemas/turn";
 import type { Choice } from "../block";
 import type { BudgetTrace } from "../budget";
 import type { TurnCheckpoint } from "../checkpoint";
-import type { LoreSource, LoreTrace } from "../lore";
 import type { TavernPreset } from "../preset";
 import type { Expansion } from "../retrieve";
 import type { Memory } from "../stages";
@@ -103,8 +102,6 @@ export interface NarratorTurn {
   readonly expanded: readonly Memory[];
   /** 扩展层为什么检索、前几名的分数和退回原因；没检索时为 undefined，只供剧透视图 */
   readonly retrieval: Expansion | undefined;
-  /** 设定库：检索词、挑中的原作资料和分数；没接文本库或没查时为 undefined，只供剧透视图 */
-  readonly lore: LoreTrace | undefined;
   /** 上下文预算：窗口、各部分占用和额度、原文带了几轮、裁了什么；只供剧透视图 */
   readonly budget: BudgetTrace;
 }
@@ -149,8 +146,6 @@ export interface NarratorDeps {
   readonly offscreen?: number | null | undefined;
   /** 路上偶遇的频率倍数；0 是关掉，没写按 1 */
   readonly encounters?: number | undefined;
-  /** 设定库：本机官方文本库的只读检索；没有文本库时不接，这一步自动关掉 */
-  readonly lore?: LoreSource | undefined;
   /** 叙事模型方案的上下文窗口（token）；按它分上下文预算，没给按 32K */
   readonly contextWindow?: number | undefined;
   /** 正文连接本身的输出上限；预设不能把它扩大到窗口预算之外。 */

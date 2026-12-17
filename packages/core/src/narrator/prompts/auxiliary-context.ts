@@ -2,12 +2,14 @@ import { stateOf } from "../../domains";
 import type { PlayerView } from "../../game";
 import type { LogRecord } from "../../kernel/turnlog";
 import type { WorldState } from "../../kernel/world";
+import { ArcsStateSchema } from "../../systems/arcs/schema";
+import { BraindanceStateSchema } from "../../systems/braindance/schema";
 import { CombatStateSchema } from "../../systems/combat";
-import { CommerceStateSchema } from "../../systems/commerce/schema";
 import { cyberwareCatalog, ripperdocList } from "../../systems/cyberware";
-import { CyberwareStateSchema } from "../../systems/cyberware/schema";
+import { brokenChromeIds, CyberwareStateSchema } from "../../systems/cyberware/schema";
 import { FactionsStateSchema } from "../../systems/factions/schema";
 import { quickhackCatalog } from "../../systems/hacking";
+import { HackingStateSchema } from "../../systems/hacking/schema";
 import { HealthStateSchema } from "../../systems/health/schema";
 import { HeatStateSchema } from "../../systems/heat/schema";
 import { HumanityStateSchema } from "../../systems/humanity/schema";
@@ -18,6 +20,8 @@ import {
   withMerchants,
 } from "../../systems/inventory";
 import { JobsStateSchema } from "../../systems/jobs/schema";
+import { NcpdStateSchema } from "../../systems/ncpd/schema";
+import { NemesisStateSchema } from "../../systems/nemesis/schema";
 import {
   currentOutfit,
   currentVitals,
@@ -33,8 +37,11 @@ import {
   onStage,
 } from "../../systems/npc";
 import { PhoneStateSchema } from "../../systems/phone/schema";
+import { PsychosisStateSchema } from "../../systems/psychosis/schema";
 import { registry } from "../../systems/registry";
 import { SafehouseStateSchema } from "../../systems/safehouse/schema";
+import { ShardsStateSchema } from "../../systems/shards/schema";
+import { SidegigsStateSchema } from "../../systems/sidegigs/schema";
 import { StealthStateSchema } from "../../systems/stealth/schema";
 import { TraumaStateSchema } from "../../systems/trauma/schema";
 import { TravelStateSchema } from "../../systems/travel/schema";
@@ -475,7 +482,7 @@ function settlementFacts(
       stabilizedBy: health.stabilizedBy ?? undefined,
       injuries: health.injuries.length > 0 ? health.injuries : undefined,
       lostLimbs: health.lostLimbs.length > 0 ? health.lostLimbs : undefined,
-      brokenChrome: health.brokenChrome.length > 0 ? health.brokenChrome : undefined,
+      brokenChrome: brokenChromeIds(chrome).length > 0 ? brokenChromeIds(chrome) : undefined,
     }).filter(([, v]) => v !== undefined),
   );
   const result: Record<string, unknown> = {
@@ -527,16 +534,112 @@ function settlementFacts(
   );
   if (stealthSelected.length) result.stealth = Object.fromEntries(stealthSelected);
   const heat = HeatStateSchema.parse(stateOf(world, "heat"));
-  if (enabled("events") || enabled("heat") || heat.stars > 0) {
-    result.heat = { stars: heat.stars };
+  const openWarrants = (heat.warrants ?? []).filter((w) => w.clearedAt === null);
+  const openBounties = (heat.bounties ?? []).filter((b) => b.resolvedAt === null);
+  if (
+    enabled("events") ||
+    enabled("heat") ||
+    heat.stars > 0 ||
+    openWarrants.length > 0 ||
+    openBounties.length > 0
+  ) {
+    result.heat = {
+      stars: heat.stars,
+      ...(openWarrants.length > 0
+        ? {
+            warrants: openWarrants.map(({ id, severity, district, reason }) => ({
+              id,
+              severity,
+              district,
+              reason,
+            })),
+          }
+        : {}),
+      ...(openBounties.length > 0
+        ? {
+            bounties: openBounties.map(({ id, reward, hunter, reasons }) => ({
+              id,
+              reward,
+              hunter,
+              reasons,
+            })),
+          }
+        : {}),
+    };
   }
-  const commerce = CommerceStateSchema.parse(stateOf(world, "commerce"));
-  const quotes = Object.values(commerce.quotes).filter(
-    (quote) =>
-      related(quote) ||
-      (quote.status === "offered" && (quote.expiresAt === null || quote.expiresAt > world.time)),
+  const psychosis = PsychosisStateSchema.parse(stateOf(world, "psychosis"));
+  const openBlackout = psychosis.blackouts.some((b) => b.to === null);
+  if (psychosis.episodeScene !== null || openBlackout || enabled("cyberpsychosis")) {
+    result.psychosis = {
+      episodeScene: psychosis.episodeScene,
+      openBlackout,
+      recentDoses: psychosis.doses.length,
+    };
+  }
+  const hacking = HackingStateSchema.parse(stateOf(world, "hacking"));
+  if (
+    enabled("hacking") ||
+    hacking.dive !== null ||
+    hacking.activeEffects.length > 0 ||
+    hacking.traceAlert !== null ||
+    hacking.thermal.heat > 0
+  ) {
+    result.hacking = {
+      deck: hacking.deck,
+      heat: hacking.thermal.heat,
+      ...(hacking.dive ? { dive: hacking.dive } : {}),
+      ...(hacking.traceAlert ? { traceAlert: hacking.traceAlert } : {}),
+      ...(hacking.breachedNetworks.length > 0
+        ? { breachedNetworks: hacking.breachedNetworks.slice(-6) }
+        : {}),
+    };
+  }
+  const shards = ShardsStateSchema.parse(stateOf(world, "shards"));
+  if (enabled("shards") || shards.slots.length > 0) {
+    result.shards = {
+      slots: shards.slots,
+      inspected: shards.inspected,
+      cleansed: shards.cleansed,
+      drained: shards.drained,
+    };
+  }
+  const bd = BraindanceStateSchema.parse(stateOf(world, "braindance"));
+  if (enabled("braindance") || bd.active !== null) {
+    result.braindance = {
+      active: bd.active,
+      discoveries: bd.discoveries.slice(-8),
+    };
+  }
+  const sidegigs = SidegigsStateSchema.parse(stateOf(world, "sidegigs"));
+  if (sidegigs.active !== null || enabled("sidegigs")) {
+    result.sidegigs = sidegigs;
+  }
+  const ncpd = NcpdStateSchema.parse(stateOf(world, "ncpd"));
+  if (ncpd.alerts.length > 0) {
+    result.ncpdAlerts = ncpd.alerts.map(({ id, label, location, district, reward }) => ({
+      id,
+      label,
+      location,
+      district,
+      reward,
+    }));
+  }
+  const arcs = ArcsStateSchema.parse(stateOf(world, "arcs"));
+  const openArcEntries = Object.entries(arcs.arcs).flatMap(([npcId, arc]) =>
+    Object.entries(arc.concerns)
+      .filter(([, c]) => c.onset !== null && c.status !== "resolved")
+      .map(([concern, c]) => ({ npc: npcId, concern, status: c.status })),
   );
-  if (quotes.length) result.quotes = quotes;
+  if (openArcEntries.length > 0 || enabled("arcs")) {
+    result.arcs = openArcEntries;
+  }
+  const nemesis = NemesisStateSchema.parse(stateOf(world, "nemesis"));
+  if (nemesis.nemeses.length > 0 || nemesis.recent !== null) {
+    result.nemesis = {
+      active: nemesis.nemeses.map(({ npc, name, how, known }) => ({ npc, name, how, known })),
+      ...(nemesis.recent ? { recentFoes: nemesis.recent.foes } : {}),
+    };
+  }
   const parts = Object.entries(chrome.parts).filter(
     ([id, part]) => part.holder === "player" || mentioned(id) || related(part),
   );

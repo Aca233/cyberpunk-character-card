@@ -1,7 +1,6 @@
 import { stateOf } from "../../domains";
 import type { ViewContext } from "../../kernel/system";
-import { CyberwareStateSchema, DECK_TRAIT_LABELS } from "../cyberware";
-import { HealthStateSchema } from "../health";
+import { brokenChromeIds, CyberwareStateSchema, DECK_TRAIT_LABELS } from "../cyberware";
 import {
   InventoryStateSchema,
   itemCatalog,
@@ -30,9 +29,8 @@ import {
 /** 接入仓的硬件状态、已插装程序芯片、热负荷、破冰立足点、活跃破解效果、潜网连接与当前地点已攻破内网 */
 export function hackingView({ world, data }: ViewContext) {
   const { location } = WorldClockStateSchema.parse(stateOf(world, "world"));
-  const { installed } = CyberwareStateSchema.parse(stateOf(world, "cyberware") ?? {});
-  const broken = HealthStateSchema.parse(stateOf(world, "health")).brokenChrome;
-  const found = deckOf(installed, data, broken);
+  const cyberware = CyberwareStateSchema.parse(stateOf(world, "cyberware") ?? {});
+  const found = deckOf(cyberware.installed, data, brokenChromeIds(cyberware));
   if (!found?.deck) return null;
   const state = HackingStateSchema.parse(stateOf(world, "hacking") ?? {});
   const catalog = quickhackCatalog(data);

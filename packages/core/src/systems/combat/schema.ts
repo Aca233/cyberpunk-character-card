@@ -220,26 +220,11 @@ export type FoeInput = z.infer<typeof FoeInputSchema>;
 export const CombatCommandSchema = z
   .object({
     type: z.literal("combat"),
-    action: z.enum([
-      "start",
-      "foe",
-      "wound",
-      "end",
-      "loot",
-      "treat",
-      "rumor",
-      "footage",
-      "avenger",
-    ]),
+    action: z.enum(["start", "foe", "end", "loot", "rumor", "footage", "avenger"]),
     foes: z.array(FoeInputSchema).min(1).max(5).optional(),
-    /** foe、loot：场上那人的 id；treat、rumor、footage、avenger：案底条目的 id */
+    /** foe、loot：场上那人的 id；rumor、footage、avenger：案底条目的 id */
     target: z.string().min(1).optional(),
     state: z.enum(["down", "dead", "fled"]).optional(),
-    /** wound：谁打的（场上那人的 id 或名字）、用什么、打在哪、多重 */
-    by: z.string().min(1).max(30).optional(),
-    weapon: z.string().min(1).max(30).optional(),
-    part: BodyPartSchema.optional(),
-    tier: z.enum(["graze", "heavy", "lethal"]).optional(),
     /** end：看见的人数、有没有摄像头、真实发生了什么（一句话） */
     witnesses: z.number().int().min(0).max(1000).optional(),
     cameras: z.boolean().optional(),
@@ -258,20 +243,14 @@ export const CombatCommandSchema = z
     const has = (v: unknown) => v !== undefined;
     if (c.action === "start") need(has(c.foes), "开打要写 foes");
     if (c.action === "foe") need(has(c.target) && has(c.state), "foe 要写 target 和 state");
-    if (c.action === "wound")
-      need(
-        has(c.by) && has(c.weapon) && has(c.part) && has(c.tier),
-        "wound 要写 by、weapon、part、tier",
-      );
     if (c.action === "end")
       need(has(c.witnesses) && has(c.cameras), "end 要写 witnesses 和 cameras");
     if (c.action === "loot") need(has(c.target) && has(c.item), "loot 要写 target 和 item");
-    if (c.action === "treat") need(has(c.target), "treat 要写 target（伤口 id）");
     if (["rumor", "footage", "avenger"].includes(c.action))
       need(has(c.target) && has(c.how), `${c.action} 要写 target 和 how`);
   })
   .describe(
-    "战斗只记后果，过程写在正文里：start 开打（foes）；foe 某人 down、dead、fled；wound 玩家挨了一下（by、weapon、part、tier）；end 收场（witnesses、cameras、truth）；loot 从倒下或死了的人身上捡 item；treat 付费处理一处伤，处理后仍需等待恢复；rumor 压下或收买流言；footage 了结录像；avenger 找上门的人来了或了结了",
+    "战斗只记后果，过程写在正文里：start 开打（foes）；foe 某人 down、dead、fled；end 收场（witnesses、cameras、truth）；loot 从倒下或死了的人身上捡 item；rumor 压下或收买流言；footage 了结录像；avenger 找上门的人来了或了结了",
   );
 export type CombatCommand = z.infer<typeof CombatCommandSchema>;
 

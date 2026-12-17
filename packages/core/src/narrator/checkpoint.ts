@@ -7,7 +7,6 @@ import type { TurnInput, TurnStage } from "../schemas/turn";
 import type { PlannedTrip } from "../systems/travel";
 import type { Choice, ExtractShape } from "./block";
 import type { BudgetTrace } from "./budget";
-import type { LoreTrace } from "./lore";
 import type { PresetRegex } from "./preset";
 import type { Expansion } from "./retrieve";
 import type { Memory } from "./stages";
@@ -35,8 +34,6 @@ export interface PreparedCheckpointData {
   readonly trip: PlannedTrip | undefined;
   readonly decided: readonly string[];
   readonly newNpcLikely?: boolean | undefined;
-  readonly loreTrace: LoreTrace | undefined;
-  readonly loreSection: string | undefined;
   readonly budgetTrace: BudgetTrace;
   readonly promptModules: readonly string[];
   readonly narrateMessages: readonly LlmMessage[];

@@ -2,14 +2,7 @@ import type { Draft } from "immer";
 import { stateOf } from "../../domains";
 import { querySnapshot, type WorldReadModel } from "../../kernel/query";
 import type { ApplyOutcome, Command, SystemContext } from "../../kernel/system";
-import {
-  checkNarratedPurchase,
-  invalidQuote,
-  type NarratedPurchase,
-  type QuoteFailure,
-  tradeEvidence,
-} from "../commerce";
-import type { HealthState } from "../health";
+import { invalidQuote, type QuoteFailure, tradeEvidence } from "../commerce";
 import { merchantAt, type WorldClockState } from "../world";
 import { applyDebt, cyberwareCatalog, install, remove, ripperdocList } from "./apply";
 import { type CyberwareQuote, clinicProvider, DoctorRosterSchema, quoteCyberware } from "./quote";
@@ -18,7 +11,6 @@ import {
   type CyberwareService,
   type CyberwareState,
   CyberwareStateSchema,
-  type CyberwareTerms,
   CyberwareTermsSchema,
   checkCyberwareInstall,
   cyberwareExclusiveGroup,
@@ -27,35 +19,11 @@ import {
 import { clinicState, ensureClinic, partId } from "./stock";
 import type { ServiceCommand } from "./workshop-schema";
 
-export function cyberwareSettlement(q: CyberwareQuote, terms: CyberwareTerms): NarratedPurchase {
-  return {
-    seller: q.doc,
-    kind: "cyberware",
-    action: q.action,
-    target: q.id ?? q.action,
-    price: q.action === "remove" && q.disposition === "sell" ? q.receive : q.total,
-    cash: q.cash,
-    credit: q.credit,
-    creditAllowed: terms.credit === true,
-    replace: terms.replace,
-    tradeIn: q.disposition === "sell",
-    part: q.part ?? undefined,
-    disposition: q.disposition ?? undefined,
-    armSide: terms.armSide,
-    startsAt: q.startsAt,
-    endsAt: q.endsAt,
-    provider: q.providerId,
-    stockRevision: q.stockRevision,
-    debtDue: q.credit > 0 ? q.debtDue : undefined,
-  };
-}
-
 export function serviceWorld(draft: Draft<CyberwareState>, ctx: SystemContext) {
   return querySnapshot(ctx.now, {
     cyberware: draft,
     combat: ctx.read("combat"),
     economy: ctx.read("economy"),
-    health: ctx.read("health"),
     inventory: ctx.read("inventory"),
     world: ctx.read("world"),
     npc: ctx.read("npc"),
@@ -64,12 +32,13 @@ export function serviceWorld(draft: Draft<CyberwareState>, ctx: SystemContext) {
   });
 }
 
-function bodyPart(draft: Draft<CyberwareState>, model: string, ctx: SystemContext) {
+function bodyPart(draft: Draft<CyberwareState>, model: string) {
+  const broken = draft.installed.some((p) => p.id === model && p.broken === true);
   const found = Object.values(draft.parts).find(
     (p) => p.model === model && p.holder === "installed",
   );
   if (found) {
-    if (ctx.read<HealthState>("health").brokenChrome.includes(model)) found.condition = "damaged";
+    if (broken) found.condition = "damaged";
     return found;
   }
   const original = draft.installed.find((p) => p.id === model);
@@ -80,7 +49,7 @@ function bodyPart(draft: Draft<CyberwareState>, model: string, ctx: SystemContex
     model,
     holder: "installed",
     location: null,
-    condition: ctx.read<HealthState>("health").brokenChrome.includes(model) ? "damaged" : "intact",
+    condition: broken ? "damaged" : "intact",
     source: "身体原有义体",
     at: original.installedAt,
   };
@@ -126,13 +95,8 @@ export function beginService(
   q: CyberwareQuote,
   ctx: SystemContext,
   id: string,
-  authorized?: NarratedPurchase,
 ): ApplyOutcome {
-  const changed = checkNarratedPurchase(ctx.facts, authorized ?? cyberwareSettlement(q, command));
-  if (changed) return { ok: false, reason: changed };
-  const expected = ctx.facts.tradeQuote as NarratedPurchase | undefined;
-  if (q.startsAt < ctx.now && expected?.startsAt !== q.startsAt)
-    return { ok: false, reason: "不能未经本轮确认倒填手术开始时间" };
+  if (q.startsAt < ctx.now) return { ok: false, reason: "不能未经本轮确认倒填手术开始时间" };
   if (q.startsAt > ctx.now) return { ok: false, reason: "预约尚未到开始时间" };
   const emit: Command[] = [];
   const notes: string[] = [];
@@ -147,7 +111,7 @@ export function beginService(
   if (q.replaces || command.action === "remove") {
     const model = q.replaces?.id ?? q.id;
     if (!model) return { ok: false, reason: "缺少实际拆卸型号" };
-    const old = bodyPart(draft, model, ctx);
+    const old = bodyPart(draft, model);
     oldPart = old.id;
     const result = remove(draft, model, cyberwareCatalog(ctx.data), ctx.now);
     if (!result.ok) return result;
@@ -207,7 +171,6 @@ export function beginService(
   if (q.cash) emit.push({ type: "money", delta: -q.cash, reason: `${q.docName}：${q.name}` });
   if (q.receive)
     emit.push({ type: "money", delta: q.receive, reason: `${q.docName}回收${q.name}` });
-  if (q.offer) emit.push({ type: "commerce.used", id: q.offer });
   if (command.action !== "buy")
     draft.services[id] = {
       id,
@@ -353,18 +316,26 @@ export function finishService(
     const installedDef = catalog.get(physical.model);
     const installedGroup = installedDef ? cyberwareExclusiveGroup(installedDef) : null;
     if (installedGroup === "fullBorg") {
-      draft.recoveryUntil = Math.max(draft.recoveryUntil ?? 0, service.endsAt + 3 * 1440);
-      draft.recoveryNote = `刚完成全身义体（${installedDef?.name ?? physical.model}）换壳手术，72 小时内处于神经排异适应期，剧烈对抗易发失调与幻视`;
-      finishNotes.push(draft.recoveryNote);
+      const recoveryNote = `刚完成全身义体（${installedDef?.name ?? physical.model}）换壳手术，72 小时内处于神经排异适应期，剧烈对抗易发失调与幻视`;
+      emit.push({
+        type: "health.recovery",
+        until: service.endsAt + 3 * 1440,
+        note: recoveryNote,
+      });
+      finishNotes.push(recoveryNote);
     } else if (
       installedGroup === "spineDrive" ||
       installedGroup === "armMount" ||
       installedGroup === "capacityCore" ||
       installedDef?.slot === "legs"
     ) {
-      draft.recoveryUntil = Math.max(draft.recoveryUntil ?? 0, service.endsAt + 12 * 60);
-      draft.recoveryNote = `刚完成${installedDef?.name ?? physical.model}侵入式安装，12 小时内手术切口与神经接口仍在适应期`;
-      finishNotes.push(draft.recoveryNote);
+      const recoveryNote = `刚完成${installedDef?.name ?? physical.model}侵入式安装，12 小时内手术切口与神经接口仍在适应期`;
+      emit.push({
+        type: "health.recovery",
+        until: service.endsAt + 12 * 60,
+        note: recoveryNote,
+      });
+      finishNotes.push(recoveryNote);
     }
     if (loadProfile.tier === "extreme" || loadProfile.overloaded || loadProfile.fullBorg !== null) {
       emit.push({
@@ -390,14 +361,13 @@ export function finishService(
       const repairedName = cyberwareCatalog(ctx.data).get(physical.model)?.name ?? physical.model;
       finishNotes.push(`修好${repairedName}`);
     } else {
+      const installedEntry = draft.installed.find((entry) => entry.id === service.terms.id);
       const repairedName =
         cyberwareCatalog(ctx.data).get(service.terms.id ?? "")?.name ?? service.terms.id;
-      emit.push({
-        type: "health.limb",
-        action: "repair",
-        id: service.terms.id,
-        name: repairedName,
-      });
+      if (!installedEntry?.broken) {
+        return { ok: false, reason: `${repairedName ?? service.terms.id}没坏` };
+      }
+      delete installedEntry.broken;
       if (repairedName) finishNotes.push(`修好${repairedName}`);
     }
   }
@@ -433,7 +403,6 @@ export function quoteCyberwareService(
 ):
   | {
       ok: true;
-      settlement: NarratedPurchase;
       price: number;
       detail: string;
       quote?: CyberwareQuote;
@@ -477,20 +446,13 @@ export function quoteCyberwareService(
         q.providerId !== service.provider)
     )
       return { ok: false, reason: "预约价格或医生发生变化，须重新确认" };
-    const actual = cyberwareSettlement(q, terms);
-    const settlement = {
-      ...actual,
-      action: `service:${command.action}`,
-      serviceOrder: command.id,
-      cash: command.action === "start" ? q.cash : 0,
-      credit: command.action === "start" ? q.credit : 0,
-    };
+    const cash = command.action === "start" ? q.cash : 0;
+    const credit = command.action === "start" ? q.credit : 0;
     return {
       ok: true,
-      settlement,
       quote: q,
-      price: command.action === "start" ? q.cash : 0,
-      detail: `${q.provider} ${command.action === "book" ? "预约" : "开始"}${q.name}；起止 ${q.startsAt}—${q.endsAt}；服务总对价 ${q.total}，本次现金 ${settlement.cash}，借款 ${settlement.credit}；订单 ${command.id}`,
+      price: cash,
+      detail: `${q.provider} ${command.action === "book" ? "预约" : "开始"}${q.name}；起止 ${q.startsAt}—${q.endsAt}；服务总对价 ${q.total}，本次现金 ${cash}，借款 ${credit}；订单 ${command.id}`,
     };
   }
   if (!service) return invalidQuote("服务订单不存在");
@@ -509,28 +471,8 @@ export function quoteCyberwareService(
     if (issue) return issue;
   }
   const endsAt = command.action === "resume" ? startsAt + service.remaining : service.endsAt;
-  const settlement: NarratedPurchase = {
-    seller: service.terms.doc,
-    kind: "cyberware",
-    action: `service:${command.action}`,
-    target: service.terms.id ?? "",
-    price: 0,
-    cash: 0,
-    credit: 0,
-    creditAllowed: false,
-    serviceOrder: service.id,
-    part: service.part ?? undefined,
-    replace: service.terms.replace,
-    disposition: service.terms.disposition ?? (service.terms.tradeIn ? "sell" : undefined),
-    tradeIn: service.terms.disposition === "sell" || service.terms.tradeIn === true,
-    armSide: service.terms.armSide,
-    startsAt,
-    endsAt,
-    provider: service.provider,
-  };
   return {
     ok: true,
-    settlement,
     price: 0,
     detail: `服务订单 ${service.id}：${command.action}，原已付现金 ${service.cash}；本次不重复收费；起止 ${startsAt}—${endsAt}，已拆旧件和手术实物保持记录`,
   };
@@ -548,17 +490,6 @@ export function applyService(
       ? undefined
       : quoteCyberwareService(serviceWorld(draft, ctx), ctx.data, command);
   if (authorization && !authorization.ok) return authorization;
-  if (authorization?.ok) {
-    const changed = checkNarratedPurchase(ctx.facts, authorization.settlement);
-    if (changed) return { ok: false, reason: changed };
-    const expected = ctx.facts.tradeQuote as NarratedPurchase | undefined;
-    if (
-      (command.action === "start" || command.action === "resume") &&
-      (authorization.settlement.startsAt ?? ctx.now) < ctx.now &&
-      expected?.startsAt !== authorization.settlement.startsAt
-    )
-      return { ok: false, reason: "不能未经本轮授权倒填服务开始时间" };
-  }
   const existing = draft.services[command.id];
   if (command.action === "book") {
     if (
@@ -617,7 +548,6 @@ export function applyService(
       result.quote,
       ctx,
       command.id,
-      authorization?.ok ? authorization.settlement : undefined,
     );
   }
   if (command.action === "complete") return finishService(draft, command.id, ctx);

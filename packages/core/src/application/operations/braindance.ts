@@ -19,7 +19,16 @@ import { braindanceView } from "../../systems/braindance/view";
 /** 超梦系统：四级分类、沉浸/编辑双模式、三层扫描与现场录制 */
 export const braindanceOperations = defineOperationModule<BraindanceState, BraindanceCommand>({
   id: "braindance",
-  queries: ["commerce", "inventory", "world", "shards", "cyberware", "health", "humanity"],
+  queries: [
+    "commerce",
+    "inventory",
+    "world",
+    "shards",
+    "cyberware",
+    "health",
+    "humanity",
+    "psychosis",
+  ],
   commands: { braindance: BraindanceCommandSchema },
   apply: applyBraindance,
   data: withBraindanceData,

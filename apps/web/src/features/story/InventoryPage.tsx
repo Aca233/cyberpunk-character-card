@@ -229,6 +229,7 @@ export function InventoryPage({
   onSuppressant,
   onUse,
   onActionDraft,
+  onChipAction,
   onPlaceItem,
   onTransferItem,
   onLootCombatItem,
@@ -253,6 +254,10 @@ export function InventoryPage({
   readonly onUse?: ((id: string) => void) | undefined;
   /** 将芯片/超梦等自由行动填入行动输入框，由玩家确认后提交。 */
   readonly onActionDraft?: ((text: string) => void) | undefined;
+  /** 脱战时直接执行芯片查毒或插拔神经槽操作 */
+  readonly onChipAction?:
+    | ((action: "inspect" | "equip" | "unequip", carrier: string) => Promise<void>)
+    | undefined;
   /** 在当前地点的自有住所或车辆中存取物品（支持批量） */
   readonly onPlaceItem?: PlaceInventoryItem | undefined;
   /** 在当前地点的两个自有容器之间直转物品（如住处 ↔ 后备箱） */
@@ -3106,13 +3111,17 @@ export function InventoryPage({
                                       ? "需先在义体医生处安装完好的玩偶行为芯片（doll-behavior-chip）"
                                       : undefined
                                   }
-                                  onClick={() =>
-                                    onActionDraft(
-                                      chip.slotted
-                                        ? `从颈后个人神经槽拔出${itemName(id)}`
-                                        : `把${itemName(id)}插入颈后个人神经槽`,
-                                    )
-                                  }
+                                  onClick={() => {
+                                    if (onChipAction) {
+                                      void onChipAction(chip.slotted ? "unequip" : "equip", id);
+                                    } else {
+                                      onActionDraft(
+                                        chip.slotted
+                                          ? `从颈后个人神经槽拔出${itemName(id)}`
+                                          : `把${itemName(id)}插入颈后个人神经槽`,
+                                      );
+                                    }
+                                  }}
                                 >
                                   {chip.slotted ? "拔出神经槽" : "插入神经槽"}
                                 </Button>
@@ -3148,13 +3157,17 @@ export function InventoryPage({
                                   <Button
                                     small
                                     disabled={Boolean(disabledReason)}
-                                    onClick={() =>
-                                      onActionDraft(
-                                        view.shards.hasReader
-                                          ? `用隔离芯片读写器对${itemName(id)}进行沙盒查毒`
-                                          : `检查${itemName(id)}是否带加密或恶意陷阱`,
-                                      )
-                                    }
+                                    onClick={() => {
+                                      if (onChipAction && view.shards.hasReader) {
+                                        void onChipAction("inspect", id);
+                                      } else {
+                                        onActionDraft(
+                                          view.shards.hasReader
+                                            ? `用隔离芯片读写器对${itemName(id)}进行沙盒查毒`
+                                            : `检查${itemName(id)}是否带加密或恶意陷阱`,
+                                        );
+                                      }
+                                    }}
                                   >
                                     {view.shards.hasReader ? "隔离查毒" : "检查风险"}
                                   </Button>

@@ -58,6 +58,9 @@ export const healthStatus: readonly SystemStatus[] = [
           h.condition === "up" ? (WOUND_STATUS_NAMES[h.wounds] ?? "体征平稳") : h.conditionLabel;
         out.push(`身体伤势：${label}，${h.conditionLabel}${painNote}`);
       }
+      if (h.recovery) {
+        out.push(`术后适应期（剩约 ${h.recovery.hoursLeft} 小时）：${h.recovery.note}`);
+      }
       return out;
     },
   },

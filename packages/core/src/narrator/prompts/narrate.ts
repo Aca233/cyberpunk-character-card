@@ -72,7 +72,7 @@ export const NARRATE_OUTPUT = `【输出】
 
 【隐藏事实交接（正文末尾）】
 剧情正文写完后，另起一行用 <ledger> 与 </ledger> 包裹 3–8 行极简中文，列清本轮已实际发生的硬事实（仅供后台同步面板，玩家不可见；【场外回答】不写）：
-- 只写已发生的变化：经过时间、抵达地点、现金增减或余额、当面出场/离场/生死/随行人物、物品/装备/义体/车辆/留置变动、伤势/症状/战斗/委托/消息/势力/热度/承诺；无变化项省略。
+- 只写已发生的变化：经过时间、抵达地点、现金增减或余额、当面出场/离场/生死/随行人物、物品/装备/义体/车辆/留置/住处变动、伤势/症状/休整用药/战斗/委托/消息/势力/通缉/警情/赛事/心事/宿敌/骇入潜网/芯片超梦/承诺；无变化项省略。
 - 若本轮首次登场新人物、新特殊物品、新委托或新伤势，各用半行附注核心要素（新人物写身份/势力/醒目外貌穿着与关键装备义体；新物品写类别与用途；新委托写发包人/目标/报酬/地点；新伤势写受伤部位与轻重程度），方便后台完整建档。
 - 用大白话直写结果，不写 JSON、不写英文代码或内部 ID，不复述修辞，也不写尚未发生的打算。`;
 
@@ -319,7 +319,6 @@ export function buildNarratorPrompt(
     scene: districtDirectory ? [...scene, districtDirectory] : scene,
     decided: extras.decided,
     recall,
-    lore: extras.lore,
     worldbook: isOoc ? undefined : extras.worldbookDynamic,
     habits: extras.hasPreset
       ? undefined
@@ -328,7 +327,7 @@ export function buildNarratorPrompt(
           names,
         ),
     input: formatInput(plan.input),
-    after: [...dramaTables, boostNote(view, plan, "narrate")],
+    after: [...dramaTables, boostNote(view, plan)],
     reminder: pacingHint
       ? `（${pacingHint}只写正文，纯文本，说出口的话照【说话标记】包好。）`
       : "（只写正文，纯文本，说出口的话照【说话标记】包好。）",
@@ -348,7 +347,7 @@ export function buildNarratorPrompt(
     hot: hotTokens,
     equipment: tokens(districtDirectory),
     expanded: tokens(recall),
-    world: tokens(extras.lore),
+    world: 0,
     worldbook: wbStaticTokens + wbDynamicTokens,
     other: Math.max(
       0,
@@ -357,7 +356,6 @@ export function buildNarratorPrompt(
         hotTokens -
         tokens(districtDirectory) -
         tokens(recall) -
-        tokens(extras.lore) -
         wbDynamicTokens,
     ),
   };

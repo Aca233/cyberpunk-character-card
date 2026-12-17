@@ -74,7 +74,7 @@ function recordLines(view: CombatView): string[] {
         ? "没处理，自然长好不留疤"
         : "尚未处理，深层创伤不能仅靠切场或休息消失";
     lines.push(
-      `伤 ${w.id}：${w.partLabel}，${from(w.by, w.gang)}的${w.weapon}，${w.healsAt === null ? "尚未开始愈合过程" : `还要 ${w.daysLeft} 天`}，${care}；付费处理伤口发 combat treat，处理后仍需等待恢复`,
+      `伤 ${w.id}：${w.partLabel}，${from(w.by, w.gang)}的${w.weapon}，${w.healsAt === null ? "尚未开始愈合过程" : `还要 ${w.daysLeft} 天`}，${care}`,
     );
   }
   if (view.scars.length > 0) {

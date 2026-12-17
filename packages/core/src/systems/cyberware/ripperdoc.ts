@@ -1,7 +1,6 @@
 import { stateOf } from "../../domains";
 import type { ViewContext } from "../../kernel/system";
 import { RARITY_LABELS } from "../economy";
-import { HealthStateSchema } from "../health";
 import { shopMood } from "../inventory";
 import { formatGameTime, merchantAt, WorldClockStateSchema } from "../world";
 import { cyberwareCatalog, repairCost, ripperdocList, ripperdocShelf, tradeInValue } from "./apply";
@@ -14,6 +13,7 @@ import {
   visibleClinicClosureReason,
 } from "./quote";
 import {
+  brokenChromeIds,
   CYBERWARE_CATEGORY_LABELS,
   CyberwareStateSchema,
   cyberwareCategoryOf,
@@ -39,7 +39,7 @@ export function ripperdocView({ world, data }: ViewContext) {
   if (!doc) return null;
   const { installed, debts } = state;
   const clinic = clinicState(state, doc, world.time);
-  const broken = HealthStateSchema.parse(stateOf(world, "health")).brokenChrome;
+  const broken = brokenChromeIds(state);
   const npcs = DoctorRosterSchema.parse(stateOf(world, "npc") ?? {}).npcs;
   const parts = cyberwareCatalog(data);
   const owed = debts.filter((d) => d.doc === doc.id);

@@ -29,7 +29,7 @@ export class LlmTimeoutError extends UpstreamError {
 export function llmTimeoutBudget(request: LlmRequest): LlmTimeoutBudget {
   const narrative = request.purpose === "narrator" && request.responseFormat === undefined;
   const stage = request.responseFormat?.name;
-  const shortStructured = stage === "judge" || stage === "repair" || stage === "summary";
+  const shortStructured = stage === "repair" || stage === "summary";
   return {
     connectMs: 180_000,
     firstEventMs: narrative ? 240_000 : 180_000,

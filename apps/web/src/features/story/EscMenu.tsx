@@ -20,6 +20,7 @@ export function EscMenu({
   onResume,
   canEndStory = false,
   onEndStory,
+  onRepairVariables,
   onSettings,
   onFeedback,
   onQuit,
@@ -29,6 +30,8 @@ export function EscMenu({
   /** 活着的未收尾存档显示「结束故事」，生成中保持灰显并说明原因 */
   readonly canEndStory?: boolean;
   readonly onEndStory?: (() => void) | undefined;
+  /** 手动调整/修复世界变量 */
+  readonly onRepairVariables?: (() => void) | undefined;
   readonly onSettings: () => void;
   readonly onFeedback?: (() => void) | undefined;
   /** 正在生成时不传：这一轮写完才能回主菜单 */
@@ -77,6 +80,14 @@ export function EscMenu({
                 disabled={!onEndStory}
                 reason="这一轮还没写完"
                 onSelect={() => onEndStory?.()}
+              />
+            )}
+            {onRepairVariables !== undefined && (
+              <MenuItem
+                label="手动调整 / 修复变量"
+                hint="FIX"
+                hintTone="warn"
+                onSelect={onRepairVariables}
               />
             )}
             <MenuItem label="设置" onSelect={onSettings} />

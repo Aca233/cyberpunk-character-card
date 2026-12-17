@@ -1,7 +1,6 @@
 import { stateOf } from "../../domains";
 import type { ViewContext } from "../../kernel/system";
 import type { WorldState } from "../../kernel/world";
-import { HealthStateSchema } from "../health";
 import { cyberwareCatalog } from "./apply";
 import { CyberwareStateSchema } from "./schema";
 
@@ -14,11 +13,10 @@ export function sandevistanOf(
   readonly name: string;
 } | null {
   const parts = cyberwareCatalog(data);
-  const broken = HealthStateSchema.parse(stateOf(world, "health")).brokenChrome;
   const state = CyberwareStateSchema.parse(stateOf(world, "cyberware") ?? {});
   for (const c of state.installed) {
     const def = parts.get(c.id);
-    if (!def?.accelerator || broken.includes(c.id)) continue;
+    if (!def?.accelerator || c.broken) continue;
     return { id: def.id, name: def.name };
   }
   return null;

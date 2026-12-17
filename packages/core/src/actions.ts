@@ -41,7 +41,12 @@ import {
   PlaceItemActionSchema,
   TransferItemActionSchema,
 } from "./systems/safehouse";
-import { ReadShardsActionSchema } from "./systems/shards";
+import {
+  EquipChipActionSchema,
+  InspectChipActionSchema,
+  ReadShardsActionSchema,
+  UnequipChipActionSchema,
+} from "./systems/shards";
 import { TraumaActionSchema } from "./systems/trauma";
 import { BuyVehicleActionSchema, CallVehicleActionSchema } from "./systems/travel";
 
@@ -115,6 +120,12 @@ export const PlayerActionSchema = z.discriminatedUnion("type", [
   EndStoryActionSchema,
   /** 数据库页：打开芯片，只标这几块已读 */
   ReadShardsActionSchema,
+  /** 非战斗时用隔离读写器沙盒查毒神经芯片 */
+  InspectChipActionSchema,
+  /** 非战斗时将神经芯片插入颈后芯片槽 */
+  EquipChipActionSchema,
+  /** 非战斗时将神经芯片从颈后芯片槽拔出 */
+  UnequipChipActionSchema,
   /** 在场的人：点「扫描」立刻用义眼扫一下，不调用模型、不花时间；要人在场、义眼装着没坏（计划第十二节第 14 条） */
   ScanNpcActionSchema,
   /** 人物档案里直接补充或修订与已结识 NPC 的关系定性（不调用模型，即时同步给叙事 AI） */

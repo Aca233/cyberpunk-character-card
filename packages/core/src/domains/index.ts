@@ -10,7 +10,7 @@ import {
 import { isWholeOperation, operationFields, ownsOperationField, WHOLE_MAPPINGS } from "./mapping";
 import { initialDomainWorld } from "./query";
 import { DOMAIN_IDS, type DomainId, domainSchemas } from "./schema";
-import { parseOperationState, validateDomainState } from "./validate";
+import { parseOperationState, validateDomainState, validateDomainWorld } from "./validate";
 import { copyDomainValue, equalDomainValue, objectOf } from "./values";
 
 enablePatches();
@@ -335,6 +335,46 @@ export function applyDomainEvents(
     if (before) assertInventoryCapacity(before, next.slices[owner] as InventoryCapacityState);
   }
   return { world: next, patches };
+}
+
+/** 玩家手动修复世界变量：按领域切片生成标准 Immer Patch 并执行全量结构校验，校验失败不改动原状态。 */
+export function applyManualWorldPatch(
+  world: WorldState,
+  input: {
+    readonly time?: number | undefined;
+    readonly slices?: Readonly<Partial<Record<DomainId, unknown>>> | undefined;
+  },
+): {
+  readonly world: WorldState;
+  readonly patches: readonly Patch[];
+  readonly changedDomains: readonly DomainId[];
+} {
+  if (input.time !== undefined && (!Number.isInteger(input.time) || !Number.isFinite(input.time))) {
+    throw new Error("游戏时间必须是有效的整数分钟");
+  }
+  const entries = Object.entries(input.slices ?? {});
+  for (const [key] of entries) {
+    if (!definitions.has(key as DomainId)) {
+      throw new Error(`未知的世界领域：${key}`);
+    }
+  }
+  const changedDomains: DomainId[] = [];
+  const [next, patches] = produceWithPatches(world, (draft) => {
+    if (input.time !== undefined && draft.time !== input.time) {
+      draft.time = input.time;
+    }
+    for (const [key, value] of entries) {
+      const id = key as DomainId;
+      if (equalDomainValue(world.slices[id], value)) continue;
+      draft.slices[id] = copyDomainValue(value);
+      changedDomains.push(id);
+    }
+  });
+  for (const id of changedDomains) {
+    validateDomainState(id, next.slices[id]);
+  }
+  validateDomainWorld(next);
+  return { world: next, patches, changedDomains };
 }
 
 export {

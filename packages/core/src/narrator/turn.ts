@@ -184,7 +184,6 @@ async function runNarratorSteps(
     expanded,
     retrieval,
     decided,
-    loreTrace,
     budgetTrace,
     promptModules,
     narrateMessages,
@@ -261,7 +260,6 @@ async function runNarratorSteps(
           recalled,
           expanded,
           retrieval,
-          lore: loreTrace,
           budget: budgetTrace,
         },
       };
@@ -370,7 +368,6 @@ async function runNarratorSteps(
       recalled,
       expanded,
       retrieval,
-      lore: loreTrace,
       budget: budgetTrace,
     },
   };

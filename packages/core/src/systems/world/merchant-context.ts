@@ -58,7 +58,7 @@ export function merchantEntranceText(
   clock: Pick<WorldClockState, "location" | "places">,
   data: Readonly<Record<string, unknown>>,
   input: string,
-  stage?: "judge" | "narrate" | "extract",
+  stage?: "narrate" | "extract",
 ): string | undefined {
   const sites = [...merchantSites(data).values()];
   if (sites.length === 0) return undefined;

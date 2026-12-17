@@ -309,15 +309,13 @@ export function validateDomainState(id: DomainId, value: unknown): void {
     }
   }
   if (id === "memory") {
-    checkPrefixedRows(id, state, "anchors", ["fact", "note", "deadline"]);
-    for (const kind of ["note", "deadline"]) {
-      const indices = Object.keys(objectOf(state.anchors))
-        .filter((key) => key.startsWith(`${kind}:`))
-        .map((key) => key.slice(kind.length + 1))
-        .sort((a, b) => Number(a) - Number(b));
-      if (indices.some((val, index) => val !== String(index))) {
-        throw new Error(`记忆领域的 ${kind} 顺序索引不连续`);
-      }
+    checkPrefixedRows(id, state, "anchors", ["fact", "deadline"]);
+    const indices = Object.keys(objectOf(state.anchors))
+      .filter((key) => key.startsWith("deadline:"))
+      .map((key) => key.slice("deadline:".length))
+      .sort((a, b) => Number(a) - Number(b));
+    if (indices.some((val, index) => val !== String(index))) {
+      throw new Error("记忆领域的 deadline 顺序索引不连续");
     }
   }
   if (id === "tactical") {
@@ -325,22 +323,15 @@ export function validateDomainState(id: DomainId, value: unknown): void {
     if (Object.keys(sites).some((key) => !key.startsWith("site:"))) {
       throw new Error("现场聚合身份无效");
     }
-    for (const [order, property] of [
-      ["alertOrder", "alert"],
-      ["situationOrder", "situation"],
-    ] as const) {
-      const keys = state[order] as string[];
-      const actual = Object.entries(sites)
-        .filter(([, row]) => Object.hasOwn(objectOf(row), property))
-        .map(([key]) => key.slice(5));
-      const actualKeys = new Set(actual);
-      if (
-        new Set(keys).size !== keys.length ||
-        keys.length !== actual.length ||
-        keys.some((key) => !actualKeys.has(key))
-      ) {
-        throw new Error(`现场聚合的 ${order} 索引不一致`);
-      }
+    const keys = state.alertOrder as string[];
+    const actual = Object.keys(sites).map((key) => key.slice(5));
+    const actualKeys = new Set(actual);
+    if (
+      new Set(keys).size !== keys.length ||
+      keys.length !== actual.length ||
+      keys.some((key) => !actualKeys.has(key))
+    ) {
+      throw new Error("现场聚合的 alertOrder 索引不一致");
     }
   }
 }

@@ -58,8 +58,8 @@ export interface RuleInput {
   readonly text: string;
 }
 
-/** 提示词三阶段：判断、写正文、抽取；用于按阶段裁剪规则与情境节，避免指令语法污染正文或未发生素材混入记账 */
-export type SectionStage = "judge" | "narrate" | "extract";
+/** 提示词两阶段：写正文、抽取；用于按阶段裁剪规则与情境节，避免指令语法污染正文或未发生素材混入记账 */
+export type SectionStage = "narrate" | "extract";
 
 /** 规则模块：叙事模型提示词里的一段规则，代码每轮按状态决定带不带 */
 export interface RuleModule<S = unknown> {
@@ -351,6 +351,11 @@ export interface Registry {
   signal(world: WorldState, signal: string, ctx: ApplyContext): WorldChange;
   /** 把游戏时间推进到 to；倒退时报错 */
   advanceTo(world: WorldState, to: number, ctx: ApplyContext): WorldChange;
+  /**
+   * 在世界时间已由正文结算推进到 world.time 后，按 [from, world.time] 补跑各系统的确定性被动时钟（tick）；
+   * 不重复改写 world.time，也不允许被动派生指令回滚整轮提交。
+   */
+  advancePassiveClocks(world: WorldState, from: number, ctx: ApplyContext): WorldChange;
   /** 交了 view 的系统的字段名，按系统顺序 */
   readonly viewKeys: readonly string[];
   /** 按系统顺序调用各系统的 view，返回 字段名 → 投影；只读，不改状态 */
@@ -884,6 +889,28 @@ export function createRegistry<E>(
       const tx: Transaction = { world, patches: [] };
       const failed = advance(tx, to, ctx);
       if (failed !== undefined) throw new RegistryError(failed);
+      return { world: tx.world, patches: tx.patches };
+    },
+    advancePassiveClocks(world, from, ctx) {
+      if (!Number.isInteger(from)) throw new RegistryError(`游戏时间必须是整数分钟：${from}`);
+      if (from > world.time) throw new RegistryError("游戏时间不能倒退");
+      if (from === world.time) return { world, patches: [] };
+      const span: TimeSpan = { from, to: world.time };
+      const tx: Transaction = { world, patches: [] };
+      for (const system of order) {
+        if (!system.tick) continue;
+        const emitted = stage(tx, system, (input, snapshot) =>
+          system.tick?.(input, span, contextFor(system, snapshot, ctx)),
+        );
+        for (const command of emitted ?? []) {
+          const subTx: Transaction = { world: tx.world, patches: [] };
+          const failed = run(subTx, command, system, 1, [], ctx, false);
+          if (failed === undefined) {
+            tx.world = subTx.world;
+            tx.patches.push(...subTx.patches);
+          }
+        }
+      }
       return { world: tx.world, patches: tx.patches };
     },
   };

@@ -22,7 +22,7 @@ export const citySections: readonly SystemSection[] = [
   {
     order: 80,
     title: "城里的动静",
-    stages: ["judge", "narrate"],
+    stages: ["narrate"],
     render: ({ world }) =>
       citySection(
         CityStateSchema.parse(stateOf(world, "city") ?? {}),
@@ -32,7 +32,7 @@ export const citySections: readonly SystemSection[] = [
   {
     order: 90,
     title: "街头传闻",
-    stages: ["judge", "narrate"],
+    stages: ["narrate"],
     render: ({ world, data }) => {
       const clock = WorldClockStateSchema.parse(stateOf(world, "world"));
       const district =
@@ -47,7 +47,7 @@ export const citySections: readonly SystemSection[] = [
   {
     order: 100,
     title: "传闻里的你",
-    stages: ["judge", "narrate"],
+    stages: ["narrate"],
     render: ({ world }) => {
       const heard = playerRumorLine(CityStateSchema.parse(stateOf(world, "city") ?? {}));
       if (!heard) return undefined;

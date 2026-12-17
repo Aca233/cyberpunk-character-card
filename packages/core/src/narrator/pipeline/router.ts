@@ -18,7 +18,7 @@ import { NPC_UNDECIDED_PREFIX, NpcStateSchema, onStage } from "../../systems/npc
 import { PsychosisStateSchema } from "../../systems/psychosis";
 import { registry } from "../../systems/registry";
 import { SafehouseStateSchema } from "../../systems/safehouse";
-import { TensionStateSchema } from "../../systems/tension";
+import { StealthStateSchema } from "../../systems/stealth";
 import { WorldClockStateSchema } from "../../systems/world";
 import { hasUnresolvedNpcRole, npcReferentText } from "./prepare-equipment";
 
@@ -27,7 +27,6 @@ export const EXTRACT_CORE_MODULE_IDS: ReadonlySet<string> = new Set([
   "places",
   "economy",
   "npcs",
-  "notes",
   "phone",
 ]);
 
@@ -37,14 +36,11 @@ const HINTS = {
     /义体|植入|义眼|螳螂刀|猩猩手臂|单分子线|斯安威斯坦|狂暴|接入仓|克伦齐科夫|皮下甲|人造肌肉|义肢|义体医生|诊所|手术|校准|维护|拆件|装机|排异|行为芯片|玩偶芯片|扫描/,
   factions:
     /帮派|荒坂|军用科技|康陶|创伤|网监|网络监察|漩涡帮|虎爪帮|瓦伦蒂诺|六街帮|动物帮|巫毒帮|莫克斯|清道夫|乱刀会|幽冥犬|流浪者|阿德卡多|地盘|火拼|声望|宣战|帮规/,
-  merchant:
-    /商店|店主|店铺|货架|柜台|开门营业|关门|歇业|停业|看店|代班|值班|接班|轮班|换班|顶班|订货|补货|缺货|进货|到货|库存|买|卖|报价|交易/,
   safehouse:
     /安全屋|公寓|住处|回家|家里|房租|储藏|存放|留下|留置|放在|车里|后备箱|租房|搬家|交还|放回|收进|寄存|保管|托管物品|借住/,
   reputation:
     /名声|名号|传说|传开|事迹|风声|出名|扬名|街上传|出名|恶名|名气|响当当|街头知道|街头都在/,
   habits: /习惯|老毛病|口癖|总爱|每次都|不再|再也不|戒掉|戒烟|戒酒|烟瘾|酒瘾|养成|上瘾/,
-  chronicle: /告一段落|新篇章|结局|尾声|隐退|离开夜之城|一切结束|落幕|故事结束|人生转折|尘埃落定/,
   arcs: /心事|托付|求助|私人恩怨|旧账|秘密计划|倾诉|诉苦|往事|家事|私事|敞开心扉|私人麻烦/,
   events:
     /杀人|干掉|击杀|开枪|抢劫|偷窃|破坏|砸了|报警|警察|NCPD|目击|监控|通缉|悬赏|黑入|羞辱|救人|援手|帮了|帮忙|救下|救出|偷走|窃取|侮辱|背叛|背刺|袭击|殴打/,
@@ -59,7 +55,7 @@ const HINTS = {
   travel:
     /车|驾驶|开走|乘坐|骑|地铁|轻轨|抵达|到达|前往|赶往|出发|步行|走回|走到|走去|驶入|驶出|出门|离开/,
   braindance: /超梦|头环|回放|播放|调谐|录制|片段|热成像|音轨/,
-  tension: /安保|增援|支援|警报|僵持|对峙|埋伏|潜入|交火|黑冰|门禁|警戒/,
+  stealth: /安保|增援|支援|警报|僵持|对峙|埋伏|潜入|交火|黑冰|门禁|警戒/,
   shards: /芯片|分离|破译|解密|读写器|拷贝|烧录/,
   commerce:
     /买(?!卖)|(?<!买)卖|买卖(?:(?:已(?:经)?|终于|刚刚|刚才|就|也)\s*)?(?:成了|谈妥|谈成|谈好|谈拢|成交|成功|完成|做成|定了|敲定|落定|不做|取消|作废|告吹|破裂|停了)|做(?:了|成)?(?:一笔|这笔|笔)?买卖|购买|出售|价钱|价格|报价|成交|折扣|还价|砍价|议价|赊账|欠款|欠账|付钱|付款|支付|收款|扣款|转账|欧元|欧币|退款|到账|账单|交付|结账|消费|服务|预约|定金|订金|撤回报价/,
@@ -77,11 +73,9 @@ const PRUNABLE_MODULE_IDS: ReadonlySet<string> = new Set([
   "jobs",
   "cyberware",
   "events",
-  "chronicle",
   "arcs",
   "safehouse",
   "cyberpsychosis",
-  "merchant",
 ]);
 
 export interface ExtractRoutePlan {
@@ -215,16 +209,15 @@ export function routeExtractDomains(
     ? Object.values(npcs.data.npcs).filter((npc) => onStage(npc, stage))
     : [];
   const inCombat = combat.success && combat.data.active !== null;
-  const tension = TensionStateSchema.safeParse(stateOf(world, "tension"));
-  const site = tension.success ? tension.data.sites[stage.location ?? "unlocated"] : undefined;
-  if (inCombat || site?.active || (site && site.exposure !== "hidden")) {
+  const stealth = StealthStateSchema.safeParse(stateOf(world, "stealth"));
+  const site = stealth.success ? stealth.data.sites[stage.location ?? "unlocated"] : undefined;
+  if (inCombat || (site !== undefined && site.level > 0)) {
     activeIds.add("events");
-    activeIds.add("tension");
+    activeIds.add("stealth");
   }
   if (cyber.success && cyber.data.installed.length > 0 && options.data) {
-    const broken = new Set(health.success ? health.data.brokenChrome : []);
     const catalog = cyberwareCatalog(options.data);
-    const installed = cyber.data.installed.filter((part) => !broken.has(part.id));
+    const installed = cyber.data.installed.filter((part) => !part.broken);
     const definitions = installed.flatMap((part) => {
       const definition = catalog.get(part.id);
       return definition ? [definition] : [];
@@ -271,8 +264,7 @@ export function routeExtractDomains(
     !npcs.success ||
     inCombat ||
     activeIds.has("combat") ||
-    site?.active === true ||
-    (site !== undefined && site.exposure !== "hidden") ||
+    (site !== undefined && site.level > 0) ||
     present.some(
       (npc) =>
         npc.vitals !== null &&

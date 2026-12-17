@@ -1,9 +1,7 @@
 import type { Draft } from "immer";
 import type { Rng } from "../../kernel/ports";
 import type { ApplyOutcome, Command, SystemContext, TimeSpan } from "../../kernel/system";
-import { SERVICES } from "../economy";
 import { currentAttitude, type FactionDef, type FactionsState, factionCatalog } from "../factions";
-import { type HealthState, injuryOf } from "../health";
 import {
   canAttachMod,
   defaultInstanceStateFromDef,
@@ -20,7 +18,6 @@ import {
   type ActiveFoe,
   AVENGE_PERCENT,
   BLACKMAIL_EDDIES,
-  BODY_PART_LABELS,
   BUY_RUMOR_EDDIES,
   type CombatCommand,
   type CombatState,
@@ -439,58 +436,6 @@ export function setFoe(draft: Combat, command: CombatCommand, ctx: SystemContext
   };
 }
 
-/** 玩家挨了一下：只解析战斗来源，伤口与恢复期统一交给 health。 */
-export function wound(draft: Combat, command: CombatCommand, ctx: SystemContext): ApplyOutcome {
-  const { by, weapon, part, tier } = command;
-  if (by === undefined || weapon === undefined || part === undefined || tier === undefined) {
-    return fail("wound 要写 by、weapon、part、tier");
-  }
-  // by 写的是场上那人的 id 时换成名字，帮派跟着他
-  const foe = draft.active?.foes.find((f) => f.id === by || f.npc === by || f.name === by);
-  const id = newId(draft, "w");
-  const combatSource = {
-    by: foe?.name ?? by,
-    gang: foe?.gang ?? null,
-    weapon,
-    district: draft.active?.district ?? districtHere(ctx),
-  };
-  const from = combatSource.gang ? `${combatSource.gang}的${combatSource.by}` : combatSource.by;
-  return {
-    ok: true,
-    notes: [`${BODY_PART_LABELS[part]}挨了${from}的${weapon}`],
-    emit: [
-      { type: "health.hit", tier, part, injuryId: id, combatSource, reason: `${from}的${weapon}` },
-    ],
-  };
-}
-
-/** 处理一处伤：稳定创口并开始恢复；医疗费与治疗由内核连锁事务一起结算，失败一起回滚 */
-export function treat(
-  _draft: Combat,
-  target: string | undefined,
-  ctx: SystemContext,
-): ApplyOutcome {
-  const injury =
-    target === undefined ? undefined : injuryOf(ctx.read<HealthState>("health"), target);
-  if (!injury?.combatSource || injury.part === null) return fail(`没有 ${target} 这处战斗伤`);
-  if (injury.treated) return ok();
-  const part = injury.part;
-  return {
-    ok: true,
-    notes: [
-      `${BODY_PART_LABELS[part]}的伤处理过了，进入恢复期${injury.tier !== "graze" ? "；深层创伤愈合后仍会留疤" : ""}`,
-    ],
-    emit: [
-      { type: "health.treat", id: injury.id },
-      {
-        type: "money",
-        delta: -SERVICES.medical.price,
-        reason: `处理伤口 ${injury.id}（${BODY_PART_LABELS[part]}）`,
-      },
-    ],
-  };
-}
-
 /** 起一条流言：从当地起，一天往外传一站 */
 function startRumor(
   draft: Combat,
@@ -755,14 +700,10 @@ export function applyCombat(
       return startCombat(draft, command, ctx);
     case "foe":
       return setFoe(draft, command, ctx);
-    case "wound":
-      return wound(draft, command, ctx);
     case "end":
       return endCombat(draft, command, ctx);
     case "loot":
       return loot(draft, command, ctx);
-    case "treat":
-      return treat(draft, command.target, ctx);
     case "rumor":
       return settleRumor(draft, command);
     case "footage":

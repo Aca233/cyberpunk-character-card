@@ -6,7 +6,7 @@ import { CharacterStateSchema } from "../../systems/character";
 import { CombatStateSchema, mentionsCombat } from "../../systems/combat";
 import { MemoryStateSchema, recapScenes } from "../../systems/memory";
 import { NpcStateSchema, onStage } from "../../systems/npc";
-import { currentTension } from "../../systems/tension";
+import { currentAlert, StealthStateSchema } from "../../systems/stealth";
 import { locationCatalog, WorldClockStateSchema, withSavedPlaces } from "../../systems/world";
 import {
   assertRequestBudget,
@@ -20,7 +20,6 @@ import {
   stepDownHistory,
 } from "../budget";
 import type { PreparedCheckpointData } from "../checkpoint";
-import { lookupLore } from "../lore";
 import { applyExpandedPreset, presetMessages } from "../preset";
 import { buildNarratorPrompt } from "../prompts";
 import { estimateTokens } from "../prompts/layers";
@@ -31,7 +30,6 @@ import {
   type WorldbookHit,
   worldbookDynamicSection,
 } from "../worldbook";
-import { hasUndecidedOnStage } from "./prepare-equipment";
 import {
   expandPreparationMemories,
   type PreparedMemoryExpansion,
@@ -48,22 +46,11 @@ export function buildPreparedNarration(
   memories: PreparedMemoryExpansion,
 ) {
   const { deps, world, records, plan, extras, b, legacyOoc: ooc } = ctx;
-  const { trip, decided, newNpcLikely } = facts;
+  const { trip, decided } = facts;
   const { budget, historyStride, promptRecords } = search;
   let { hot, recapTokens } = search;
   const cuts = [...memories.cuts];
   let { recalled, expanded, retrieval, exact } = memories;
-  const lore = ooc
-    ? undefined
-    : lookupLore(
-        deps.lore,
-        world,
-        promptRecords,
-        plan.input.text,
-        deps.data ?? {},
-        budget.parts.world,
-      );
-  let loreSection = lore?.section;
   const preset = ooc ? undefined : deps.preset;
   const macroCtx = {
     user: deps.userName ?? CharacterStateSchema.parse(stateOf(world, "character")).name ?? "玩家",
@@ -114,28 +101,24 @@ export function buildPreparedNarration(
     narrationOutput(budget, deps.maxOutputTokens, sampling.maxOutputTokens, input);
   let maxOutputTokens = outputFor();
   const inCombatNow = CombatStateSchema.parse(stateOf(world, "combat")).active !== null;
-  const exposure = currentTension(world).exposure;
+  const clockForAlert = WorldClockStateSchema.parse(stateOf(world, "world"));
+  const alertLevel = currentAlert(
+    StealthStateSchema.parse(stateOf(world, "stealth")),
+    clockForAlert.location,
+  ).level;
   const intensity: NarrativeIntensity =
-    inCombatNow ||
-    mentionsCombat(plan.input.text) ||
-    exposure === "openConflict" ||
-    exposure === "compromised"
+    inCombatNow || mentionsCombat(plan.input.text) || alertLevel >= 2
       ? "climax"
-      : trip !== undefined || exposure === "suspicious"
+      : trip !== undefined || alertLevel === 1
         ? "exploration"
         : "dialogue";
   let includeDistrictDirectory = extras.data !== undefined && plan.input.mode !== "ooc";
   let includeWorldGuide = extras.data !== undefined && plan.input.mode !== "ooc";
-  const includeNpcEquipment =
-    extras.data !== undefined &&
-    plan.input.mode !== "ooc" &&
-    (newNpcLikely || hasUndecidedOnStage(world, plan.input.text));
 
   const build = () =>
     buildNarratorPrompt(world, records, plan, {
       ...extras,
       context: search.context,
-      includeNpcEquipment,
       includeWorldGuide,
       includeDistrictDirectory,
       hasPreset: preset !== undefined,
@@ -143,7 +126,6 @@ export function buildPreparedNarration(
       intensity,
       decided,
       recalled: [...recalled, ...expanded],
-      lore: loreSection,
       worldbookStaticBefore: resolvedWorldbook?.constantBefore,
       worldbookStaticAfter: resolvedWorldbook?.constantAfter,
       worldbookDynamic: worldbookDynamicSection(dynamicWorldbookEntries),
@@ -180,9 +162,6 @@ export function buildPreparedNarration(
       const droppedWb = dynamicWorldbookEntries[0];
       dynamicWorldbookEntries = dynamicWorldbookEntries.slice(1);
       cuts.push(`整份超出，裁去低优先级世界书条目「${droppedWb?.entryName ?? "未命名"}」`);
-    } else if (loreSection !== undefined) {
-      loreSection = undefined;
-      cuts.push("整份超出，不带设定资料");
     } else if (expanded.length) {
       const id = expanded.at(-1)?.id;
       if (id) omitted.add(id);
@@ -305,10 +284,6 @@ export function buildPreparedNarration(
     limit,
     cuts,
   };
-  const loreTrace =
-    lore && loreSection === undefined && lore.section !== undefined
-      ? { ...lore.trace, section: undefined, note: "整份超出上下文预算，没带" }
-      : lore?.trace;
   if (preset) b.notes.push(`写正文套用了酒馆预设「${preset.name}」`);
   if (resolvedWorldbook && resolvedWorldbook.hits.length > 0) {
     const constCount = resolvedWorldbook.hits.filter(
@@ -336,8 +311,6 @@ export function buildPreparedNarration(
           ],
         }
       : undefined,
-    loreTrace,
-    loreSection,
     budgetTrace,
     promptModules: prompt.modules,
     narrateMessages,

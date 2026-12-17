@@ -55,21 +55,6 @@ const ExpansionSchema = z.strictObject({
   ),
   fallback: strings,
 });
-const LoreTraceSchema = z.strictObject({
-  terms: strings,
-  picked: z.array(
-    z.strictObject({
-      source: z.string(),
-      title: z.string(),
-      kind: z.string(),
-      score: z.number(),
-      hits: strings,
-    }),
-  ),
-  candidates: count,
-  note: z.string().optional(),
-  section: z.string().optional(),
-});
 const BudgetTraceSchema = z.strictObject({
   sources: z
     .array(z.strictObject({ id: z.string().min(1), message: count, reason: z.string().min(1) }))
@@ -166,8 +151,6 @@ const PreparedSchema: z.ZodType<PreparedCheckpointData> = z
     trip: PlannedTripSchema.optional(),
     decided: strings,
     newNpcLikely: z.boolean().optional(),
-    loreTrace: LoreTraceSchema.optional(),
-    loreSection: z.string().optional(),
     budgetTrace: BudgetTraceSchema,
     promptModules: strings,
     narrateMessages: z.array(MessageSchema).min(1),
@@ -202,8 +185,6 @@ const PreparedSchema: z.ZodType<PreparedCheckpointData> = z
     activeBoost: prepared.activeBoost,
     retrieval: prepared.retrieval,
     trip: prepared.trip,
-    loreTrace: prepared.loreTrace,
-    loreSection: prepared.loreSection,
     presetName: prepared.presetName,
   }));
 const NarratedSchema: z.ZodType<NarratedCheckpointData> = z

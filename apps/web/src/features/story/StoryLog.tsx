@@ -749,6 +749,7 @@ const TurnBlock = memo(function TurnBlock({
   onGearHover,
   onRegenerate,
   onUndo,
+  turnAction,
   trailingCount,
   onMark,
   articleRef,
@@ -762,8 +763,10 @@ const TurnBlock = memo(function TurnBlock({
   readonly onGearHover: OnGearHover;
   /** 只有最后一轮、没在生成时才有 */
   readonly onRegenerate?: (() => void) | undefined;
-  /** 删楼：撤回本轮（若为历史楼层则连同其后的楼层一并撤回） */
+  /** 退回回合：撤回本轮（若为历史楼层则连同其后的楼层一并撤回） */
   readonly onUndo?: (() => Promise<void>) | undefined;
+  /** 当前全局正在执行的撤回/重发状态 */
+  readonly turnAction?: "undo" | "resend" | null | undefined;
   /** 本楼之后还有多少轮有效正文（0 表示本楼是最后一楼） */
   readonly trailingCount: number;
   /** 点了正文里的人名或地名 */
@@ -775,6 +778,7 @@ const TurnBlock = memo(function TurnBlock({
   const [undoing, setUndoing] = useState(false);
   const [confirmRegen, setConfirmRegen] = useState(false);
   const [confirmUndo, setConfirmUndo] = useState(false);
+  const actionBusy = undoing || turnAction != null;
   const saveImages = useSaveImages();
   const turnImageIds = saveImages ? turnImagesOf(saveImages.bindings, turn.seq) : [];
   const autoPending = saveImages?.pendingTurnSeqs.has(turn.seq) ?? false;
@@ -1049,7 +1053,7 @@ const TurnBlock = memo(function TurnBlock({
           </button>
         </div>
       )}
-      <footer className={styles.turnMeta}>
+      <footer className={styles.turnMeta} data-latest={trailingCount === 0 || undefined}>
         {turn.unsettled && (
           <span className={styles.unsettled} title={turn.unsettled}>
             {turn.draft ? "正文尚未生成完整（草稿）" : "本轮状态同步未完成"}
@@ -1062,16 +1066,18 @@ const TurnBlock = memo(function TurnBlock({
               <button
                 type="button"
                 className={`${styles.regenerate} ${styles.regenDanger}`}
+                disabled={actionBusy}
                 onClick={() => {
                   setConfirmRegen(false);
                   onRegenerate();
                 }}
               >
-                确认重写本轮
+                {turnAction === "resend" ? "重发中…" : "确认重新发送"}
               </button>
               <button
                 type="button"
                 className={styles.regenerate}
+                disabled={actionBusy}
                 onClick={() => setConfirmRegen(false)}
               >
                 取消
@@ -1081,13 +1087,14 @@ const TurnBlock = memo(function TurnBlock({
             <button
               type="button"
               className={styles.regenerate}
+              disabled={actionBusy}
               onClick={() => {
                 setConfirmUndo(false);
                 setConfirmRegen(true);
               }}
-              title="作废这一轮，用同样的输入重新生成"
+              title="作废这一轮，用同样的输入重新发送并重新生成"
             >
-              重新生成
+              {turnAction === "resend" ? "重发中…" : "重新发送"}
             </button>
           ))}
         {onUndo &&
@@ -1096,7 +1103,7 @@ const TurnBlock = memo(function TurnBlock({
               <button
                 type="button"
                 className={`${styles.regenerate} ${styles.regenDanger}`}
-                disabled={undoing}
+                disabled={actionBusy}
                 onClick={async () => {
                   setUndoing(true);
                   setConfirmUndo(false);
@@ -1107,16 +1114,16 @@ const TurnBlock = memo(function TurnBlock({
                   }
                 }}
               >
-                {undoing
-                  ? "撤回中…"
+                {undoing || turnAction === "undo"
+                  ? "退回中…"
                   : trailingCount > 0
-                    ? `确认删此楼及后 ${trailingCount} 轮`
-                    : "确认删除本楼"}
+                    ? `确认退回此轮及后 ${trailingCount} 轮`
+                    : "确认退回上回合"}
               </button>
               <button
                 type="button"
                 className={styles.regenerate}
-                disabled={undoing}
+                disabled={actionBusy}
                 onClick={() => setConfirmUndo(false)}
               >
                 取消
@@ -1126,18 +1133,18 @@ const TurnBlock = memo(function TurnBlock({
             <button
               type="button"
               className={styles.regenerate}
-              disabled={undoing}
+              disabled={actionBusy}
               onClick={() => {
                 setConfirmRegen(false);
                 setConfirmUndo(true);
               }}
               title={
                 trailingCount > 0
-                  ? `删除本楼及之后的 ${trailingCount} 轮记录，并将本楼原输入填回输入框`
-                  : "删除本楼并恢复到本轮之前的状态，原输入填回输入框"
+                  ? `退回本轮及之后的 ${trailingCount} 轮记录，并将本轮原输入填回输入框`
+                  : "退回本轮并恢复到上回合状态，原输入填回输入框"
               }
             >
-              {trailingCount > 0 ? "删至此处" : "删楼"}
+              {undoing ? "退回中…" : trailingCount > 0 ? "退回至此之前" : "退回上回合"}
             </button>
           ))}
         {saveImages && turnImageIds.length === 0 && !autoPending && (
@@ -1326,6 +1333,7 @@ function firstLineOf(text: string): string {
 export function StoryLog({
   view,
   saveId,
+  turnAction,
   onRegenerate,
   onUndo,
   onMark,
@@ -1333,9 +1341,11 @@ export function StoryLog({
 }: {
   readonly view: View;
   readonly saveId: string;
-  /** 重新生成最后一轮；角色死了时不给 */
+  /** 正在执行的回合撤回/重发操作 */
+  readonly turnAction?: "undo" | "resend" | null | undefined;
+  /** 重新发送最后一轮；角色死了时不给 */
   readonly onRegenerate?: (() => void) | undefined;
-  /** 删楼：删除指定 seq 及之后的所有记录 */
+  /** 退回回合：撤回指定 seq 及之后的所有记录 */
   readonly onUndo?: ((fromSeq: number) => Promise<void>) | undefined;
   /** 点了正文里的人名或地名；正在生成的这一轮还在变，不给点 */
   readonly onMark?: OnMark | undefined;
@@ -1664,6 +1674,7 @@ export function StoryLog({
                   onGearHover={onGearHover}
                   onRegenerate={trailingCount === 0 && !generating ? onRegenerate : undefined}
                   onUndo={onUndo && !generating ? () => onUndo(t.seq) : undefined}
+                  turnAction={turnAction}
                   trailingCount={trailingCount}
                   onMark={onMark}
                   articleRef={trailingCount === 0 ? lastTurnArticleRef : undefined}

@@ -57,13 +57,12 @@ export const npcActions = {
       const stage = { location: clock.location, sceneStartedAt: clock.sceneStartedAt };
       if (!onStage(npc, stage)) return `${npc.name} 不在这里，扫描不到`;
       if (!npc.alive) return `${npc.name} 已经死了`;
-      // 眼部装着义眼才扫得了；打坏的义眼不算（旧存档没有义体或伤势时按没装算）
+      // 眼部装着义眼才扫得了；打坏的义眼不算（旧存档没有义体时按没装算）
       const installed = CyberwareStateSchema.parse(stateOf(world, "cyberware") ?? {}).installed;
-      const broken = HealthStateSchema.parse(stateOf(world, "health") ?? {}).brokenChrome;
       const catalog = cyberwareCatalog(data);
       const eyes = installed.filter((c) => c.slot === "eyes" && catalog.has(c.id));
       if (eyes.length === 0) return "没装义眼，扫描不了；去义体医生那里装一副";
-      if (eyes.every((c) => broken.includes(c.id))) return "义眼打坏了，扫描不了；先去修好";
+      if (eyes.every((c) => c.broken)) return "义眼打坏了，扫描不了；先去修好";
       return [{ type: "npcScan", id: npc.id }];
     },
   }),

@@ -19,8 +19,6 @@ import {
   ThreadToldSchema,
 } from "../../systems/threads/schema";
 
-import { threadsView } from "../../systems/threads/view";
-
 /**
  * 城里在发酵的事（统一城中局势账本）：
  * 城中突发与余波（civic）、势力打算、宿敌报复、人物心事并成一张调度单；共享事实仅保存在 city。
@@ -50,6 +48,5 @@ export const threadsOperations = defineOperationModule<
   tick: (draft, _span, ctx) => tickThreads(draft, ctx),
   rules: [threadRules],
   sections: threadSections,
-  view: { key: "threads", project: threadsView },
   feed: threadsFeed,
 });

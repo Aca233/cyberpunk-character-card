@@ -6,8 +6,8 @@ export const ALERTS_MAX = 3;
 export const ALERT_INTERVAL = 360;
 /** 一条警情挂多久没人管就撤掉 */
 export const ALERT_TTL = 1440;
-/** NCPD 管不到的城区：狗镇归幽冥犬，恶土在城外 */
-export const ALERT_EXCLUDED_DISTRICTS: readonly string[] = ["狗镇", "恶土"];
+/** NCPD 管不到的城区：太平洲无警察区、狗镇归幽冥犬、恶土在城外 */
+export const ALERT_EXCLUDED_DISTRICTS: readonly string[] = ["太平洲", "狗镇", "恶土"];
 /** 玩家通缉达到此星级时，NCPD 冻结外包赏金结算（仍可现场摆平缓和压力） */
 export const NCPD_BOUNTY_BLOCK_STARS = 3;
 

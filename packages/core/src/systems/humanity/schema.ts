@@ -14,7 +14,6 @@ export const NeuralSymptomSchema = z.object({
 export type NeuralSymptom = z.infer<typeof NeuralSymptomSchema>;
 export const HumanityStateSchema = z.object({
   symptoms: z.array(NeuralSymptomSchema).default([]),
-  immunosuppressantUntil: z.number().int().optional(),
   settled: z.array(z.string()).default([]),
 });
 export type HumanityState = z.infer<typeof HumanityStateSchema>;
@@ -37,11 +36,6 @@ export const HumanityCommandSchema = z
     "神经或精神状态事实：affect 记录实际出现的排异、过载、失真、解离等症状（写清 stage 与 symptom、诱因 reason）；recover 记录已有症状经压制外实际治疗、休息、调校、拆件或亲友支持后缓解。不写抽象数值加减，但高压/极限义体负荷在装机排异、连开加速、双中枢并发、激战、重伤或断药时引发的真实生理与精神症状必须如实记账",
   );
 export type HumanityCommand = z.infer<typeof HumanityCommandSchema>;
-export const SuppressHumanitySchema = z.object({
-  type: z.literal("humanity.suppress"),
-  durationMinutes: z.number().int().min(30).default(720),
-});
-export type SuppressHumanity = z.infer<typeof SuppressHumanitySchema>;
 
 /** 仅代码发出：由义体过载、加速义体连续炙烤或药物戒断自动同步神经症状，幂等不报错 */
 export const SyncHumanitySchema = z.object({

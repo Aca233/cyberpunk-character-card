@@ -1,5 +1,4 @@
 import {
-  commerceRules,
   cyberwareRules,
   economyRules,
   initialOperationStates,
@@ -7,111 +6,7 @@ import {
   npcRules,
   worldRules,
 } from "@cp/core";
-import { consolidateDomainWorld, stateOf } from "../packages/core/src/domains";
 import { querySnapshot } from "../packages/core/src/kernel/query";
-import { applyEventCommands } from "../packages/core/src/narrator/event-settlement";
-import { purchaseQuote } from "../packages/core/src/narrator/stages";
-
-/** 同一经营者的人员与场所报价必须贯通预检和事件结算，不能在前置校验中再次冲突。 */
-function merchantSettlementIssues(
-  data: Readonly<Record<string, unknown>>,
-  inputs: ReturnType<typeof initialOperationStates>,
-  venue: string,
-  person: string,
-  item: string | undefined,
-): string[] {
-  const errors: string[] = [];
-  const evidence = "经营者确认本次价格为150欧元。";
-  const narrative = `${evidence}你支付了150欧元。`;
-  const terms = item
-    ? ({ kind: "item", action: "buy", target: item } as const)
-    : ({ kind: "service", action: "service", target: "medical", service: "medical" } as const);
-  const intent = item ? { item } : ({ service: "medical" } as const);
-  const pairs: readonly (readonly [string, string])[] =
-    person === venue
-      ? [[venue, venue]]
-      : [
-          [person, venue],
-          [venue, person],
-        ];
-  for (const [seller, reference] of pairs) {
-    const id = "merchant-identity-150";
-    const commerce = commerceRules.CommerceStateSchema.parse({
-      quotes: {
-        [id]: {
-          ...terms,
-          id,
-          seller,
-          price: 150,
-          evidence,
-          at: 720,
-          expiresAt: null,
-          status: "offered",
-        },
-      },
-    });
-    const economy = {
-      ...economyRules.EconomyStateSchema.parse(inputs.economy),
-      eddies: 100_000,
-    };
-    const world = consolidateDomainWorld({
-      time: 720,
-      slices: { ...inputs, commerce, economy },
-    });
-    const before = JSON.stringify(world);
-    const quote = purchaseQuote(world, data, {
-      ...intent,
-      with: seller,
-      offer: id,
-      amount: 150,
-    });
-    if (!quote?.ok || quote.price !== 150) {
-      errors.push(`报价「${seller}」预检失败${quote && !quote.ok ? `：${quote.reason}` : ""}`);
-      continue;
-    }
-    const settled = applyEventCommands(
-      world,
-      [
-        {
-          id: "merchant-payment",
-          requires: [],
-          commands: [
-            {
-              type: "trade",
-              action: terms.action,
-              ...intent,
-              with: reference,
-              offer: id,
-              amount: 150,
-              reason: "支付150欧元",
-            },
-          ],
-        },
-      ],
-      { data, rng: { roll: () => 1 }, facts: { tradeNarrative: narrative } },
-    );
-    const after = economyRules.EconomyStateSchema.parse(stateOf(settled.world, "economy"));
-    const used = commerceRules.CommerceStateSchema.parse(stateOf(settled.world, "commerce"));
-    if (
-      settled.events[0]?.status !== "applied" ||
-      after.eddies !== economy.eddies - 150 ||
-      used.quotes[id]?.status !== "used"
-    )
-      errors.push(
-        `报价「${seller}」经「${reference}」结算未按150欧元单次成交：${settled.events[0]?.reason ?? "钱款或报价状态不一致"}`,
-      );
-    if (item) {
-      const prior = inventoryRules.InventoryStateSchema.parse(inputs.inventory);
-      const inventory = inventoryRules.InventoryStateSchema.parse(
-        stateOf(settled.world, "inventory"),
-      );
-      if (inventory.backpack[item] !== (prior.backpack[item] ?? 0) + 1)
-        errors.push(`报价「${seller}」未将成交物品交付一次`);
-    }
-    if (JSON.stringify(world) !== before) errors.push(`报价「${seller}」的预演或结算修改了原状态`);
-  }
-  return errors;
-}
 
 /** 经营资料必须在人物正式出场后仍能由真实报价入口唯一解析，不能只检查表内引用。 */
 function merchantIdentityIssues(
@@ -216,41 +111,6 @@ function merchantIdentityIssues(
         }
       }
       if (JSON.stringify(inputs) !== before) errors.push(`${label}：只读报价修改了查询状态`);
-      errors.push(
-        ...merchantSettlementIssues(data, inputs, row.id, personId, item?.id).map(
-          (issue) => `${label}：${issue}`,
-        ),
-      );
-      if (clinic) {
-        const location = "place:merchant-identity";
-        const original = worldRules.locationForTravel(data, row.location);
-        const medicalInputs = {
-          ...inputs,
-          world: {
-            ...worldRules.WorldClockStateSchema.parse(inputs.world),
-            location,
-            places: [
-              {
-                id: location,
-                name: `${row.name}的接诊室`,
-                district: original?.district ?? "沃森",
-                x: original?.x ?? 0,
-                y: original?.y ?? 0,
-                firstSeenAt: 720,
-                visitedAt: 720,
-              },
-            ],
-          },
-          npc: npcRules.NpcStateSchema.parse({
-            npcs: { [personId]: { ...person, location } },
-          }),
-        };
-        errors.push(
-          ...merchantSettlementIssues(data, medicalInputs, row.id, personId, undefined).map(
-            (issue) => `${label}：已登记医生在动态地点接诊时${issue}`,
-          ),
-        );
-      }
     } catch (error) {
       errors.push(`${label}：${String(error)}`);
     }

@@ -231,7 +231,6 @@
   color: var(--cp-cyan);
 }
 
-.stageChip[data-stage="judge"],
 .stageChip[data-stage="extract"] {
   border-color: color-mix(in srgb, var(--cp-yellow) 36%, transparent);
   background: color-mix(in srgb, var(--cp-yellow) 10%, transparent);

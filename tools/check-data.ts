@@ -50,12 +50,12 @@ import {
   braindanceRules,
   CanonTimelineSchema,
   CharacterCardSchema,
+  ConsequenceTableSchema,
   contentPriceIssues,
   cyberwareRules,
   domainDefinitions,
   EXTRACT_STAGE,
   factionsRules,
-  falloutRules,
   GlossarySchema,
   hackingRules,
   inventoryRules,
@@ -162,7 +162,7 @@ schema("人物关系网 npcTies", npcRules.InitialNpcTieSchema.array(), npcTies)
 schema("日常场所 everydayLife", npcRules.EverydayLifeSchema, everydayLife);
 schema("中间人 fixers", jobsRules.FixerSchema.array(), fixers);
 schema("转折素材 twists", TwistCatalogSchema, twists);
-schema("后果参考表 consequences", falloutRules.ConsequenceTableSchema, consequences);
+schema("后果参考表 consequences", ConsequenceTableSchema, consequences);
 schema("委托模板 jobTemplates", jobsRules.JobTemplateCatalogSchema, jobTemplates);
 schema("主板模块 boardModules", BoardModuleSchema.array(), boardModules);
 schema("示例角色 characters", CharacterCardSchema.array(), sampleCharacters);

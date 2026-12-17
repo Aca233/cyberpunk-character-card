@@ -9,7 +9,6 @@ import { CommerceStateSchema } from "../systems/commerce/schema";
 import { CyberwareStateSchema } from "../systems/cyberware/schema";
 import { EconomyStateSchema } from "../systems/economy/schema";
 import { FactionsStateSchema } from "../systems/factions/schema";
-import { FalloutStateSchema } from "../systems/fallout/schema";
 import { HackingStateSchema } from "../systems/hacking/schema";
 import { HealthStateSchema } from "../systems/health/schema";
 import { HeatStateSchema } from "../systems/heat/schema";
@@ -20,7 +19,6 @@ import { LogisticsStateSchema } from "../systems/logistics/schema";
 import { MemoryStateSchema } from "../systems/memory/schema";
 import { NcpdStateSchema } from "../systems/ncpd/schema";
 import { NemesisStateSchema } from "../systems/nemesis/schema";
-import { NotesStateSchema } from "../systems/notes/schema";
 import { NpcStateSchema } from "../systems/npc/schema";
 import { PhoneStateSchema } from "../systems/phone/schema";
 import { PsychosisStateSchema } from "../systems/psychosis/schema";
@@ -28,7 +26,6 @@ import { SafehouseStateSchema } from "../systems/safehouse/schema";
 import { ShardsStateSchema } from "../systems/shards/schema";
 import { SidegigsStateSchema } from "../systems/sidegigs/schema";
 import { StealthStateSchema } from "../systems/stealth/schema";
-import { TensionStateSchema } from "../systems/tension/schema";
 import { ThreadsStateSchema } from "../systems/threads/schema";
 import { TraumaStateSchema } from "../systems/trauma/schema";
 import { TravelStateSchema } from "../systems/travel/schema";
@@ -45,7 +42,6 @@ export const operationStateSchemas = {
   cyberware: CyberwareStateSchema,
   economy: EconomyStateSchema,
   factions: FactionsStateSchema,
-  fallout: FalloutStateSchema,
   hacking: HackingStateSchema,
   health: HealthStateSchema,
   heat: HeatStateSchema,
@@ -56,7 +52,6 @@ export const operationStateSchemas = {
   memory: MemoryStateSchema,
   ncpd: NcpdStateSchema,
   nemesis: NemesisStateSchema,
-  notes: NotesStateSchema,
   npc: NpcStateSchema,
   phone: PhoneStateSchema,
   psychosis: PsychosisStateSchema,
@@ -64,7 +59,6 @@ export const operationStateSchemas = {
   shards: ShardsStateSchema,
   sidegigs: SidegigsStateSchema,
   stealth: StealthStateSchema,
-  tension: TensionStateSchema,
   threads: ThreadsStateSchema,
   trauma: TraumaStateSchema,
   travel: TravelStateSchema,
@@ -110,7 +104,7 @@ export function initialOperationStates(): Record<OperationStateId, unknown> {
       failures: 0,
     }))(),
     combat: (() => CombatStateSchema.parse({ active: null, last: null }))(),
-    commerce: (() => ({ quotes: {}, parties: {}, sessions: {} }))(),
+    commerce: (() => ({ sessions: {} }))(),
     cyberware: (() => ({
       installed: [],
       settled: [],
@@ -120,15 +114,12 @@ export function initialOperationStates(): Record<OperationStateId, unknown> {
       services: {},
       supplies: {},
       boost: null,
-      recoveryUntil: null,
-      recoveryNote: null,
     }))(),
     economy: (() => ({
       eddies: 0,
       settled: [],
     }))(),
     factions: (() => ({ stances: {}, turf: [], membership: null, wings: {}, contested: {} }))(),
-    fallout: (() => ({ recent: [], owed: null }))(),
     hacking: (() => ({
       deck: null,
       programs: [],
@@ -151,7 +142,8 @@ export function initialOperationStates(): Record<OperationStateId, unknown> {
       injuries: [],
       scars: [],
       lostLimbs: [],
-      brokenChrome: [],
+      recoveryUntil: null,
+      recoveryNote: null,
     }))(),
     heat: (() => ({
       stars: 0,
@@ -196,7 +188,6 @@ export function initialOperationStates(): Record<OperationStateId, unknown> {
     }))(),
     ncpd: (() => ({ alerts: [], lastPostedAt: null, nextId: 1, cleared: 0 }))(),
     nemesis: (() => ({ nemeses: [], ended: [], recent: null }))(),
-    notes: (() => ({ notes: [] }))(),
     npc: (() => ({ npcs: {}, seedTags: {} }))(),
     phone: (() => ({
       messages: [],
@@ -228,7 +219,6 @@ export function initialOperationStates(): Record<OperationStateId, unknown> {
     }))(),
     sidegigs: (() => ({ active: null, record: {} }))(),
     stealth: (() => ({ sites: {} }))(),
-    tension: (() => TensionStateSchema.parse({}))(),
     threads: (() => ({ threads: [], closed: [] }))(),
     trauma: (() => ({
       tier: "none",
@@ -259,6 +249,8 @@ export function initialOperationStates(): Record<OperationStateId, unknown> {
       blackLaceActiveUntil: null,
       caffeineDoses: [],
       caffeineUntil: null,
+      adrenalineDoses: [],
+      adrenalineUntil: null,
     }))(),
   };
 }

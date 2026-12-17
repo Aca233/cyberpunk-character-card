@@ -16,7 +16,6 @@ import {
   CharacterCardSchema,
   type Clock,
   cyberwareRules,
-  DraftRequestSchema,
   EquipmentGenerateRequestSchema,
   EquipmentSetGenerateRequestSchema,
   generateEquipmentDraft,
@@ -26,15 +25,11 @@ import {
   type LlmClient,
   normalizeBoard,
   npcRules,
-  ProseRequestSchema,
   pruneAcquaintances,
   START_CYBERWARE_RARITIES,
-  streamDraft,
-  streamProse,
   workshopEntityPackId,
 } from "@cp/core";
 import { type Context, Hono } from "hono";
-import { stream } from "hono/streaming";
 import { z } from "zod";
 import type { CharacterStore } from "../characters";
 import { AbortedError, UpstreamError } from "../providers/http";
@@ -372,61 +367,6 @@ export function characterRoutes(
       if (error instanceof UpstreamError) return c.json({ error: error.message }, 502);
       return c.json({ error: error instanceof Error ? error.message : "套装生成失败" }, 500);
     }
-  });
-  // 角色正文：一个区块交给辅助模型写，按行吐 JSON 事件（text / error / done）；不进回合日志
-  app.post("/prose", async (c) => {
-    let raw: unknown;
-    try {
-      raw = await c.req.json();
-    } catch {
-      return c.json({ error: "请求体不是合法的 JSON" }, 400);
-    }
-    const input = ProseRequestSchema.safeParse(raw);
-    if (!input.success) return c.json({ error: issuesOf(input.error).error }, 400);
-    const signal = c.req.raw.signal;
-    c.header("content-type", "application/x-ndjson; charset=utf-8");
-    c.header("cache-control", "no-store");
-    return stream(c, async (out) => {
-      const send = (event: unknown) => out.write(`${JSON.stringify(event)}\n`);
-      try {
-        for await (const event of streamProse(llm, input.data, signal)) await send(event);
-      } catch (error) {
-        if (error instanceof AbortedError) return;
-        const message = error instanceof UpstreamError ? error.message : "写正文时出错了，可以重试";
-        if (!(error instanceof UpstreamError)) console.error(error);
-        await send({ type: "error", message });
-      }
-    });
-  });
-  // 一键成稿（第三期，用户定的 2026-10-30）：一次写外貌、背景故事、性格、说话方式，顺带补旧识
-  // "是什么事"；按行吐 JSON 事件，原文带【】标记，由前端收齐后拆开；不进回合日志
-  app.post("/draft", async (c) => {
-    let raw: unknown;
-    try {
-      raw = await c.req.json();
-    } catch {
-      return c.json({ error: "请求体不是合法的 JSON" }, 400);
-    }
-    const input = DraftRequestSchema.safeParse(raw);
-    if (!input.success) return c.json({ error: issuesOf(input.error).error }, 400);
-    const signal = c.req.raw.signal;
-    c.header("content-type", "application/x-ndjson; charset=utf-8");
-    c.header("cache-control", "no-store");
-    return stream(c, async (out) => {
-      const send = (event: unknown) => out.write(`${JSON.stringify(event)}\n`);
-      try {
-        for await (const event of streamDraft(llm, input.data, signal)) await send(event);
-      } catch (error) {
-        if (error instanceof AbortedError) return;
-        const message = error instanceof UpstreamError ? error.message : "成稿时出错了，可以重试";
-        if (!(error instanceof UpstreamError)) console.error(error);
-        await send({ type: "error", message });
-      }
-    });
-  });
-  app.get("/:id", async (c) => {
-    const entry = await store.get(c.req.param("id"));
-    return entry ? c.json({ character: entry }) : c.json({ error: "没有这个角色" }, 404);
   });
   app.post("/", async (c) => {
     const read = await readCard(c, workshop);

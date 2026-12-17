@@ -1,9 +1,8 @@
 import { z } from "zod";
 import { stateOf } from "../../domains";
 import type { WorldReadModel } from "../../kernel/query";
-import { agreedQuote, invalidQuote, merchantProvider, type QuoteFailure } from "../commerce";
+import { invalidQuote, merchantProvider, type QuoteFailure } from "../commerce";
 import { EconomyStateSchema, MONEY_CAP } from "../economy";
-import { HealthStateSchema } from "../health";
 import { type ShopMood, shopMood } from "../inventory";
 import { merchantAt, WorldClockStateSchema } from "../world";
 import { cyberwareCatalog, repairCost, ripperdocList, tradeInValue } from "./apply";
@@ -351,34 +350,14 @@ export function quoteCyberware(
       if (
         request.part
           ? owned?.condition !== "damaged"
-          : !HealthStateSchema.parse(stateOf(world, "health")).brokenChrome.includes(def.id)
+          : !state.installed.some((entry) => entry.id === def.id && entry.broken === true)
       ) {
         return { ok: false, reason: `${def.name}没坏` };
       }
       price = Math.max(100, Math.round((repairCost(def) * moodFactor) / 100) * 100);
     }
   }
-  const agreement = agreedQuote(world, {
-    seller: doc.id,
-    kind: "cyberware",
-    action: request.action,
-    target: def.id,
-    offer: request.offer,
-    replace: request.replace,
-    tradeIn: disposition === "sell",
-    part: request.part,
-    disposition,
-  });
-  if (!agreement.ok) return agreement;
-  let total = price - tradeIn;
-  if (agreement.quote) {
-    if (request.action === "remove" && disposition === "sell") receive = agreement.quote.price;
-    else {
-      // 约定金额已经是净价；只为原面板还原折抵前金额，不能再从 total 减一次。
-      total = agreement.quote.price;
-      price = total + tradeIn;
-    }
-  }
+  const total = price - tradeIn;
   let cash = total;
   let credit = 0;
   let blocked: string | null = null;
@@ -415,7 +394,7 @@ export function quoteCyberware(
       credit,
       receive,
       replaces,
-      offer: agreement.quote?.id ?? null,
+      offer: null,
       blocked,
     },
   };

@@ -1,13 +1,6 @@
 import {
   applyRecordPatches,
-  consolidateDomainWorld,
-  expandDomainWorld,
   type LogRecord,
-  legacyHealthStorageInitial,
-  legacyNpcTieKnowledgeInitial,
-  migrateCityThreadOwnership,
-  migrateHealthStorage,
-  migrateNpcTieKnowledge,
   newGameWorld,
   type ParsedLog,
   parseLog,
@@ -31,10 +24,6 @@ const WorldSchema = z.strictObject({
   slices: z.record(z.string(), z.unknown()),
 });
 const SnapshotSchema = z.strictObject({ nextSeq: z.number().int().min(0), world: WorldSchema });
-const LegacyMetaSchema = SaveMetaSchema.omit({ schemaVersion: true }).extend({
-  schemaVersion: z.union([z.literal(1), z.literal(2)]).optional(),
-});
-type HistoricalVersion = 1 | 2;
 
 export interface RawSaveBundle {
   readonly meta: unknown;
@@ -48,30 +37,7 @@ export interface CurrentSaveBundle {
   readonly records: readonly LogRecord[];
   readonly snapshots: readonly Snapshot[];
   readonly checkpoint?: TurnCheckpoint;
-  readonly migrated: boolean;
-}
-
-/** 转换只在此入口运行一次；运行时系统、重放与指令层始终只处理当前 owner。 */
-function convertWorld(
-  world: WorldState,
-  version: HistoricalVersion,
-  previous?: WorldState,
-): WorldState {
-  const flat =
-    version === 1
-      ? migrateNpcTieKnowledge(
-          migrateCityThreadOwnership(
-            migrateHealthStorage(world),
-            previous === undefined ? undefined : expandDomainWorld(previous),
-          ),
-        )
-      : world;
-  const converted = consolidateDomainWorld(flat);
-  // 两种方向都必须原样保留：不能靠 Zod 的默认值或去字段掩盖旧档损坏。
-  if (!equal(flat, expandDomainWorld(converted))) {
-    throw new Error("存档领域转换无法原样保留历史状态，原始数据已保留");
-  }
-  return converted;
+  readonly migrated: false;
 }
 
 export function saveInitialWorld(meta: SaveMeta): WorldState {
@@ -82,20 +48,6 @@ export function saveInitialWorld(meta: SaveMeta): WorldState {
     [...(meta.board?.npcOverrides ?? []), ...(meta.board?.people ?? [])],
   );
   return newGameWorld(meta, runtime.content);
-}
-
-/** 仅用于旧日志从零重放，不能拿当前 schema 补默认值后解释旧路径。 */
-function historicalInitialWorld(meta: SaveMeta, version: HistoricalVersion): WorldState {
-  const flat = expandDomainWorld(saveInitialWorld(meta));
-  if (version === 2) return flat;
-  const world = legacyNpcTieKnowledgeInitial(legacyHealthStorageInitial(flat));
-  const city: Record<string, unknown> = {
-    ...(world.slices.city as Record<string, unknown>),
-    events: [],
-  };
-  delete city.eventFacts;
-  delete city.eventPins;
-  return { ...world, slices: { ...world.slices, city } };
 }
 
 function equal(a: unknown, b: unknown): boolean {
@@ -109,49 +61,16 @@ function equal(a: unknown, b: unknown): boolean {
   );
 }
 
-/** 旧元信息允许补已有默认值，但不能丢失或改写任何已保存的字段。 */
-function preservesInput(raw: unknown, parsed: unknown): boolean {
-  if (Object.is(raw, parsed)) return true;
-  if (typeof raw !== "object" || raw === null || typeof parsed !== "object" || parsed === null)
-    return false;
-  if (Array.isArray(raw) !== Array.isArray(parsed)) return false;
-  if (Array.isArray(raw) && raw.length !== (parsed as unknown[]).length) return false;
-  return Object.keys(raw).every(
-    (key) =>
-      Object.hasOwn(parsed, key) && preservesInput(Reflect.get(raw, key), Reflect.get(parsed, key)),
-  );
-}
-
 export function parseCurrentSaveMeta(raw: unknown): SaveMeta {
+  const version = z.record(z.string(), z.unknown()).parse(raw).schemaVersion;
+  if (version !== 3) {
+    throw new Error(
+      `存档结构版本 ${String(version ?? 1)} 已停用，当前仅支持版本 3 存档，原始数据未更改`,
+    );
+  }
   const meta = SaveMetaSchema.parse(raw);
   if (!equal(raw, meta)) throw new Error("存档元信息含旧字段或缺少版本 3 必填字段");
   return meta;
-}
-
-type Patches = Extract<LogRecord, { kind: "turn" }>["patches"];
-/** 对象递归、数组按整体替换；不执行指令、不掷骰、不修改旧输入。 */
-function changes(before: unknown, after: unknown, path: (string | number)[] = []): Patches {
-  if (equal(before, after)) return [];
-  if (
-    typeof before !== "object" ||
-    before === null ||
-    Array.isArray(before) ||
-    typeof after !== "object" ||
-    after === null ||
-    Array.isArray(after)
-  )
-    return [{ op: "replace", path, value: after }];
-  const patches: Patches = [];
-  for (const key of Object.keys(before)) {
-    if (!Object.hasOwn(after, key)) patches.push({ op: "remove", path: [...path, key] });
-  }
-  for (const key of Object.keys(after)) {
-    if (!Object.hasOwn(before, key)) {
-      patches.push({ op: "add", path: [...path, key], value: Reflect.get(after, key) });
-    } else
-      patches.push(...changes(Reflect.get(before, key), Reflect.get(after, key), [...path, key]));
-  }
-  return patches;
 }
 
 export function validateCurrentWorld(world: WorldState): void {
@@ -172,65 +91,9 @@ function recordsOf(raw: readonly unknown[]): readonly LogRecord[] {
   return records;
 }
 
-const HistoricalRollSchema = z.strictObject({
-  purpose: z.string(),
-  sides: z.number().int().min(2),
-  faces: z.array(z.number().int().min(1)).min(1),
-});
-const HistoricalCheckSchema = z.strictObject({
-  kind: z.literal("check"),
-  seq: z.number().int().min(0),
-  at: z.string(),
-  requestId: z.string().min(1),
-  checkId: z.string().min(1),
-  roll: HistoricalRollSchema,
-});
-const HistoricalMechanicsSchema = z.strictObject({
-  dice: z.array(HistoricalRollSchema).optional(),
-  voices: z.array(z.unknown()).optional(),
-  check: z.unknown().optional(),
-  resolves: z.string().optional(),
-});
-
-/** 历史机械记录只在迁移边界识别；审计载荷保留原值，不再参与当前结算。 */
-function historicalRecords(raw: readonly unknown[]): readonly LogRecord[] {
-  return recordsOf(
-    raw.map((record) => {
-      const source = z.record(z.string(), z.unknown()).parse(record);
-      if (source.kind === "check") {
-        const old = HistoricalCheckSchema.parse(source);
-        return {
-          kind: "audit",
-          seq: old.seq,
-          at: old.at,
-          requestId: old.requestId,
-          source: "legacy-check",
-          payload: { checkId: old.checkId, roll: old.roll },
-        };
-      }
-      if (source.kind !== "turn") return source;
-      const { dice, voices, check, resolves, ...current } = source;
-      const mechanics = Object.fromEntries(
-        Object.entries({ dice, voices, check, resolves }).filter(([key]) =>
-          Object.hasOwn(source, key),
-        ),
-      );
-      if (Object.keys(mechanics).length === 0) return current;
-      HistoricalMechanicsSchema.parse(mechanics);
-      const audit = current.audit === undefined ? [] : z.array(z.unknown()).parse(current.audit);
-      return {
-        ...current,
-        audit: [...audit, { source: "legacy-turn-mechanics", payload: mechanics }],
-      };
-    }),
-  );
-}
-
 /** 存储文本先校验完整性，再保留原始 JSON 字段进入整包校验，避免 parseLog 静默去字段。 */
 export function rawSaveRecords(text: string): readonly unknown[] {
-  // 不先用当前 LogRecordSchema 解释历史行；旧 kind/check 字段仅由迁移器读取。
-  if (text !== "" && !text.endsWith("\n"))
-    throw new Error("存档日志末尾不完整，原始数据已保留，未迁移");
+  if (text !== "" && !text.endsWith("\n")) throw new Error("存档日志末尾不完整，原始数据已保留");
   if (text === "") return [];
   return text
     .slice(0, -1)
@@ -269,65 +132,6 @@ function skipVoidPrefix(
   return (
     record.kind === "void" && records[nextSeq]?.kind === "void" && !snapshotVersions.has(nextSeq)
   );
-}
-
-/** 保留每条记录的身份和撤销语义；重新生成的是 owner 改变后的差量，而非只换最终快照。 */
-function migrateRecords(
-  initial: WorldState,
-  records: readonly LogRecord[],
-  version: HistoricalVersion,
-  snapshotVersions: ReadonlySet<number>,
-) {
-  const currentInitial = convertWorld(initial, version);
-  validateCurrentWorld(currentInitial);
-  const migrated: LogRecord[] = [];
-  const states: (WorldState | undefined)[] = [currentInitial];
-  const legacyStates: (WorldState | undefined)[] = [initial];
-  let oldWorld = initial;
-  let currentWorld = currentInitial;
-  let replayedWorld = currentInitial;
-  for (const record of records) {
-    if (skipVoidPrefix(record, records, snapshotVersions)) {
-      migrated.push(record);
-      states.push(undefined);
-      legacyStates.push(undefined);
-      continue;
-    }
-    const invalidates =
-      record.kind === "void" || (record.kind === "turn" && record.replaces !== undefined);
-    if (invalidates) {
-      const prefix = records.slice(0, record.seq + 1);
-      const voided = voidedSeqs(prefix);
-      oldWorld = initial;
-      currentWorld = currentInitial;
-      for (const prior of prefix.slice(0, -1)) {
-        if (prior.kind === "void" || prior.kind === "audit" || voided.has(prior.seq)) continue;
-        oldWorld = applyRecordPatches(oldWorld, prior.patches);
-        currentWorld = convertWorld(oldWorld, version, currentWorld);
-      }
-    }
-    if (record.kind === "void" || record.kind === "audit") {
-      migrated.push(record);
-    } else {
-      const after = applyRecordPatches(oldWorld, record.patches);
-      const converted = convertWorld(after, version, currentWorld);
-      migrated.push({ ...record, patches: changes(currentWorld, converted) });
-      oldWorld = after;
-      currentWorld = converted;
-    }
-    const latest = migrated[migrated.length - 1];
-    if (invalidates) replayedWorld = runPrefix(currentInitial, migrated);
-    else if (latest && latest.kind !== "audit" && latest.kind !== "void") {
-      replayedWorld = applyRecordPatches(replayedWorld, latest.patches);
-    }
-    if (!equal(replayedWorld, currentWorld)) {
-      throw new Error(`第 ${record.seq} 条日志迁移后撤销/替换重放不一致，原始存档未更改`);
-    }
-    validateCurrentWorld(currentWorld);
-    states.push(currentWorld);
-    legacyStates.push(oldWorld);
-  }
-  return { records: migrated, states, legacyStates };
 }
 
 function currentWorlds(
@@ -385,82 +189,50 @@ export function canExportCheckpoint(
   }
 }
 
-/** 纯准备阶段：全部校验成功后调用方才可用一个原子事务替换整包。 */
+/** 纯准备阶段：仅校验当前版本 3 整包一致性，遇到旧格式或损坏数据明确报错。 */
 function prepareBundle(raw: RawSaveBundle): CurrentSaveBundle {
-  const version = z.record(z.string(), z.unknown()).parse(raw.meta).schemaVersion;
-  if (version !== undefined && version !== 1 && version !== 2 && version !== 3) {
-    throw new Error(`存档结构版本 ${String(version)} 不受支持，原始数据已保留`);
-  }
-  const migrated = version !== 3;
-  const historicalVersion: HistoricalVersion = version === 2 ? 2 : 1;
-  let meta: SaveMeta;
-  if (migrated) {
-    const legacy = LegacyMetaSchema.parse(raw.meta);
-    if (!preservesInput(raw.meta, legacy))
-      throw new Error("旧存档元信息含无法转换的字段，原始数据已保留");
-    meta = SaveMetaSchema.parse({ ...legacy, schemaVersion: 3 });
-  } else meta = parseCurrentSaveMeta(raw.meta);
-  const original = migrated ? historicalRecords(raw.records) : recordsOf(raw.records);
-  pendingWorldFollowups(original);
+  const meta = parseCurrentSaveMeta(raw.meta);
+  const records = recordsOf(raw.records);
+  pendingWorldFollowups(records);
   const snapshots = raw.snapshots.map((snapshot) => SnapshotSchema.parse(snapshot));
   const snapshotVersions = new Set(snapshots.map((snapshot) => snapshot.nextSeq));
-  let records = original;
-  let worlds: readonly (WorldState | undefined)[];
-  let oldWorlds: readonly (WorldState | undefined)[];
-  if (migrated) {
-    const fromMeta = historicalInitialWorld(meta, historicalVersion);
-    // v2 的零号快照包含当时的静态内容种子，应按当时初态解释旧补丁。
-    const initial = snapshots.find((snapshot) => snapshot.nextSeq === 0)?.world ?? fromMeta;
-    const result = migrateRecords(initial, original, historicalVersion, snapshotVersions);
-    records = result.records;
-    worlds = result.states;
-    oldWorlds = result.legacyStates;
-  } else {
-    const initial =
-      snapshots.find((snapshot) => snapshot.nextSeq === 0)?.world ?? saveInitialWorld(meta);
-    worlds = currentWorlds(initial, records, snapshotVersions);
-    oldWorlds = worlds;
-  }
-  const convertedSnapshots: Snapshot[] = [];
+  const initial =
+    snapshots.find((snapshot) => snapshot.nextSeq === 0)?.world ?? saveInitialWorld(meta);
+  const worlds = currentWorlds(initial, records, snapshotVersions);
+  const validatedSnapshots: Snapshot[] = [];
   for (const snapshot of snapshots) {
-    const expected = oldWorlds[snapshot.nextSeq];
-    const current = worlds[snapshot.nextSeq];
-    if (!expected || !current || !equal(snapshot.world, expected)) {
+    const expected = worlds[snapshot.nextSeq];
+    if (!expected || !equal(snapshot.world, expected)) {
       throw new Error(`快照 ${snapshot.nextSeq} 与对应日志不一致，原始存档未更改`);
     }
-    if (!convertedSnapshots.some((entry) => entry.nextSeq === snapshot.nextSeq)) {
-      convertedSnapshots.push({ nextSeq: snapshot.nextSeq, world: current });
+    if (!validatedSnapshots.some((entry) => entry.nextSeq === snapshot.nextSeq)) {
+      validatedSnapshots.push({ nextSeq: snapshot.nextSeq, world: expected });
     }
   }
   for (const nextSeq of [0, records.length]) {
-    if (!convertedSnapshots.some((snapshot) => snapshot.nextSeq === nextSeq)) {
+    if (!validatedSnapshots.some((snapshot) => snapshot.nextSeq === nextSeq)) {
       const world = worlds[nextSeq];
       if (!world) throw new Error("存档停留在未完成的连续撤销中，原始数据已保留");
-      convertedSnapshots.push({ nextSeq, world });
+      validatedSnapshots.push({ nextSeq, world });
     }
   }
   let checkpoint: TurnCheckpoint | undefined;
   if (raw.checkpoint !== undefined) {
-    const version = z.record(z.string(), z.unknown()).parse(raw.checkpoint).baseVersion;
-    if (
-      !Number.isInteger(version) ||
-      typeof version !== "number" ||
-      !worlds[version] ||
-      !oldWorlds[version]
-    ) {
+    const baseVersion = z.record(z.string(), z.unknown()).parse(raw.checkpoint).baseVersion;
+    if (!Number.isInteger(baseVersion) || typeof baseVersion !== "number" || !worlds[baseVersion]) {
       throw new Error("未完成回合的断点版本不在日志范围内，原始断点未更改");
     }
-    if (migrated || z.record(z.string(), z.unknown()).parse(raw.checkpoint).schemaVersion !== 5)
-      throw new Error("未完成回合使用旧版记账协议，无法恢复。原始存档和断点已保留。 ");
+    if (z.record(z.string(), z.unknown()).parse(raw.checkpoint).schemaVersion !== 5)
+      throw new Error("未完成回合使用旧版记账协议，无法恢复。原始存档和断点已保留。");
     checkpoint = TurnCheckpointSchema.parse(raw.checkpoint);
-    validateCheckpoint(checkpoint, worlds[version]);
+    validateCheckpoint(checkpoint, worlds[baseVersion]);
   }
   return {
     meta,
     records,
-    snapshots: convertedSnapshots.sort((a, b) => a.nextSeq - b.nextSeq),
+    snapshots: validatedSnapshots.sort((a, b) => a.nextSeq - b.nextSeq),
     ...(checkpoint ? { checkpoint } : {}),
-    migrated,
+    migrated: false,
   };
 }
 

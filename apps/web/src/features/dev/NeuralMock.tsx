@@ -2,7 +2,6 @@ import type { TurnInput } from "@cp/core";
 import { type CSSProperties, useEffect, useState } from "react";
 import type { AssetId } from "../../assets";
 import { Asset, cssUrl, NineSlice } from "../../ui/Asset";
-import { Bar } from "../../ui/Bar";
 import { KeyBar, KeyHint } from "../../ui/KeyHint";
 import { MenuItem } from "../../ui/MenuItem";
 import { Panel } from "../../ui/Panel";
@@ -176,14 +175,27 @@ export function NeuralMock() {
                   />
                 </span>
                 <div className={styles.hp}>
-                  <Bar
-                    id="hud.healthbar"
-                    value={hpNow}
-                    max={HP_MAX}
-                    color={low ? "var(--cp-hp-low)" : "var(--cp-hp)"}
-                    width={280}
-                    label={`生命 ${hpNow}/${HP_MAX}`}
-                  />
+                  <div
+                    role="progressbar"
+                    aria-label={`生命 ${hpNow}/${HP_MAX}`}
+                    aria-valuenow={hpNow}
+                    aria-valuemin={0}
+                    aria-valuemax={HP_MAX}
+                    style={{
+                      width: 280,
+                      height: 12,
+                      background: "rgb(255 255 255 / 12%)",
+                      overflow: "hidden",
+                    }}
+                  >
+                    <div
+                      style={{
+                        width: `${Math.max(0, Math.min(100, (hpNow / HP_MAX) * 100))}%`,
+                        height: "100%",
+                        background: low ? "var(--cp-hp-low)" : "var(--cp-hp)",
+                      }}
+                    />
+                  </div>
                   <span className={styles.hpText} data-low={low || undefined}>
                     HP {hpNow}/{HP_MAX}
                   </span>

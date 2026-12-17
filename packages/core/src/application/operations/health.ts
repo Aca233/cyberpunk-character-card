@@ -8,6 +8,7 @@ import {
   applyHeal,
   applyHit,
   applyLimb,
+  applyRecovery,
   die,
   recoverInjuries,
   revive,
@@ -40,7 +41,7 @@ export const healthOperations = defineOperationModule<
   HealthInternal
 >({
   id: "health",
-  queries: ["inventory", "world"],
+  queries: ["inventory", "world", "cyberware"],
   commands: {
     damage: DamageCommandSchema,
     heal: HealCommandSchema,
@@ -61,6 +62,8 @@ export const healthOperations = defineOperationModule<
         return die(draft, command.reason);
       case "health.limb":
         return applyLimb(draft, command);
+      case "health.recovery":
+        return applyRecovery(draft, command);
       case "health.treat":
         return treatInjury(draft, command.id, ctx.now, rulingFact(ctx.facts)?.id);
       case "health.hit":

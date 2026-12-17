@@ -408,11 +408,6 @@ export function imageRoutes(
     return c.json({ image });
   });
 
-  app.delete("/:id", async (c) => {
-    const ok = await store.remove(c.req.param("id"));
-    return c.json({ ok });
-  });
-
   return app;
 }
 

@@ -40,11 +40,10 @@ const MOD_SLOTS = ModSlotSchema.options;
  * 只读取已安装与损坏的义体 id，计算随身大件上限（如钛金骨骼 +1）
  */
 const InstalledChromeSliceSchema = z
-  .object({ installed: z.array(z.object({ id: z.string() })).default([]) })
+  .object({
+    installed: z.array(z.object({ id: z.string(), broken: z.boolean().optional() })).default([]),
+  })
   .catch({ installed: [] });
-const BrokenChromeSliceSchema = z
-  .object({ brokenChrome: z.array(z.string()).default([]) })
-  .catch({ brokenChrome: [] });
 
 function carryBonusCatalog(
   data: Readonly<Record<string, unknown>>,
@@ -139,10 +138,9 @@ export function inventoryView({ world, data }: ViewContext) {
   const counts = carriedItemCounts(inventory);
   const weaponIds = carriedWeaponIds(inventory, items);
   const cyber = InstalledChromeSliceSchema.parse(stateOf(world, "cyberware") ?? {});
-  const health = BrokenChromeSliceSchema.parse(stateOf(world, "health") ?? {});
   const loadout = loadoutSummary(inventory, items, {
     installed: cyber.installed,
-    brokenChrome: health.brokenChrome,
+    brokenChrome: cyber.installed.filter((c) => c.broken === true).map((c) => c.id),
     catalog: carryBonusCatalog(data),
   });
   const gearEffects = summarizeGearEffects(inventory, items);

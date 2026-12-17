@@ -34,6 +34,9 @@ const NARRATED_UI_ACTION_TYPES: ReadonlySet<string> = new Set([
   "answerCall",
   "trauma",
   "scanNpc",
+  "inspectChip",
+  "equipChip",
+  "unequipChip",
 ]);
 
 /** 内部级噪音备注（例如纯重复的余额明细），如果同条记录已有更完整的主描述就省略 */

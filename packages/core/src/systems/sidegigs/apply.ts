@@ -131,8 +131,7 @@ export function applySidegig(
       if (health.lostLimbs.length > 0) {
         return fail("肢体残缺未修复，无法参加地下拳赛");
       }
-      const cyber = ctx.read<CyberwareState>("cyberware");
-      if (cyber.recoveryUntil != null && cyber.recoveryUntil > ctx.now) {
+      if (health.recoveryUntil != null && health.recoveryUntil > ctx.now) {
         return fail("正处于大型义体术后排异适应期，剧烈拳赛易致神经崩溃，暂不能上场");
       }
     }

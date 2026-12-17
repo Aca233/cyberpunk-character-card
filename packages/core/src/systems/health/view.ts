@@ -38,5 +38,14 @@ export function healthView({ world }: ViewContext) {
       })),
     /** 断了还没装义肢的部位 */
     lostLimbs: health.lostLimbs.map((l) => ({ id: l, label: LIMB_LABELS[l] })),
+    /** 术后适应恢复期 */
+    recovery:
+      health.recoveryUntil != null && health.recoveryUntil > world.time && health.recoveryNote
+        ? {
+            until: health.recoveryUntil,
+            hoursLeft: Math.max(1, Math.ceil((health.recoveryUntil - world.time) / 60)),
+            note: health.recoveryNote,
+          }
+        : null,
   };
 }
