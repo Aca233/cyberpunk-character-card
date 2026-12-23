@@ -1,4 +1,4 @@
-import { projectState } from "../../game";
+import { projectNarrativeState } from "../../game";
 import type { LlmRequest } from "../../kernel/ports";
 import { evidenceMatches } from "../../shared/evidence";
 import { type ExtractShape, readExtractShape } from "../block";
@@ -64,7 +64,7 @@ export function lookupMissingContext(ctx: ExtractStageContext, shape: ExtractSha
   const data = ctx.deps.data ?? {};
   const entities = missingEntityContext(
     ctx.world,
-    projectState(ctx.world, ctx.records, data),
+    projectNarrativeState(ctx.world, ctx.records, data),
     data,
     lookupQuery(missing),
   );

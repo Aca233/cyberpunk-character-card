@@ -1,5 +1,5 @@
 import { stateOf } from "../../domains";
-import { projectState } from "../../game";
+import { projectNarrativeState } from "../../game";
 import type { LogRecord } from "../../kernel/turnlog";
 import type { WorldState } from "../../kernel/world";
 import { NpcCardSchema, NpcStateSchema, npcNamesOf } from "../../systems/npc";
@@ -144,7 +144,7 @@ export function buildExtractPrompt(
           return alias.length >= 2 && names.includes(alias);
         }),
     );
-  const view = projectState(world, context.promptRecords, extras.data);
+  const view = projectNarrativeState(world, context.promptRecords, extras.data);
   const data = extractCatalogData(world, extras.data ?? {});
   const route = routeExtractDomains(
     world,

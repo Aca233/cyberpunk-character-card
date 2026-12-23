@@ -1,5 +1,5 @@
 import { stateOf } from "../../domains";
-import { projectState } from "../../game";
+import { projectNarrativeState } from "../../game";
 import type { LlmRequest, LlmUsage } from "../../kernel/ports";
 import { formatGameTime, WorldClockStateSchema } from "../../systems/world";
 import { parseModelJson } from "../block";
@@ -82,7 +82,7 @@ export async function runPlannerStage(ctx: PrepareStageContext, search: Prepared
   const { context } = search;
   const data = deps.data ?? {};
   const input = plan.input.text;
-  const view = projectState(world, context.promptRecords, data);
+  const view = projectNarrativeState(world, context.promptRecords, data, 3);
   const clock = WorldClockStateSchema.parse(stateOf(world, "world"));
   const recent = view.turns
     .slice(-3)

@@ -360,6 +360,7 @@ export interface Registry {
   readonly viewKeys: readonly string[];
   /** 按系统顺序调用各系统的 view，返回 字段名 → 投影；只读，不改状态 */
   project(ctx: ViewContext): Readonly<Record<string, unknown>>;
+  lazyViews(ctx: ViewContext): Readonly<Record<string, unknown>>;
   /** 已注册的界面操作类型 */
   actionTypes(): readonly string[];
   /** 界面操作的请求 schema；不包含叙事模型指令或内部指令 */
@@ -729,6 +730,23 @@ export function createRegistry<E>(
     project(raw) {
       const ctx = viewData(raw);
       return Object.fromEntries([...views].map(([key, { view }]) => [key, view.project(ctx)]));
+    },
+    // 只给同步读者使用；缓存限定在同一基线内，不能把访问器写入世界或日志。
+    lazyViews(raw) {
+      const ctx = viewData(raw);
+      const result: Record<string, unknown> = {};
+      for (const [key, { view }] of views) {
+        Object.defineProperty(result, key, {
+          enumerable: true,
+          configurable: true,
+          get() {
+            const value = view.project(ctx);
+            Object.defineProperty(result, key, { value, enumerable: true, configurable: false });
+            return value;
+          },
+        });
+      }
+      return result;
     },
     actionTypes: () => [...actions.keys()],
     actionSchema(type) {

@@ -1007,6 +1007,104 @@ function computePlayerView(
 
 export type PlayerView = ReturnType<typeof computePlayerView>;
 
+/** 规划、正文、同步只读所需的领域。不会触发楼层、通知、回执或其它面板投影。 */
+export type NarrativeView = Pick<
+  PlayerView,
+  | "character"
+  | "names"
+  | "inventory"
+  | "humanity"
+  | "cyberware"
+  | "ripperdoc"
+  | "shops"
+  | "money"
+  | "sandevistan"
+  | "calls"
+> & {
+  readonly turns: readonly { readonly input: TurnInput; readonly text: string }[];
+};
+const narrativeViews = new WeakMap<
+  WorldState,
+  WeakMap<readonly LogRecord[], WeakMap<object, Readonly<Record<string, unknown>>>>
+>();
+export function narrativeViewsOf(
+  world: WorldState,
+  records: readonly LogRecord[],
+  data: Readonly<Record<string, unknown>> = EMPTY_DATA,
+) {
+  let byRecords = narrativeViews.get(world);
+  if (!byRecords) {
+    byRecords = new WeakMap();
+    narrativeViews.set(world, byRecords);
+  }
+  let byData = byRecords.get(records);
+  if (!byData) {
+    byData = new WeakMap();
+    byRecords.set(records, byData);
+  }
+  let views = byData.get(data);
+  if (!views) {
+    views = registry.lazyViews({ world, records, data });
+    byData.set(data, views);
+  }
+  return views;
+}
+export function projectNarrativeState(
+  world: WorldState,
+  records: readonly LogRecord[],
+  data: Readonly<Record<string, unknown>> = EMPTY_DATA,
+  history = 0,
+): NarrativeView {
+  const views = narrativeViewsOf(world, records, data);
+  let carried: ReturnType<typeof looseCyberwareView> | undefined;
+  function gear() {
+    carried ??= looseCyberwareView(
+      views.inventory as ReturnType<typeof inventoryView>,
+      views.names as ReturnType<typeof namesView>,
+      views.cyberwareParts as ReturnType<typeof cyberwarePartsView>,
+    );
+    return carried;
+  }
+  return {
+    get inventory() {
+      return gear().inventory;
+    },
+    get names() {
+      return gear().names;
+    },
+    get character() {
+      return views.character as PlayerView["character"];
+    },
+    get humanity() {
+      return views.humanity as PlayerView["humanity"];
+    },
+    get cyberware() {
+      return views.cyberware as PlayerView["cyberware"];
+    },
+    get ripperdoc() {
+      return views.ripperdoc as PlayerView["ripperdoc"];
+    },
+    get shops() {
+      return views.shops as PlayerView["shops"];
+    },
+    get money() {
+      return views.money as PlayerView["money"];
+    },
+    get sandevistan() {
+      return views.sandevistan as PlayerView["sandevistan"];
+    },
+    get calls() {
+      return views.calls as PlayerView["calls"];
+    },
+    turns:
+      history > 0
+        ? effectiveTurns(records)
+            .slice(-history)
+            .map((t) => ({ input: turnInput(t.input), text: t.text }))
+        : [],
+  };
+}
+
 const projectStateCache = new WeakMap<
   WorldState,
   WeakMap<readonly LogRecord[], WeakMap<object, PlayerView>>

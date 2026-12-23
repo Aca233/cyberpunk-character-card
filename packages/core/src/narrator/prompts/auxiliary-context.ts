@@ -1,5 +1,5 @@
 import { stateOf } from "../../domains";
-import type { PlayerView } from "../../game";
+import type { NarrativeView } from "../../game";
 import type { LogRecord } from "../../kernel/turnlog";
 import type { WorldState } from "../../kernel/world";
 import { ArcsStateSchema } from "../../systems/arcs/schema";
@@ -110,7 +110,7 @@ function equipmentSources() {
  */
 export function auxiliaryEntityCandidates(
   world: WorldState,
-  view: PlayerView,
+  view: NarrativeView,
   data: Readonly<Record<string, unknown>>,
   text: string,
   referencedNpcs: ReadonlySet<string> = new Set(),
@@ -386,7 +386,7 @@ function entityRows(candidates: readonly AuxiliaryEntityCandidate[], query: stri
 /** 明确缺失身份时只补查原始基线，保留同名候选供模型结合定稿区分。 */
 export function missingEntityContext(
   world: WorldState,
-  view: PlayerView,
+  view: NarrativeView,
   data: Readonly<Record<string, unknown>>,
   query: string,
 ) {
@@ -443,7 +443,7 @@ function pickFacts(value: unknown, keys: readonly string[]): Facts {
  */
 function settlementFacts(
   world: WorldState,
-  view: PlayerView,
+  view: NarrativeView,
   _data: Readonly<Record<string, unknown>>,
   text: string,
   candidates: readonly AuxiliaryEntityCandidate[],
@@ -825,7 +825,7 @@ function npcFacts(
 export function auxiliaryContext(
   world: WorldState,
   records: readonly LogRecord[],
-  view: PlayerView,
+  view: NarrativeView,
   plan: NarratorPlan,
   extras: PromptExtras,
   text = plan.input.text,

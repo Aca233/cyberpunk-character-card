@@ -1,5 +1,5 @@
 import { stateOf } from "../../domains";
-import { projectState } from "../../game";
+import { projectNarrativeState } from "../../game";
 import type { LlmMessage } from "../../kernel/ports";
 import type { LogRecord } from "../../kernel/turnlog";
 import type { WorldState } from "../../kernel/world";
@@ -226,7 +226,12 @@ export function buildNarratorPrompt(
 ): NarratorPrompt {
   const opening = activeOpening(records, extras.opening);
   const context = extras.context ?? turnContext(world, records, plan.input);
-  const view = projectState(world, context.promptRecords, extras.data);
+  const view = projectNarrativeState(
+    world,
+    context.promptRecords,
+    extras.data,
+    Math.max(extras.history ?? HISTORY_TURNS, REPEAT_TURNS, OPENING_TURNS),
+  );
   const modules = stageModules(world, plan.input, extras);
   // 系统层放跨回合不变的静态核心规则 + 常驻规则模块（非 OOC）；正文无需全城英文地点 ID 表，
   // 动态激活的场景模块放进本轮用户消息，最大化前缀缓存命中率并减少机制噪声对正文文风的干扰。

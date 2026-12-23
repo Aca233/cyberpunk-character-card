@@ -1,6 +1,6 @@
 import { districtLawFor, normalizeDistrictId } from "../../district-laws";
 import { stateOf } from "../../domains";
-import type { PlayerView } from "../../game";
+import { type NarrativeView, narrativeViewsOf } from "../../game";
 import type { LlmMessage } from "../../kernel/ports";
 import type { RuleModule, SectionStage } from "../../kernel/system";
 import { type LogRecord, storyTimeline } from "../../kernel/turnlog";
@@ -191,13 +191,11 @@ export function stateSummary(
   replyTo?: number,
 ): string {
   if (replyTo !== undefined)
-    return registry
-      .status({ views: registry.project({ world, records, data }), replyTo })
-      .join("\n");
+    return registry.status({ views: narrativeViewsOf(world, records, data), replyTo }).join("\n");
   const hit = stateSummaryCache.get(world)?.get(records)?.get(data);
   if (hit !== undefined) return hit;
   // 各系统交自己的几行，按 order 穿插排好；这里只负责投影和拼接
-  const views = registry.project({ world, records, data });
+  const views = narrativeViewsOf(world, records, data);
   const rendered = registry.status({ views }).join("\n");
   let byRecords = stateSummaryCache.get(world);
   if (!byRecords) {
@@ -242,7 +240,7 @@ export interface NarratorPrompt {
 }
 
 /** 写正文只带剧情素材，不带 id 查阅表 */
-export function narrateTablesOf(_view: PlayerView, extras: PromptExtras): string[] {
+export function narrateTablesOf(_view: NarrativeView, extras: PromptExtras): string[] {
   if (!extras.data) return [];
   return [twistSection(extras.data), consequenceSection(extras.data)].filter(
     (s): s is string => s !== undefined,
@@ -690,7 +688,7 @@ export function uiActionsSection(
 export function situation(
   world: WorldState,
   records: readonly LogRecord[],
-  view: PlayerView,
+  view: NarrativeView,
   plan: NarratorPlan,
   extras: PromptExtras,
   stage: SectionStage = "narrate",
@@ -758,7 +756,7 @@ export function situation(
 }
 
 /** 开了斯安威斯坦时的说明；没开或开不了时为 undefined */
-export function boostNote(view: PlayerView, plan: NarratorPlan): string | undefined {
+export function boostNote(view: NarrativeView, plan: NarratorPlan): string | undefined {
   if (plan.input.sandevistan !== true || !view.sandevistan) return undefined;
   const { name } = view.sandevistan;
   const load = cyberwareLoadProfile(

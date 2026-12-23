@@ -100,7 +100,10 @@ function demandedMod(
 }
 
 /** 字面提及与用途需求共用实际面板报价，不把整城目录塞进正文。 */
-export function merchantContext(view: PlayerView, input: string): string | undefined {
+export function merchantContext(
+  view: Pick<PlayerView, "inventory" | "names" | "ripperdoc" | "shops">,
+  input: string,
+): string | undefined {
   const text = input.normalize("NFKC").toLowerCase();
   const mentioned = (id: string, name: string) =>
     [id, name, ...name.split(/[\s·()（）-]+/)].some(
