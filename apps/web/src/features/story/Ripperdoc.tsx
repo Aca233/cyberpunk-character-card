@@ -12,6 +12,7 @@ import { itemArtOf, portraitOf } from "./art";
 import { CyberItemCell, NeuralLoadBar } from "./CyberDoll";
 import { CYBER_SLOT_ICON, RARITY_ORDER, rarityLabelOf, rarityTintOf } from "./cyberwareMeta";
 import rip from "./ripperdoc.module.css";
+import quotes from "./ripperdoc-quotes.module.css";
 import styles from "./story.module.css";
 import type { View } from "./view";
 
@@ -29,6 +30,18 @@ const CATEGORY_LABELS = cyberwareRules.CYBERWARE_CATEGORY_LABELS;
 
 function money(n: number): string {
   return n.toLocaleString("en-US");
+}
+
+function shelfLoad(item: ShelfItem): number {
+  return cyberwareRules.effectiveCyberwareLoad({
+    id: item.id,
+    slot: item.slot,
+    humanityCost: item.humanityCost,
+    category: item.category,
+    exclusiveGroup: item.exclusiveGroup ?? undefined,
+    defaultArmSide: item.defaultArmSide,
+    armSide: item.armSide,
+  });
 }
 
 function groupShelfByCategory(shelf: readonly ShelfItem[]): [CategoryId, string, ShelfItem[]][] {
@@ -107,7 +120,7 @@ export function Ripperdoc({
   const [variantChoice, setVariantChoice] = useState<
     Readonly<Record<string, cyberwareRules.ElementVariantKey>>
   >({});
-  const [selectedArmSide, setSelectedArmSide] = useState<cyberwareRules.ArmSide>("both");
+  const [selectedArmSide, setSelectedArmSide] = useState<cyberwareRules.ArmSide>();
   const [focus, setFocus] = useState<FocusRef | null>(() => {
     if (initialInstalledId && view.cyberware.some((c) => c.id === initialInstalledId)) {
       return { kind: "installed", id: initialInstalledId };
@@ -121,12 +134,7 @@ export function Ripperdoc({
     if (view.cyberware[0]) return { kind: "installed", id: view.cyberware[0].id };
     return null;
   });
-  const [confirming, setConfirming] = useState<{
-    readonly item: ShelfItem;
-    readonly armSide?: cyberwareRules.ArmSide;
-    readonly replace?: string;
-    readonly replaceName?: string;
-  } | null>(null);
+  const [confirming, setConfirming] = useState<ShelfItem | null>(null);
   const [working, setWorking] = useState(false);
   const [installForNpcId, setInstallForNpcId] = useState<string>("");
   const companions = useMemo(
@@ -169,9 +177,32 @@ export function Ripperdoc({
     [activeInstalledProbes],
   );
 
-  const evaluateShelfInstall = (item: ShelfItem, armSide?: cyberwareRules.ArmSide) => {
-    const isArm = item.category === "arms";
-    const side = isArm ? (armSide ?? cyberwareRules.defaultArmSideFor(item)) : undefined;
+  // 在筛选和元素变体折叠之前选定报价。货架、详情与确认框都使用这份手术条件。
+  const quotedShelf = useMemo(
+    () =>
+      doc.shelf.map((item) => {
+        if (targetCompanion) {
+          return {
+            ...item,
+            installed: false,
+            net: item.price,
+            tradeIn: 0,
+            replaces: null,
+            replacesId: null,
+            replacesRarity: null,
+            armSide: undefined,
+            locked: doc.companionLock ?? (item.inStock < 1 ? "诊所没有这件义体的实际现货" : null),
+          };
+        }
+        return selectedArmSide && item.armQuotes
+          ? { ...item, ...item.armQuotes[selectedArmSide] }
+          : item;
+      }),
+    [doc.shelf, doc.companionLock, selectedArmSide, targetCompanion],
+  );
+
+  const previewLoad = (item: ShelfItem) => {
+    const side = item.armSide;
     const probe: cyberwareRules.LoadProbe = {
       id: item.id,
       name: item.name,
@@ -190,26 +221,24 @@ export function Ripperdoc({
       ...(item.deckTraits ? { deckTraits: item.deckTraits } : {}),
       ...(item.exclusiveGroup ? { exclusiveGroup: item.exclusiveGroup } : {}),
     };
-    const conflict = cyberwareRules.cyberwareConflicts(probe, activeInstalledProbes);
-    const replaceBlocker = !conflict.ok ? (conflict.blockers[0] ?? null) : null;
-    const replaceId = replaceBlocker?.id ?? item.replacesId ?? undefined;
-    const replaceName = replaceBlocker?.name ?? item.replaces ?? undefined;
-    const check = cyberwareRules.checkCyberwareInstall(probe, activeInstalledProbes, {
-      ignoreIds: replaceId ? [item.id, replaceId] : [item.id],
+    return cyberwareRules.checkCyberwareInstall(probe, activeInstalledProbes, {
+      ignoreIds: item.replacesId ? [item.replacesId] : [],
     });
-    return { side, replaceId, replaceName, check };
   };
 
   const creditFrozen = Boolean(doc.debt?.overdue);
-  const availableCredit = creditFrozen ? 0 : Math.max(0, doc.credit - (doc.debt?.amount ?? 0));
+  const availableCredit =
+    creditFrozen || targetCompanion ? 0 : Math.max(0, doc.credit - (doc.debt?.amount ?? 0));
   const creditable = (item: ShelfItem) =>
     !creditFrozen && availableCredit > 0 && item.net - eddies <= availableCredit;
-  const shortReason = creditFrozen
-    ? "存在逾期欠款，须先还清才能继续赊账"
-    : doc.credit > 0
-      ? "欧元和剩余可赊额度不足"
-      : "欧元不够";
-  const owed = confirming ? Math.max(0, confirming.item.net - eddies) : 0;
+  const shortReason = targetCompanion
+    ? "欧元不够"
+    : creditFrozen
+      ? "存在逾期欠款，须先还清才能继续赊账"
+      : doc.credit > 0
+        ? "欧元和剩余可赊额度不足"
+        : "欧元不够";
+  const owed = confirming ? Math.max(0, confirming.net - eddies) : 0;
 
   // Esc 分层：有检索词先清空搜索，再关闭诊所；按 `/` 快速聚焦检索框
   useLayer(() => setQuery(""), !confirming && query.length > 0);
@@ -285,7 +314,7 @@ export function Ripperdoc({
 
   const filteredShelf = useMemo(() => {
     if (catFilter === "installed") return [];
-    return doc.shelf.filter((item) => {
+    return quotedShelf.filter((item) => {
       if (catFilter !== "all" && item.category !== catFilter) return false;
       if (rarityFilter !== "all" && item.rarity !== rarityFilter) return false;
       if (onlyInStock && item.inStock <= 0) return false;
@@ -296,7 +325,7 @@ export function Ripperdoc({
         .includes(normalizedQuery);
     });
   }, [
-    doc.shelf,
+    quotedShelf,
     catFilter,
     rarityFilter,
     onlyInStock,
@@ -308,7 +337,7 @@ export function Ripperdoc({
 
   const activeShelf =
     focus?.kind === "shelf"
-      ? (filteredShelf.find((i) => i.id === focus.id) ?? doc.shelf.find((i) => i.id === focus.id))
+      ? (filteredShelf.find((i) => i.id === focus.id) ?? quotedShelf.find((i) => i.id === focus.id))
       : undefined;
   const activeInstalled =
     focus?.kind === "installed"
@@ -340,25 +369,11 @@ export function Ripperdoc({
       const rarityLabel = rarityLabelOf(item.rarity, item.iconic);
       const short = item.net > eddies;
       const credit = short && creditable(item);
-      const isArm = item.category === "arms";
-      const { side, replaceId, replaceName, check } = evaluateShelfInstall(
-        item,
-        isArm ? selectedArmSide : undefined,
-      );
-      const afterLoad = check.ok ? check.nextLoad : (check.nextLoad ?? null);
-      const effectiveLock = item.locked ?? (!check.ok ? check.reason : null);
-      const itemLoad = cyberwareRules.effectiveCyberwareLoad(
-        {
-          id: item.id,
-          slot: item.slot,
-          humanityCost: item.humanityCost,
-          category: item.category,
-          ...(item.exclusiveGroup ? { exclusiveGroup: item.exclusiveGroup } : {}),
-          ...(side ? { armSide: side } : {}),
-        },
-        side,
-      );
-
+      const isArm = item.armQuotes !== null;
+      const { armSide: side, replaces: replaceName, locked: effectiveLock } = item;
+      const check = previewLoad(item);
+      const afterLoad = check.nextLoad ?? null;
+      const itemLoad = shelfLoad(item);
       const loadDelta = afterLoad
         ? afterLoad.activeLoadScore - currentLoad.activeLoadScore
         : itemLoad;
@@ -374,10 +389,7 @@ export function Ripperdoc({
         100,
         Math.round(((afterLoad?.safeCap ?? currentLoad.safeCap) / Math.max(1, nextCap)) * 100),
       );
-      const afterEddies = targetCompanion ? eddies - item.price : eddies - item.net;
-      const effectiveCost = targetCompanion ? item.price : item.net;
-      const effectiveShort = targetCompanion ? item.price > eddies : short;
-      const effectiveCredit = !targetCompanion && credit;
+      const afterEddies = eddies - item.net;
 
       return (
         <div
@@ -450,7 +462,8 @@ export function Ripperdoc({
                   key={s}
                   type="button"
                   className={rip.variantPill}
-                  data-active={selectedArmSide === s || undefined}
+                  data-active={side === s || undefined}
+                  aria-pressed={side === s}
                   onClick={() => setSelectedArmSide(s)}
                 >
                   {cyberwareRules.ARM_SIDE_LABELS[s]}
@@ -533,21 +546,15 @@ export function Ripperdoc({
               <span>实际应付</span>
               <strong
                 className={rip.totalPrice}
-                data-tone={
-                  effectiveShort && !effectiveCredit ? "bad" : effectiveCredit ? "cyan" : "yellow"
-                }
+                data-tone={short && !credit ? "bad" : credit ? "cyan" : "yellow"}
               >
-                €$ {money(effectiveCost)}
+                €$ {money(item.net)}
               </strong>
             </div>
             <div className={rip.impactRow}>
-              <span>{effectiveCredit ? "赊账额度" : "术后余额"}</span>
-              <strong
-                data-tone={
-                  effectiveShort && !effectiveCredit ? "bad" : effectiveCredit ? "cyan" : undefined
-                }
-              >
-                {effectiveCredit
+              <span>{credit ? "赊账额度" : "术后余额"}</span>
+              <strong data-tone={short && !credit ? "bad" : credit ? "cyan" : undefined}>
+                {credit
                   ? `实付 €$ ${money(eddies)} · 赊账 €$ ${money(item.net - eddies)}`
                   : afterEddies >= 0
                     ? `€$ ${money(afterEddies)}`
@@ -589,27 +596,13 @@ export function Ripperdoc({
             ) : (
               <Button
                 primary
-                disabled={
-                  !onBuy ||
-                  working ||
-                  effectiveLock !== null ||
-                  (effectiveShort && !effectiveCredit)
-                }
-                reason={
-                  effectiveLock ?? (effectiveShort && !effectiveCredit ? shortReason : undefined)
-                }
-                onClick={() =>
-                  setConfirming({
-                    item,
-                    ...(side ? { armSide: side } : {}),
-                    ...(replaceId ? { replace: replaceId } : {}),
-                    ...(replaceName ? { replaceName } : {}),
-                  })
-                }
+                disabled={!onBuy || working || effectiveLock !== null || (short && !credit)}
+                reason={effectiveLock ?? (short && !credit ? shortReason : undefined)}
+                onClick={() => setConfirming(item)}
               >
                 {targetCompanion
                   ? `为 ${targetCompanion.name} 手术 · €$ ${money(item.price)}`
-                  : effectiveCredit
+                  : credit
                     ? `赊账安装 · 实付 €$ ${money(eddies)}`
                     : `预约安装手术 · €$ ${money(item.net)}`}
               </Button>
@@ -1046,7 +1039,7 @@ export function Ripperdoc({
               </div>
             </nav>
 
-            <div className={rip.clinicSplit}>
+            <div className={`${rip.clinicSplit} ${quotes.stack}`}>
               <div className={rip.leftCol}>
                 {filteredInstalled.length > 0 && (
                   <section className={rip.groupSection}>
@@ -1158,12 +1151,8 @@ export function Ripperdoc({
                               const rarityTint = rarityTintOf(item.rarity, item.iconic);
                               const short = item.net > eddies;
                               const credit = short && creditable(item);
-                              const isArm = item.category === "arms";
-                              const { side, replaceId, replaceName, check } = evaluateShelfInstall(
-                                item,
-                                isArm ? selectedArmSide : undefined,
-                              );
-                              const lockMsg = item.locked ?? (!check.ok ? check.reason : null);
+                              const { replaces: replaceName, locked: lockMsg } = item;
+                              const load = shelfLoad(item);
                               return (
                                 <li
                                   key={groupId ?? item.id}
@@ -1208,10 +1197,8 @@ export function Ripperdoc({
                                         >
                                           {item.rarityLabel}
                                         </span>
-                                        {item.humanityCost > 0 && (
-                                          <span className={rip.cardLoadTag}>
-                                            承载 {item.humanityCost}
-                                          </span>
+                                        {load > 0 && (
+                                          <span className={rip.cardLoadTag}>承载 {load}</span>
                                         )}
                                         <span
                                           className={rip.cardMetaTag}
@@ -1253,14 +1240,7 @@ export function Ripperdoc({
                                         reason={
                                           lockMsg ?? (short && !credit ? shortReason : undefined)
                                         }
-                                        onClick={() =>
-                                          setConfirming({
-                                            item,
-                                            ...(side ? { armSide: side } : {}),
-                                            ...(replaceId ? { replace: replaceId } : {}),
-                                            ...(replaceName ? { replaceName } : {}),
-                                          })
-                                        }
+                                        onClick={() => setConfirming(item)}
                                       >
                                         {credit ? "赊账装上" : "装上"}
                                       </Button>
@@ -1312,8 +1292,8 @@ export function Ripperdoc({
         <Dialog
           title={
             targetCompanion
-              ? `为同行同伴 ${targetCompanion.name} 安装${confirming.item.name}？`
-              : `装上${confirming.item.name}？`
+              ? `为同行同伴 ${targetCompanion.name} 安装${confirming.name}？`
+              : `装上${confirming.name}？`
           }
           tone="info"
           onClose={() => setConfirming(null)}
@@ -1324,19 +1304,19 @@ export function Ripperdoc({
                 disabled={
                   working ||
                   !onBuy ||
-                  confirming.item.locked !== null ||
+                  confirming.locked !== null ||
                   (targetCompanion
-                    ? eddies < confirming.item.price
-                    : owed > 0 && !creditable(confirming.item))
+                    ? eddies < confirming.price
+                    : owed > 0 && !creditable(confirming))
                 }
                 onClick={() =>
                   onBuy &&
                   void run(() =>
                     targetCompanion
-                      ? onBuy(confirming.item.id, false, { forNpc: targetCompanion.id })
-                      : onBuy(confirming.item.id, owed > 0, {
+                      ? onBuy(confirming.id, false, { forNpc: targetCompanion.id })
+                      : onBuy(confirming.id, owed > 0, {
                           ...(confirming.armSide ? { armSide: confirming.armSide } : {}),
-                          ...(confirming.replace ? { replace: confirming.replace } : {}),
+                          ...(confirming.replacesId ? { replace: confirming.replacesId } : {}),
                         }),
                   )
                 }
@@ -1344,27 +1324,27 @@ export function Ripperdoc({
                 {working
                   ? "装着呢…"
                   : targetCompanion
-                    ? `付 ${money(confirming.item.price)} 欧元给 ${targetCompanion.name} 装`
+                    ? `付 ${money(confirming.price)} 欧元给 ${targetCompanion.name} 装`
                     : owed > 0
                       ? `付 ${money(eddies)}，赊 ${money(owed)}`
-                      : `付 ${money(confirming.item.net)} 欧元`}
+                      : `付 ${money(confirming.net)} 欧元`}
               </Button>
               <Button onClick={() => setConfirming(null)}>再想想</Button>
             </>
           }
         >
           <p>
-            {confirming.item.categoryLabel}
+            {confirming.categoryLabel}
             {confirming.armSide ? ` · ${cyberwareRules.ARM_SIDE_LABELS[confirming.armSide]}` : ""} ·{" "}
-            {rarityLabelOf(confirming.item.rarity, confirming.item.iconic)}
+            {rarityLabelOf(confirming.rarity, confirming.iconic)}
           </p>
-          <p>{confirming.item.ability}</p>
-          {confirming.replaceName && (
+          <p>{confirming.ability}</p>
+          {confirming.replaces && (
             <p>
-              换下旧件：{confirming.replaceName}（折抵 {money(confirming.item.tradeIn)} 欧元）
+              换下旧件：{confirming.replaces}（折抵 {money(confirming.tradeIn)} 欧元）
             </p>
           )}
-          {owed > 0 && (
+          {!targetCompanion && owed > 0 && (
             <p>
               将向 {doc.name} 赊账 {money(owed)} 欧元
               {doc.creditDays ? `，约定 ${doc.creditDays} 天内归还` : ""}。

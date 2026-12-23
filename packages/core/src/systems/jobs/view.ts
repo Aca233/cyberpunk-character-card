@@ -5,6 +5,7 @@ import { formatGameTime, locationCatalog } from "../world";
 import {
   fixerBlocked,
   hasOutstandingPayment,
+  isJobOverdue,
   isOpen,
   JOB_CREW_STATUS_LABELS,
   JOB_STATUS_LABELS,
@@ -63,7 +64,7 @@ export function jobsView({ world, data }: ViewContext) {
       due: j.due === null ? null : formatGameTime(j.due),
       /** 离期限还有多少分钟；已过期为负 */
       dueIn: j.due === null ? null : j.due - world.time,
-      overdue: isOpen(j) && j.due !== null && j.due <= world.time,
+      overdue: isJobOverdue(j, world.time),
       status: j.status,
       statusLabel: JOB_STATUS_LABELS[j.status],
       open: isOpen(j),

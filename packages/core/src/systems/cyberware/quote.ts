@@ -5,12 +5,21 @@ import { invalidQuote, merchantProvider, type QuoteFailure } from "../commerce";
 import { EconomyStateSchema, MONEY_CAP } from "../economy";
 import { type ShopMood, shopMood } from "../inventory";
 import { merchantAt, WorldClockStateSchema } from "../world";
-import { cyberwareCatalog, repairCost, ripperdocList, tradeInValue } from "./apply";
 import {
+  cyberwareCatalog,
+  installedCyberwareProbes,
+  repairCost,
+  replacementFor,
+  ripperdocList,
+  tradeInValue,
+} from "./apply";
+import {
+  type CyberwareState,
   CyberwareStateSchema,
   type CyberwareTerms,
   checkCyberwareInstall,
   cyberwareExclusiveGroup,
+  defaultArmSideFor,
   type Ripperdoc,
 } from "./schema";
 import { actualStock, clinicState, initialClinicStaff } from "./stock";
@@ -148,35 +157,89 @@ export function clinicMoodLabel(mood: ShopMood): string {
   return mood.contested ? `${base}（火拼加价 ${delta}）` : `${base} ${delta}`;
 }
 
+/** 同一次只读投影共享已解析的诊所、人员、关系和身体状态；成交时从当前世界重新准备。 */
+export function prepareClinicQuotes(
+  world: WorldReadModel,
+  data: Readonly<Record<string, unknown>>,
+  state: CyberwareState,
+  doc: Ripperdoc,
+) {
+  const location = WorldClockStateSchema.parse(stateOf(world, "world")).location;
+  const clinic = clinicState(state, doc, world.time);
+  const roster = DoctorRosterSchema.parse(stateOf(world, "npc") ?? {}).npcs;
+  const provider = clinicProvider(doc, roster, clinic.staff, data);
+  const lock = !merchantAt(data, doc.id, doc.location, location)
+    ? `不在${doc.name}的诊所，先去那里`
+    : (stateOf(world, "combat") as { active?: unknown } | undefined)?.active
+      ? `${doc.name}诊所附近正在交火，医生已锁门避险，请先脱离战斗`
+      : !clinic.open
+        ? `诊所暂停服务：${visibleClinicClosureReason(doc, clinic, roster) ?? "暂未开诊"}`
+        : !provider.ok
+          ? provider.reason
+          : null;
+  const catalog = cyberwareCatalog(data);
+  const mood = shopMood(world, data, doc);
+  const eddies = EconomyStateSchema.parse(stateOf(world, "economy")).eddies;
+  const installedProbes = installedCyberwareProbes(state.installed, catalog);
+  const stock = (model: string) => actualStock(state, doc, model, world.time, data, clinic.stock);
+  return {
+    world,
+    data,
+    state,
+    doc,
+    location,
+    clinic,
+    provider,
+    lock,
+    catalog,
+    mood,
+    eddies,
+    installedProbes,
+    stock,
+  };
+}
+
+type QuoteOptions = { service?: string; checkFunds?: boolean };
+
 /** 只读报价：面板、按钮、判断与实际成交共用，不扣款、不借款、不消费报价。 */
 export function quoteCyberware(
   world: WorldReadModel,
   data: Readonly<Record<string, unknown>>,
   request: CyberwareQuoteRequest,
-  options: { service?: string; checkFunds?: boolean } = {},
+  options: QuoteOptions = {},
 ): CyberwareQuoteResult {
   const state = CyberwareStateSchema.parse(stateOf(world, "cyberware"));
   const doc = ripperdocList(data, state).find((d) => d.id === request.doc);
   if (!doc) return invalidQuote(`没有登记义体医生 ${request.doc}，请核对医生 id`);
-  const location = WorldClockStateSchema.parse(stateOf(world, "world")).location;
-  if (!merchantAt(data, doc.id, doc.location, location))
-    return { ok: false, reason: `不在${doc.name}的诊所，先去那里` };
-  if ((stateOf(world, "combat") as { active?: unknown } | undefined)?.active)
-    return { ok: false, reason: `${doc.name}诊所附近正在交火，医生已锁门避险，请先脱离战斗` };
-  const clinic = clinicState(state, doc, world.time);
-  const roster = DoctorRosterSchema.parse(stateOf(world, "npc") ?? {}).npcs;
-  if (!clinic.open) {
-    return {
-      ok: false,
-      reason: `诊所暂停服务：${visibleClinicClosureReason(doc, clinic, roster) ?? "暂未开诊"}`,
-    };
-  }
-  const provider = clinicProvider(doc, roster, clinic.staff, data);
+  return quoteAtClinic(prepareClinicQuotes(world, data, state, doc), request, options);
+}
+
+export function quoteAtClinic(
+  context: ReturnType<typeof prepareClinicQuotes>,
+  request: Omit<CyberwareQuoteRequest, "doc">,
+  options: QuoteOptions = {},
+): CyberwareQuoteResult {
+  const {
+    world,
+    data,
+    state,
+    doc,
+    location,
+    clinic,
+    provider,
+    lock,
+    catalog,
+    mood,
+    eddies,
+    installedProbes,
+    stock,
+  } = context;
+  if (lock) return { ok: false, reason: lock };
   if (!provider.ok) return provider;
   const startsAt = request.startAt ?? world.time;
   const targetModel =
     request.part && state.parts[request.part] ? state.parts[request.part]?.model : request.id;
-  const targetDef = targetModel ? cyberwareCatalog(data).get(targetModel) : undefined;
+  const targetDef = targetModel ? catalog.get(targetModel) : undefined;
   const targetGroup = targetDef ? cyberwareExclusiveGroup(targetDef) : null;
   const duration =
     request.action === "buy" || request.action === "repay"
@@ -216,7 +279,6 @@ export function quoteCyberware(
     stockRevision: clinic.revision,
     debtDue: request.credit && doc.creditDays !== null ? startsAt + doc.creditDays * 1440 : null,
   } as const;
-  const eddies = EconomyStateSchema.parse(stateOf(world, "economy")).eddies;
   const docDebts = state.debts.filter((d) => d.doc === doc.id);
   const debtAmount = docDebts.reduce((sum, d) => sum + d.amount, 0);
   const hasOverdueDebt = docDebts.some((d) => d.due !== null && d.due <= world.time);
@@ -257,11 +319,9 @@ export function quoteCyberware(
       },
     };
   }
-  const mood = shopMood(world, data, doc);
   const moodLockReason = clinicMoodLock(mood);
   if (moodLockReason) return { ok: false, reason: moodLockReason };
   const moodFactor = mood?.factor ?? 1;
-  const catalog = cyberwareCatalog(data);
   const owned = request.part ? state.parts[request.part] : undefined;
   const def = catalog.get(request.id ?? owned?.model ?? "");
   if (!def) return invalidQuote(`未登记义体 ${request.id ?? "指定义体"}，请核对型号或自带实物 id`);
@@ -289,33 +349,20 @@ export function quoteCyberware(
   if (request.action === "install" || request.action === "buy") {
     if (request.action === "buy" && (request.part || request.replace || disposition))
       return invalidQuote("只买下义体不拆旧、不安装自带件");
-    if (!request.part && actualStock(state, doc, def.id, world.time, data) < 1)
+    if (!request.part && stock(def.id) < 1)
       return { ok: false, reason: `${doc.name}没有${def.name}的实际现货，须等待有来源的供货` };
     if (installed && request.action === "install")
       return { ok: false, reason: `${def.name}已经装着了` };
     if (owned?.condition === "damaged")
       return { ok: false, reason: "自带件已损坏，需先维修再安装" };
-    const installedProbes = state.installed.flatMap((c) => {
-      const d = catalog.get(c.id);
-      return d ? [c.armSide ? { ...d, armSide: c.armSide } : d] : [];
-    });
-    const targetGroup = cyberwareExclusiveGroup(def);
-    const candidate =
-      request.armSide && targetGroup === "armMount" ? { ...def, armSide: request.armSide } : def;
+    const isArm = targetGroup === "armMount";
+    const candidate = isArm ? { ...def, armSide: request.armSide ?? defaultArmSideFor(def) } : def;
     if (request.replace) {
-      const old = installedProbes.find((d) => {
-        if (d.id !== request.replace) return false;
-        const prevGroup = cyberwareExclusiveGroup(d);
-        return (
-          d.slot === def.slot ||
-          (targetGroup !== null && prevGroup === targetGroup) ||
-          (targetGroup === "capacityCore" &&
-            (prevGroup === "cyberdeck" || prevGroup === "spineDrive")) ||
-          ((targetGroup === "cyberdeck" || targetGroup === "spineDrive") &&
-            prevGroup === "capacityCore")
-        );
-      });
-      if (!old) return { ok: false, reason: "指定换下的义体没有装在对应部位或互斥组，不能替换" };
+      const old = replacementFor(candidate, installedProbes, request.replace);
+      if (!old)
+        return isArm
+          ? invalidQuote("指定换下的义体与手术侧别不符，不能回收另一侧的旧件")
+          : { ok: false, reason: "指定换下的义体没有装在对应部位或互斥组，不能替换" };
       if (!disposition) return invalidQuote(`尚未填写玩家授权的${old.name}保留、出售或报废去向`);
       const after = checkCyberwareInstall(candidate, installedProbes, { ignoreIds: [old.id] });
       if (!after.ok) {

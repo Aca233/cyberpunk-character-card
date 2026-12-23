@@ -4,7 +4,14 @@ import { querySnapshot, type WorldReadModel } from "../../kernel/query";
 import type { ApplyOutcome, Command, SystemContext } from "../../kernel/system";
 import { invalidQuote, type QuoteFailure, tradeEvidence } from "../commerce";
 import { merchantAt, type WorldClockState } from "../world";
-import { applyDebt, cyberwareCatalog, install, remove, ripperdocList } from "./apply";
+import {
+  applyDebt,
+  cyberwareCatalog,
+  install,
+  installedCyberwareProbes,
+  remove,
+  ripperdocList,
+} from "./apply";
 import { type CyberwareQuote, clinicProvider, DoctorRosterSchema, quoteCyberware } from "./quote";
 import {
   type CyberwareCommand,
@@ -15,6 +22,7 @@ import {
   checkCyberwareInstall,
   cyberwareExclusiveGroup,
   cyberwareLoadProfile,
+  defaultArmSideFor,
 } from "./schema";
 import { clinicState, ensureClinic, partId } from "./stock";
 import type { ServiceCommand } from "./workshop-schema";
@@ -258,13 +266,11 @@ function progressIssue(
     if (!def) return invalidQuote(`义体表里没有 ${physical.model}`);
     if (state.installed.some((c) => c.id === def.id))
       return { ok: false, reason: `${def.name}已经装着了` };
-    const installed = state.installed.flatMap((c) => {
-      const installedDef = catalog.get(c.id);
-      return installedDef
-        ? [c.armSide ? { ...installedDef, armSide: c.armSide } : installedDef]
-        : [];
-    });
-    const armSide = cyberwareExclusiveGroup(def) === "armMount" ? service.terms.armSide : undefined;
+    const installed = installedCyberwareProbes(state.installed, catalog);
+    const armSide =
+      cyberwareExclusiveGroup(def) === "armMount"
+        ? (service.terms.armSide ?? defaultArmSideFor(def))
+        : undefined;
     const check = checkCyberwareInstall(armSide ? { ...def, armSide } : def, installed);
     if (!check.ok) return check;
   } else if (service.terms.action === "repair" && service.part) {

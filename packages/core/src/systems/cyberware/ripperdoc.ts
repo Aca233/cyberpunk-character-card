@@ -1,17 +1,9 @@
 import { stateOf } from "../../domains";
 import type { ViewContext } from "../../kernel/system";
 import { RARITY_LABELS } from "../economy";
-import { shopMood } from "../inventory";
 import { formatGameTime, merchantAt, WorldClockStateSchema } from "../world";
-import { cyberwareCatalog, repairCost, ripperdocList, ripperdocShelf, tradeInValue } from "./apply";
-import {
-  clinicMoodLabel,
-  clinicMoodLock,
-  clinicProvider,
-  DoctorRosterSchema,
-  quoteCyberware,
-  visibleClinicClosureReason,
-} from "./quote";
+import { repairCost, ripperdocList, ripperdocShelf, tradeInValue } from "./apply";
+import { clinicMoodLabel, clinicMoodLock, prepareClinicQuotes, quoteAtClinic } from "./quote";
 import {
   brokenChromeIds,
   CYBERWARE_CATEGORY_LABELS,
@@ -21,11 +13,11 @@ import {
   cyberwareExtensionZone,
   cyberwareSectionOf,
   DECK_TRAIT_LABELS,
+  defaultArmSideFor,
   EXCLUSIVE_GROUP_LABELS,
   SECTION_LABELS,
   SLOT_LABELS,
 } from "./schema";
-import { clinicState } from "./stock";
 import { bonusText } from "./view";
 
 /** 当前地点开着的义体医生；不在诊所时是 null */
@@ -38,20 +30,22 @@ export function ripperdocView({ world, data }: ViewContext) {
       : ripperdocList(data, state).find((d) => merchantAt(data, d.id, d.location, location));
   if (!doc) return null;
   const { installed, debts } = state;
-  const clinic = clinicState(state, doc, world.time);
+  const context = prepareClinicQuotes(world, data, state, doc);
+  const { clinic, catalog: parts, mood, stock } = context;
   const broken = brokenChromeIds(state);
-  const npcs = DoctorRosterSchema.parse(stateOf(world, "npc") ?? {}).npcs;
-  const parts = cyberwareCatalog(data);
   const owed = debts.filter((d) => d.doc === doc.id);
   const due = owed.flatMap((d) => (d.due === null ? [] : [d.due])).sort((a, b) => a - b)[0];
-  const provider = clinicProvider(doc, npcs, clinic.staff, data);
-  const mood = shopMood(world, data, doc);
   const moodFactor = mood?.factor ?? 1;
   const moodLock = clinicMoodLock(mood);
+  const companionLock =
+    context.lock ??
+    moodLock ??
+    (!clinic.equipment.includes("surgery") ? "诊所缺少可用手术设备" : null);
   return {
     id: doc.id,
     name: doc.name,
     keeperNpc: doc.keeperNpc ?? null,
+    companionLock,
     note: doc.note,
     blackMarket: doc.blackMarket,
     mood: mood
@@ -80,9 +74,8 @@ export function ripperdocView({ world, data }: ViewContext) {
     buyback: Object.fromEntries(
       installed.map((c) => {
         const def = parts.get(c.id);
-        const quote = quoteCyberware(world, data, {
+        const quote = quoteAtClinic(context, {
           action: "remove",
-          doc: doc.id,
           id: c.id,
           tradeIn: true,
         });
@@ -94,7 +87,7 @@ export function ripperdocView({ world, data }: ViewContext) {
       installed.flatMap((c) => {
         const def = parts.get(c.id);
         if (!def || !broken.includes(c.id)) return [];
-        const quote = quoteCyberware(world, data, { action: "repair", doc: doc.id, id: c.id });
+        const quote = quoteAtClinic(context, { action: "repair", id: c.id });
         const fallbackRepair = Math.max(
           100,
           Math.round((repairCost(def) * moodFactor) / 100) * 100,
@@ -117,24 +110,41 @@ export function ripperdocView({ world, data }: ViewContext) {
       },
       parts,
       installed,
+      context.installedProbes,
     ).map((item) => {
-      const result = item.installed
-        ? undefined
-        : quoteCyberware(world, data, {
-            action: "install",
-            doc: doc.id,
-            id: item.def.id,
-            replace: item.replaces?.id,
-            tradeIn: item.replaces ? true : undefined,
-          });
-      const quote = result?.ok ? result.quote : undefined;
       const section = cyberwareSectionOf(item.def);
       const category = cyberwareCategoryOf(item.def);
       const extensionZone = cyberwareExtensionZone(item.def);
       const fallbackPrice = Math.round((item.def.price * doc.priceFactor * moodFactor) / 100) * 100;
-      const fallbackTradeIn = item.replaces
-        ? Math.min(fallbackPrice, tradeInValue(item.replaces))
-        : 0;
+      const quoteFor = ({ armSide, replaces }: Pick<typeof item, "armSide" | "replaces">) => {
+        const result = item.installed
+          ? undefined
+          : quoteAtClinic(context, {
+              action: "install",
+              id: item.def.id,
+              armSide,
+              replace: replaces?.id,
+              tradeIn: replaces ? true : undefined,
+            });
+        const quote = result?.ok ? result.quote : undefined;
+        return {
+          armSide,
+          price: quote?.price ?? fallbackPrice,
+          tradeIn: quote?.tradeIn ?? 0,
+          net: quote?.total ?? fallbackPrice,
+          locked: result && !result.ok ? result.reason : context.lock,
+          replaces: quote?.replaces?.name ?? null,
+          replacesId: quote?.replaces?.id ?? null,
+          replacesRarity: quote?.replaces ? (replaces?.rarity ?? null) : null,
+        };
+      };
+      const armQuotes = item.armOptions
+        ? {
+            left: quoteFor(item.armOptions.left),
+            right: quoteFor(item.armOptions.right),
+            both: quoteFor(item.armOptions.both),
+          }
+        : null;
       return {
         id: item.def.id,
         name: item.def.name,
@@ -160,32 +170,16 @@ export function ripperdocView({ world, data }: ViewContext) {
           const g = cyberwareExclusiveGroup(item.def);
           return g ? EXCLUSIVE_GROUP_LABELS[g] : null;
         })(),
-        price: quote?.price ?? fallbackPrice,
-        tradeIn: quote?.tradeIn ?? fallbackTradeIn,
-        net: quote?.total ?? Math.max(0, fallbackPrice - fallbackTradeIn),
-        inStock:
-          (clinic.stock[item.def.id] ?? 0) +
-          Object.values(state.parts).filter(
-            (part) =>
-              part.holder === doc.id && part.model === item.def.id && part.condition === "intact",
-          ).length,
+        armQuotes,
+        ...(armQuotes?.[defaultArmSideFor(item.def)] ?? quoteFor(item)),
+        inStock: stock(item.def.id),
         ability: item.def.ability,
         bonusText: bonusText(item.def),
         armor: item.def.armor,
         accelerator: item.def.accelerator,
         deckProfile: item.def.deckProfile,
         deckTraits: item.def.deckTraits?.map((t) => DECK_TRAIT_LABELS[t]),
-        locked: !clinic.open
-          ? (visibleClinicClosureReason(doc, clinic, npcs) ?? "诊所暂停服务")
-          : !provider.ok
-            ? provider.reason
-            : result && !result.ok
-              ? result.reason
-              : item.locked,
         installed: item.installed,
-        replaces: item.replaces?.name ?? null,
-        replacesId: item.replaces?.id ?? null,
-        replacesRarity: item.replaces?.rarity ?? null,
       };
     }),
   };

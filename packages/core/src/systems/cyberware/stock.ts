@@ -67,6 +67,7 @@ export function actualStock(
   model: string,
   now: number,
   data: Readonly<Record<string, unknown>> = {},
+  stock = clinicState(state, doc, now).stock,
 ) {
   const loose = Object.values(state.parts).filter(
     (part) =>
@@ -75,7 +76,7 @@ export function actualStock(
       part.condition === "intact" &&
       (part.location === null || merchantAt(data, doc.id, doc.location, part.location)),
   ).length;
-  return (clinicState(state, doc, now).stock[model] ?? 0) + loose;
+  return (stock[model] ?? 0) + loose;
 }
 
 const definitionData = new WeakMap<

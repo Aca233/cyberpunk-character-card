@@ -3,6 +3,7 @@ import type { SystemSection, SystemStatus } from "../../kernel/system";
 import type { WorldState } from "../../kernel/world";
 import { NpcStateSchema, onStage, relationBrief } from "../npc";
 import { formatGameTime, WorldClockStateSchema } from "../world";
+import { isJobOverdue } from "./apply";
 import { jobsSection } from "./prompt";
 import { JobsStateSchema } from "./schema";
 import { factionSide } from "./side";
@@ -37,7 +38,7 @@ export function dueEvents(world: WorldState): DueEvent[] {
       .filter((d) => d.handledAt === null && d.due <= world.time)
       .map((d) => ({ kind: "deadline" as const, id: d.id, label: d.label, due: d.due })),
     ...jobs.jobs.flatMap((j) =>
-      j.status === "active" && j.overdue && !j.dueHandled && j.due !== null
+      j.status === "active" && !j.dueHandled && j.due !== null && isJobOverdue(j, world.time)
         ? [{ kind: "job" as const, id: j.id, label: j.title, due: j.due }]
         : [],
     ),
@@ -102,6 +103,7 @@ export const jobsSections: readonly SystemSection[] = [
         : undefined;
       return jobsSection(
         jobs,
+        world.time,
         (id) => {
           const card = npcs[id];
           return card ? relationBrief(card) : "一般交道";

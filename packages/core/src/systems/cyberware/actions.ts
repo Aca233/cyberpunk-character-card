@@ -6,7 +6,7 @@ import { EconomyStateSchema } from "../economy";
 import { shopMood } from "../inventory";
 import { NPC_CHROME_MAX } from "../npc/schema";
 import { merchantAt, WorldClockStateSchema } from "../world";
-import { cyberwareCatalog, ripperdocList, ripperdocShelf } from "./apply";
+import { cyberwareCatalog, ripperdocList } from "./apply";
 import {
   clinicMoodLock,
   clinicProvider,
@@ -24,7 +24,7 @@ import {
 } from "./schema";
 import { actualStock, clinicState } from "./stock";
 
-/** 在义体医生那里买一件装上；物理互斥时替换指定或冲突旧件；credit 是钱不够时赊账；传 forNpc 时直接给同行同伴安装 */
+/** 在义体医生那里买一件装上；物理互斥时只替换已确认的旧件；credit 是钱不够时赊账；传 forNpc 时直接给同行同伴安装 */
 export const BuyCyberwareActionSchema = z.strictObject({
   type: z.literal("buyCyberware"),
   doc: z.string().min(1).max(100),
@@ -94,7 +94,6 @@ function ripperdocCommands(
     const state = CyberwareStateSchema.parse(stateOf(world, "cyberware"));
     const doc = ripperdocList(data, state).find((d) => d.id === action.doc);
     if (!doc) return `没有叫 ${action.doc} 的义体医生`;
-    const installed = state.installed;
     const stock = clinicState(state, doc, world.time).stock;
     const shelf = [
       ...new Set([
@@ -183,18 +182,14 @@ function ripperdocCommands(
       });
       return out;
     }
-    const item = ripperdocShelf({ ...doc, shelf }, cyberwareCatalog(data), installed).find(
-      (i) => i.def.id === action.id,
-    );
-    if (!item) return `${doc.name}的货架上没有这件`;
-    const replaceId = action.replace ?? item.replaces?.id;
+    if (!shelf.includes(action.id)) return `${doc.name}的货架上没有这件`;
     command = {
       type: "cyberware",
       action: "install",
       doc: action.doc,
       id: action.id,
       ...(action.armSide ? { armSide: action.armSide } : {}),
-      ...(replaceId ? { replace: replaceId, tradeIn: true } : {}),
+      ...(action.replace ? { replace: action.replace, tradeIn: true } : {}),
       credit: action.credit,
       reason: "玩家确认诊所货架的安装条件",
     };

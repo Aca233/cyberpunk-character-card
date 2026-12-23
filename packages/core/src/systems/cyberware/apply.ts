@@ -13,6 +13,8 @@ import {
   checkCyberwareInstall,
   cyberwareConflicts,
   cyberwareExclusiveGroup,
+  defaultArmSideFor,
+  type ExclusiveProbe,
   REPAIR_RATE,
   type Ripperdoc,
   type RipperdocDebtCommand,
@@ -73,56 +75,81 @@ export function tradeInValue(def: CyberwareDef): number {
   return Math.floor((def.price * TRADE_IN_RATE) / 100) * 100;
 }
 
-/** 货架上的一件：价格按医生的系数折算到百位；locked 是不卖的原因 */
-export interface ShelfItem {
-  readonly def: CyberwareDef;
-  readonly price: number;
-  /** 换下的旧件抵掉多少 */
-  readonly tradeIn: number;
-  /** 抵完旧件实际要付的 */
-  readonly net: number;
-  readonly locked: string | null;
-  readonly installed: boolean;
-  /** 原确认面板默认提出的替换候选（部位内最早装的）；未授权时不会自动拆卸 */
-  readonly replaces: CyberwareDef | null;
+type InstalledParts = readonly { readonly id: string; readonly armSide?: ArmSide | undefined }[];
+
+function installedDefinitions(
+  installed: InstalledParts,
+  catalog: ReadonlyMap<string, CyberwareDef>,
+) {
+  return installed.flatMap((c) => {
+    const def = catalog.get(c.id);
+    return def ? [{ ...def, armSide: c.armSide }] : [];
+  });
 }
 
+/** 拆件前确定两臂归属，避免移除一件后把剩下的单臂重新解释成双臂。 */
+export function installedCyberwareProbes(
+  installed: InstalledParts,
+  catalog: ReadonlyMap<string, CyberwareDef>,
+) {
+  const probes = installedDefinitions(installed, catalog);
+  const sides = resolveArmSides(probes);
+  for (const probe of probes) probe.armSide = sides.get(probe.id);
+  return probes;
+}
+
+/** 手臂只能换下与手术侧别重叠的组件，不能仅凭同属 arms 槽回收另一侧。 */
+export function replacementFor<T extends ExclusiveProbe>(
+  candidate: ExclusiveProbe,
+  installed: readonly T[],
+  id: string,
+): T | undefined {
+  const group = cyberwareExclusiveGroup(candidate);
+  if (group === "armMount") {
+    const conflict = cyberwareConflicts(candidate, installed);
+    return conflict.ok ? undefined : conflict.blockers.find((old) => old.id === id);
+  }
+  const old = installed.find((item) => item.id === id);
+  if (!old) return undefined;
+  const previous = cyberwareExclusiveGroup(old);
+  const compatible =
+    old.slot === candidate.slot ||
+    (group !== null && previous === group) ||
+    (group === "capacityCore" && (previous === "cyberdeck" || previous === "spineDrive")) ||
+    ((group === "cyberdeck" || group === "spineDrive") && previous === "capacityCore");
+  return compatible ? old : undefined;
+}
+
+/** 货架只提议当前侧别唯一需换下的旧件；成交必须明确指定，不替玩家授权。 */
 export function ripperdocShelf(
   doc: Ripperdoc,
   catalog: ReadonlyMap<string, CyberwareDef>,
-  installed: readonly {
-    readonly id: string;
-    readonly slot: string;
-    readonly armSide?: ArmSide | undefined;
-  }[],
-): ShelfItem[] {
-  const installedProbes = installed.flatMap((c) => {
-    const d = catalog.get(c.id);
-    return d ? [c.armSide ? { ...d, armSide: c.armSide } : d] : [];
-  });
+  installed: InstalledParts,
+  probes = installedCyberwareProbes(installed, catalog),
+) {
   return doc.shelf.flatMap((id) => {
     const def = catalog.get(id);
     if (!def) return [];
     const alreadyInstalled = installed.some((c) => c.id === id);
-    const conflict = cyberwareConflicts(def, installedProbes);
-    const replaces = conflict.ok ? null : (conflict.blockers[0] ?? null);
-    const check = alreadyInstalled
-      ? { ok: true as const }
-      : checkCyberwareInstall(def, installedProbes, {
-          ignoreIds: replaces ? [replaces.id] : [],
-        });
-    const locked = check.ok ? null : check.reason;
-    const price = Math.round((def.price * doc.priceFactor) / 100) * 100;
-    const tradeIn = replaces ? Math.min(price, tradeInValue(replaces)) : 0;
+    const option = (armSide?: ArmSide) => {
+      const candidate = armSide ? { ...def, armSide } : def;
+      const conflict = cyberwareConflicts(candidate, probes);
+      const replaces =
+        alreadyInstalled || conflict.ok || (armSide && conflict.blockers.length > 1)
+          ? null
+          : (conflict.blockers[0] ?? null);
+      return { armSide, replaces };
+    };
+    const armOptions =
+      !alreadyInstalled && cyberwareExclusiveGroup(def) === "armMount"
+        ? { left: option("left"), right: option("right"), both: option("both") }
+        : null;
     return [
       {
         def,
-        price,
-        tradeIn,
-        net: price - tradeIn,
-        locked,
         installed: alreadyInstalled,
-        replaces,
+        armOptions,
+        ...(armOptions?.[defaultArmSideFor(def)] ?? option()),
       },
     ];
   });
@@ -150,7 +177,10 @@ export function install(
   const def = catalog.get(id);
   if (!def) return { ok: false, reason: `义体表里没有 ${id}` };
   const targetGroup = cyberwareExclusiveGroup(def);
-  const armSide = targetGroup === "armMount" ? (explicitArmSide ?? purchase?.armSide) : undefined;
+  const armSide =
+    targetGroup === "armMount"
+      ? (explicitArmSide ?? purchase?.armSide ?? (purchase ? defaultArmSideFor(def) : undefined))
+      : undefined;
   if (draft.installed.some((c) => c.id === id)) {
     return { ok: false, reason: `${def.name}已经装着了` };
   }
@@ -161,48 +191,27 @@ export function install(
     };
   }
   const notes: string[] = [];
-  const old = purchase?.replace
-    ? draft.installed.findIndex((c) => {
-        if (c.id !== purchase.replace) return false;
-        const prevDef = catalog.get(c.id);
-        const prevGroup = prevDef ? cyberwareExclusiveGroup(prevDef) : null;
-        return (
-          c.slot === def.slot ||
-          (targetGroup !== null && prevGroup === targetGroup) ||
-          (targetGroup === "capacityCore" &&
-            (prevGroup === "cyberdeck" || prevGroup === "spineDrive")) ||
-          ((targetGroup === "cyberdeck" || targetGroup === "spineDrive") &&
-            prevGroup === "capacityCore")
-        );
-      })
-    : -1;
-  if (purchase?.replace && old < 0)
-    return { ok: false, reason: "指定换下的义体与目标义体不在同一部位或互斥组" };
-  const remainingProbes = draft.installed
-    .filter((_, index) => index !== old)
-    .flatMap((c) => {
-      const d = catalog.get(c.id);
-      return d ? [c.armSide ? { ...d, armSide: c.armSide } : d] : [];
-    });
   const candidate = armSide ? { ...def, armSide } : def;
+  // 创角可按顺序装两件未标侧别的手臂；手术拆换前则必须先固定原来的归属。
+  const installed = purchase
+    ? installedCyberwareProbes(draft.installed, catalog)
+    : installedDefinitions(draft.installed, catalog);
+  const old = purchase?.replace
+    ? replacementFor(candidate, installed, purchase.replace)
+    : undefined;
+  if (purchase?.replace && !old)
+    return { ok: false, reason: "指定换下的义体与目标义体的部位、侧别或互斥组不符" };
+  const remainingProbes = old ? installed.filter((c) => c.id !== old.id) : installed;
   const check = checkCyberwareInstall(candidate, remainingProbes);
   if (!check.ok) {
     return { ok: false, reason: check.reason };
   }
   const resolvedArmSide = resolveArmSides([...remainingProbes, candidate]).get(id);
   const emit: Command[] = [];
-  if (old >= 0) {
-    const [prev] = draft.installed.splice(old, 1);
-    if (prev) {
-      for (const part of Object.values(draft.parts)) {
-        if (part.holder === "installed" && part.model === prev.id) part.holder = "player";
-      }
-      notes.push(`换下${catalog.get(prev.id)?.name ?? prev.id}`);
-      const control = draft.behaviorChips?.[prev.id];
-      if (control && control.mode !== "off") {
-        stopBehaviorChip(control, catalog.get(prev.id), now);
-      }
-    }
+  if (old) {
+    const removed = remove(draft, old.id, catalog, now);
+    if (!removed.ok) return removed;
+    notes.push(`换下${old.name}`);
   }
   draft.installed.push({
     id,
@@ -254,9 +263,17 @@ export function remove(
   catalog: ReadonlyMap<string, CyberwareDef>,
   now: number,
 ): ApplyOutcome {
-  const name = catalog.get(id)?.name ?? id;
+  const removed = catalog.get(id);
+  const name = removed?.name ?? id;
   const i = draft.installed.findIndex((c) => c.id === id);
   if (i < 0) return { ok: false, reason: `没有装着${name}` };
+  if (removed && cyberwareExclusiveGroup(removed) === "armMount") {
+    const sides = resolveArmSides(installedDefinitions(draft.installed, catalog));
+    for (const entry of draft.installed) {
+      const side = sides.get(entry.id);
+      if (side) entry.armSide = side;
+    }
+  }
   draft.installed.splice(i, 1);
   const control = draft.behaviorChips?.[id];
   if (control && control.mode !== "off") {

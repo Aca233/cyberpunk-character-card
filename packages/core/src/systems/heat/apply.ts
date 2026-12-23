@@ -888,8 +888,11 @@ export function tickHeat(
   district: string | null,
   hideout?: boolean,
 ): void {
-  if (hideout === true) draft.hideoutSince ??= span.from;
-  else if (hideout === false) draft.hideoutSince = null;
+  if (hideout === false) draft.hideoutSince = null;
+  else if (hideout === true || draft.hideoutSince !== null) {
+    // 本段末才暴露时，不能把暴露前的时间抵扣到新热度上。
+    draft.hideoutSince = Math.max(draft.hideoutSince ?? span.from, draft.lastSeenAt ?? -Infinity);
+  }
   while (draft.stars > 0) {
     const naturalAt =
       draft.decayedAt === null ? Number.POSITIVE_INFINITY : draft.decayedAt + HEAT_DECAY_MINUTES;

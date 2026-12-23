@@ -1,0 +1,7 @@
+/* 单列时由外层手术台滚动，货架与详情按实际内容排开，不能压缩到互相覆盖。 */
+@media (width < 920px) {
+  .stack {
+    flex: none;
+    grid-auto-rows: max-content;
+  }
+}

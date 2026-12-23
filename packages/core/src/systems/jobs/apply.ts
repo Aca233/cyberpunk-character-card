@@ -49,6 +49,23 @@ export function isOpen(job: Pick<Job, "status">): boolean {
   return job.status === "offered" || job.status === "active";
 }
 
+/** 期限以当前约定和游戏时钟为准，不用上一次推进留下的标记做展示。 */
+export function isJobOverdue(job: Pick<Job, "status" | "due">, now: number): boolean {
+  return isOpen(job) && job.due !== null && job.due <= now;
+}
+
+/** 回应只对原期限有效；改期本身不一定推进时钟。 */
+export function syncJobDeadline(job: Job, now: number, previousDue = job.due): void {
+  if (!isOpen(job)) return;
+  const due = isJobOverdue(job, now);
+  if (!due || previousDue !== job.due) job.dueHandled = false;
+  job.overdue = job.status === "active" && due;
+  if (job.status === "offered" && due) {
+    job.status = "expired";
+    job.closedAt = job.due;
+  }
+}
+
 export function hasOutstandingPayment(job: Pick<Job, "paid" | "paymentTotal">): boolean {
   return job.paymentTotal !== null && (job.paid ?? 0) < job.paymentTotal;
 }
@@ -548,13 +565,5 @@ export function payJob(draft: Draft<JobsState>, command: JobPayment, now: number
 
 /** 时间推进只记自然逾期；是否有人接走、雇主如何回应必须有实际事件。 */
 export function tickJobs(draft: Draft<JobsState>, span: TimeSpan): void {
-  for (const job of draft.jobs) {
-    if (job.due === null || job.due > span.to) continue;
-    if (job.status === "offered") {
-      job.status = "expired";
-      job.closedAt = job.due;
-    } else if (job.status === "active") {
-      job.overdue = true;
-    }
-  }
+  for (const job of draft.jobs) syncJobDeadline(job, span.to);
 }

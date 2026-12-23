@@ -4,6 +4,7 @@ import {
   type FixerCard,
   fixerBlocked,
   hasOutstandingPayment,
+  isJobOverdue,
   isOpen,
   JOB_CREW_STATUS_LABELS,
   JOB_STATUS_LABELS,
@@ -46,7 +47,7 @@ export const jobsRules: RuleModule<JobsState> = {
 - 失败和坏选择要有真实的后果，但不写脱离局势的空降惩罚；被放走的人、被得罪的雇主以后可能回来。`,
 };
 
-function jobLine(job: Job, state: JobsState): string {
+function jobLine(job: Job, state: JobsState, now: number): string {
   const fixer = job.fixer === null ? undefined : state.fixers[job.fixer];
   const parts = [
     JOB_STATUS_LABELS[job.status],
@@ -58,7 +59,7 @@ function jobLine(job: Job, state: JobsState): string {
     ...(job.location ? [`地点 ${job.location}`] : []),
     ...(job.due === null
       ? []
-      : [`期限 ${formatGameTime(job.due)}${job.overdue ? "（已超期）" : ""}`]),
+      : [`期限 ${formatGameTime(job.due)}${isJobOverdue(job, now) ? "（已超期）" : ""}`]),
   ];
   const lines = [`- ${job.title}［${job.id}］${parts.join("，")}`, `  利益冲突：${job.conflict}`];
   const activeCrew = (job.crew ?? []).filter((m) => m.status !== "left");
@@ -101,6 +102,7 @@ export interface JobsSectionFilter {
 /** 给模型看的【委托】：中间人（含真实关系与办事风格/忌讳）、挂着和接下的单子，加最近结束的几单 */
 export function jobsSection(
   state: JobsState,
+  now: number,
   relationOf: (id: string) => string = () => "一般交道",
   /** 派单人所属势力的态度；不传时不算 */
   sideOf: (id: string) => FixerCard["faction"] = () => undefined,
@@ -149,13 +151,13 @@ export function jobsSection(
   } else {
     if (activeJobs.length > 0) {
       lines.push("【进行中的委托】");
-      lines.push(...activeJobs.map((j) => jobLine(j, state)));
+      lines.push(...activeJobs.map((j) => jobLine(j, state, now)));
     }
     if (offeredJobs.length > 0) {
       lines.push(
         "【已提出、待玩家决定是否接下的委托（均真实有效、可并存挑选，未取消前不会消失）】",
       );
-      lines.push(...offeredJobs.map((j) => jobLine(j, state)));
+      lines.push(...offeredJobs.map((j) => jobLine(j, state, now)));
     }
   }
   for (const j of closed.filter((job) => outstanding.includes(job) || recentClosed.includes(job))) {
