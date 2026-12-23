@@ -1,6 +1,7 @@
 import { stateOf } from "../domains";
 import { equalDomainValue } from "../domains/values";
 import type { Rng } from "../kernel/ports";
+import type { ActionRecord } from "../kernel/turnlog";
 import type { WorldState } from "../kernel/world";
 import type { TurnInput } from "../schemas/turn";
 import { applyFlashback, tickFlashback } from "../systems/character/flashback";
@@ -12,7 +13,7 @@ import type { HealthState } from "../systems/health/schema";
 import type { HumanityState } from "../systems/humanity/schema";
 import type { InventoryState } from "../systems/inventory/schema";
 import type { JobsState } from "../systems/jobs/schema";
-import { MEMORY_ANCHOR_CHARS, MemoryAnchorSchema } from "../systems/memory/schema";
+import { MemoryAnchorSchema } from "../systems/memory/schema";
 import type { NpcState } from "../systems/npc/schema";
 import { registry } from "../systems/registry";
 import { homeAt } from "../systems/safehouse/apply";
@@ -21,7 +22,9 @@ import { endScene } from "../systems/world/apply";
 import { createPlace, markVisit, resolveLocation } from "../systems/world/places";
 import type { WorldClockState } from "../systems/world/schema";
 import { applyAssets } from "./narrative-assets";
+import { verifySettlement } from "./narrative-coverage";
 import { NarrativeChangeConflictError, NarrativeDraft, requireState } from "./narrative-draft";
+import { verifyDeaths, verifyFactEvidence } from "./narrative-evidence";
 import { applyNetspace } from "./narrative-netspace";
 import {
   applyBody,
@@ -48,6 +51,8 @@ export interface ApplyNarrativeChangeSetOptions {
   readonly input?: TurnInput | undefined;
   readonly sceneEnd?: boolean | undefined;
   readonly narrative?: string | undefined;
+  readonly ledger?: string | undefined;
+  readonly uiActions?: readonly ActionRecord[];
 }
 
 function bindEntities(d: NarrativeDraft) {
@@ -127,10 +132,10 @@ function applyWorld(d: NarrativeDraft) {
   for (const { id, value } of d.creates("deadline")) {
     clock.deadlines.push({ ...value, id, handledAt: null });
   }
-  for (const { id, set, evidence } of d.updates("deadline")) {
-    d.runSoft(`期限更新 ${id}`, evidence, () => {
+  for (const { id, set, optional } of d.updates("deadline")) {
+    optional("world", `期限更新 ${id}`, (candidate) => {
       const entry = requireState(
-        clock.deadlines.find((row) => row.id === id),
+        candidate.deadlines.find((row) => row.id === id),
         `期限 ${id}`,
       );
       if (set.due !== undefined) entry.due = set.due;
@@ -190,7 +195,7 @@ function applyCash(d: NarrativeDraft, input?: TurnInput) {
   }
 }
 
-function applyFacts(d: NarrativeDraft) {
+function applyFacts(d: NarrativeDraft, input?: TurnInput) {
   const rows = d.changes.facts;
   if (!rows.length) return;
   const { anchors } = d.edit("memory");
@@ -201,18 +206,33 @@ function applyFacts(d: NarrativeDraft) {
     if (written.has(id)) throw new NarrativeChangeConflictError(`事实 ${id} 出现多个最终版本`);
     written.add(id);
     const previous = anchors[id];
-    const evidence = row.value.evidence ?? { source: "narrative" as const, quote: row.value.text };
-    if (
-      evidence.source === "input" &&
-      (row.action === "resolve" ||
-        (row.action === "create" ? row.value.kind : previous?.kind) === "fact")
-    )
+    const evidence = row.value.evidence;
+    if (!evidence) throw new NarrativeChangeConflictError(`事实 ${id} 缺少来源与原文引文`);
+    const confirmed =
+      row.action === "resolve" ||
+      (row.action === "create" ? row.value.kind : previous?.kind) === "fact";
+    if (confirmed && evidence.source === "input")
       throw new NarrativeChangeConflictError(`事实 ${id} 不能仅凭输入意图确认发生或兑现`);
+    verifyFactEvidence(
+      id,
+      row.value.text,
+      evidence.quote,
+      (evidence.source === "input" ? input?.text : d.narrative) ?? "",
+      confirmed,
+    );
     if (row.action !== "create") {
       requireState(previous, `事实 ${id}`);
+      if (row.action === "resolve" && (previous?.kind === "fact" || previous?.kind === "report"))
+        throw new NarrativeChangeConflictError(`事实 ${id} 不是可核销的待办`);
       if (previous?.resolution) throw new NarrativeChangeConflictError(`事实 ${id} 已核销`);
     } else if (previous) throw new NarrativeChangeConflictError(`事实 ${id} 已存在`);
     if (row.action === "resolve") {
+      if (
+        (previous?.kind === "question" && row.value.outcome === "fulfilled") ||
+        (previous?.kind !== "question" && row.value.outcome === "answered")
+      ) {
+        throw new NarrativeChangeConflictError(`事实 ${id} 的核销结果与原待办类型不符`);
+      }
       requireState(previous, id).resolution = { ...row.value, evidence, at: d.time, scene };
     } else {
       const people = row.value.people
@@ -220,12 +240,12 @@ function applyFacts(d: NarrativeDraft) {
         : (previous?.people ?? []);
       const keywords = row.value.keywords ?? previous?.keywords ?? [];
       anchors[id] = MemoryAnchorSchema.parse({
+        ...previous,
+        ...row.value,
         scene,
         place,
         at: d.time,
         resolution: null,
-        ...previous,
-        ...row.value,
         id,
         people,
         keywords,
@@ -339,28 +359,14 @@ export function applyNarrativeChangeSet(
   if (!parsed.success)
     throw new NarrativeChangeConflictError(`正文变化格式无效：${parsed.error.message}`);
   const changes = parsed.data;
-  for (const [index, entry] of changes.unresolved.entries()) {
-    if (entry.kind !== "unmodeled_detail")
-      throw new NarrativeChangeConflictError(`${entry.target?.id ?? "正文"}：${entry.reason}`);
-    const detail = entry.reason;
-    for (let start = 0; start < detail.length; start += MEMORY_ANCHOR_CHARS) {
-      const text = detail.slice(start, start + MEMORY_ANCHOR_CHARS).trim();
-      if (!text) continue;
-      const quote = entry.evidence?.[0]?.slice(0, 240).trim();
-      changes.facts.push({
-        action: "create",
-        localId: `detail-${index}-${start}`,
-        value: {
-          kind: "fact",
-          text,
-          ...(quote ? { evidence: { source: "narrative", quote } } : {}),
-        },
-      });
-    }
-  }
   const turnId = options.turnId ?? JSON.stringify([options.saveId, options.baseVersion]);
   const rng = options.rng ?? seededRng(turnId);
   const d = new NarrativeDraft(world, changes, options.data ?? {}, turnId, options.narrative);
+  for (const entry of changes.unresolved) {
+    if (entry.kind !== "unmodeled_detail")
+      throw new NarrativeChangeConflictError(`${entry.target?.id ?? "正文"}：${entry.reason}`);
+    d.notes.push(`未建模细节（未入账）：${entry.reason}`);
+  }
   bindEntities(d);
   d.groupUpdates();
   const departedFrom = d.original("world").location;
@@ -369,13 +375,15 @@ export function applyNarrativeChangeSet(
     applyWorld(d);
     applyCash(d, options.input);
     const { explicitlyMoved, pendingScans } = applyPeople(d);
+    verifyDeaths(d);
     applyBody(d);
     applyNpcScans(d, pendingScans);
     syncFollowingAfterTravel(d, departedFrom, explicitlyMoved);
     applyAssets(d);
     applySociety(d, options.input, rng);
     applyNetspace(d);
-    applyFacts(d);
+    verifySettlement(d, options.ledger, options.uiActions ?? []);
+    applyFacts(d, options.input);
     if (options.sceneEnd) {
       endScene(d.edit("world"), d.time);
       d.records.push({ type: "world.endScene" });
@@ -389,7 +397,11 @@ export function applyNarrativeChangeSet(
   const settledPatches = [...committed.patches];
   if (!isFlashback) {
     const signals = derivePostCommitSignals(world, settledWorld, Boolean(options.sceneEnd));
-    if ([...d.updates("rest")].some(({ set }) => set.rested === true)) {
+    if (
+      changes.updates.some(
+        ({ target, set }) => target.kind === "rest" && set && "rested" in set && set.rested,
+      )
+    ) {
       signals.push("rest");
     }
     const timeAdvanced = settledWorld.time > world.time;
@@ -397,16 +409,32 @@ export function applyNarrativeChangeSet(
       const inCombat = stateOf<CombatState>(settledWorld, "combat").active !== null;
       const currentLocation = stateOf<WorldClockState>(settledWorld, "world").location;
       const homes = stateOf<SafehouseState>(settledWorld, "safehouse").homes;
-      const atUnlockedHome = homes.some(
-        (home) => !home.locked && homeAt(home, currentLocation, options.data ?? {}),
-      );
+      // 本轮终点不是过去整段时间的躲藏地点。仅原地、全程非战斗且前后可用的同一住所可累计。
+      const hideout =
+        currentLocation === departedFrom &&
+        !changes.creates.some((row) => row.kind === "trip" || row.kind === "foe") &&
+        !inCombat &&
+        d.original("combat").active === null &&
+        homes.some(
+          (home) =>
+            !home.locked &&
+            homeAt(home, currentLocation, d.data) &&
+            d
+              .original("safehouse")
+              .homes.some(
+                (previous) =>
+                  previous.id === home.id &&
+                  !previous.locked &&
+                  homeAt(previous, departedFrom, d.data),
+              ),
+        );
       const applyCtx = {
         rng,
         ...(options.data ? { data: options.data } : {}),
         facts: {
           narrativeTravelSynced: true,
           inCombat,
-          hideout: atUnlockedHome && !inCombat,
+          hideout,
           ...(departedFrom !== null ? { actionStartLocation: departedFrom } : {}),
         },
       };

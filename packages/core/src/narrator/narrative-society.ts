@@ -8,7 +8,7 @@ import { ActiveFoeSchema, type LootItemSpec } from "../systems/combat/schema";
 import { factionCatalog } from "../systems/factions/apply";
 import { FACTION_DEFAULT_RANKS, MAX_FACTION_STRIKES } from "../systems/factions/schema";
 import { recordWarrant } from "../systems/heat/apply";
-import { ensureJobFixer, isOpen } from "../systems/jobs/apply";
+import { ensureJobFixer, isOpen, syncJobDeadline } from "../systems/jobs/apply";
 import { type Job, JobSchema } from "../systems/jobs/schema";
 import { fixerCardOf } from "../systems/jobs/side";
 import { NEMESES_MAX } from "../systems/nemesis/schema";
@@ -17,6 +17,8 @@ import { apartmentList } from "../systems/safehouse/apply";
 import { RENT_DEFAULT_PERIOD_DAYS } from "../systems/safehouse/schema";
 import { locationCatalog } from "../systems/world";
 import { NarrativeChangeConflictError, type NarrativeDraft, requireState } from "./narrative-draft";
+
+import { requireDeathEvidence } from "./narrative-evidence";
 
 function jobDates(job: Job, at: number) {
   if (job.status === "active") job.acceptedAt ??= at;
@@ -60,6 +62,7 @@ function applyJobs(d: NarrativeDraft) {
         overdue: false,
       });
       jobDates(job, d.time);
+      syncJobDeadline(job, d.time);
       jobs.push(job);
     });
   }
@@ -76,8 +79,10 @@ function applyJobs(d: NarrativeDraft) {
       const job = lookup(id);
       const wasOpen = isOpen(job);
       const { note, location, ...fields } = set;
-      Object.assign(job, fields);
-      if (location) job.location = d.place(location);
+      const destination = location ? d.place(location) : job.location;
+      const previousDue = job.due;
+      Object.assign(job, fields, { location: destination });
+      syncJobDeadline(job, d.time, previousDue);
       if (note) {
         job.notes.push(note);
         if (job.overdue) job.dueHandled = true;
@@ -159,9 +164,6 @@ function syncFoeToNpc(d: NarrativeDraft, npcId: string, state: "up" | "down" | "
       }),
       condition: "dead",
     };
-    if (npc.offscreenDeath && npc.offscreenDeath.knownAt === null) {
-      npc.offscreenDeath.knownAt = d.time;
-    }
     return;
   }
   if (!npc.alive) {
@@ -204,11 +206,12 @@ function applyCombat(d: NarrativeDraft, rng: Rng) {
       foes: [],
     };
   }
-  for (const { id, value } of d.creates("foe")) {
+  for (const { id, value, evidence } of d.creates("foe")) {
     const combatState = d.edit("combat");
     const combat = requireState(combatState.active, "当前冲突");
     const initState = value.state ?? "up";
     const npcCard = value.npc ? d.person(value.npc) : undefined;
+    if (initState === "dead") requireDeathEvidence(d, npcCard ?? value, evidence);
     if (npcCard) {
       if (npcCard.following) npcCard.following = false;
       syncFoeToNpc(d, npcCard.id, initState);
@@ -233,15 +236,15 @@ function applyCombat(d: NarrativeDraft, rng: Rng) {
     combat.foes.push(baseFoe);
   }
   for (const { id, set, evidence } of d.updates("foe")) {
-    const foe = d.edit("combat").active?.foes.find((row) => row.id === id);
-    if (!foe) {
-      d.degradeToFact(`对手状态 ${id}`, `找不到对手 ${id}`, evidence);
-      continue;
-    }
+    const foe = requireState(
+      d.edit("combat").active?.foes.find((row) => row.id === id),
+      `对手 ${id}`,
+    );
     const nextState = requireState(set.state, "对手状态");
     if (foe.state === "dead" && nextState !== "dead") {
       throw new NarrativeChangeConflictError(`对手 ${foe.name} 已经死亡，不能复活`);
     }
+    if (nextState === "dead") requireDeathEvidence(d, foe.npc ? d.person(foe.npc) : foe, evidence);
     foe.state = nextState;
     if (foe.npc) syncFoeToNpc(d, foe.npc, nextState);
   }
@@ -294,9 +297,8 @@ export function applySociety(d: NarrativeDraft, input: TurnInput | undefined, rn
   applyJobs(d);
   applyMessages(d, input);
   applyCombat(d, rng);
-  for (const { id, set, evidence } of d.updates("faction")) {
-    d.runSoft(`势力状态 ${id}`, evidence, () => {
-      const factions = d.edit("factions");
+  for (const { id, set, optional } of d.updates("faction")) {
+    optional("factions", `势力状态 ${id}`, (factions) => {
       const def = factionCatalog(d.data).get(id);
       const previous = factions.stances[id];
       if (!previous && !def) throw new NarrativeChangeConflictError(`未知势力 ${id}`);
@@ -343,9 +345,8 @@ export function applySociety(d: NarrativeDraft, input: TurnInput | undefined, rn
       }
     });
   }
-  for (const { set, evidence } of d.updates("heat")) {
-    d.runSoft("通缉与悬赏", evidence, () => {
-      const heat = d.edit("heat");
+  for (const { set, optional } of d.updates("heat")) {
+    optional("heat", "通缉与悬赏", (heat) => {
       if (set.stars !== undefined) {
         heat.stars = set.stars;
         heat.lastSeenAt = d.time;
@@ -426,20 +427,18 @@ export function applySociety(d: NarrativeDraft, input: TurnInput | undefined, rn
       }
     });
   }
-  for (const { id, set, evidence } of d.updates("ncpd")) {
-    d.runSoft(`NCPD 警情 ${id}`, evidence, () => {
-      const state = d.edit("ncpd");
+  for (const { id, set, optional } of d.updates("ncpd")) {
+    optional("ncpd", `NCPD 警情 ${id}`, (state) => {
       const idx = state.alerts.findIndex((a) => a.id === id);
       if (idx < 0) throw new NarrativeChangeConflictError(`警情 ${id} 不存在或已过期`);
       state.alerts.splice(idx, 1);
       if (set.action === "clear") state.cleared += 1;
     });
   }
-  for (const { id, set, evidence } of d.updates("arc")) {
-    d.runSoft(`个人心事 ${id}`, evidence, () => {
+  for (const { id, set, optional } of d.updates("arc")) {
+    optional("arcs", `个人心事 ${id}`, (arcs) => {
       const npcId = d.person(id).id;
       const concernId = requireState(set.concern, "心事 id");
-      const arcs = d.edit("arcs");
       let arc = arcs.arcs[npcId];
       if (!arc) {
         arc = { unlockedAt: d.time, concerns: {}, doneAt: null };
@@ -501,10 +500,9 @@ export function applySociety(d: NarrativeDraft, input: TurnInput | undefined, rn
       }
     });
   }
-  for (const { id, set, evidence } of d.updates("nemesis")) {
-    d.runSoft(`宿敌 ${id}`, evidence, () => {
+  for (const { id, set, optional } of d.updates("nemesis")) {
+    optional("nemesis", `宿敌 ${id}`, (state) => {
       const npc = d.person(id);
-      const state = d.edit("nemesis");
       const idx = state.nemeses.findIndex((n) => n.npc === npc.id);
       if (set.action === "rise") {
         if (idx >= 0) return;

@@ -18,7 +18,6 @@ import {
 } from "../shared/entity-ref";
 import { normalizeEvidenceText } from "../shared/evidence";
 import { factionCatalog } from "../systems/factions/apply";
-import { MEMORY_ANCHOR_CHARS, MemoryAnchorSchema } from "../systems/memory/schema";
 import { NO_FACTION, NO_FACTION_LABEL, NpcCardSchema } from "../systems/npc/schema";
 import { createPlace, locationForTravel } from "../systems/world/places";
 import { locationCatalog } from "../systems/world/schema";
@@ -55,8 +54,6 @@ export class NarrativeDraft {
   readonly records: Command[] = [];
   readonly notes: string[] = [];
   readonly localIds: Record<string, string> = Object.create(null);
-  private readonly turnPrefix: string;
-  private softCounter = 0;
   time: number;
   expenses = 0;
 
@@ -69,7 +66,6 @@ export class NarrativeDraft {
   ) {
     this.time = base.time;
     const prefix = turnNarrativeFingerprint(turnId).replaceAll(":", "-");
-    this.turnPrefix = prefix;
     for (const row of [...changes.creates, ...changes.facts]) {
       if (!("localId" in row)) continue;
       const { localId } = row;
@@ -171,41 +167,18 @@ export class NarrativeDraft {
     throw new NarrativeChangeConflictError(`${label} ${ref} 无法在本轮基线或新增实体中定位`);
   }
 
-  /** 软状态单条失败时降级记录为长期事实锚点并留痕，避免边缘字段拼错导致整轮回滚。 */
-  degradeToFact(label: string, reason: string, evidence?: readonly string[]): void {
-    const id = `soft-${this.turnPrefix}-${++this.softCounter}`;
-    const text = `${label}：${reason}`.trim().slice(0, MEMORY_ANCHOR_CHARS);
-    const quote =
-      evidence
-        ?.find((line) => line.trim() !== "")
-        ?.trim()
-        .slice(0, 240) ?? text;
-    const { scene, location: place } = this.current("world");
-    this.edit("memory").anchors[id] = MemoryAnchorSchema.parse({
-      id,
-      kind: "fact",
-      text,
-      people: [],
-      keywords: [],
-      scene,
-      place,
-      at: this.time,
-      resolution: null,
-      evidence: { source: "narrative", quote },
-    });
-    this.notes.push(`已容错降级「${label}」为文本记忆：${reason}`);
+  /** 人物档案等非必需描述未采纳，只留诊断，不能把校验错误变成长期事实。 */
+  degradeToFact(label: string, reason: string, _evidence?: readonly string[]): void {
+    this.notes.push(`已跳过「${label}」：${reason}`);
   }
 
-  /** 执行单条软状态变更：遇 NarrativeChangeConflictError 自动降级进 facts，不连坐回滚整轮。 */
-  runSoft(label: string, evidence: readonly string[] | undefined, fn: () => void): boolean {
+  /** 旧调用点会捕获跨域对象、局部计数器和新增实体。没有隔离写集，不能吞掉错误后继续提交。 */
+  runSoft(label: string, _evidence: readonly string[] | undefined, fn: () => void): void {
     try {
       fn();
-      return true;
     } catch (error) {
-      if (error instanceof NarrativeChangeConflictError) {
-        this.degradeToFact(label, error.message, evidence);
-        return false;
-      }
+      if (error instanceof NarrativeChangeConflictError)
+        throw new NarrativeChangeConflictError(`${label}：${error.message}`);
       throw error;
     }
   }
@@ -536,8 +509,25 @@ export class NarrativeDraft {
         fields[field] = value;
       }
       const evidence = [...group.evidence];
-      this.records.push({ type: "narrative.update", target: group.target, set: fields, evidence });
-      yield { id, set: fields as Fields<K>, evidence };
+      const record = { type: "narrative.update", target: group.target, set: fields, evidence };
+      this.records.push(record);
+      // 可选更新仅可写入传入的单域副本。成功才发布；失败连同预登记的接受记录一起撤掉。
+      const optional = <O extends OperationStateId>(
+        key: O,
+        label: string,
+        apply: (candidate: Operation<O>) => void,
+      ) => {
+        const candidate = operationStateSchemas[key].parse(this.current(key)) as Operation<O>;
+        try {
+          apply(candidate);
+          this.operations.set(key, candidate);
+        } catch (error) {
+          if (!(error instanceof NarrativeChangeConflictError)) throw error;
+          this.records.splice(this.records.indexOf(record), 1);
+          this.degradeToFact(label, error.message);
+        }
+      };
+      yield { id, set: fields as Fields<K>, evidence, optional };
     }
   }
 

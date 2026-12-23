@@ -114,6 +114,7 @@ export function settleNarrative(
   const data = deps.data ?? {};
   if (preparedData.ooc && !equalDomainValue(shape, emptyExtract()))
     throw new Error("场外问答断点含有状态变化");
+  const actionIds = new Set(preparedData.references?.actions ?? []);
   const result = preparedData.ooc
     ? { world, patches: [], records: [], notes: [], localIds: {} }
     : applyNarrativeChangeSet(world, shape.narrativeChanges, {
@@ -122,6 +123,12 @@ export function settleNarrative(
         input: plan.input,
         sceneEnd: shape.sceneEnd,
         narrative,
+        ledger: ctx.ledger,
+        uiActions: actionIds.size
+          ? ctx.records.flatMap((row) =>
+              row.kind === "action" && actionIds.has(row.seq) ? [row] : [],
+            )
+          : [],
       });
   const before = WorldClockStateSchema.parse(stateOf(world, "world"));
   const after = WorldClockStateSchema.parse(stateOf(result.world, "world"));
