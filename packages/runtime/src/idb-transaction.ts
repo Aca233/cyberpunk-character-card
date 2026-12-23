@@ -40,7 +40,7 @@ async function transaction<T>(
   const tx = db.transaction(stores, mode);
   const finished = new Promise<void>((resolve, reject) => {
     tx.oncomplete = () => resolve();
-    tx.onerror = () => reject(tx.error ?? new Error("浏览器存储写入失败"));
+    // 请求错误先冒泡 error，随后才整体回滚并触发 abort；不能在前者就报告处理完成。
     tx.onabort = () => reject(tx.error ?? new Error("浏览器存储的事务被中止"));
   });
   // 先挂上处理，免得 body 出错中止事务时报未处理的拒绝；真正的结果在下面 await
@@ -54,6 +54,7 @@ async function transaction<T>(
     } catch {
       // 事务已经结束了
     }
+    await finished.catch(() => undefined);
     throw error;
   }
   await finished;

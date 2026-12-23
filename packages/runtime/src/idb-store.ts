@@ -1,5 +1,7 @@
 import {
   effectiveTurns,
+  type GenerationStep,
+  GenerationStepSchema,
   type LogRecord,
   LogRecordSchema,
   type ParsedLog,
@@ -12,6 +14,8 @@ import {
   TurnInputSchema,
   turnInputKey,
 } from "@cp/core";
+import { z } from "zod";
+import { WORLD_FOLLOWUP_TASK } from "./background-world";
 import { acquireWriter, inTx, OWNERSHIP, req, type WriterOptions } from "./idb-transaction";
 import { ImageBindingError, StoredImageSchema } from "./images";
 import {
@@ -22,7 +26,9 @@ import {
   checkpointForWrite,
   type DocStore,
   DuplicateRequestError,
+  generationCacheComplete,
   isSaveId,
+  type PlayLogRow,
   SaveExistsError,
   type SaveListMeta,
   SaveMovedError,
@@ -35,6 +41,7 @@ import { AbortedError } from "./providers/http";
 import {
   parseCurrentSaveLog,
   parseCurrentSaveMeta,
+  readTailRecord,
   saveInitialWorld,
   validateCurrentWorld,
 } from "./save-migration";
@@ -47,18 +54,21 @@ import {
 
 export const DB_NAME = "cyberpunk-character-card";
 // 旧连接收到 versionchange 会关闭，不能让旧版客户端绕过写权继续修改同一个库。
-const DB_VERSION = 2;
+const DB_VERSION = 3;
 /** 整份文本，键是路径（characters/c-1.json、presets/active.json、config.json） */
 const DOCS = "docs";
 /** 存档的 meta，键是存档 id，值是 JSON 文本 */
 const METAS = "metas";
-/** 回合日志，键是 [存档 id, seq]，值是一整行（带换行） */
+/** 回合日志，键是 [存档 id, seq]；带详情的行另有轻摘要，不含步骤正文 */
 const LOG = "log";
 /** 快照，键是 [存档 id, nextSeq]，值是 JSON 文本 */
 const SNAPSHOTS = "snapshots";
 /** 仅存去重键 [存档 id, 记录种类, requestId] 和已建索引的版本 [存档 id]。 */
 const REQUESTS = "requests";
-const STORES = [DOCS, METAS, LOG, SNAPSHOTS, OWNERSHIP, REQUESTS] as const;
+/** 只按 [存档 id, seq] 取回；与轻日志同事务增删。 */
+const STEPS = "generationSteps";
+const SAVE_STORES = [DOCS, METAS, LOG, SNAPSHOTS, REQUESTS, STEPS];
+const STORES = [...SAVE_STORES, OWNERSHIP];
 
 /** 列表元信息只是只读投影，不解释存档版本或解析完整主板、工坊数据。 */
 const SaveListMetaSchema = SaveMetaSchema.pick({
@@ -68,14 +78,170 @@ const SaveListMetaSchema = SaveMetaSchema.pick({
   startTime: true,
 }).strip();
 
+// 轻行自带引用，不能因冷表丢行就把有详情的记录导出成「从未生成」。
+const SplitRowSchema = z.strictObject({
+  line: z.string(),
+  seq: z.number().int().nonnegative(),
+  count: z.number().int().nonnegative(),
+  cacheComplete: z.boolean(),
+});
+type SplitRow = z.infer<typeof SplitRowSchema>;
+// 校验但不重排步骤对象键；原版 readLog 是逐字返回写入的 JSONL。
+const GenerationSteps = z.array(GenerationStepSchema);
+const StepsSchema = z.custom<GenerationStep[]>((value) => GenerationSteps.safeParse(value).success);
+const DetailSchema = z.strictObject({
+  seq: z.number().int().nonnegative(),
+  position: z.number().int().nonnegative(),
+  length: z.number().int().positive(),
+  steps: StepsSchema,
+});
+type Detail = z.infer<typeof DetailSchema>;
+type Split = { hot: SplitRow; cold: Detail | string };
+type JoinedRow = { line: string; detail?: Detail; original?: string };
+
+function traceOwner(row: Record<string, unknown>): Record<string, unknown> | undefined {
+  if (row.kind === "turn") return row;
+  if (
+    row.kind === "background" &&
+    row.task === WORLD_FOLLOWUP_TASK &&
+    typeof row.payload === "object" &&
+    row.payload !== null &&
+    !Array.isArray(row.payload)
+  ) {
+    return row.payload as Record<string, unknown>;
+  }
+  return undefined;
+}
+
+/** 只拆指定位置的数组；不把字段顺序、内容包中的同名字段或空数组丢掉。 */
+function splitLine(line: string, seq: number): Split | undefined {
+  if (!line.includes("generationSteps") && !line.includes("\\u")) return undefined;
+  const raw: Record<string, unknown> = JSON.parse(line);
+  if (raw?.seq !== seq) return undefined;
+  const owner = traceOwner(raw);
+  if (!owner || !Object.hasOwn(owner, "generationSteps")) return undefined;
+
+  const steps = StepsSchema.parse(owner.generationSteps);
+  const position = Object.keys(owner).indexOf("generationSteps");
+  // 应用写出的规范行只保存数组；手工留有空白或特殊转义的旧行按原文冷存，保证逐字还原。
+  const canonical = `${JSON.stringify(raw)}\n` === line;
+  delete owner.generationSteps;
+  return {
+    hot: {
+      line: `${JSON.stringify(raw)}\n`,
+      seq,
+      count: steps.length,
+      cacheComplete: generationCacheComplete(steps),
+    },
+    cold: canonical ? { seq, position, steps, length: line.length } : line,
+  };
+}
+
+function hotRow(value: unknown, seq: number): PlayLogRow {
+  const row =
+    typeof value === "string"
+      ? { line: value, seq, count: 0, cacheComplete: false }
+      : SplitRowSchema.parse(value);
+  checkLine(row.line);
+  if (row.seq !== seq) throw new Error(`生成详情引用与日志 ${seq} 不一致，原始数据已保留`);
+  return row;
+}
+
+/** 校验引用后保持冷热分离；导出对象和单轮读取无需再串成整份 JSONL。 */
+function joinRow(value: unknown, cold: unknown, seq: number): JoinedRow {
+  const row = hotRow(value, seq);
+  const invalid = () => new Error(`日志 ${seq} 的生成详情缺失、损坏或与记录不一致，原始数据已保留`);
+  if (typeof value === "string") {
+    if (cold !== undefined) throw invalid();
+    return { line: row.line };
+  }
+  let detail: Detail;
+  if (typeof cold === "string") {
+    const original = splitLine(cold, seq);
+    if (!original || original.hot.line !== row.line) throw invalid();
+    const owner = traceOwner(JSON.parse(cold));
+    if (!owner) throw invalid();
+    detail = {
+      seq,
+      position: Object.keys(owner).indexOf("generationSteps"),
+      length: cold.length,
+      steps: StepsSchema.parse(owner.generationSteps),
+    };
+  } else {
+    const parsed = DetailSchema.safeParse(cold);
+    if (!parsed.success || parsed.data.seq !== seq) throw invalid();
+    detail = parsed.data;
+  }
+  const raw = JSON.parse(row.line);
+  const owner = traceOwner(raw);
+  if (
+    !owner ||
+    raw.seq !== seq ||
+    Object.hasOwn(owner, "generationSteps") ||
+    detail.position > Object.keys(owner).length ||
+    detail.steps.length !== row.count ||
+    generationCacheComplete(detail.steps) !== row.cacheComplete
+  )
+    throw invalid();
+  return { line: row.line, detail, ...(typeof cold === "string" ? { original: cold } : {}) };
+}
+
+/** 仅 Storage.readLog 需要恢复 JSON 原始字段位置。 */
+function originalLine({ line, detail, original }: JoinedRow): string {
+  if (!detail) return line;
+  if (original !== undefined) return original;
+  const raw = JSON.parse(line);
+  const owner = traceOwner(raw);
+  if (!owner) throw new Error(`日志 ${detail.seq} 的生成详情归属不明`);
+  const fields = Object.entries(owner);
+  fields.splice(detail.position, 0, ["generationSteps", detail.steps]);
+  const restored = Object.fromEntries(fields);
+  if (owner !== raw) raw.payload = restored;
+  return `${JSON.stringify(owner === raw ? restored : raw)}\n`;
+}
+
+/** 版本事务独占整个库。只拆原来可辨认的行，其余原样保留交给严格读档报错。
+ * 游标每次只持有一行；add/update 的任何请求失败均中止版本事务，不会提交半次升级。 */
+function upgradeLog(tx: IDBTransaction): void {
+  const cursor = tx.objectStore(LOG).openCursor();
+  const details = tx.objectStore(STEPS);
+  cursor.onsuccess = () => {
+    const row = cursor.result;
+    if (!row) return;
+    const key = row.primaryKey;
+    const line: unknown = row.value;
+    if (
+      typeof line === "string" &&
+      Array.isArray(key) &&
+      typeof key[1] === "number" &&
+      line.endsWith("\n") &&
+      line.indexOf("\n") === line.length - 1
+    ) {
+      let split: Split | undefined;
+      try {
+        split = splitLine(line, key[1]);
+      } catch (error) {
+        // 不用一个坏档挡住其他存档或设置，也绝不把损坏数据重写成合法空数组。
+        if (!(error instanceof SyntaxError || error instanceof z.ZodError)) throw error;
+      }
+      if (split) {
+        details.add(split.cold, key);
+        row.update(split.hot);
+      }
+    }
+    row.continue();
+  };
+}
+
 async function openUnclaimedGameDb(name: string, factory: IDBFactory): Promise<IDBDatabase> {
   return new Promise<IDBDatabase>((resolve, reject) => {
     const request = factory.open(name, DB_VERSION);
-    request.onupgradeneeded = () => {
+    request.onupgradeneeded = (event) => {
       const db = request.result;
       for (const store of STORES) {
         if (!db.objectStoreNames.contains(store)) db.createObjectStore(store);
       }
+      if (event.oldVersion > 0 && request.transaction) upgradeLog(request.transaction);
     };
     request.onsuccess = () => {
       const db = request.result;
@@ -131,6 +297,23 @@ function indexHistory(store: IDBObjectStore, id: string, records: readonly LogRe
   store.put(records.length, [id]);
 }
 
+function addRows(
+  tx: IDBTransaction,
+  id: string,
+  offset: number,
+  lines: readonly string[],
+  split: readonly (Split | undefined)[],
+) {
+  const log = tx.objectStore(LOG);
+  const steps = tx.objectStore(STEPS);
+  for (const [i, line] of lines.entries()) {
+    const key = [id, offset + i];
+    const row = split[i];
+    log.add(row?.hot ?? line, key);
+    if (row) steps.add(row.cold, key);
+  }
+}
+
 async function indexAppend(
   tx: IDBTransaction,
   id: string,
@@ -142,7 +325,11 @@ async function indexAppend(
   if (indexed === undefined) {
     // 升级前的存档只在首次写入时建一次索引；不能在只读路径偷偷做迁移。
     const lines = await req(tx.objectStore(LOG).getAll(saveRange(id)));
-    indexHistory(requests, id, parseCurrentSaveLog(lines.join("")).records);
+    indexHistory(
+      requests,
+      id,
+      parseCurrentSaveLog(lines.map((row, seq) => hotRow(row, seq).line).join("")).records,
+    );
   } else if (indexed !== count) {
     throw new Error("存档请求索引与日志版本不一致，原始数据已保留");
   }
@@ -263,7 +450,7 @@ export class IdbDocStore implements DocStore {
         if (turnSeq !== undefined) {
           const rows = await req(tx.objectStore(LOG).getAll(saveRange(saveId)));
           ensureActive();
-          const { records } = parseLog(rows.map(String).join(""));
+          const { records } = parseLog(rows.map((row, seq) => hotRow(row, seq).line).join(""));
           if (!effectiveTurns(records).some((turn) => turn.seq === turnSeq)) {
             throw new ImageBindingError("回合不存在或已作废，未绑定图片", 409);
           }
@@ -346,7 +533,7 @@ export class IdbSaveStore implements SaveStorage {
   async create(id: string, meta: SaveMeta): Promise<void> {
     checkSaveId(id);
     const body = `${JSON.stringify(SaveMetaSchema.parse(meta), null, 2)}\n`;
-    await inTx(this.db, [METAS, LOG, SNAPSHOTS, DOCS, REQUESTS], "readwrite", async (tx) => {
+    await inTx(this.db, SAVE_STORES, "readwrite", async (tx) => {
       const metas = tx.objectStore(METAS);
       if ((await req(metas.count(id))) > 0) throw new SaveExistsError(`存档已存在：${id}`);
       await checkCheckpoint(tx, id, null);
@@ -354,6 +541,7 @@ export class IdbSaveStore implements SaveStorage {
       indexHistory(tx.objectStore(REQUESTS), id, []);
       // 万一有以前留下的同名日志或快照，一起清掉，新存档从空日志开始
       tx.objectStore(LOG).delete(saveRange(id));
+      tx.objectStore(STEPS).delete(saveRange(id));
       tx.objectStore(SNAPSHOTS).delete(saveRange(id));
       tx.objectStore(SNAPSHOTS).add(JSON.stringify({ nextSeq: 0, world: saveInitialWorld(meta) }), [
         id,
@@ -368,26 +556,103 @@ export class IdbSaveStore implements SaveStorage {
     return inTx(this.db, [METAS], "readonly", (tx) => requireMeta(tx, id));
   }
 
+  /** 完整读取只用于导出、显式调试等冷路径；同一只读事务取两表，按键对齐，拒绝孤行。 */
+  private async joinedRows(id: string): Promise<JoinedRow[]> {
+    checkSaveId(id);
+    const [rows, logKeys, keys, details] = await inTx(
+      this.db,
+      [METAS, LOG, STEPS],
+      "readonly",
+      async (tx) => {
+        await requireMeta(tx, id);
+        const cold = tx.objectStore(STEPS);
+        const range = saveRange(id);
+        return Promise.all([
+          req(tx.objectStore(LOG).getAll(range)),
+          req(tx.objectStore(LOG).getAllKeys(range)),
+          req(cold.getAllKeys(range)),
+          req(cold.getAll(range)),
+        ]);
+      },
+    );
+    let at = 0;
+    const lines = rows.map((row, seq) => {
+      const logKey = logKeys[seq];
+      if (!Array.isArray(logKey) || logKey.length !== 2 || logKey[1] !== seq)
+        throw new Error(`存档日志 ${seq} 的存储键不连续，原始数据已保留`);
+      const key = keys[at];
+      const match = Array.isArray(key) && key.length === 2 && key[1] === seq;
+      if (match && typeof row === "string")
+        throw new Error(`日志 ${seq} 含未关联的生成详情，原始数据已保留`);
+      return joinRow(row, match ? details[at++] : undefined, seq);
+    });
+    if (at !== keys.length) throw new Error("存档含未对应到日志的生成详情，原始数据已保留");
+    return lines;
+  }
+
   async readLog(id: string): Promise<string> {
-    return (await this.readLogTail(id, 0)).join("");
+    return (await this.joinedRows(id)).map(originalLine).join("");
+  }
+
+  /** 只对轻日志做整包语义检查。冷步骤已经逐条严格校验，避免把长档的完整提示词重复拼接、解析多次。 */
+  async loadLog(id: string): Promise<ParsedLog> {
+    const rows = await this.joinedRows(id);
+    const log = parseCurrentSaveLog(rows.map(({ line }) => line).join(""));
+    let cleanLength = 0;
+    for (const [seq, { line, detail }] of rows.entries()) {
+      cleanLength += detail?.length ?? line.length;
+      if (!detail) continue;
+      const record = log.records[seq];
+      const owner = record && traceOwner(record);
+      if (!owner) throw new Error(`日志 ${seq} 的生成详情归属不明`);
+      owner.generationSteps = detail.steps;
+    }
+    return { ...log, cleanLength };
+  }
+
+  async readGenerationSteps(id: string, seq: number): Promise<GenerationStep[] | undefined> {
+    checkSaveId(id);
+    if (!Number.isSafeInteger(seq) || seq < 0) throw new Error("生成详情序号不合法");
+    const [row, cold] = await inTx(this.db, [METAS, LOG, STEPS], "readonly", async (tx) => {
+      await requireMeta(tx, id);
+      const key = [id, seq];
+      return Promise.all([req(tx.objectStore(LOG).get(key)), req(tx.objectStore(STEPS).get(key))]);
+    });
+    if (row === undefined && cold === undefined) return undefined;
+    const restored = joinRow(row, cold, seq);
+    if (restored.detail) return restored.detail.steps;
+    const record = readTailRecord(restored.line, seq);
+    const owner = traceOwner(record);
+    return owner?.generationSteps === undefined
+      ? undefined
+      : StepsSchema.parse(owner.generationSteps);
+  }
+
+  async readLogTail(id: string, fromSeq: number): Promise<readonly string[]> {
+    return (await this.readPlayTail(id, fromSeq)).rows.map(({ line }) => line);
   }
 
   /** 已验证的热读取前缀之后只拉本库的 append-only 尾段，元信息、count 与行范围同事务读取。 */
-  async readLogTail(id: string, fromSeq: number): Promise<readonly string[]> {
+  async readPlayTail(id: string, fromSeq: number, includeSnapshots = false) {
     checkSaveId(id);
     if (!Number.isSafeInteger(fromSeq) || fromSeq < 0) throw new Error("增量日志起始版本不合法");
-    return inTx(this.db, [METAS, LOG], "readonly", async (tx) => {
-      await requireMeta(tx, id);
+    const stores = includeSnapshots ? [METAS, LOG, SNAPSHOTS] : [METAS, LOG];
+    const [meta, count, rows, snapshots] = await inTx(this.db, stores, "readonly", async (tx) => {
       const log = tx.objectStore(LOG);
-      const count = await req(log.count(saveRange(id)));
-      if (count < fromSeq) throw new SaveMovedError(fromSeq, count);
-      const rows = await req(log.getAll(saveRange(id, fromSeq)));
-      if (rows.length + fromSeq !== count) throw new Error("增量日志范围不连续，存档数据已保留");
-      if (rows.some((row) => typeof row !== "string" || !row.endsWith("\n"))) {
-        throw new Error("增量日志包含不完整记录，存档数据已保留");
-      }
-      return rows as string[];
+      return Promise.all([
+        requireMeta(tx, id),
+        req(log.count(saveRange(id))),
+        req(log.getAll(saveRange(id, fromSeq))),
+        includeSnapshots ? req(tx.objectStore(SNAPSHOTS).getAll(saveRange(id))) : undefined,
+      ]);
     });
+    if (count < fromSeq) throw new SaveMovedError(fromSeq, count);
+    if (rows.length + fromSeq !== count) throw new Error("增量日志范围不连续，存档数据已保留");
+    return {
+      meta,
+      rows: rows.map((row, offset) => hotRow(row, fromSeq + offset)),
+      ...(snapshots ? { snapshots: parseSnapshots(snapshots) } : {}),
+    };
   }
 
   readonly atomicCheckpoints = true;
@@ -422,6 +687,7 @@ export class IdbSaveStore implements SaveStorage {
       const value: unknown = JSON.parse(line);
       return LogRecordSchema.parse(value);
     });
+    const split = parsed.map((record, offset) => splitLine(lines[offset] as string, record.seq));
     const last = parsed.at(-1);
     const clearCheckpoint = options.clearCheckpoint;
     if (
@@ -437,7 +703,7 @@ export class IdbSaveStore implements SaveStorage {
         throw new Error("提交请求 id 与最后一条回合日志不一致");
       }
     }
-    await inTx(this.db, [METAS, LOG, DOCS, REQUESTS], "readwrite", async (tx) => {
+    await inTx(this.db, [METAS, LOG, DOCS, REQUESTS, STEPS], "readwrite", async (tx) => {
       await requireMeta(tx, id);
       const log = tx.objectStore(LOG);
       const count = await req(log.count(saveRange(id)));
@@ -453,7 +719,7 @@ export class IdbSaveStore implements SaveStorage {
       const path = await checkCheckpoint(tx, id, clearCheckpoint ?? null);
       if (lines.length === 0) return;
       await indexAppend(tx, id, count, parsed);
-      for (const [offset, line] of lines.entries()) log.add(line, [id, count + offset]);
+      addRows(tx, id, count, lines, split);
       if (clearCheckpoint) tx.objectStore(DOCS).delete(path);
     });
   }
@@ -481,10 +747,11 @@ export class IdbSaveStore implements SaveStorage {
         throw new Error("导入断点与存档 id 或日志版本不一致");
       }
     }
+    const split = lines.map(splitLine);
     const allSnapshots = new Map((options.snapshots ?? []).map((entry) => [entry.nextSeq, entry]));
     allSnapshots.set(snapshot.nextSeq, snapshot);
     if (!allSnapshots.has(0)) allSnapshots.set(0, { nextSeq: 0, world: saveInitialWorld(meta) });
-    await inTx(this.db, [METAS, LOG, SNAPSHOTS, DOCS, REQUESTS], "readwrite", async (tx) => {
+    await inTx(this.db, SAVE_STORES, "readwrite", async (tx) => {
       const metas = tx.objectStore(METAS);
       if ((await req(metas.count(id))) > 0) throw new SaveExistsError(`存档已存在：${id}`);
       const checkpointPath = await checkCheckpoint(tx, id, null);
@@ -492,10 +759,11 @@ export class IdbSaveStore implements SaveStorage {
       tx.objectStore(REQUESTS).delete(requestRange(id));
       indexHistory(tx.objectStore(REQUESTS), id, importedRecords);
       log.delete(saveRange(id));
+      tx.objectStore(STEPS).delete(saveRange(id));
       const snapshots = tx.objectStore(SNAPSHOTS);
       snapshots.delete(saveRange(id));
       // 不逐条等：任何请求失败都会中止同一个事务，inTx 等 complete 才返回。
-      for (const [seq, line] of lines.entries()) log.add(line, [id, seq]);
+      addRows(tx, id, 0, lines, split);
       for (const entry of allSnapshots.values()) {
         snapshots.add(JSON.stringify(SnapshotFileSchema.parse(entry)), [id, entry.nextSeq]);
       }
@@ -506,11 +774,6 @@ export class IdbSaveStore implements SaveStorage {
     });
   }
 
-  /** 每行都是整行写进去的，不会有写到一半的尾巴 */
-  async loadLog(id: string): Promise<ParsedLog> {
-    return parseCurrentSaveLog(await this.readLog(id));
-  }
-
   /** 当前快照必须完整符合当前结构，损坏数据明确报错并保留原值。 */
   async readSnapshots(id: string): Promise<readonly Snapshot[]> {
     checkSaveId(id);
@@ -518,19 +781,7 @@ export class IdbSaveStore implements SaveStorage {
       await requireMeta(tx, id);
       return req(tx.objectStore(SNAPSHOTS).getAll(saveRange(id)));
     });
-    const snapshots: Snapshot[] = [];
-    for (const row of rows) {
-      try {
-        const snapshot = SnapshotFileSchema.parse(JSON.parse(String(row)));
-        validateCurrentWorld(snapshot.world);
-        snapshots.push(snapshot);
-      } catch (error) {
-        throw new Error(
-          `存档快照损坏或不符合版本 3，原始数据已保留：${error instanceof Error ? error.message : String(error)}`,
-        );
-      }
-    }
-    return snapshots.sort((a, b) => a.nextSeq - b.nextSeq);
+    return parseSnapshots(rows);
   }
 
   async writeSnapshot(id: string, snapshot: Snapshot): Promise<void> {
@@ -554,7 +805,7 @@ export class IdbSaveStore implements SaveStorage {
   /** 彻底删除存档、未完成断点与这份存档的一次性迁移备份。 */
   async remove(id: string): Promise<boolean> {
     checkSaveId(id);
-    return inTx(this.db, [METAS, LOG, SNAPSHOTS, DOCS, REQUESTS], "readwrite", async (tx) => {
+    return inTx(this.db, SAVE_STORES, "readwrite", async (tx) => {
       const metas = tx.objectStore(METAS);
       if ((await req(metas.count(id))) === 0) return false;
       metas.delete(id);
@@ -562,6 +813,7 @@ export class IdbSaveStore implements SaveStorage {
       tx.objectStore(DOCS).delete(`images/bindings/${id}.json`);
       tx.objectStore(DOCS).delete(`embeddings/${id}.json`);
       tx.objectStore(LOG).delete(saveRange(id));
+      tx.objectStore(STEPS).delete(saveRange(id));
       tx.objectStore(SNAPSHOTS).delete(saveRange(id));
       tx.objectStore(DOCS).delete(`turn-checkpoints/${id}.json`);
       tx.objectStore(DOCS).delete(`migration-backups/${id}-v1.json`);
@@ -569,6 +821,22 @@ export class IdbSaveStore implements SaveStorage {
       return true;
     });
   }
+}
+
+function parseSnapshots(rows: readonly unknown[]): Snapshot[] {
+  const snapshots: Snapshot[] = [];
+  for (const row of rows) {
+    try {
+      const snapshot = SnapshotFileSchema.parse(JSON.parse(String(row)));
+      validateCurrentWorld(snapshot.world);
+      snapshots.push(snapshot);
+    } catch (error) {
+      throw new Error(
+        `存档快照损坏或不符合版本 3，原始数据已保留：${error instanceof Error ? error.message : String(error)}`,
+      );
+    }
+  }
+  return snapshots.sort((a, b) => a.nextSeq - b.nextSeq);
 }
 
 function checkSaveId(id: string): void {

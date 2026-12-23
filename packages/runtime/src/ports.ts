@@ -1,4 +1,5 @@
 import {
+  type GenerationStep,
   type ParsedLog,
   type SaveMeta,
   type Snapshot,
@@ -47,6 +48,23 @@ export interface AppendOptions {
 /** 列表只投影展示字段，不代表存档已通过当前结构校验。 */
 export type SaveListMeta = Pick<SaveMeta, "title" | "characterId" | "createdAt" | "startTime">;
 
+/** 只随轻日志返回的生成过程摘要；不属于可导入、导出的存档字段。 */
+export interface PlayLogRow {
+  readonly line: string;
+  readonly count: number;
+  readonly cacheComplete: boolean;
+}
+
+export function generationCacheComplete(steps: readonly GenerationStep[]): boolean {
+  const calls = steps.filter(
+    (step) =>
+      step.input &&
+      ((step.stage === "prepare" && step.label === "世界规划") ||
+        ["narrate", "extract", "repair", "summary", "offscreen"].includes(step.stage)),
+  );
+  return calls.length > 0 && calls.every((step) => step.usage?.cachedInputTokens !== undefined);
+}
+
 /** 存档：meta、只追加的回合日志、快照 */
 export interface SaveStorage extends Storage {
   /** 支持日志与断点同事务条件提交，不再做提交后清理。 */
@@ -60,8 +78,16 @@ export interface SaveStorage extends Storage {
   readMeta(id: string): Promise<SaveMeta>;
   /** 读取并严格解析完整日志；不完整或含未知字段时明确报错并保留原值。 */
   loadLog(id: string): Promise<ParsedLog>;
-  /** 从已验证的日志前缀之后读取原始整行，调用者校验增量记录与前缀的衔接。 */
+  /** 从已验证的日志前缀之后读取轻日志；需要完整内容时使用 readLog/loadLog。 */
   readLogTail?(id: string, fromSeq: number): Promise<readonly string[]>;
+  /** 同一事务读取元信息和轻日志，绝不加载已分存的生成详情。 */
+  readPlayTail?(
+    id: string,
+    fromSeq: number,
+    includeSnapshots?: boolean,
+  ): Promise<{ meta: SaveMeta; rows: readonly PlayLogRow[]; snapshots?: readonly Snapshot[] }>;
+  /** 单条回合或后台记录；区分未记录与显式空数组，引用缺失或损坏时拒绝。 */
+  readGenerationSteps?(id: string, seq: number): Promise<GenerationStep[] | undefined>;
   /** 导入新存档：meta、完整日志与快照必须一起提交；失败时不得留下可见的半份存档。 */
   createImported(
     id: string,

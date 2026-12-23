@@ -740,7 +740,7 @@ export interface StagePrompt {
   readonly stepId?: string;
   readonly usage?: TurnUsage;
   readonly estimatedInputTokens?: number;
-  readonly stage: "narrate" | "extract" | "offscreen" | "summary";
+  readonly stage: "prepare" | "narrate" | "extract" | "offscreen" | "summary";
   readonly label: string;
   readonly messages: readonly {
     readonly role: string;

@@ -1405,19 +1405,20 @@ export class GameService {
    */
   context(id: string, seq: number): Promise<Reply> {
     return this.locks.run(id, async (): Promise<Reply> => {
-      const meta = await this.deps.saves.readMeta(id);
+      const { meta, records, steps, cacheComplete } = await this.reader.load(id);
       const runtime = this.runtime(meta);
-      const { records } = await this.deps.saves.loadLog(id);
-      const record = records[seq];
-      if (record?.kind !== "turn" || !effectiveTurns(records).includes(record)) {
+      const light = records[seq];
+      if (light?.kind !== "turn" || !effectiveTurns(records).includes(light)) {
         return { status: 404, body: { error: `没有第 ${seq} 轮` } };
       }
+      const record = steps.has(seq) ? await this.reader.withSteps(id, light) : light;
       const before = records.slice(0, originalTurnSeq(record, records));
       const upto = records.slice(0, seq + 1);
       const world = await this.worldAt(id, meta, before);
       const input = TurnInputSchema.safeParse(record.input);
       const { prompts, rebuildError } = turnPrompts(record, records, world, meta, runtime.data);
-      const previous = effectiveTurns(before).at(-1);
+      const prev = effectiveTurns(before).at(-1);
+      const previous = prev && steps.has(prev.seq) ? await this.reader.withSteps(id, prev) : prev;
       const prior = previous && recordedPrompts(previous).findLast((p) => p.stage === "narrate");
       const current = prompts.findLast((p) => p.stage === "narrate" && p.source === "recorded");
       const prefixTokens =
@@ -1491,9 +1492,10 @@ export class GameService {
             outputTokens: 0,
             ...total,
             turns: usageTurns.length,
-            cacheComplete: usageTurns.length > 0 && usageTurns.every(cacheComplete),
+            cacheComplete:
+              usageTurns.length > 0 && usageTurns.every((t) => cacheComplete.has(t.seq)),
           },
-          cacheComplete: cacheComplete(record),
+          cacheComplete: cacheComplete.has(seq),
           prefixTokens,
           prompt,
           prompts,
@@ -1509,8 +1511,7 @@ export class GameService {
    */
   evalDraft(id: string, seq: number): Promise<Reply> {
     return this.locks.run(id, async (): Promise<Reply> => {
-      const meta = await this.deps.saves.readMeta(id);
-      const { records } = await this.deps.saves.loadLog(id);
+      const { meta, records } = await this.reader.load(id);
       const record = records[seq];
       const effective = effectiveTurns(records);
       if (
@@ -1579,10 +1580,7 @@ export class GameService {
     } = {},
   ): Promise<Record<string, unknown>> {
     return this.locks.run(id, async () => {
-      const { meta, world, records: lightRecords } = await this.load(id);
-      const records = options.includePrompt
-        ? (await this.deps.saves.loadLog(id)).records
-        : lightRecords;
+      const { meta, world, records, steps } = await this.reader.load(id);
       const runtime = this.runtime(meta);
       const view = projectState(world, records, runtime.data);
       const clock = worldRules.WorldClockStateSchema.safeParse(stateOf(world, "world"));
@@ -1600,17 +1598,19 @@ export class GameService {
       const includePrompt = options.includePrompt === true;
       const includeWorldState = options.includeWorldState !== false;
       const turns = effectiveTurns(records);
-      const slicedTurns = turns.slice(-limit);
-      const seqMap = new Map<TurnRecord, number>();
+      const recent = turns.slice(-limit);
+      const slicedTurns = includePrompt
+        ? await Promise.all(
+            recent.map((t) => (steps.has(t.seq) ? this.reader.withSteps(id, t) : t)),
+          )
+        : recent;
       let voidedCount = 0;
       let actionCount = 0;
-      for (let i = 0; i < records.length; i += 1) {
-        const rec = records[i];
-        if (rec?.kind === "turn") seqMap.set(rec, i);
-        else if (rec?.kind === "action") actionCount += 1;
-        else if (rec?.kind === "void") voidedCount += 1;
+      for (const rec of records) {
+        if (rec.kind === "action") actionCount += 1;
+        else if (rec.kind === "void") voidedCount += 1;
       }
-      const firstSeq = slicedTurns[0] ? (seqMap.get(slicedTurns[0]) ?? 0) : 0;
+      const firstSeq = slicedTurns[0]?.seq ?? 0;
       const recentActions = records
         .map((rec, seq) => ({ rec, seq }))
         .filter(
@@ -1626,7 +1626,7 @@ export class GameService {
         }));
 
       const recentTurns = slicedTurns.map((t) => ({
-        seq: seqMap.get(t) ?? -1,
+        seq: t.seq,
         at: t.at,
         ooc: t.ooc ?? false,
         draft: t.draft ?? false,
@@ -2306,7 +2306,7 @@ export class GameService {
 
 /** 上下文查看器里一步的提示词 */
 interface StagePrompt {
-  readonly stage: "narrate" | "extract" | "offscreen" | "summary";
+  readonly stage: "prepare" | "narrate" | "extract" | "offscreen" | "summary";
   readonly source: "recorded" | "rebuilt";
   readonly stepId?: string;
   readonly usage?: TurnUsage | undefined;
@@ -2330,7 +2330,11 @@ function recordedPrompts(turn: TurnRecord): StagePrompt[] {
     const stage = step.stage;
     if (
       !step.input ||
-      (stage !== "narrate" && stage !== "extract" && stage !== "offscreen" && stage !== "summary")
+      (stage !== "prepare" &&
+        stage !== "narrate" &&
+        stage !== "extract" &&
+        stage !== "offscreen" &&
+        stage !== "summary")
     )
       continue;
     try {
@@ -2438,14 +2442,6 @@ function turnPrompts(
     rebuildError = error instanceof Error ? error.message : String(error);
   }
   return { prompts, rebuildError };
-}
-
-function cacheComplete(turn: TurnRecord): boolean {
-  const calls = turn.generationSteps?.filter(
-    (step) =>
-      step.input && ["narrate", "extract", "repair", "summary", "offscreen"].includes(step.stage),
-  );
-  return !!calls?.length && calls.every((step) => step.usage?.cachedInputTokens !== undefined);
 }
 
 function sharedPrefixTokens(
