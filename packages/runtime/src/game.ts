@@ -94,7 +94,11 @@ import {
   worldRules,
 } from "@cp/core";
 import { z } from "zod";
-import { type BackgroundWorldStatus, backgroundVersionCompatible } from "./background-world";
+import {
+  type BackgroundWorldStatus,
+  backgroundVersionCompatible,
+  type WorldTrack,
+} from "./background-world";
 import type { BackgroundWorldEvents } from "./background-world-events";
 import { BackgroundWorldWorker } from "./background-world-worker";
 import type { CharacterStore } from "./characters";
@@ -340,8 +344,8 @@ export class GameService {
   }
 
   /** Backend task policy is owned by the worker; GameService only delegates lifecycle. */
-  retryBackground(id: string): Promise<Reply> {
-    return this.backgroundWorker.retry(id);
+  retryBackground(id: string, track?: WorldTrack): Promise<Reply> {
+    return this.backgroundWorker.retry(id, track);
   }
 
   private runtime(meta: SaveMeta) {
@@ -713,6 +717,7 @@ export class GameService {
         return { status: 409, body: { error: "这一轮还在生成，等它结束再操作" } };
       }
       const cleared = (await this.deps.checkpoints?.clear(id)) ?? false;
+      if (cleared) this.backgroundWorker.schedule(id);
       return { status: 200, body: { cleared } };
     });
   }

@@ -1,4 +1,5 @@
 import type { Patch } from "immer";
+import type { AppliedCommand } from "../../kernel/system";
 import type { DeferredWorldTasks, LogRecord } from "../../kernel/turnlog";
 import type { WorldState } from "../../kernel/world";
 import type { ExtractedCheckpointData } from "../checkpoint";
@@ -22,6 +23,10 @@ export interface PostTurnContext {
   readonly b: TurnBuilder;
   /** 后台始终基于最新状态重算；当前正文只传一次，历史前缀不包含这条正文。 */
   readonly background?: {
+    /** 并行轨先后提交时，只在最新世界重算已验收的本地指令，不重发请求。 */
+    readonly remember: (results: readonly AppliedCommand[]) => void;
+    readonly latestSeq: number;
+    readonly retrySeq: number;
     readonly tasks: DeferredWorldTasks;
     readonly before: WorldState;
     readonly records: readonly LogRecord[];

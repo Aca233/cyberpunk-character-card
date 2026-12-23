@@ -86,9 +86,12 @@ export function saveRoutes(game: GameService): Hono {
 
   app.get("/:id/state", async (c) => c.json(await game.state(c.req.param("id"))));
 
-  app.post("/:id/background/retry", async (c) =>
-    reply(c, await game.retryBackground(c.req.param("id"))),
-  );
+  app.post("/:id/background/retry", async (c) => {
+    const track = c.req.query("track");
+    if (track !== undefined && track !== "macro" && track !== "social" && track !== "summary")
+      return c.json({ error: "未知的后台任务" }, 400);
+    return reply(c, await game.retryBackground(c.req.param("id"), track));
+  });
 
   app.get("/:id/checkpoint/generation", async (c) => {
     if (locked(c)) return c.json({ error: SPOILER_LOCKED }, 403);

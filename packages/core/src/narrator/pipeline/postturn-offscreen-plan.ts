@@ -42,8 +42,10 @@ export function preparePostTurnOffscreen(ctx: PostTurnContext, applyCtx: ApplyCo
     settle && !inFlashback && !dead && unsettled === undefined && every !== null;
   const dueOpts = { every: every ?? OFFSCREEN_SCENES, records: offscreenRecords, accepted };
   const cursor = CityStateSchema.parse(stateOf(settledWorld, "city") ?? {});
+  const currentSeq = background?.latestSeq ?? currentTurnSeq(offscreenRecords);
+  const retrySeq = background?.retrySeq ?? nextRetrySeq(offscreenRecords);
   const hasPendingTrack = (track: "macro" | "social") =>
-    cursor[track].backlog || cursor[track].processedThrough < currentTurnSeq(offscreenRecords);
+    cursor[track].backlog || cursor[track].processedThrough < currentSeq;
   const macroRequested =
     offscreenEligible &&
     (background
@@ -65,6 +67,7 @@ export function preparePostTurnOffscreen(ctx: PostTurnContext, applyCtx: ApplyCo
 
   if (macroDue || socialDue) {
     const capacity = {
+      currentSeq,
       contextWindow: deps.auxContextWindow ?? 32_000,
       ...(deps.auxMaxOutputTokens === undefined
         ? {}
@@ -106,16 +109,16 @@ export function preparePostTurnOffscreen(ctx: PostTurnContext, applyCtx: ApplyCo
       remaining.social = true;
     }
     if (blockedTracks.length > 0) {
-      const blockedRetrySeq = nextRetrySeq(offscreenRecords);
       const backoff = registry.applyCommands(
         currentWorld,
         blockedTracks.map((track) => ({
           type: "city.failed" as const,
           track,
-          retrySeq: blockedRetrySeq,
+          retrySeq,
         })),
         applyCtx,
       );
+      background?.remember(backoff.results);
       currentWorld = backoff.world;
       offscreenPatches.push(...backoff.patches);
     }
@@ -137,6 +140,7 @@ export function preparePostTurnOffscreen(ctx: PostTurnContext, applyCtx: ApplyCo
     dead,
     every,
     offscreenRecords,
+    retrySeq,
     macroRequested,
     socialRequested,
     macroBatch,

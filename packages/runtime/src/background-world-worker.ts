@@ -2,10 +2,13 @@ import {
   type BackgroundRecord,
   type Clock,
   characterRules,
+  cityRules,
+  DOMAIN_IDS,
   effectiveTurns,
   type LogRecord,
   LogRecordSchema,
   logVersion,
+  memoryRules,
   NarratorAbortedError,
   NarratorBlockedError,
   type Rng,
@@ -13,8 +16,8 @@ import {
   type SaveMeta,
   serializeRecord,
   stateOf,
+  storyTimeline,
   type TurnCheckpoint,
-  voidedSeqs,
   type WorldState,
 } from "@cp/core";
 import {
@@ -22,9 +25,13 @@ import {
   backgroundWorldStatus,
   hasWorldTasks,
   nextWorldFollowup,
+  type PendingWorldFollowup,
   pendingWorldFollowups,
   WORLD_FOLLOWUP_TASK,
+  WORLD_LABELS,
+  WORLD_TRACKS,
   type WorldFollowupResult,
+  type WorldTrack,
 } from "./background-world";
 import type { BackgroundWorldEvents } from "./background-world-events";
 import type { ConfigService } from "./config";
@@ -72,48 +79,76 @@ export interface BackgroundWorldReply {
   readonly body: Record<string, unknown>;
 }
 
-/**
- * Persistent per-save world worker. Network work never holds the save lock;
- * a durable attempt and exact source/version checks protect every result.
- * Running attempts restored after a refresh require explicit player retry.
- */
+// 场外会投影完整状态；摘要只读场景、人物及记忆。时间、根替换或未知路径总是冲突。
+function conflicts(track: WorldTrack, patches: BackgroundRecord["patches"]): boolean {
+  const reads: readonly string[] =
+    track === "summary" ? ["character", "world", "memory", "society", "body"] : DOMAIN_IDS;
+  return patches.some(
+    ({ path }) =>
+      path[0] !== "slices" ||
+      typeof path[1] !== "string" ||
+      !DOMAIN_IDS.some((domain) => domain === path[1]) ||
+      reads.includes(path[1]),
+  );
+}
+
+interface Lane {
+  controller?: AbortController;
+  attempt?: number;
+  canceled?: number;
+  terminal?: boolean;
+  error?: string;
+  pauses?: number;
+  restart?: boolean;
+}
+
+/** 同档仅持久化串行；网络、失败锁存、取消与恢复均以轨为单位。 */
 export class BackgroundWorldWorker {
-  private readonly workers = new Map<string, AbortController>();
-  private readonly attempts = new Map<AbortController, number>();
-  private readonly cancellations = new Map<string, Set<number>>();
-  private readonly errors = new Map<string, string>();
-  private readonly pauses = new Map<string, number>();
-  private readonly restartRequested = new Set<string>();
+  private readonly lanes = new Map<string, Lane>();
 
   constructor(private readonly deps: BackgroundWorldWorkerDeps) {}
 
-  isRunning(id: string): boolean {
-    return this.workers.has(id);
+  private lane(id: string, track: WorldTrack): Lane {
+    const key = `${track}:${id}`;
+    let lane = this.lanes.get(key);
+    if (!lane) {
+      lane = {};
+      this.lanes.set(key, lane);
+    }
+    return lane;
+  }
+
+  isRunning(id: string, track?: WorldTrack): boolean {
+    return WORLD_TRACKS.some(
+      (t) => (!track || track === t) && !!this.lanes.get(`${t}:${id}`)?.controller,
+    );
+  }
+
+  private active(id: string, job: PendingWorldFollowup): boolean {
+    const lane = this.lane(id, job.track);
+    return (
+      job.status === "running" &&
+      job.resultSeq !== undefined &&
+      (lane.attempt === job.resultSeq || lane.canceled === job.resultSeq)
+    );
   }
 
   status(id: string, records: readonly LogRecord[]): BackgroundWorldStatus {
     const pending = pendingWorldFollowups(records);
-    const error = this.errors.get(id);
-    const canceled = this.cancellations.get(id);
-    const recoveringCancellation = pending.some(
-      (item) =>
-        item.status === "running" && item.resultSeq !== undefined && canceled?.has(item.resultSeq),
+    for (const track of WORLD_TRACKS) {
+      if (this.lane(id, track).canceled !== undefined || nextWorldFollowup(pending, track))
+        this.schedule(id, track);
+    }
+    return backgroundWorldStatus(
+      pending,
+      (job) => this.active(id, job),
+      (track) => this.lane(id, track).error,
     );
-    const status = error
-      ? { status: "error" as const, pending: pending.length, error }
-      : backgroundWorldStatus(
-          pending,
-          recoveringCancellation || this.workers.get(id)?.signal.aborted === false,
-        );
-    if (recoveringCancellation || nextWorldFollowup(pending)) this.schedule(id);
-    return status;
   }
 
   forget(id: string): void {
     this.cancel(id);
-    this.errors.delete(id);
-    this.cancellations.delete(id);
-    this.restartRequested.delete(id);
+    for (const track of WORLD_TRACKS) this.lanes.delete(`${track}:${id}`);
     this.changed(id);
   }
 
@@ -121,40 +156,68 @@ export class BackgroundWorldWorker {
     this.deps.backgroundEvents?.publish(id);
   }
 
-  cancel(saveId: string): void {
-    const controller = this.workers.get(saveId);
-    if (!controller) return;
-    controller.abort();
-    const attempt = this.attempts.get(controller);
-    if (attempt !== undefined) {
-      const canceled = this.cancellations.get(saveId) ?? new Set<number>();
-      canceled.add(attempt);
-      this.cancellations.set(saveId, canceled);
+  cancel(id: string, track?: WorldTrack): void {
+    for (const t of track ? [track] : WORLD_TRACKS) {
+      const lane = this.lane(id, t);
+      if (!lane.controller) continue;
+      // 已经收到拒答/空答时即使抢在落盘前取消，也只能留下中断记录，绝不自动重发。
+      if (lane.attempt !== undefined && !lane.terminal) lane.canceled = lane.attempt;
+      lane.controller.abort();
     }
   }
 
-  async withPaused<T>(saveId: string, work: () => Promise<T>): Promise<T> {
-    this.pauses.set(saveId, (this.pauses.get(saveId) ?? 0) + 1);
-    this.cancel(saveId);
+  /** 由前台在 action 成功追加后、释放存档锁前调用；失败/重复操作不取消任何轨。 */
+  invalidateAction(id: string, patches: BackgroundRecord["patches"]): void {
+    for (const track of WORLD_TRACKS) if (conflicts(track, patches)) this.cancel(id, track);
+  }
+
+  async withPaused<T>(id: string, work: () => Promise<T>, track?: WorldTrack): Promise<T> {
+    const lanes = (track ? [track] : WORLD_TRACKS).map((t) => this.lane(id, t));
+    for (const lane of lanes) lane.pauses = (lane.pauses ?? 0) + 1;
+    this.cancel(id, track);
     try {
       return await work();
     } finally {
-      const remaining = (this.pauses.get(saveId) ?? 1) - 1;
-      if (remaining > 0) this.pauses.set(saveId, remaining);
-      else this.pauses.delete(saveId);
-      this.schedule(saveId);
+      for (const lane of lanes) lane.pauses = (lane.pauses ?? 1) - 1;
+      this.schedule(id, track);
     }
   }
 
-  /** 后台失败只能由用户主动恢复；待处理事实、成功部分及拒答分类都保留在日志里。 */
-  retry(id: string): Promise<BackgroundWorldReply> {
-    this.cancel(id);
+  private transition(
+    job: PendingWorldFollowup,
+    seq: number,
+    status: "running" | "pending" | "complete",
+    note: string,
+    range?: { fromSeq: number; throughSeq: number },
+  ): BackgroundRecord {
+    return {
+      kind: "background",
+      seq,
+      at: this.deps.clock.now().toISOString(),
+      sourceSeq: job.source.seq,
+      sceneId: String(job.source.scene ?? 0),
+      task: WORLD_FOLLOWUP_TASK,
+      payload: {
+        track: job.track,
+        status,
+        remaining: status === "complete" ? { ...job.tasks, [job.track]: false } : job.tasks,
+        ...range,
+        ...(status === "running" ? { attemptSeq: seq } : {}),
+        errors: [],
+        notes: [note],
+        generationSteps: [],
+      } satisfies WorldFollowupResult,
+      patches: [],
+    };
+  }
+
+  /** 只重置所选失败轨。旧入口一次只恢复一轨，不能顺带放行另一路被拦的材料。 */
+  retry(id: string, track?: WorldTrack): Promise<BackgroundWorldReply> {
     return this.deps.locks.run(id, async () => {
-      const { records } = await this.deps.load(id);
       if (this.deps.hub.running(id)) {
         return { status: 409, body: { error: "本轮仍在生成，请结束后再恢复后台更新" } };
       }
-      const pending = pendingWorldFollowups(records);
+      const { records } = await this.deps.load(id);
       const { checkpoint, checkpointError } = await this.deps.checkpointState(id);
       if (checkpointError || checkpoint) {
         return {
@@ -162,127 +225,148 @@ export class BackgroundWorldWorker {
           body: { error: checkpointError ?? "请先继续或放弃未完成回合，再恢复后台更新" },
         };
       }
-      const failed = pending.filter((job) => job.status !== "pending");
+      const pending = pendingWorldFollowups(records);
+      const failed = pending.filter((job) => job.status !== "pending" && !this.active(id, job));
+      const selected =
+        track ??
+        WORLD_TRACKS.find((t) => this.lane(id, t).error) ??
+        failed.find((job) => job.status !== "blocked")?.track ??
+        failed[0]?.track;
       const version = logVersion(records);
-      const lines = failed.map((job, index) =>
-        serializeRecord({
-          kind: "background",
-          seq: version + index,
-          at: this.deps.clock.now().toISOString(),
-          sourceSeq: job.source.seq,
-          sceneId: String(job.source.scene ?? 0),
-          task: WORLD_FOLLOWUP_TASK,
-          payload: {
-            status: "pending",
-            remaining: job.tasks,
-            errors: [],
-            notes: ["玩家主动恢复后台更新"],
-            generationSteps: [],
-          } satisfies WorldFollowupResult,
-          patches: [],
-        }),
-      );
+      if (!selected) return { status: 200, body: { pending: pending.length, version } };
+      const lane = this.lane(id, selected);
+      const lines = failed
+        .filter((job) => job.track === selected)
+        .map((job, index) =>
+          serializeRecord(
+            this.transition(
+              job,
+              version + index,
+              "pending",
+              `玩家主动恢复${WORLD_LABELS[selected]}更新`,
+            ),
+          ),
+        );
       if (lines.length > 0) await this.deps.saves.appendManyAt(id, version, lines);
-      this.errors.delete(id);
+      delete lane.error;
+      if (lane.controller) lane.restart = true;
+      else this.schedule(id, selected);
       this.changed(id);
-      this.schedule(id);
-      return { status: 200, body: { pending: pending.length, version: version + lines.length } };
+      return {
+        status: 200,
+        body: { track: selected, pending: pending.length, version: version + lines.length },
+      };
     });
   }
 
-  schedule(id: string): void {
-    const existing = this.workers.get(id);
-    if (existing) {
-      // Canceled network streams must unwind before another worker starts for
-      // this save. Foreground operations never wait for that network cleanup.
-      if (existing.signal.aborted) this.restartRequested.add(id);
+  schedule(id: string, track?: WorldTrack): void {
+    for (const t of track ? [track] : WORLD_TRACKS) this.start(id, t);
+  }
+
+  private start(id: string, track: WorldTrack): void {
+    const lane = this.lane(id, track);
+    if (lane.controller) {
+      if (lane.controller.signal.aborted) lane.restart = true;
       return;
     }
-    if (this.errors.has(id) || this.pauses.has(id) || this.deps.hub.running(id)) return;
+    if (lane.error || lane.pauses || this.deps.hub.running(id)) return;
     const controller = new AbortController();
-    this.workers.set(id, controller);
-    void this.run(id, controller)
+    lane.controller = controller;
+    void this.run(id, track, lane, controller.signal)
       .catch(async (error) => {
         if (controller.signal.aborted) return;
         const redact = await this.deps.config.redactor();
-        if (controller.signal.aborted || this.workers.get(id) !== controller) return;
+        if (controller.signal.aborted || lane.controller !== controller) return;
         const message = redact(error instanceof Error ? error.message : String(error));
-        this.errors.set(
-          id,
-          `后台更新结果尚未可靠保存：${message}；正文和待办仍保留，请勿刷新，可手动重试`,
-        );
-        this.deps.log(`存档 ${id} 后台更新失败：${message}`);
+        lane.error = `后台更新结果尚未可靠保存：${message}；正文和待办仍保留，请勿刷新，可手动重试`;
+        this.deps.log(`存档 ${id} 后台${WORLD_LABELS[track]}更新失败：${message}`);
         this.changed(id);
       })
       .finally(() => {
-        const attempted = this.attempts.has(controller);
-        this.attempts.delete(controller);
-        if (this.workers.get(id) === controller) this.workers.delete(id);
-        // A blocked/no-op start must not publish: state() can schedule pending
-        // tasks, so publishing every no-op would create an endless refetch loop.
+        if (this.lanes.get(`${track}:${id}`) !== lane) return;
+        const attempted = lane.attempt !== undefined;
+        delete lane.controller;
+        delete lane.attempt;
+        delete lane.terminal;
+        if (lane.restart) {
+          delete lane.restart;
+          this.start(id, track);
+        }
         if (attempted) this.changed(id);
-        if (this.restartRequested.delete(id)) this.schedule(id);
       });
   }
 
-  private async run(id: string, controller: AbortController): Promise<void> {
-    const signal = controller.signal;
+  private async run(id: string, track: WorldTrack, lane: Lane, signal: AbortSignal): Promise<void> {
     while (!signal.aborted) {
       const job = await this.deps.locks.run(id, async () => {
-        if (signal.aborted || this.deps.hub.running(id) || this.pauses.has(id)) return;
+        if (signal.aborted || this.deps.hub.running(id) || lane.pauses) return;
         let loaded = await this.deps.load(id);
         // 闪回期间冻结现实世界；原始待办留在日志，回到现在后再恢复。
         if (characterRules.CharacterStateSchema.parse(stateOf(loaded.world, "character")).flashback)
           return;
         const { checkpoint, checkpointError } = await this.deps.checkpointState(id);
-        if (checkpointError || checkpoint) return;
+        if (checkpointError || checkpoint || signal.aborted || lane.pauses) return;
         let pending = pendingWorldFollowups(loaded.records);
-        const canceled = this.cancellations.get(id);
-        if (canceled) {
-          const interrupted = pending.filter(
+        if (lane.canceled !== undefined) {
+          const interrupted = pending.find(
             (item) =>
-              item.status === "running" &&
-              item.resultSeq !== undefined &&
-              canceled.has(item.resultSeq),
+              item.track === track && item.status === "running" && item.resultSeq === lane.canceled,
           );
-          const resumed: BackgroundRecord[] = interrupted.map((item, index) => ({
-            kind: "background",
-            seq: loaded.records.length + index,
-            at: this.deps.clock.now().toISOString(),
-            sourceSeq: item.source.seq,
-            sceneId: String(item.source.scene ?? 0),
-            task: WORLD_FOLLOWUP_TASK,
-            payload: {
-              status: "pending",
-              remaining: item.tasks,
-              errors: [],
-              notes: ["新操作已取消旧后台请求，待办将按最新状态重算"],
-              generationSteps: [],
-            } satisfies WorldFollowupResult,
-            patches: [],
-          }));
-          if (resumed.length > 0) {
-            await this.deps.saves.appendManyAt(
-              id,
+          if (interrupted) {
+            const resumed = this.transition(
+              interrupted,
               loaded.records.length,
-              resumed.map(serializeRecord),
+              "pending",
+              "新操作已取消该轨旧请求，按最新状态重算",
             );
-            loaded = { ...loaded, records: [...loaded.records, ...resumed] };
+            await this.deps.saves.appendAt(id, resumed.seq, serializeRecord(resumed));
+            loaded = { ...loaded, records: [...loaded.records, resumed] };
             pending = pendingWorldFollowups(loaded.records);
             this.changed(id);
           }
-          this.cancellations.delete(id);
+          delete lane.canceled;
         }
-        const next = nextWorldFollowup(pending);
+        const next = nextWorldFollowup(pending, track);
         if (!next) return;
         const turns = effectiveTurns(loaded.records);
         const last = turns.at(-1);
         // 未定稿仍可按账目改写；不要让补丁插在原回合和替换回合之间。
         if (last?.draft || last?.unsettled !== undefined) return;
-        const latest = turns.findLast(
-          (turn) => !turn.ooc && !turn.draft && turn.unsettled === undefined,
+        const { reality } = storyTimeline(loaded.records);
+        const readable = memoryRules.memoryRecords(loaded.world, loaded.records);
+        const validSource = readable.some((row) => row.seq === next.source.seq);
+        const latest =
+          track === "summary"
+            ? next.source
+            : readable.findLast((row) => row.kind === "turn" && reality.has(row.seq));
+        const cursor =
+          track === "summary"
+            ? undefined
+            : cityRules.CityStateSchema.parse(stateOf(loaded.world, "city"))[track];
+        const covered = cursor && latest && cursor.processedThrough >= latest.seq;
+        if (!validSource || latest?.kind !== "turn" || covered) {
+          const done = this.transition(
+            next,
+            loaded.records.length,
+            "complete",
+            covered ? "此轨游标已覆盖该来源，不重复请求" : "原文已纠正，未发起后台请求",
+          );
+          await this.deps.saves.appendAt(id, done.seq, serializeRecord(done));
+          this.changed(id);
+          return { skip: true } as const;
+        }
+        const fromSeq = cursor
+          ? cursor.processedThrough + 1
+          : (readable.find((row) => row.kind === "turn" && row.scene === next.source.scene)?.seq ??
+            next.source.seq);
+        const range = { fromSeq, throughSeq: latest.seq };
+        // 同轮独立工作不互相取消；后来登记的任务不得从较早游标重新捎带被拦原文和指令。
+        const withheld = pending.filter(
+          (item) =>
+            item.status === "blocked" &&
+            item.resultSeq !== undefined &&
+            item.resultSeq < next.source.seq,
         );
-        if (!latest) return;
         const beforeSource = await this.deps.worldAt(
           id,
           loaded.meta,
@@ -292,29 +376,22 @@ export class BackgroundWorldWorker {
           latest.seq === next.source.seq
             ? beforeSource
             : await this.deps.worldAt(id, loaded.meta, loaded.records.slice(0, latest.seq));
-        if (signal.aborted || this.deps.hub.running(id) || this.pauses.has(id)) return;
-        const attempt: BackgroundRecord = {
-          kind: "background",
-          seq: logVersion(loaded.records),
-          at: this.deps.clock.now().toISOString(),
-          sourceSeq: next.source.seq,
-          sceneId: String(next.source.scene ?? 0),
-          task: WORLD_FOLLOWUP_TASK,
-          payload: {
-            status: "running",
-            remaining: next.tasks,
-            errors: [],
-            notes: ["后台请求已登记；刷新或意外中断后须手动重试"],
-            generationSteps: [],
-          } satisfies WorldFollowupResult,
-          patches: [],
-        };
-        this.attempts.set(controller, attempt.seq);
+        if (signal.aborted || this.deps.hub.running(id) || lane.pauses) return;
+        const attempt = this.transition(
+          next,
+          logVersion(loaded.records),
+          "running",
+          "该轨请求已登记；刷新或意外中断后须手动重试",
+          range,
+        );
+        lane.attempt = attempt.seq;
+        lane.terminal = false;
         await this.deps.saves.appendAt(id, attempt.seq, serializeRecord(attempt));
         this.changed(id);
         return {
           ...loaded,
-          records: [...loaded.records, attempt],
+          range,
+          withheld,
           next,
           latest,
           beforeSource,
@@ -323,11 +400,13 @@ export class BackgroundWorldWorker {
         };
       });
       if (!job || signal.aborted) return;
+      if ("skip" in job) continue;
       const runtime = { data: this.deps.dataFor(job.meta) };
       const redact = await this.deps.config.redactor();
       const trace = new GenerationTrace(await this.deps.config.secrets(), () => undefined);
       let payload: WorldFollowupResult;
       let patches: BackgroundRecord["patches"] = [];
+      let rebase: Awaited<ReturnType<typeof runDeferredWorldTasks>>["rebase"] | undefined;
       try {
         const aux = await resolveAuxiliary(this.deps.llm);
         if (!aux.ok) throw new Error(aux.error);
@@ -342,7 +421,10 @@ export class BackgroundWorldWorker {
             signal,
             auxContextWindow: profile.contextWindow,
             auxMaxOutputTokens: profile.maxOutputTokens,
-            onGenerationStep: (step) => trace.snapshot({ ...step, model: profile.model }),
+            onGenerationStep: (step) => {
+              if (step.status === "blocked" || step.status === "error") lane.terminal = true;
+              trace.snapshot({ ...step, model: profile.model });
+            },
             onGenerationDelta: (delta) => trace.delta(delta),
           },
           {
@@ -350,11 +432,16 @@ export class BackgroundWorldWorker {
             beforeSource: job.beforeSource,
             world: job.world,
             records: job.records,
+            withheld: job.withheld.map((item) => ({
+              fromSeq: item.fromSeq ?? 0,
+              throughSeq: item.throughSeq ?? item.source.seq,
+            })),
             tasks: job.next.tasks,
             latest: job.latest,
             beforeLatest: job.beforeLatest,
           },
         );
+        rebase = result.rebase;
         patches = [...result.offscreenPatches, ...result.memoryPatches];
         payload = {
           status:
@@ -371,7 +458,7 @@ export class BackgroundWorldWorker {
           generationSteps: trace.values(),
           ...(result.offscreenTrace ? { offscreen: result.offscreenTrace } : {}),
           ...(result.summaryTrace ? { summary: result.summaryTrace } : {}),
-          usage: result.usage,
+          ...(result.usage ? { usage: result.usage } : {}),
         };
       } catch (error) {
         if (
@@ -392,78 +479,48 @@ export class BackgroundWorldWorker {
           generationSteps: trace.values(),
         };
       }
+      lane.terminal = payload.status === "error" || payload.status === "blocked";
+      if (lane.terminal && lane.canceled === job.version - 1) delete lane.canceled;
       if (signal.aborted) return;
       const committed = await this.deps.locks.run(id, async () => {
-        if (signal.aborted || this.deps.hub.running(id) || this.pauses.has(id)) return false;
-        const { records } = await this.deps.load(id);
+        if (signal.aborted || this.deps.hub.running(id) || lane.pauses) return false;
+        const { records, world } = await this.deps.load(id);
         const version = logVersion(records);
-        if (voidedSeqs(records).has(job.next.source.seq)) return false;
         const active = pendingWorldFollowups(records).find(
-          (item) => item.source.seq === job.next.source.seq,
+          (item) => item.track === track && item.source.seq === job.next.source.seq,
         );
         // 另一标签已完成、重试或接手同一待办时，旧 attempt 不能覆盖它的状态。
         if (active?.resultSeq !== job.version - 1) return false;
         const { checkpoint, checkpointError } = await this.deps.checkpointState(id);
         if (checkpointError || checkpoint) return false;
-        if (signal.aborted || this.deps.hub.running(id) || this.pauses.has(id)) return false;
-        const stale = version !== job.version;
-        let mergePatches = patches;
-        let incompatible = false;
-        if (stale) {
-          // 按变更域兼容合并：检查前台自 job.version 以来实际改动的 slice；
-          // 若本次后台补丁只改动前台完全未碰过的 slice，则安全直接合入，避免流畅游玩时后台反复白算饿死。
-          const foregroundSlices = new Set<string>();
-          for (const rec of records.slice(job.version)) {
-            const recPatches = "patches" in rec && Array.isArray(rec.patches) ? rec.patches : [];
-            for (const p of recPatches) {
-              if (
-                Array.isArray(p.path) &&
-                p.path[0] === "slices" &&
-                typeof p.path[1] === "string"
-              ) {
-                foregroundSlices.add(p.path[1]);
-              } else {
-                foregroundSlices.add("*");
-              }
-            }
-          }
-          if (foregroundSlices.has("*")) {
-            incompatible = true;
-            mergePatches = [];
-          } else {
-            const compatible = patches.filter(
-              (p) =>
-                Array.isArray(p.path) &&
-                p.path[0] === "slices" &&
-                typeof p.path[1] === "string" &&
-                !foregroundSlices.has(p.path[1]),
-            );
-            incompatible = compatible.length !== patches.length;
-            mergePatches = incompatible ? [] : compatible;
-          }
-        }
-        const savedPayload = incompatible
-          ? {
-              ...payload,
-              status:
-                payload.status === "blocked" || payload.status === "error"
-                  ? payload.status
-                  : ("pending" as const),
-              remaining: job.next.tasks,
-              notes: [
-                ...payload.notes,
-                "后台期间前台改动了同一状态域，旧补丁已放弃并保留待办按最新状态重算",
-              ],
-            }
-          : stale && mergePatches.length > 0
+        if (signal.aborted || this.deps.hub.running(id) || lane.pauses) return false;
+        // 后台同批次可以在当前世界重算已校验指令；绝不重放旧数组下标或覆盖兄弟游标。
+        const tail = records.slice(job.version);
+        const written = new Set(patches.map((patch) => patch.path[1]));
+        const changed = tail.some(
+          (row) =>
+            row.kind === "background" &&
+            row.patches.some(({ path }) => path[0] !== "slices" || written.has(path[1])),
+        );
+        const foreground = tail.some((row) =>
+          row.kind === "action"
+            ? conflicts(track, row.patches)
+            : row.kind !== "background" || row.task !== WORLD_FOLLOWUP_TASK,
+        );
+        const merged = foreground ? undefined : changed && rebase ? rebase(world) : patches;
+        const savedPayload: WorldFollowupResult = {
+          ...payload,
+          track,
+          attemptSeq: job.version - 1,
+          ...job.range,
+          ...(merged === undefined
             ? {
-                ...payload,
-                notes: [
-                  ...payload.notes,
-                  "前台推进期间改动了互不冲突的状态域，本次后台演进已安全合入",
-                ],
+                status: lane.terminal ? payload.status : "pending",
+                remaining: job.next.tasks,
+                notes: [...payload.notes, "该轨基线冲突，未写入旧补丁；保留待办与失败状态"],
               }
-            : payload;
+            : {}),
+        };
         const record: BackgroundRecord = {
           kind: "background",
           seq: version,
@@ -472,7 +529,7 @@ export class BackgroundWorldWorker {
           sceneId: String(job.next.source.scene ?? 0),
           task: WORLD_FOLLOWUP_TASK,
           payload: savedPayload,
-          patches: incompatible ? [] : mergePatches,
+          patches: merged ? [...merged] : [],
         };
         const line = serializeRecord(record);
         try {
@@ -498,7 +555,7 @@ export class BackgroundWorldWorker {
         this.changed(id);
         return true;
       });
-      // 陈旧结果整组弃用，原始待办仍在；下次状态读取/回合提交从最新状态重算。
+      // 失败仅锁住本轨；同轨下一批须等游标推进或玩家手动恢复。
       if (!committed || payload.status === "error" || payload.status === "blocked") return;
     }
   }

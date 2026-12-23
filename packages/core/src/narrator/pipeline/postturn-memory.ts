@@ -109,6 +109,7 @@ export function settlePostTurnMemory(
   let summaryTrace: { prompt: string; reply: string } | undefined;
   const saveMemory = (command: Command): boolean => {
     const done = registry.applyCommands(ended, [command], applyCtx);
+    ctx.background?.remember(done.results);
     for (const { result } of done.results) {
       if (!result.ok) considered.push(`场景记忆没记上：${result.reason}`);
     }

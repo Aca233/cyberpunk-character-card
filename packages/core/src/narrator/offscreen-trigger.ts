@@ -23,6 +23,8 @@ import { WorldClockStateSchema } from "../systems/world";
 import { estimateTokens } from "./prompts/layers";
 
 export interface OffscreenCapacity {
+  /** 后台历史只含有效材料，末行 seq 不能代表本批定稿的实际序号。 */
+  readonly currentSeq?: number;
   readonly contextWindow: number;
   readonly maxOutputTokens?: number;
 }
@@ -278,7 +280,7 @@ export function fitOffscreenBatch(
   );
   const label = track === "macro" ? "宏观局势推演" : "人物社交推演";
   const cursor = cursorOf(world, track);
-  const seq = currentTurnSeq(records);
+  const seq = capacity.currentSeq ?? currentTurnSeq(records);
   const pending = pendingTurns(world, records, cursor.processedThrough);
   const build = (through: number, backlog: boolean) => {
     const messages = buildMessages({ through, backlog });

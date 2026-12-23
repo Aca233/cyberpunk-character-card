@@ -1195,8 +1195,11 @@ export const api = {
       spoilerHeader(),
       signal,
     ),
-  retryBackground: (saveId: string) =>
-    request<{ pending: number }>("POST", `/saves/${saveId}/background/retry`),
+  retryBackground: (saveId: string, track?: "macro" | "social" | "summary") =>
+    request<{ pending: number }>(
+      "POST",
+      `/saves/${saveId}/background/retry${track ? `?track=${track}` : ""}`,
+    ),
   clearCheckpoint: (saveId: string) =>
     request<{ cleared: boolean }>("DELETE", `/saves/${saveId}/checkpoint`),
   /** 跳过自动状态同步，直接将断点里已生成的正文保存为正式回合（0 次模型调用） */

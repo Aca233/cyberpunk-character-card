@@ -1,14 +1,21 @@
 import { stateOf } from "../../domains";
 import type { Command } from "../../kernel/system";
-import type { DeferredWorldTasks, LogRecord, TurnRecord } from "../../kernel/turnlog";
+import {
+  type DeferredWorldTasks,
+  type LogRecord,
+  storyTimeline,
+  type TurnRecord,
+} from "../../kernel/turnlog";
 import type { WorldState } from "../../kernel/world";
 import { TurnInputSchema } from "../../schemas/turn";
 import { CityStateSchema } from "../../systems/city";
 import { withWorldObjects } from "../../systems/inventory/apply";
 import { InventoryStateSchema } from "../../systems/inventory/schema";
+import { memoryRecords } from "../../systems/memory";
 import { PhoneStateSchema } from "../../systems/phone";
+import { registry } from "../../systems/registry";
 import { emptyExtract } from "../block";
-import { offscreenSkipReason } from "../offscreen";
+import { nextRetrySeq, offscreenSkipReason } from "../offscreen";
 import { TurnBuilder } from "./builder";
 import type { PostTurnContext, PostTurnResult } from "./postturn-context";
 import { preparePostTurnMemory, settlePostTurnMemory } from "./postturn-memory";
@@ -113,12 +120,25 @@ export async function runDeferredWorldTasks(
     readonly world: WorldState;
     readonly records: readonly LogRecord[];
     readonly tasks: DeferredWorldTasks;
+    /** 其他轨已锁存的旧材料，只影响此次模型输入，不改日志和正式世界。 */
+    readonly withheld?: readonly { readonly fromSeq: number; readonly throughSeq: number }[];
     readonly latest: TurnRecord;
     readonly beforeLatest: WorldState;
   },
 ) {
   const { source, beforeSource, world, records, tasks, latest, beforeLatest } = context;
   const input = TurnInputSchema.parse(source.input);
+  // 先按完整时间线处理后置撤销和纠错，再裁出可读前缀。历史过滤不得改变游标与退避轮数。
+  const { reality } = storyTimeline(records);
+  const history = memoryRecords(world, records).filter(
+    (row) =>
+      row.kind === "turn" &&
+      reality.has(row.seq) &&
+      row.seq < latest.seq &&
+      !context.withheld?.some(
+        ({ fromSeq, throughSeq }) => row.seq >= fromSeq && row.seq <= throughSeq,
+      ),
+  );
   deps = {
     ...deps,
     data: withWorldObjects(
@@ -132,10 +152,11 @@ export async function runDeferredWorldTasks(
   const messagesSent =
     phone.messages.filter((message) => message.id >= phoneBefore.nextId && message.sender === "npc")
       .length + phone.calls.filter((call) => call.id >= phoneBefore.nextCall).length;
+  const accepted: Command[] = [];
   const post = await runPostTurnStage({
     deps: { ...deps, deferOffscreen: false, offscreen: tasks.offscreenEvery },
     world: beforeSource,
-    records: records.slice(0, source.seq),
+    records: history.filter((row) => row.seq < source.seq),
     plan: { kind: "action", input },
     extras: { data: deps.data, startTime: deps.startTime },
     extractedData: {
@@ -157,16 +178,35 @@ export async function runDeferredWorldTasks(
     inFlashback: false,
     b,
     background: {
+      remember: (results) => {
+        for (const { command, result } of results) if (result.ok) accepted.push(command);
+      },
       tasks,
       before: beforeLatest,
-      records: records.slice(0, latest.seq),
+      latestSeq: latest.seq,
+      retrySeq: nextRetrySeq(records),
+      records: history,
       narrative: latest.text,
       messagesSent,
     },
   });
   return {
     ...post,
+    // 两轨都写 city 的汇总游标，还可能同时追加传闻。旧 Immer 下标、汇总值不能直接拼接。
+    // 只允许同一前台基线重算，原本未通过校验的指令不因提交顺序变化而重新获得权限。
+    rebase(current: WorldState) {
+      const applied = registry.applyCommands(current, accepted, {
+        rng: deps.rng,
+        facts: {},
+        ...(deps.data ? { data: deps.data } : {}),
+      });
+      return applied.results.every(({ result }) => result.ok) ? applied.patches : undefined;
+    },
     generationSteps: b.generationSteps,
-    usage: addUsage(addUsage(ZERO_USAGE, b.auxUsage), b.repairUsage),
+    // 拒答和空流也可能带实报；缺少任一请求用量时不把未知冒充 0，分步记录仍保留。
+    usage:
+      b.generationSteps.length && b.generationSteps.every((step) => step.usage !== undefined)
+        ? b.generationSteps.reduce((sum, step) => addUsage(sum, step.usage), ZERO_USAGE)
+        : undefined,
   };
 }

@@ -311,7 +311,13 @@ export function buildSocialOffscreenPrompt(
   const lives = scope?.backlog ? [] : lifePicks(world, present);
   const roster = NpcStateSchema.parse(stateOf(world, "npc")).npcs;
   const threads = projectedThreads(world);
-  const pulse = buildOffscreenWorldPulse(world, records, extras.data ?? {}, scope?.through);
+  const pulse = buildOffscreenWorldPulse(
+    world,
+    records,
+    extras.data ?? {},
+    scope?.through,
+    "social",
+  );
   const pending = pendingTurns(world, records, cursor.processedThrough).filter(
     (record) => scope === undefined || record.seq <= scope.through,
   );

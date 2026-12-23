@@ -50,6 +50,7 @@ export function buildOffscreenWorldPulse(
   records: readonly LogRecord[] = [],
   data: Readonly<Record<string, unknown>> = {},
   through = Number.POSITIVE_INFINITY,
+  track?: "macro" | "social",
 ): OffscreenWorldPulse {
   const facts: WorldPulseFact[] = [];
   const add = (
@@ -88,7 +89,9 @@ export function buildOffscreenWorldPulse(
       (job.paymentTotal !== null && (job.paid ?? 0) < job.paymentTotal) ||
       job.crew.some((member) => member.status === "shorted"),
   );
-  const since = Math.min(city.macro.lastAt ?? world.time, city.social.lastAt ?? world.time);
+  const since = track
+    ? (city[track].lastAt ?? world.time)
+    : Math.min(city.macro.lastAt ?? world.time, city.social.lastAt ?? world.time);
   const recentlyPaid = jobs.filter((job) => job.receipts.some((receipt) => receipt.at >= since));
   const selected = new Map(
     [...jobs.slice(-12), ...important, ...recentlyPaid].map((job) => [job.id, job]),
@@ -302,7 +305,10 @@ export function buildOffscreenWorldPulse(
       "player",
     );
   }
-  const processedThrough = Math.min(city.macro.processedThrough, city.social.processedThrough);
+  // 单轨只带自己未处理的历史，不能借另一轨暂停后的较小游标再次发出旧材料。
+  const processedThrough = track
+    ? city[track].processedThrough
+    : Math.min(city.macro.processedThrough, city.social.processedThrough);
   // 未处理原因必须从最早完整回合进入分批预算，不能用“最近几轮”截断推进游标。
   for (const turn of effectiveTurns(memoryRecords(world, records)).filter(
     (turn) => turn.seq > processedThrough && turn.seq <= through && !turn.ooc && !turn.unsettled,

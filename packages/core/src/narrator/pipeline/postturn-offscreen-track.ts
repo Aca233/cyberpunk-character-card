@@ -80,6 +80,7 @@ export async function settlePostTurnOffscreenTrack(
       offscreen.offscreenRecords,
       extras.data ?? {},
       batch.through,
+      track,
     );
     return macro
       ? readMacroOffscreen(text, world, { data: extras.data ?? {}, pulse })
@@ -153,6 +154,7 @@ export async function settlePostTurnOffscreenTrack(
       ],
       applyCtx,
     );
+    background?.remember(applied.results);
     considered.push(...recordOffscreenResults(applied.results, b));
     if ("generationStepId" in reply && !("blocked" in reply))
       b.stepResult(reply.generationStepId, JSON.stringify(applied.results, null, 2));
@@ -175,6 +177,7 @@ export async function settlePostTurnOffscreenTrack(
     [{ type: "city.failed", track, retrySeq }],
     applyCtx,
   );
+  background?.remember(failed.results);
   considered.push(`${label}未完成，已进入独立重试间隔`);
   return {
     world: failed.world,

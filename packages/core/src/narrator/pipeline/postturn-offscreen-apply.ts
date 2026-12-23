@@ -1,5 +1,4 @@
 import type { ApplyContext } from "../../kernel/system";
-import { nextRetrySeq } from "../offscreen";
 import type { PostTurnContext } from "./postturn-context";
 import type { PostTurnOffscreenPlan } from "./postturn-offscreen-plan";
 import { settlePostTurnOffscreenTrack } from "./postturn-offscreen-track";
@@ -19,7 +18,7 @@ export async function settlePostTurnOffscreen(
   const remaining = { ...offscreen.remaining };
   let blocked = false;
   const traces: { readonly prompt: string; readonly reply: string }[] = [];
-  const retrySeq = nextRetrySeq(offscreen.offscreenRecords);
+  const { retrySeq } = offscreen;
   const tracks = [
     { track: "macro", batch: offscreen.macroBatch, reply: replies.macroReply },
     { track: "social", batch: offscreen.socialBatch, reply: replies.socialReply },

@@ -3,15 +3,23 @@ import {
   DeferredWorldTasksSchema,
   GenerationStepSchema,
   type LogRecord,
+  storyTimeline,
   type TurnRecord,
-  voidedSeqs,
 } from "@cp/core";
 import { z } from "zod";
 
 export const WORLD_FOLLOWUP_TASK = "world-followup";
 
-/** 无世界补丁的 pending 记录只用于用户主动重试；结果和状态随日志一起导出。 */
+export const WORLD_TRACKS = ["macro", "social", "summary"] as const;
+export type WorldTrack = (typeof WORLD_TRACKS)[number];
+export const WORLD_LABELS = { macro: "宏观", social: "社交", summary: "摘要" } as const;
+
+/** 无 track 的整组快照覆盖该来源的全部轨；单轨结果只能更新自己的状态。 */
 export const WorldFollowupResultSchema = z.strictObject({
+  track: z.enum(WORLD_TRACKS).optional(),
+  attemptSeq: z.number().int().nonnegative().optional(),
+  fromSeq: z.number().int().nonnegative().optional(),
+  throughSeq: z.number().int().nonnegative().optional(),
   status: z.enum(["pending", "running", "complete", "error", "blocked"]),
   remaining: DeferredWorldTasksSchema,
   errors: z.array(z.string()),
@@ -36,101 +44,148 @@ export function hasWorldTasks(tasks: DeferredWorldTasks): boolean {
 
 export interface PendingWorldFollowup {
   readonly source: TurnRecord;
+  readonly track: WorldTrack;
   readonly tasks: DeferredWorldTasks;
   readonly status: "pending" | "running" | "error" | "blocked";
   readonly errors: readonly string[];
   readonly resultSeq?: number;
+  readonly fromSeq?: number;
+  readonly throughSeq?: number;
 }
 
 /** 唯一队列来源是有效日志；取消、刷新或作废后台结果后均从这里重建。 */
 export function pendingWorldFollowups(records: readonly LogRecord[]): PendingWorldFollowup[] {
-  const voided = voidedSeqs(records);
-  const results = new Map<number, { result: WorldFollowupResult; seq: number }>();
+  const { voided, reality } = storyTimeline(records);
+  const jobs = new Map<number, Map<WorldTrack, PendingWorldFollowup>>();
   for (const record of records) {
-    if (
-      record.kind !== "background" ||
-      record.task !== WORLD_FOLLOWUP_TASK ||
-      voided.has(record.seq)
-    ) {
+    if (voided.has(record.seq)) continue;
+    if (record.kind === "turn" && record.background && reality.has(record.seq)) {
+      const lanes = new Map<WorldTrack, PendingWorldFollowup>();
+      for (const track of WORLD_TRACKS) {
+        if (!record.background[track]) continue;
+        const tasks = {
+          macro: false,
+          social: false,
+          summary: false,
+          offscreenEvery: record.background.offscreenEvery,
+          [track]: true,
+        };
+        lanes.set(track, { source: record, track, tasks, status: "pending", errors: [] });
+      }
+      if (lanes.size) jobs.set(record.seq, lanes);
       continue;
     }
+    if (record.kind !== "background" || record.task !== WORLD_FOLLOWUP_TASK) continue;
     const parsed = WorldFollowupResultSchema.safeParse(record.payload);
-    if (!parsed.success || record.sourceSeq === undefined) {
-      throw new Error(`后台任务记录 ${record.seq} 已损坏，未自动重试或更改存档`);
+    const invalid = () => new Error(`后台任务记录 ${record.seq} 已损坏，未自动重试或更改存档`);
+    if (!parsed.success || record.sourceSeq === undefined) throw invalid();
+    const { track, status, remaining, errors, attemptSeq, fromSeq, throughSeq } = parsed.data;
+    if (
+      (throughSeq !== undefined && (throughSeq >= record.seq || throughSeq < record.sourceSeq)) ||
+      (fromSeq !== undefined && (throughSeq === undefined || fromSeq > throughSeq))
+    )
+      throw invalid();
+    const lanes = jobs.get(record.sourceSeq);
+    if (!lanes || hasWorldTasks(remaining) !== (status !== "complete")) throw invalid();
+    for (const lane of WORLD_TRACKS) {
+      const current = lanes.get(lane);
+      if (remaining[lane] && (!current || (track && track !== lane))) throw invalid();
+      if (track && track !== lane) continue;
+      if (!current) {
+        if (track) throw invalid();
+        continue;
+      }
+      if (
+        attemptSeq !== undefined &&
+        (status === "running"
+          ? attemptSeq !== record.seq
+          : current.status !== "running" || current.resultSeq !== attemptSeq)
+      )
+        throw invalid();
+      if (!remaining[lane]) lanes.delete(lane);
+      else if (status !== "complete")
+        lanes.set(lane, {
+          ...current,
+          status,
+          errors,
+          resultSeq: record.seq,
+          ...(fromSeq === undefined ? {} : { fromSeq }),
+          ...(throughSeq === undefined ? {} : { throughSeq }),
+        });
     }
-    results.set(record.sourceSeq, { result: parsed.data, seq: record.seq });
   }
-  const pending: PendingWorldFollowup[] = [];
-  for (const source of records) {
-    if (source.kind !== "turn" || !source.background || voided.has(source.seq)) continue;
-    const saved = results.get(source.seq);
-    const result = saved?.result;
-    const tasks = result?.remaining ?? source.background;
-    if (!hasWorldTasks(tasks)) continue;
-    if (result?.status === "complete") {
-      throw new Error(`后台任务记录 ${source.seq} 的完成状态与待办冲突，未自动更改存档`);
-    }
-    pending.push({
-      source,
-      tasks,
-      status: result?.status ?? "pending",
-      errors: result?.errors ?? [],
-      ...(saved ? { resultSeq: saved.seq } : {}),
-    });
-  }
-  return pending;
+  return [...jobs.values()].flatMap((lanes) => [...lanes.values()]);
 }
 
-/** 各轨会回看未处理的历史；不能用新的 pending 把同轨已拒答或中断的材料再次发出。
- * 混合任务须整组保留，不能在写入其完成状态时丢掉被暂停的部分。 */
-export function nextWorldFollowup(pending: readonly PendingWorldFollowup[]) {
-  const held = { macro: false, social: false, summary: false };
-  for (const item of pending) {
-    if (item.status === "pending") continue;
-    held.macro ||= item.tasks.macro;
-    held.social ||= item.tasks.social;
-    held.summary ||= item.tasks.summary;
-  }
-  return pending.find(
-    ({ status, tasks }) =>
-      status === "pending" &&
-      !(held.macro && tasks.macro) &&
-      !(held.social && tasks.social) &&
-      !(held.summary && tasks.summary),
-  );
+/** 只有自己的历史游标会带回旧材料。任一暂停项锁住同轨的后续来源，不阻塞兄弟轨。 */
+export function nextWorldFollowup(pending: readonly PendingWorldFollowup[], track?: WorldTrack) {
+  const held = new Set(pending.filter((job) => job.status !== "pending").map((job) => job.track));
+  return pending.find((job) => (!track || job.track === track) && !held.has(job.track));
 }
 
-export interface BackgroundWorldStatus {
+export interface WorldTrackStatus {
   readonly status: "pending" | "running" | "error" | "blocked" | "idle";
   readonly pending: number;
   readonly error?: string;
 }
 
+export interface BackgroundWorldStatus extends WorldTrackStatus {
+  readonly tracks: Readonly<Record<WorldTrack, WorldTrackStatus>>;
+}
+
 export function backgroundWorldStatus(
   pending: readonly PendingWorldFollowup[],
-  running: boolean,
+  running: (job: PendingWorldFollowup) => boolean,
+  errorFor: (track: WorldTrack) => string | undefined,
 ): BackgroundWorldStatus {
-  const count = pending.reduce(
-    (sum, job) =>
-      sum + Number(job.tasks.macro) + Number(job.tasks.social) + Number(job.tasks.summary),
-    0,
-  );
-  const failed = pending.find(
-    (job) =>
-      job.status === "blocked" || job.status === "error" || (job.status === "running" && !running),
-  );
-  if (failed) {
-    return {
-      status: failed.status === "blocked" ? "blocked" : "error",
-      pending: count,
-      error:
-        failed.errors.join("；") ||
-        (failed.status === "running"
-          ? "上次后台更新已中断，正文和待办已保存，请手动重试"
-          : "后台世界更新未完成，原有正文和账目已保存"),
-    };
-  }
-  return { status: count === 0 ? "idle" : running ? "running" : "pending", pending: count };
+  const describe = (track: WorldTrack): WorldTrackStatus => {
+    const jobs = pending.filter((job) => job.track === track);
+    const count = jobs.length;
+    const error = errorFor(track);
+    if (error) return { status: "error", pending: count, error };
+    const failed = jobs.find(
+      (job) =>
+        job.status === "blocked" ||
+        job.status === "error" ||
+        (job.status === "running" && !running(job)),
+    );
+    if (failed)
+      return {
+        status: failed.status === "blocked" ? "blocked" : "error",
+        pending: count,
+        error:
+          failed.errors.join("；") ||
+          (failed.status === "running"
+            ? "上次后台更新已中断，正文和待办已保存，请手动重试"
+            : "后台世界更新未完成，原有正文和账目已保存"),
+      };
+    return { status: !count ? "idle" : jobs.some(running) ? "running" : "pending", pending: count };
+  };
+  const tracks = {
+    macro: describe("macro"),
+    social: describe("social"),
+    summary: describe("summary"),
+  };
+  const failed = WORLD_TRACKS.filter((track) => tracks[track].error);
+  const status = failed.some((track) => tracks[track].status === "blocked")
+    ? "blocked"
+    : failed.length
+      ? "error"
+      : !pending.length
+        ? "idle"
+        : pending.some(running)
+          ? "running"
+          : "pending";
+  return {
+    status,
+    pending: pending.length,
+    tracks,
+    ...(failed.length
+      ? {
+          error: failed.map((track) => `${WORLD_LABELS[track]}：${tracks[track].error}`).join("；"),
+        }
+      : {}),
+  };
 }
 
 /** 页面只漏收了后台追加时允许基于最新状态提交；任何玩家操作/撤销仍要求刷新。 */
