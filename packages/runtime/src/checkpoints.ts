@@ -1,6 +1,11 @@
 import { type TurnCheckpoint, TurnCheckpointSchema } from "@cp/core";
 import { KeyedMutex } from "./mutex";
-import { type DocStore, isSaveId } from "./ports";
+import {
+  assertCheckpointMatches,
+  type CheckpointExpectation,
+  type DocStore,
+  isSaveId,
+} from "./ports";
 
 const CHECKPOINTS_FOLDER = "turn-checkpoints";
 
@@ -76,7 +81,11 @@ export class TurnCheckpointStore {
     });
   }
 
-  async save(saveId: string, checkpoint: TurnCheckpoint): Promise<void> {
+  async save(
+    saveId: string,
+    checkpoint: TurnCheckpoint,
+    expected: TurnCheckpoint | null,
+  ): Promise<void> {
     if (!isSaveId(saveId)) throw new Error(`存档 id 不合法：${saveId}`);
     await this.lock.run(saveId, async () => {
       const path = this.path(saveId);
@@ -91,15 +100,27 @@ export class TurnCheckpointStore {
           error,
         );
       }
+      if (this.docs?.writeCheckpoint) {
+        await this.docs.writeCheckpoint(saveId, serialized, expected);
+        return;
+      }
+      const raw = this.docs ? await this.docs.read(path) : this.memory.get(path);
+      assertCheckpointMatches(saveId, raw, expected);
       if (this.docs) await this.docs.write(path, serialized);
       else this.memory.set(path, serialized);
     });
   }
 
-  async clear(saveId: string): Promise<boolean> {
+  async clear(saveId: string, expected?: TurnCheckpoint): Promise<boolean> {
     if (!isSaveId(saveId)) return false;
     return this.lock.run(saveId, async () => {
       const path = this.path(saveId);
+      // 只有玩家主动丢弃时才允许清除损坏的原文；即使如此也须核对读到的版本。
+      const raw = this.docs ? await this.docs.read(path) : this.memory.get(path);
+      const match: CheckpointExpectation =
+        expected ?? (raw === undefined ? null : { corruptRaw: raw });
+      if (this.docs?.writeCheckpoint) return this.docs.writeCheckpoint(saveId, undefined, match);
+      assertCheckpointMatches(saveId, raw, match);
       if (this.docs) return this.docs.remove(path);
       return this.memory.delete(path);
     });

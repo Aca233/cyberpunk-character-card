@@ -39,6 +39,8 @@ export const TurnRequestSchema = z.strictObject({
   /** 提交时网页看到的存档版本；不一致时先刷新 */
   baseVersion: z.number().int().min(0),
   input: TurnInputSchema,
+  /** 重发候选只在新回合成功提交时替换这个有效末轮。 */
+  regenerateFrom: z.number().int().min(0).optional(),
   /** 没带时按常规 */
   offscreen: OffscreenPaceSchema.optional(),
   /** 路上偶遇的频率；没带时按常规 */

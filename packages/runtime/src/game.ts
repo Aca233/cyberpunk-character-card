@@ -108,16 +108,30 @@ import type { EmbeddingCacheStore } from "./embedding-cache";
 import { GenerationTrace } from "./generation";
 import type { ImageStore } from "./images";
 import { KeyedMutex } from "./mutex";
-import { SaveMovedError, type SaveStorage } from "./ports";
+import { PlayReader } from "./play-reader";
+import {
+  CheckpointConflictError,
+  DuplicateRequestError,
+  SaveMovedError,
+  SaveOwnershipError,
+  type SaveStorage,
+} from "./ports";
 import type { PresetStore } from "./presets";
 import { AbortedError, UpstreamError } from "./providers/http";
-import type { LlmRouter } from "./providers/index";
+import {
+  frozenTextClient,
+  type LlmRouter,
+  resolveAuxiliary,
+  type TextConnection,
+} from "./providers/index";
 import { randomHex } from "./random";
+import { replacementPrefix } from "./replacement";
 import {
   canExportCheckpoint,
   prepareSaveBundle,
   saveInitialWorld,
   validateCurrentWorld,
+  verifySnapshots,
 } from "./save-migration";
 import type { TurnHub, TurnRun } from "./turns";
 import type { WorkshopStore } from "./workshop";
@@ -148,7 +162,7 @@ export const CreateSaveSchema = z.strictObject({
 export const SAVE_EXPORT_FORMAT = "cp2077-save";
 export const SaveExportSchema = z.object({
   format: z.literal(SAVE_EXPORT_FORMAT),
-  version: z.union([z.literal(1), z.literal(2), z.literal(3)]),
+  version: z.literal(3, { error: "存档版本不受支持，仅可导入版本 3，原始文件未更改" }),
   exportedAt: z.string().optional(),
   meta: z.unknown(),
   records: z.array(z.unknown()),
@@ -295,8 +309,11 @@ export class GameService {
   private readonly generationTraces = new Map<string, GenerationTrace>();
   /** 后台异步向量预热的取消句柄：新一轮提交时立即中止，避免争抢资源或阻塞 */
   private readonly prewarmControllers = new Map<string, AbortController>();
+  private readonly reader: PlayReader;
+  private readonly stateViews = new WeakMap<Loaded, PlayerView>();
   private readonly backgroundWorker: BackgroundWorldWorker;
   constructor(private readonly deps: GameDeps) {
+    this.reader = new PlayReader(deps.saves);
     this.backgroundWorker = new BackgroundWorldWorker({
       saves: deps.saves,
       config: deps.config,
@@ -360,9 +377,11 @@ export class GameService {
       }
       const removed = await this.deps.saves.remove(saveId);
       if (!removed) return { status: 404, body: { error: "没有这个存档" } };
+      this.reader.forget(saveId);
       this.backgroundWorker.forget(saveId);
       await Promise.all([
-        this.deps.checkpoints?.clear(saveId).catch(() => undefined),
+        !this.deps.saves.atomicCheckpoints &&
+          this.deps.checkpoints?.clear(saveId).catch(() => undefined),
         this.deps.embeddingCache?.remove(saveId).catch(() => undefined),
         this.deps.images?.removeSaveBindings(saveId).catch(() => undefined),
       ]);
@@ -507,7 +526,7 @@ export class GameService {
     return this.locks.run(id, async (): Promise<Reply> => {
       const meta = await this.deps.saves.readMeta(id);
       const log = await this.deps.saves.loadLog(id);
-      const snapshots = await this.deps.saves.readSnapshots(id);
+      const snapshots = verifySnapshots(meta, log.records, await this.deps.saves.readSnapshots(id));
       const initial = snapshots.find((snapshot) => snapshot.nextSeq === 0) ?? {
         nextSeq: 0,
         world: saveInitialWorld(meta),
@@ -515,7 +534,7 @@ export class GameService {
       const { checkpoint, checkpointError } = await this.checkpointState(id);
       const omitCheckpoint =
         checkpointError ||
-        (checkpoint && !canExportCheckpoint(checkpoint, log.records, snapshots, initial.world));
+        (checkpoint && !canExportCheckpoint(checkpoint, log.records, initial.world));
       const snapshot = pickSnapshot(snapshots, log.records) ?? null;
       return {
         status: 200,
@@ -526,9 +545,7 @@ export class GameService {
           meta,
           records: log.records,
           snapshot,
-          snapshots: snapshots.some((entry) => entry.nextSeq === 0)
-            ? snapshots
-            : [initial, ...snapshots],
+          snapshots,
           ...(omitCheckpoint ? { checkpointOmitted: "corrupt" } : { checkpoint }),
         },
       };
@@ -540,11 +557,7 @@ export class GameService {
     let prepared: ReturnType<typeof prepareSaveBundle>;
     try {
       const metaVersion = z.record(z.string(), z.unknown()).parse(input.meta).schemaVersion;
-      const matchesVersion =
-        input.version === 1
-          ? metaVersion === undefined || metaVersion === 1
-          : metaVersion === input.version;
-      if (!matchesVersion) throw new Error("导出文件版本与存档结构版本不一致");
+      if (metaVersion !== input.version) throw new Error("导出文件版本与存档结构版本不一致");
       if (input.checkpointOmitted && input.checkpoint !== undefined) {
         throw new Error("存档文件同时标记了断点缺失并包含断点数据，请检查备份文件");
       }
@@ -574,9 +587,7 @@ export class GameService {
       const why = error instanceof Error ? error.message : String(error);
       return { status: 400, body: { error: `回合日志重放不了：${why}` } };
     }
-    const notes: string[] = prepared.migrated
-      ? ["旧存档已完整转换为版本 3，历史、撤销记录和断点均已校验"]
-      : [];
+    const notes: string[] = [];
     if (input.checkpointOmitted) {
       notes.push("已恢复正式存档。导出时未完成回合的断点已损坏，这一轮需要重新发送。");
     }
@@ -619,7 +630,7 @@ export class GameService {
         body: { error: checkpointError, code: "checkpoint_corrupt", version },
       };
     }
-    if (checkpoint?.baseVersion !== version) return undefined;
+    if (!checkpoint) return undefined;
     return {
       status: 409,
       body: {
@@ -633,19 +644,42 @@ export class GameService {
 
   async state(id: string): Promise<
     PlayerView & {
+      readonly activeTurnId?: string;
+      readonly activeTurnInput?: TurnRequest["input"];
+      readonly activeRegenerateFrom?: number;
       readonly checkpoint?: TurnCheckpointSummary;
       readonly checkpointError?: string;
       readonly background: BackgroundWorldStatus;
     }
   > {
     return this.locks.run(id, async () => {
-      const { meta, world, records } = await this.load(id);
-      // 撤销可能原子追加多条 void；不能截在这批记录中间重放，也不把撤销当成新事件通知。
-      const before =
-        records.length > 0 && records.at(-1)?.kind !== "void"
-          ? await this.worldAt(id, meta, records.slice(0, -1))
-          : undefined;
-      const view = projectState(world, records, this.runtime(meta).data, before);
+      const loaded = await this.reader.load(id);
+      const { meta, world, records, steps } = loaded;
+      let projection = this.stateViews.get(loaded);
+      if (!projection) {
+        // 撤销可能原子追加多条 void；不截在这批记录中间重放，也不把撤销当成新事件。
+        const before =
+          records.length > 0 && records.at(-1)?.kind !== "void"
+            ? await this.worldAt(id, meta, records.slice(0, -1))
+            : undefined;
+        const projected = projectState(world, records, this.runtime(meta).data, before);
+        projection = {
+          ...projected,
+          turns: projected.turns.map((turn) => ({
+            ...turn,
+            hasGenerationSteps: steps.has(turn.seq),
+          })),
+        };
+        this.stateViews.set(loaded, projection);
+      }
+      const active = this.deps.hub.running(id);
+      const view = {
+        ...projection,
+        ...(active ? { activeTurnId: active.turnId, activeTurnInput: active.input } : {}),
+        ...(active?.regenerateFrom !== undefined
+          ? { activeRegenerateFrom: active.regenerateFrom }
+          : {}),
+      };
       const background = this.backgroundWorker.status(id, records);
       const version = logVersion(records);
       const { checkpoint: cp, checkpointError } = await this.checkpointState(id);
@@ -653,7 +687,22 @@ export class GameService {
       if (cp && cp.baseVersion === version) {
         return { ...view, checkpoint: checkpointSummaryOf(cp), background };
       }
+      if (cp)
+        return {
+          ...view,
+          checkpointError: "未完成回合与当前存档版本不一致。请先备份，再手动清除旧断点。",
+          background,
+        };
       return { ...view, background };
+    });
+  }
+
+  checkpointGeneration(id: string): Promise<Reply> {
+    return this.locks.run(id, async (): Promise<Reply> => {
+      const { checkpoint, checkpointError } = await this.checkpointState(id);
+      if (checkpointError) return { status: 409, body: { error: checkpointError } };
+      if (!checkpoint) return { status: 404, body: { error: "没有未完成回合" } };
+      return { status: 200, body: { generationSteps: checkpoint.generationSteps ?? [] } };
     });
   }
 
@@ -698,6 +747,12 @@ export class GameService {
         if (!checkpoint || checkpoint.baseVersion !== version) {
           return { status: 404, body: { error: "没有可保存的未完成断点", version } };
         }
+        if (checkpoint.regenerateFrom !== undefined) {
+          return {
+            status: 409,
+            body: { error: "不能用未核对的重发稿替换原回合，请继续同步或放弃候选。", version },
+          };
+        }
         if (!checkpoint.narrated || checkpoint.narrated.narrative.trim() === "") {
           return {
             status: 409,
@@ -722,6 +777,7 @@ export class GameService {
           commands: [],
           dropped: [],
           text: narrative,
+          unsettled: "玩家跳过自动同步，仅保存正文，未计入已确认的剧情与记忆。",
           ...(checkpoint.narrated.thought ? { thought: checkpoint.narrated.thought } : {}),
           ...(checkpoint.generationSteps?.length
             ? { generationSteps: [...checkpoint.generationSteps] }
@@ -734,12 +790,15 @@ export class GameService {
           ],
         };
         try {
-          await this.deps.saves.appendAt(id, version, serializeRecord(record));
+          await this.deps.saves.appendAt(id, version, serializeRecord(record), {
+            clearCheckpoint: checkpoint,
+            requestId: record.requestId,
+          });
         } catch (error) {
           if (!(error instanceof SaveMovedError)) throw error;
           return { status: 409, body: { error: error.message, version: error.actual } };
         }
-        await this.clearCheckpointBestEffort(id);
+        await this.clearDetachedCheckpoint(id, checkpoint);
         await this.maybeSnapshot(id, version + 1);
         return { status: 200, body: { seq: version, version: version + 1 } };
       })
@@ -772,6 +831,12 @@ export class GameService {
         const { meta, world, records } = await this.load(id);
         const runtime = this.runtime(meta);
         const version = logVersion(records);
+        const done = records.find((r) => r.kind === "action" && r.requestId === request.requestId);
+        if (done)
+          return {
+            status: 200,
+            body: { duplicate: true, seq: done.seq, version, changed: false, notes: [] },
+          };
         if (this.deps.hub.running(id)) {
           return { status: 409, body: { error: "这一轮还在生成，等它结束再修复变量", version } };
         }
@@ -821,7 +886,6 @@ export class GameService {
           if (!(error instanceof SaveMovedError)) throw error;
           return { status: 409, body: { error: error.message, version: error.actual } };
         }
-        await this.clearCheckpointBestEffort(id);
         await this.maybeSnapshot(id, version + 1);
         return {
           status: 200,
@@ -854,32 +918,58 @@ export class GameService {
               error: "上一轮还在生成，先等它结束或停止",
               turnId: busy.turnId,
               input: busy.input,
+              regenerateFrom: busy.regenerateFrom,
               version,
             },
           };
         if (!backgroundVersionCompatible(records, request.baseVersion)) {
           return { status: 409, body: { error: "存档已经更新过，请刷新后再提交", version } };
         }
+        const inputKey = turnInputKey(request.input);
+        let prefix: VoidRecord[] = [];
+        let baseline = world;
+        let history = records;
+        if (request.regenerateFrom !== undefined) {
+          try {
+            prefix = replacementPrefix(
+              records,
+              request.regenerateFrom,
+              inputKey,
+              this.deps.clock.now().toISOString(),
+            );
+          } catch (error) {
+            return {
+              status: 409,
+              body: { error: error instanceof Error ? error.message : "重发目标无效", version },
+            };
+          }
+          history = [...records, ...prefix];
+          baseline = await this.worldAt(id, meta, history);
+          const priorBlock = deathBlock(baseline, history, version, runtime.data);
+          if (priorBlock) return priorBlock;
+        }
         if (request.input.sandevistan) {
-          const blocked = sandevistanBlock(world, records, runtime.data);
+          const blocked = sandevistanBlock(baseline, history, runtime.data);
           if (blocked) return { status: 409, body: { error: blocked, version } };
         }
         if (request.input.travel !== undefined) {
-          const blocked = travelBlock(world, runtime.data, request.input.travel);
+          const blocked = travelBlock(baseline, runtime.data, request.input.travel);
           if (blocked) return { status: 409, body: { error: blocked, version } };
         }
         if (request.input.replyTo !== undefined) {
-          const blocked = phoneRules.replyBlock(world, request.input.replyTo);
+          const blocked = phoneRules.replyBlock(baseline, request.input.replyTo);
           if (blocked) return { status: 409, body: { error: blocked, version } };
         }
-        const unavailable = await this.llmUnavailable();
-        if (unavailable) return unavailable;
         const { checkpoint: storedCheckpoint, checkpointError } = await this.checkpointState(id);
         if (checkpointError) {
           return { status: 409, body: { error: checkpointError, code: "checkpoint_corrupt" } };
         }
-        const inputKey = turnInputKey(request.input);
-        if (storedCheckpoint?.baseVersion === version && storedCheckpoint.inputKey !== inputKey) {
+        if (
+          storedCheckpoint &&
+          (storedCheckpoint.baseVersion !== version ||
+            storedCheckpoint.inputKey !== inputKey ||
+            storedCheckpoint.regenerateFrom !== request.regenerateFrom)
+        ) {
           return {
             status: 409,
             body: {
@@ -889,17 +979,33 @@ export class GameService {
             },
           };
         }
-        const checkpoint =
-          storedCheckpoint &&
-          storedCheckpoint.baseVersion === version &&
-          storedCheckpoint.inputKey === inputKey
-            ? storedCheckpoint
-            : undefined;
-        const run = hub.start(id, request.requestId, version, request.input);
+        // 已结算断点只在本地重演；不因玩家移除了模型连接而丢失提交机会。
+        const narrator = storedCheckpoint?.extracted
+          ? undefined
+          : await this.deps.llm.resolve("narrator");
+        if (narrator && !narrator.ok) {
+          const redact = await this.deps.config.redactor();
+          return { status: 503, body: { error: redact(narrator.error) } };
+        }
+        // 先以旧断点为条件认领，保留决定重演随机数的逻辑 turnId。
+        const checkpoint = storedCheckpoint && {
+          ...storedCheckpoint,
+          updatedAt: this.deps.clock.now().toISOString(),
+        };
+        if (checkpoint && storedCheckpoint)
+          await this.deps.checkpoints?.save(id, checkpoint, storedCheckpoint);
+        const run = hub.start(
+          id,
+          request.requestId,
+          version,
+          request.input,
+          request.regenerateFrom,
+        );
         void this.execute(
           run,
-          world,
-          records,
+          narrator,
+          baseline,
+          history,
           runtime.data,
           { kind: "action", input: request.input },
           meta.opening,
@@ -908,6 +1014,7 @@ export class GameService {
           request.encounters,
           meta.startLocation,
           checkpoint,
+          prefix,
         );
         return { status: 202, body: { turnId: run.turnId, replayed: false } };
       })
@@ -958,7 +1065,6 @@ export class GameService {
           if (!(error instanceof SaveMovedError)) throw error;
           return { status: 409, body: { error: error.message, version: error.actual } };
         }
-        await this.clearCheckpointBestEffort(id);
         await this.maybeSnapshot(id, version + 1);
         return { status: 200, body: { seq: version, version: version + 1, notes: result.notes } };
       })
@@ -994,6 +1100,9 @@ export class GameService {
           return refuse("存档已经更新过，请刷新后再发");
         const checkpointBlock = await this.checkpointWriteBlock(id, version);
         if (checkpointBlock) return { reply: checkpointBlock };
+        if (characterRules.CharacterStateSchema.parse(stateOf(world, "character")).flashback) {
+          return refuse("闪回期间现实时间冻结，请结束闪回后再发私信");
+        }
         const target = validatePhoneChatTarget(world, request.contact);
         if (!target.ok) return refuse(target.reason);
         return { world, version, data: runtime.data };
@@ -1003,26 +1112,17 @@ export class GameService {
     const { world, version, data } = checked;
 
     const redact = await this.deps.config.redactor();
-    const aux = await this.deps.llm.resolve("aux");
-    let purpose: "aux" | "narrator" = "aux";
-    if (!aux.ok) {
-      if (aux.error.startsWith("还没有选辅助模型")) {
-        const unavailable = await this.llmUnavailable();
-        if (unavailable) return unavailable;
-        purpose = "narrator";
-      } else {
-        return { status: 503, body: { error: redact(aux.error) } };
-      }
-    }
+    const aux = await resolveAuxiliary(this.deps.llm);
+    if (!aux.ok) return { status: 503, body: { error: redact(aux.error) } };
 
     let chat: Awaited<ReturnType<typeof runPhoneChat>>;
     try {
       chat = await runPhoneChat(
         {
-          llm: this.deps.llm,
+          llm: frozenTextClient(undefined, aux),
           rng: this.deps.rng,
           data,
-          purpose,
+          purpose: "aux",
           signal: AbortSignal.timeout(PHONE_CHAT_TIMEOUT_MS),
         },
         world,
@@ -1066,7 +1166,6 @@ export class GameService {
         if (!(error instanceof SaveMovedError)) throw error;
         return { status: 409, body: { error: error.message, version: error.actual } };
       }
-      await this.clearCheckpointBestEffort(id);
       await this.maybeSnapshot(id, version + 1);
       return {
         status: 200,
@@ -1099,6 +1198,8 @@ export class GameService {
           return { status: 409, body: { error: "存档已经更新过，请刷新后再操作", version } };
         }
         const view = projectState(world, records, runtime.data);
+        const checkpointBlock = await this.checkpointWriteBlock(id, version);
+        if (checkpointBlock) return checkpointBlock;
         if (!view.death) return { status: 409, body: { error: "角色还活着，不用重来", version } };
         if (!view.death.canRestart) {
           return {
@@ -1109,15 +1210,18 @@ export class GameService {
             },
           };
         }
-        const snapshots = await this.deps.saves.readSnapshots(id);
+        const snapshots = await this.reader.snapshots(id, meta, records);
         const initialWorld =
           snapshots.find((snapshot) => snapshot.nextSeq === 0)?.world ??
           newGameWorld(meta, runtime.content);
+        const deathScene = view.death.scene;
         const start = sceneStartSeq(initialWorld, records);
         const voided = voidedSeqs(records);
         const targets = records.filter(
           (r) => r.seq >= start && r.kind !== "void" && !voided.has(r.seq),
         );
+        if (!targets.length)
+          return { status: 409, body: { error: "本场没有可以重来的有效记录", version } };
         const at = this.deps.clock.now().toISOString();
         const lines = targets.map((target, index) => {
           const record: VoidRecord = {
@@ -1126,7 +1230,7 @@ export class GameService {
             at,
             target: target.seq,
             reason: "restart",
-            scene: view.scene,
+            scene: deathScene,
           };
           return serializeRecord(record);
         });
@@ -1136,16 +1240,12 @@ export class GameService {
           if (!(error instanceof SaveMovedError)) throw error;
           return { status: 409, body: { error: error.message, version: error.actual } };
         }
-        await this.clearCheckpointBestEffort(id);
         return { status: 200, body: { version: version + targets.length, voided: targets.length } };
       })
       .finally(() => this.backgroundWorker.schedule(id));
   }
 
-  /**
-   * 重新生成最后一轮：把它作废（reason regenerate），返回当时的玩家输入，
-   * 网页再按输入提交流程重发。
-   */
+  /** 只返回重发候选的身份和输入。提交新结果之前，正式日志、断点和世界均不改变。 */
   regenerate(id: string, request: z.output<typeof RegenerateRequestSchema>): Promise<Reply> {
     this.backgroundWorker.cancel(id);
     return this.locks
@@ -1171,7 +1271,6 @@ export class GameService {
             body: { error: "角色已经死亡，请先退回上回合或从场景开头重来", version },
           };
         }
-        const voided = voidedSeqs(records);
         const latestTurn = effectiveTurns(records).at(-1);
         if (!latestTurn) {
           return { status: 409, body: { error: "还没有可以重新发送的回合", version } };
@@ -1180,34 +1279,25 @@ export class GameService {
         if (!input.success) {
           return { status: 409, body: { error: "这一轮的输入读不出来，不能重新发送", version } };
         }
-        const targets =
-          latestTurn.draft === true && latestTurn.patches.length === 0
-            ? [latestTurn]
-            : records.filter(
-                (r) => r.seq >= latestTurn.seq && r.kind !== "void" && !voided.has(r.seq),
-              );
-        const at = this.deps.clock.now().toISOString();
-        const lines = targets.map((target, index) => {
-          const record: VoidRecord = {
-            kind: "void",
-            seq: version + index,
-            at,
-            target: target.seq,
-            reason: "regenerate",
-          };
-          return serializeRecord(record);
-        });
         try {
-          await this.deps.saves.appendManyAt(id, version, lines);
+          replacementPrefix(
+            records,
+            latestTurn.seq,
+            turnInputKey(input.data),
+            this.deps.clock.now().toISOString(),
+          );
         } catch (error) {
-          if (!(error instanceof SaveMovedError)) throw error;
-          return { status: 409, body: { error: error.message, version: error.actual } };
+          return {
+            status: 409,
+            body: { error: error instanceof Error ? error.message : "重发目标无效", version },
+          };
         }
-        await this.clearCheckpointBestEffort(id);
-        const pending = { kind: "input", input: input.data };
         return {
           status: 200,
-          body: { version: version + targets.length, voided: latestTurn.seq, pending },
+          body: {
+            version,
+            pending: { kind: "input", input: input.data, regenerateFrom: latestTurn.seq },
+          },
         };
       })
       .finally(() => this.backgroundWorker.schedule(id));
@@ -1276,7 +1366,6 @@ export class GameService {
           if (!(error instanceof SaveMovedError)) throw error;
           return { status: 409, body: { error: error.message, version: error.actual } };
         }
-        await this.clearCheckpointBestEffort(id);
         const parsedInput = TurnInputSchema.safeParse(targetTurn.input);
         return {
           status: 200,
@@ -1300,6 +1389,7 @@ export class GameService {
       }
       return { status: 409, body: { error: "这一轮已经结束", result: run.events.at(-1)?.type } };
     }
+    if (run.committing) return { status: 409, body: { error: "已开始写入存档，不能中途停止" } };
     run.controller.abort();
     // 尚未进入不可逆落盘前立即向事件流宣告停止，不让上游连接关闭延迟拖住前端
     if (!run.committing) {
@@ -1489,7 +1579,10 @@ export class GameService {
     } = {},
   ): Promise<Record<string, unknown>> {
     return this.locks.run(id, async () => {
-      const { meta, world, records } = await this.load(id);
+      const { meta, world, records: lightRecords } = await this.load(id);
+      const records = options.includePrompt
+        ? (await this.deps.saves.loadLog(id)).records
+        : lightRecords;
       const runtime = this.runtime(meta);
       const view = projectState(world, records, runtime.data);
       const clock = worldRules.WorldClockStateSchema.safeParse(stateOf(world, "world"));
@@ -1662,15 +1755,9 @@ export class GameService {
   }
 
   /** 叙事模型没配好时直接告诉玩家，不换别的服务商 */
-  private async llmUnavailable(): Promise<Reply | undefined> {
-    const resolved = await this.deps.llm.resolve("narrator");
-    if (resolved.ok) return undefined;
-    const redact = await this.deps.config.redactor();
-    return { status: 503, body: { error: redact(resolved.error) } };
-  }
-
   private async execute(
     run: TurnRun,
+    resolved: TextConnection | undefined,
     world: WorldState,
     records: readonly LogRecord[],
     data: Readonly<Record<string, unknown>>,
@@ -1681,14 +1768,27 @@ export class GameService {
     encounters?: travelRules.EncounterPace,
     startLocation?: string | undefined,
     checkpoint?: TurnCheckpoint | undefined,
+    prefix: readonly VoidRecord[] = [],
   ): Promise<void> {
     const { hub } = this.deps;
-    const redact = await this.deps.config.redactor();
     const signal = run.controller.signal;
     let latestCheckpoint = checkpoint;
-    const trace = new GenerationTrace(await this.deps.config.secrets(), (event) =>
-      hub.push(run, event),
-    );
+    let redact: (text: string) => string;
+    let trace: GenerationTrace;
+    try {
+      redact = await this.deps.config.redactor();
+      trace = new GenerationTrace(await this.deps.config.secrets(), (event) =>
+        hub.push(run, event),
+      );
+    } catch {
+      hub.push(run, {
+        type: "error",
+        message: "无法读取本地模型配置，本轮未提交。请检查连接设置和站点存储。",
+        retryable: false,
+      });
+      this.backgroundWorker.schedule(run.saveId);
+      return;
+    }
     this.generationTraces.set(run.turnId, trace);
     // 不推进断点阶段，只补存本次失败/停止前已经收到的过程。
     const preserveTrace = async () => {
@@ -1706,10 +1806,14 @@ export class GameService {
             stored.updatedAt !== latestCheckpoint?.updatedAt
           )
             return;
-          await this.deps.checkpoints?.save(run.saveId, {
-            ...stored,
-            generationSteps: trace.values(),
-          });
+          await this.deps.checkpoints?.save(
+            run.saveId,
+            {
+              ...stored,
+              generationSteps: trace.values(),
+            },
+            stored,
+          );
         });
       } catch (error) {
         this.deps.log(
@@ -1719,14 +1823,16 @@ export class GameService {
     };
     run.restoredStage = checkpoint?.stage;
     try {
-      const resolved = await this.deps.llm.resolve("narrator");
-      if (!resolved.ok) {
-        hub.push(run, { type: "error", message: redact(resolved.error), retryable: false });
+      const aux =
+        !resolved || plan.input.mode === "ooc"
+          ? undefined
+          : await resolveAuxiliary(this.deps.llm, resolved);
+      if (aux && !aux.ok) {
+        hub.push(run, { type: "error", message: redact(aux.error), retryable: false });
         return;
       }
-      const aux = await this.deps.llm.resolve("aux");
-      const narratorModel = resolved.profile.model;
-      const auxModel = aux.ok ? aux.profile.model : narratorModel;
+      const narratorModel = resolved?.profile.model;
+      const auxModel = aux?.profile.model;
       const stageModel = (stage: TurnStage): string | undefined => {
         switch (stage) {
           case "narrate":
@@ -1747,13 +1853,15 @@ export class GameService {
         trace.snapshot({ ...step, ...(model ? { model } : {}) });
       };
       for (const step of checkpoint?.generationSteps ?? []) snapshot(step);
-      const [embedder, reranker] = await Promise.all([
-        this.deps.llm.resolveEmbedder((msg) => this.deps.log(msg), {
-          saveId: run.saveId,
-          cache: this.deps.embeddingCache,
-        }),
-        this.deps.llm.resolveReranker((msg) => this.deps.log(msg)),
-      ]);
+      const [embedder, reranker] = !resolved
+        ? [undefined, undefined]
+        : await Promise.all([
+            this.deps.llm.resolveEmbedder((msg) => this.deps.log(msg), {
+              saveId: run.saveId,
+              cache: this.deps.embeddingCache,
+            }),
+            this.deps.llm.resolveReranker((msg) => this.deps.log(msg)),
+          ]);
       const [preset, worldbooks] = await Promise.all([
         this.deps.presets?.active(),
         this.deps.worldbooks?.active(),
@@ -1761,13 +1869,13 @@ export class GameService {
       if (signal.aborted) throw new NarratorAbortedError("已停止");
       const result = await runNarratorTurn(
         {
-          llm: this.deps.llm,
+          llm: frozenTextClient(resolved, aux),
           embedder,
           reranker,
-          contextWindow: resolved.profile.contextWindow,
-          maxOutputTokens: resolved.profile.maxOutputTokens,
-          auxContextWindow: aux.ok ? aux.profile.contextWindow : undefined,
-          auxMaxOutputTokens: aux.ok ? aux.profile.maxOutputTokens : undefined,
+          contextWindow: resolved?.profile.contextWindow,
+          maxOutputTokens: resolved?.profile.maxOutputTokens,
+          auxContextWindow: aux?.profile.contextWindow,
+          auxMaxOutputTokens: aux?.profile.maxOutputTokens,
           turnId: run.turnId,
           rng: this.deps.rng,
           data,
@@ -1785,11 +1893,25 @@ export class GameService {
           checkpoint,
           onCheckpoint: async (cp) => {
             if (signal.aborted) throw new NarratorAbortedError("已停止");
-            const safeCheckpoint = { ...cp, generationSteps: trace.values() };
+            const safeCheckpoint = {
+              ...cp,
+              regenerateFrom: run.regenerateFrom,
+              generationSteps: trace.values(),
+            };
             if (!this.deps.checkpoints) return;
             try {
-              await this.deps.checkpoints.save(run.saveId, safeCheckpoint);
+              await this.deps.checkpoints.save(
+                run.saveId,
+                safeCheckpoint,
+                latestCheckpoint ?? null,
+              );
             } catch (cause) {
+              if (
+                cause instanceof CheckpointConflictError ||
+                cause instanceof SaveOwnershipError ||
+                cause instanceof SaveMovedError
+              )
+                throw cause;
               const error = new CheckpointWriteError(cause);
               this.deps.log(`断点保存失败（${cp.stage}）：${redact(error.message)}`);
               throw error;
@@ -1820,6 +1942,9 @@ export class GameService {
         return;
       }
       const { turn } = result;
+      if (prefix.length && (turn.draft || turn.unsettled !== undefined)) {
+        throw new NarratorStageError("narrate", "重发结果未定稿，原回合和后续操作均已保留。", true);
+      }
       const usage = addUsage(addUsage(turn.usage, turn.auxUsage), turn.repairUsage);
       hub.push(run, {
         type: "stage",
@@ -1835,7 +1960,17 @@ export class GameService {
         startedAt: Date.now(),
       };
       trace.snapshot(commitStep);
-      const saved = await this.commit(run, plan, turn, usage, world, data, trace);
+      const saved = await this.commit(
+        run,
+        plan,
+        turn,
+        usage,
+        world,
+        data,
+        trace,
+        latestCheckpoint,
+        prefix,
+      );
       if (turn.repairs > 0) {
         this.deps.log(`存档 ${run.saveId} 第 ${saved.seq} 轮修了 ${turn.repairs} 次指令格式`);
       }
@@ -1919,7 +2054,7 @@ export class GameService {
       } else if (error instanceof NarratorEmptyReplyError) {
         hub.push(run, {
           type: "error",
-          message: `模型没有返回正文，可以重试${savedHint}`,
+          message: `${redact(error.message)}${savedHint}`,
           retryable: true,
         });
       } else if (error instanceof UpstreamError) {
@@ -1928,7 +2063,13 @@ export class GameService {
           message: `${run.lastStage === "extract" ? "同步状态失败：" : ""}${redact(error.message)}${savedHint}`,
           retryable: error.retryable,
         });
-      } else if (error instanceof VersionMovedError || error instanceof SaveMovedError) {
+      } else if (
+        error instanceof VersionMovedError ||
+        error instanceof SaveMovedError ||
+        error instanceof CheckpointConflictError ||
+        error instanceof SaveOwnershipError ||
+        error instanceof DuplicateRequestError
+      ) {
         // 写回前核对没通过：什么都没写，不自动重试，原因直接告诉玩家
         hub.push(run, { type: "error", message: error.message, retryable: false });
       } else {
@@ -1955,6 +2096,8 @@ export class GameService {
     before: WorldState,
     data: Readonly<Record<string, unknown>>,
     trace: GenerationTrace,
+    checkpoint: TurnCheckpoint | undefined,
+    prefix: readonly VoidRecord[],
   ): Promise<{ seq: number; version: number; record: TurnRecord }> {
     const { saves } = this.deps;
     return this.locks.run(run.saveId, async () => {
@@ -1963,8 +2106,8 @@ export class GameService {
       if (run.finishedAt !== null || this.deps.hub.running(run.saveId) !== run) {
         throw new VersionMovedError("这一轮已经结束或被新的一轮顶掉，没有保存");
       }
-      // 记录条数的核对和追加由 appendAt 一起做，条数不对时抛 SaveMovedError、什么都不写
-      const seq = run.baseVersion;
+      // 物理基线用于 CAS；候选日志序号必须跳过同批撤销的记录。
+      const seq = run.baseVersion + prefix.length;
       const media = turn.draft
         ? []
         : collectPresentedContentMedia(before, turn.world, turn.commands, data);
@@ -2043,11 +2186,19 @@ export class GameService {
         ...(usage ? { usage } : {}),
       };
       run.committing = true;
-      await saves.appendAt(run.saveId, seq, serializeRecord(record));
+      await saves.appendManyAt(
+        run.saveId,
+        run.baseVersion,
+        [...prefix.map(serializeRecord), serializeRecord(record)],
+        {
+          clearCheckpoint: checkpoint,
+          requestId: run.requestId,
+        },
+      );
       for (const step of record.generationSteps ?? []) {
         if (step.stage === "commit" && step.id === `commit-${run.turnId}`) trace.snapshot(step);
       }
-      await this.clearCheckpointBestEffort(run.saveId);
+      if (checkpoint) await this.clearDetachedCheckpoint(run.saveId, checkpoint);
       const version = seq + 1;
       await this.maybeSnapshot(run.saveId, version);
       return { seq, version, record };
@@ -2055,9 +2206,10 @@ export class GameService {
   }
 
   /** 断点只是续跑缓存：落盘成功后清断点失败不能把已保存的操作误报为失败。 */
-  private async clearCheckpointBestEffort(id: string): Promise<void> {
+  private async clearDetachedCheckpoint(id: string, checkpoint: TurnCheckpoint): Promise<void> {
+    if (this.deps.saves.atomicCheckpoints) return;
     try {
-      await this.deps.checkpoints?.clear(id);
+      await this.deps.checkpoints?.clear(id, checkpoint);
     } catch (error) {
       this.deps.log(
         `存档 ${id} 的记录已保存，但清理旧断点失败：${error instanceof Error ? error.message : String(error)}`,
@@ -2087,7 +2239,7 @@ export class GameService {
     maxSeq?: number,
   ): Promise<Snapshot> {
     const runtime = this.runtime(meta);
-    const all = await this.deps.saves.readSnapshots(id);
+    const all = await this.reader.snapshots(id, meta, records);
     const eligible = maxSeq === undefined ? all : all.filter((s) => s.nextSeq <= maxSeq);
     const snapshot = pickSnapshot(eligible, records) ?? {
       nextSeq: 0,
@@ -2147,23 +2299,7 @@ export class GameService {
 
   /** 调用方持有这个存档的锁 */
   private async load(id: string): Promise<Loaded> {
-    const { saves } = this.deps;
-    const meta = SaveMetaSchema.parse(await saves.readMeta(id));
-    const runtime = this.runtime(meta);
-    const log = await saves.loadLog(id);
-    if (log.droppedPartialTail) this.deps.log(`存档 ${id} 的回合日志末尾有半行，已经截掉`);
-    const snapshot = pickSnapshot(await saves.readSnapshots(id), log.records) ?? {
-      nextSeq: 0,
-      world: newGameWorld(meta, runtime.content),
-    };
-    validateCurrentWorld(snapshot.world);
-    const world = replay(snapshot, log.records);
-    validateCurrentWorld(world);
-    return {
-      meta,
-      records: log.records,
-      world,
-    };
+    return this.reader.load(id);
   }
 }
 

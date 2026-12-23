@@ -1,13 +1,15 @@
 import {
   applyRecordPatches,
   type LogRecord,
+  LogRecordSchema,
   newGameWorld,
   type ParsedLog,
   parseLog,
+  pickSnapshot,
+  replay,
   type SaveMeta,
   SaveMetaSchema,
   type Snapshot,
-  serializeRecord,
   type TurnCheckpoint,
   TurnCheckpointSchema,
   validateDomainWorld,
@@ -17,6 +19,7 @@ import {
 } from "@cp/core";
 import { z } from "zod";
 import { pendingWorldFollowups } from "./background-world";
+import { replacementPrefix } from "./replacement";
 import { workshopRuntime } from "./workshop-content";
 
 const WorldSchema = z.strictObject({
@@ -37,7 +40,6 @@ export interface CurrentSaveBundle {
   readonly records: readonly LogRecord[];
   readonly snapshots: readonly Snapshot[];
   readonly checkpoint?: TurnCheckpoint;
-  readonly migrated: false;
 }
 
 export function saveInitialWorld(meta: SaveMeta): WorldState {
@@ -112,6 +114,43 @@ export function parseCurrentSaveLog(text: string): ParsedLog {
   return { records, droppedPartialTail: false, cleanLength: text.length };
 }
 
+/** 热读取只反序列化本次追加；序号、作废引用等跨行约束由随后 replay 全局验证。 */
+export function readTailRecord(line: string, seq: number): LogRecord {
+  const rows = rawSaveRecords(line);
+  if (rows.length !== 1) throw new Error(`日志 ${seq} 行数错误，未修改原档`);
+  const record = LogRecordSchema.parse(rows[0]);
+  if (record.seq !== seq || !equal(rows[0], record))
+    throw new Error(`日志 ${seq} 序号或字段不合法，未修改原档`);
+  return record;
+}
+
+/** 零号快照不可以自证。基于冻结的开局资料重新构建，并按实际持久化 JSON 比较。 */
+function initialOf(meta: SaveMeta): WorldState {
+  return JSON.parse(JSON.stringify(saveInitialWorld(meta)));
+}
+
+/** 本地首次读取及完整导出时验证所有快照，后续只使用已验过的前缀。 */
+export function verifySnapshots(
+  meta: SaveMeta,
+  records: readonly LogRecord[],
+  snapshots: readonly Snapshot[],
+): Snapshot[] {
+  const verified: Snapshot[] = [{ nextSeq: 0, world: initialOf(meta) }];
+  for (const snapshot of [...snapshots].sort((a, b) => a.nextSeq - b.nextSeq)) {
+    const prefix = records.slice(0, snapshot.nextSeq);
+    const base = pickSnapshot(verified, prefix);
+    if (
+      !base ||
+      snapshot.nextSeq > records.length ||
+      !equal(snapshot.world, replay(base, prefix))
+    ) {
+      throw new Error(`快照 ${snapshot.nextSeq} 与对应日志不一致，原始存档未更改`);
+    }
+    if (snapshot.nextSeq !== verified.at(-1)?.nextSeq) verified.push(snapshot);
+  }
+  return verified;
+}
+
 function runPrefix(initial: WorldState, records: readonly LogRecord[]): WorldState {
   const voided = voidedSeqs(records);
   let world = initial;
@@ -156,8 +195,24 @@ function currentWorlds(
   return worlds;
 }
 
-function validateCheckpoint(checkpoint: TurnCheckpoint, base: WorldState): void {
+function validateCheckpoint(
+  checkpoint: TurnCheckpoint,
+  records: readonly LogRecord[],
+  initial: WorldState,
+): void {
+  if (checkpoint.baseVersion !== records.length)
+    throw new Error("未完成回合不属于当前存档版本，原始断点未更改");
+  const prefix =
+    checkpoint.regenerateFrom === undefined
+      ? []
+      : replacementPrefix(
+          records,
+          checkpoint.regenerateFrom,
+          checkpoint.inputKey,
+          checkpoint.updatedAt,
+        );
   if (checkpoint.stage !== "extracted") return;
+  const base = runPrefix(initial, [...records, ...prefix]);
   const extracted = checkpoint.extracted;
   if (!extracted) throw new Error("未完成回合缺少已结算结果，原始断点未更改");
   validateCurrentWorld(extracted.settledWorld);
@@ -170,19 +225,10 @@ function validateCheckpoint(checkpoint: TurnCheckpoint, base: WorldState): void 
 export function canExportCheckpoint(
   checkpoint: TurnCheckpoint,
   records: readonly LogRecord[],
-  snapshots: readonly Snapshot[],
   initial: WorldState,
 ): boolean {
-  const version = checkpoint.baseVersion;
-  if (version > records.length) return false;
-  const previous = records[version - 1];
-  if (previous && skipVoidPrefix(previous, records, new Set(snapshots.map((s) => s.nextSeq)))) {
-    return false;
-  }
-  if (checkpoint.stage !== "extracted") return true;
-  const base = runPrefix(initial, records.slice(0, version));
   try {
-    validateCheckpoint(checkpoint, base);
+    validateCheckpoint(checkpoint, records, initial);
     return true;
   } catch {
     return false;
@@ -196,8 +242,7 @@ function prepareBundle(raw: RawSaveBundle): CurrentSaveBundle {
   pendingWorldFollowups(records);
   const snapshots = raw.snapshots.map((snapshot) => SnapshotSchema.parse(snapshot));
   const snapshotVersions = new Set(snapshots.map((snapshot) => snapshot.nextSeq));
-  const initial =
-    snapshots.find((snapshot) => snapshot.nextSeq === 0)?.world ?? saveInitialWorld(meta);
+  const initial = initialOf(meta);
   const worlds = currentWorlds(initial, records, snapshotVersions);
   const validatedSnapshots: Snapshot[] = [];
   for (const snapshot of snapshots) {
@@ -225,14 +270,13 @@ function prepareBundle(raw: RawSaveBundle): CurrentSaveBundle {
     if (z.record(z.string(), z.unknown()).parse(raw.checkpoint).schemaVersion !== 5)
       throw new Error("未完成回合使用旧版记账协议，无法恢复。原始存档和断点已保留。");
     checkpoint = TurnCheckpointSchema.parse(raw.checkpoint);
-    validateCheckpoint(checkpoint, worlds[baseVersion]);
+    validateCheckpoint(checkpoint, records, initial);
   }
   return {
     meta,
     records,
     snapshots: validatedSnapshots.sort((a, b) => a.nextSeq - b.nextSeq),
     ...(checkpoint ? { checkpoint } : {}),
-    migrated: false,
   };
 }
 
@@ -245,8 +289,4 @@ export function prepareSaveBundle(raw: RawSaveBundle): CurrentSaveBundle {
     }
     throw error;
   }
-}
-
-export function saveBundleLines(bundle: CurrentSaveBundle): readonly string[] {
-  return bundle.records.map(serializeRecord);
 }

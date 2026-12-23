@@ -1,22 +1,34 @@
 import {
   type GenerationStep,
   type GenerationStepDelta,
+  type TurnCheckpointSummary,
   type TurnEvent,
   type TurnInput,
   TurnInputSchema,
+  TurnRequestSchema,
 } from "@cp/core";
 import { create } from "zustand";
-import { ApiError, api, newRequestId } from "../../api/client";
+import { ApiError, api, newRequestId, type Regenerated } from "../../api/client";
 import { followTurn } from "../../api/events";
 import { playSfx } from "../../audio";
 import { beginProgress, type EndCategory, type ProgressHandle } from "../../progress";
+import { spoilersOn } from "../settings/prefs";
+import type { View } from "./view";
 
 /**
  * 一轮生成的进度：提交 → 事件流（正文逐字、阶段推进）→ 终止事件 → 刷新存档状态。
  * 出错、被拦截、停止时玩家的输入留在输入框里，可以原样重试
  */
 
-export type Pending = { readonly kind: "input"; readonly input: TurnInput };
+export type Pending = Regenerated;
+
+/** 断点重试和清断点重跑都要保留替换目标，尤其是第一个回合（seq = 0）。 */
+export function pendingFromCheckpoint({
+  input,
+  regenerateFrom,
+}: Pick<TurnCheckpointSummary, "input" | "regenerateFrom">): Pending {
+  return { kind: "input", input, ...(regenerateFrom !== undefined ? { regenerateFrom } : {}) };
+}
 
 type PendingStepDelta = {
   output: string;
@@ -37,7 +49,7 @@ export type FailureKind =
   | "rejected"
   /** 事件流断了，这一轮在后端找不到 */
   | "lost"
-  /** 回合已保存，但界面没有取到最新状态；不能重新生成这一轮 */
+  /** 终止后没有取到最新状态，须先重新载入，不能直接再次提交。 */
   | "refresh";
 
 export interface Failure {
@@ -80,8 +92,8 @@ interface StoryState {
   restoreDraft(saveId: string, draft: TurnInput): void;
   clearTransient(saveId: string): void;
   dismiss(): void;
-  /** 不花这笔钱：关掉确认框，输入留在输入框里 */
   enter(saveId: string): void;
+  reconnect(saveId: string, view: View, refresh: () => Promise<unknown>): void;
   submit(
     saveId: string,
     baseVersion: number,
@@ -108,8 +120,10 @@ function mergeDraft(current: TurnInput, patch: Partial<TurnInput>): TurnInput {
   const merged = { ...current, ...patch };
   return {
     text: merged.text,
+    ...(merged.mode !== undefined ? { mode: merged.mode } : {}),
     ...(merged.replyTo !== undefined ? { replyTo: merged.replyTo } : {}),
     ...(merged.sandevistan === true ? { sandevistan: true } : {}),
+    ...(merged.travel !== undefined ? { travel: merged.travel } : {}),
   };
 }
 
@@ -119,18 +133,15 @@ function loadSavedDraft(saveId: string): TurnInput {
     const raw = localStorage.getItem(`${DRAFT_KEY_PREFIX}${saveId}`);
     if (!raw) return EMPTY_DRAFT;
     const parsed = JSON.parse(raw) as Partial<TurnInput>;
-    const text = typeof parsed.text === "string" ? parsed.text : "";
-    const replyTo =
-      typeof parsed.replyTo === "number" && Number.isInteger(parsed.replyTo) && parsed.replyTo >= 1
-        ? parsed.replyTo
-        : undefined;
-    const sandevistan = parsed.sandevistan === true ? true : undefined;
-    if (text === "" && replyTo === undefined && !sandevistan) return EMPTY_DRAFT;
-    return {
-      text,
-      ...(replyTo !== undefined ? { replyTo } : {}),
-      ...(sandevistan ? { sandevistan: true } : {}),
-    };
+    // 草稿允许空文本和未修剪的空白；结构化字段复用正式行动的校验。
+    const fields = TurnInputSchema.shape;
+    return mergeDraft(EMPTY_DRAFT, {
+      text: typeof parsed.text === "string" ? parsed.text : "",
+      mode: fields.mode.safeParse(parsed.mode).data,
+      replyTo: fields.replyTo.safeParse(parsed.replyTo).data,
+      sandevistan: parsed.sandevistan === true,
+      travel: fields.travel.safeParse(parsed.travel).data,
+    });
   } catch {
     return EMPTY_DRAFT;
   }
@@ -140,18 +151,17 @@ function persistDraft(saveId: string | null, draft: TurnInput): void {
   if (!saveId || typeof localStorage === "undefined") return;
   const key = `${DRAFT_KEY_PREFIX}${saveId}`;
   try {
-    if (draft.text === "" && draft.replyTo === undefined && draft.sandevistan !== true) {
+    if (
+      draft.text === "" &&
+      !draft.travel &&
+      !draft.mode &&
+      draft.replyTo === undefined &&
+      !draft.sandevistan
+    ) {
       localStorage.removeItem(key);
       return;
     }
-    localStorage.setItem(
-      key,
-      JSON.stringify({
-        text: draft.text,
-        ...(draft.replyTo !== undefined ? { replyTo: draft.replyTo } : {}),
-        ...(draft.sandevistan === true ? { sandevistan: true } : {}),
-      }),
-    );
+    localStorage.setItem(key, JSON.stringify(draft));
   } catch {
     // 隐私模式或存储配额不足时静默忽略
   }
@@ -208,6 +218,11 @@ export const useStory = create<StoryState>()((set, get) => {
 
   const finishSteps = (status: GenerationStep["status"], error?: string) => {
     flushPendingStream();
+    if (!spoilersOn()) {
+      pendingStepText.clear();
+      set({ generationSteps: [] });
+      return;
+    }
     const finishedAt = Date.now();
     set((s) => ({
       generationSteps: s.generationSteps.map((step) =>
@@ -263,8 +278,7 @@ export const useStory = create<StoryState>()((set, get) => {
           ? null
           : {
               kind: "refresh",
-              message:
-                "这一轮已保存，但刷新存档状态失败。生成过程与结果已保留，请重新载入页面后继续。",
+              message: "这一轮已保存，但刷新存档状态失败。请重新载入页面后继续，不要重复提交。",
               retryable: false,
             },
       };
@@ -282,11 +296,47 @@ export const useStory = create<StoryState>()((set, get) => {
     clearPendingStream();
     unsubscribe?.();
     set({ phase: "streaming", turnId });
+    // 已保存的过程可按需读取；未打开调试时不再为每个增量复制请求、响应和思考全文。
+    // 在新断点可见前不开放「改写」和重试；否则可能拿旧状态误判没断点，或丢失替换目标。
+    const fail = async (failure: Failure & { kind: "blocked" | "stopped" | "error" | "lost" }) => {
+      const { kind, message } = failure;
+      finishSteps(kind === "lost" ? "error" : kind, kind === "stopped" ? undefined : message);
+      playSfx(kind === "stopped" ? "cancel" : "error");
+      finish(kind, message);
+      let refreshed = false;
+      try {
+        await refresh();
+        refreshed = true;
+      } catch {
+        // 仍有旧查询数据，不能据此判定本轮是否有可用断点。
+      }
+      if (!current()) return;
+      set({
+        phase: "idle",
+        stopping: false,
+        turnId: null,
+        boost: null,
+        stage: null,
+        stageTrace: [],
+        failure: refreshed
+          ? { ...failure, retryable: failure.retryable && get().pending !== null }
+          : {
+              kind: "refresh",
+              message: `${message}。无法核对最新存档和断点，请重新载入后再操作。`,
+              retryable: false,
+            },
+      });
+    };
     unsubscribe = followTurn(saveId, turnId, {
       onEvent: (event) => {
         if (!current()) return;
         switch (event.type) {
           case "step": {
+            if (!spoilersOn()) {
+              pendingStepText.clear();
+              set({ generationSteps: [] });
+              return;
+            }
             // 终态快照包含完整返回；先结清增量，再合并，避免重放最后一帧。
             flushPendingStream();
             set((s) => {
@@ -301,6 +351,11 @@ export const useStory = create<StoryState>()((set, get) => {
             return;
           }
           case "stepDelta": {
+            if (!spoilersOn()) {
+              pendingStepText.clear();
+              set({ generationSteps: [] });
+              return;
+            }
             const delta: PendingStepDelta = pendingStepText.get(event.id) ?? {
               output: "",
               thought: "",
@@ -351,76 +406,32 @@ export const useStory = create<StoryState>()((set, get) => {
             return;
           }
           case "blocked":
-            finishSteps("blocked", event.reason);
-            playSfx("error");
-            finish("blocked", event.reason);
-            set({
-              phase: "idle",
-              stopping: false,
-              turnId: null,
-              boost: null,
-              stage: null,
-              stageTrace: [],
-              failure: { kind: "blocked", message: event.reason, retryable: true },
-            });
-            void refresh().catch(() => {});
+            void fail({ kind: "blocked", message: event.reason, retryable: true });
             return;
           case "stopped":
-            finishSteps("stopped");
-            playSfx("cancel");
-            finish("stopped");
-            set({
-              phase: "idle",
-              stopping: false,
-              turnId: null,
-              boost: null,
-              stage: null,
-              stageTrace: [],
-              failure: {
-                kind: "stopped",
-                message: "已停止生成，这一轮没有写进存档",
-                retryable: true,
-              },
+            void fail({
+              kind: "stopped",
+              message:
+                get().pending?.regenerateFrom !== undefined
+                  ? "已停止重发，原回合未被替换"
+                  : "已停止生成，本轮未提交",
+              retryable: true,
             });
-            void refresh().catch(() => {});
             return;
           case "error":
-            finishSteps("error", event.message);
-            playSfx("error");
-            finish("error", event.message);
-            set({
-              phase: "idle",
-              stopping: false,
-              turnId: null,
-              boost: null,
-              stage: null,
-              stageTrace: [],
-              failure: {
-                kind: "error",
-                message: event.message,
-                retryable: event.retryable,
-                ...(event.code ? { code: event.code } : {}),
-              },
+            void fail({
+              kind: "error",
+              message: event.message,
+              retryable: event.retryable,
+              ...(event.code ? { code: event.code } : {}),
             });
-            void refresh().catch(() => {});
             return;
         }
       },
       onLost: (reason) => {
         if (!current()) return;
-        finishSteps("error", reason);
-        playSfx("error");
-        finish("lost", reason);
-        set({
-          phase: "idle",
-          stopping: false,
-          turnId: null,
-          boost: null,
-          stage: null,
-          stageTrace: [],
-          failure: { kind: "lost", message: reason, retryable: true },
-        });
-        void refresh().catch(() => {});
+        // 断流不等于未提交；只有实际存在的断点才能继续。
+        void fail({ kind: "lost", message: reason, retryable: false });
       },
     });
   };
@@ -495,7 +506,7 @@ export const useStory = create<StoryState>()((set, get) => {
       clearPendingStream();
       unsubscribe?.();
       unsubscribe = null;
-      // 换了存档：上一个存档没收尾的这一轮算被顶掉
+      // 结束的是前台订阅，不能代替玩家停止原存档的运行。
       finish("aborted");
       set({
         saveId,
@@ -513,6 +524,20 @@ export const useStory = create<StoryState>()((set, get) => {
         draft: loadSavedDraft(saveId),
       });
     },
+    reconnect(saveId, view, refresh) {
+      const { activeTurnId, checkpoint } = view;
+      if (!activeTurnId || get().saveId !== saveId || get().phase !== "idle") return;
+      const activeGeneration = ++generation;
+      const current = () => generation === activeGeneration && get().saveId === saveId;
+      const saved = checkpoint?.baseVersion === view.version ? checkpoint : undefined;
+      const input = view.activeTurnInput ?? saved?.input;
+      const regenerateFrom = view.activeRegenerateFrom ?? saved?.regenerateFrom;
+      // 订阅会从头回放事件。既不提交新输入，也不把此时的输入框内容当作那一轮的草稿。
+      get().clearTransient(saveId);
+      set({ pending: input ? pendingFromCheckpoint({ input, regenerateFrom }) : null });
+      progress = beginProgress("turn");
+      follow(saveId, activeTurnId, refresh, current, null);
+    },
     async submit(saveId, baseVersion, pending, refresh) {
       if (get().phase !== "idle" || get().saveId !== saveId) return;
       const activeGeneration = ++generation;
@@ -521,8 +546,13 @@ export const useStory = create<StoryState>()((set, get) => {
       // 只清理本次实际发送且此后未编辑的草稿；选项、重连和下一步草稿都应保留。
       const draft = get().draft;
       const submittedDraft =
+        pending.regenerateFrom === undefined &&
         pending.input.text === draft.text.trim() &&
+        pending.input.mode === draft.mode &&
         pending.input.replyTo === draft.replyTo &&
+        pending.input.travel?.to === draft.travel?.to &&
+        pending.input.travel?.mode === draft.travel?.mode &&
+        pending.input.travel?.vehicle === draft.travel?.vehicle &&
         Boolean(pending.input.sandevistan) === Boolean(draft.sandevistan)
           ? draft
           : null;
@@ -552,7 +582,12 @@ export const useStory = create<StoryState>()((set, get) => {
       finish("aborted");
       playSfx(pending.input.sandevistan === true ? "sandevistan" : "turnSubmit");
       progress = beginProgress("turn");
-      const body = { requestId: newRequestId(), baseVersion, input: pending.input };
+      const body = {
+        requestId: newRequestId(),
+        baseVersion,
+        input: pending.input,
+        ...(pending.regenerateFrom !== undefined ? { regenerateFrom: pending.regenerateFrom } : {}),
+      };
       try {
         const result = await api.submit(saveId, body);
         if (!current()) return;
@@ -570,9 +605,12 @@ export const useStory = create<StoryState>()((set, get) => {
           error.status === 409 &&
           typeof error.body.turnId === "string"
         ) {
-          // 接管旧回合必须恢复它自己的输入；当前草稿尚未提交，不能用于旧回合的重试或花费确认。
+          // 接管旧回合必须恢复它自己的输入和替换目标；当前草稿尚未提交。
           const original = TurnInputSchema.safeParse(error.body.input);
-          if (!original.success) {
+          const target = TurnRequestSchema.shape.regenerateFrom.safeParse(
+            error.body.regenerateFrom,
+          );
+          if (!original.success || !target.success) {
             finish("rejected", "未能恢复上一轮的输入");
             set({
               phase: "idle",
@@ -590,10 +628,14 @@ export const useStory = create<StoryState>()((set, get) => {
             await refresh().catch(() => {});
             return;
           }
-          const shouldStop = get().stopping;
-          set({ pending: { kind: "input", input: original.data }, boost: null });
+          // 本次提交未启动，排队的停止请求不应误杀另一个正在进行的回合。
+          set({
+            pending: pendingFromCheckpoint({ input: original.data, regenerateFrom: target.data }),
+            boost: null,
+            stopping: false,
+            stage: null,
+          });
           follow(saveId, error.body.turnId, refresh, current, null);
-          if (shouldStop) await requestStop(saveId, error.body.turnId, activeGeneration);
           return;
         }
         const message = error instanceof Error ? error.message : String(error);

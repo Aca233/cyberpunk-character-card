@@ -1,13 +1,19 @@
 import type { GenerationStep } from "@cp/core";
 import { memo, useEffect, useMemo, useState } from "react";
+import { api } from "../../api/client";
 import styles from "./generation-steps.module.css";
 
-const STATUS_LABELS: Readonly<Record<GenerationStep["status"], string>> = {
+type DisplayStep = Omit<GenerationStep, "status"> & {
+  readonly status: GenerationStep["status"] | "unfinished";
+};
+
+const STATUS_LABELS: Readonly<Record<DisplayStep["status"], string>> = {
   running: "进行中",
   complete: "已完成",
   error: "失败",
   blocked: "被拦截",
   stopped: "已停止",
+  unfinished: "未记录终态",
 };
 
 const STAGE_CHIPS: Readonly<Record<GenerationStep["stage"], string>> = {
@@ -55,8 +61,9 @@ function useLiveNow(active: boolean): number {
   return now;
 }
 
-function StepDuration({ step }: { readonly step: GenerationStep }) {
+function StepDuration({ step }: { readonly step: DisplayStep }) {
   const now = useLiveNow(step.status === "running");
+  if (step.finishedAt === undefined && step.status !== "running") return null;
   const ms = Math.max(0, (step.finishedAt ?? now) - step.startedAt);
   return <span className={styles.duration}>{formatSeconds(ms)}</span>;
 }
@@ -145,7 +152,7 @@ function TextField({
   );
 }
 
-function StepTelemetry({ step }: { readonly step: GenerationStep }) {
+function StepTelemetry({ step }: { readonly step: DisplayStep }) {
   const now = useLiveNow(step.status === "running");
   const totalMs = Math.max(0, (step.finishedAt ?? now) - step.startedAt);
   const usage = step.usage;
@@ -252,9 +259,11 @@ function StepTelemetry({ step }: { readonly step: GenerationStep }) {
                 思考窗 <b>{formatSeconds(thinkWindowMs)}</b>
               </span>
             )}
-            <span>
-              总计 <b>{formatSeconds(totalMs)}</b>
-            </span>
+            {(step.finishedAt !== undefined || step.status === "running") && (
+              <span>
+                总计 <b>{formatSeconds(totalMs)}</b>
+              </span>
+            )}
           </div>
         </div>
       )}
@@ -262,7 +271,7 @@ function StepTelemetry({ step }: { readonly step: GenerationStep }) {
   );
 }
 
-const StepItem = memo(function StepItem({ step }: { readonly step: GenerationStep }) {
+const StepItem = memo(function StepItem({ step }: { readonly step: DisplayStep }) {
   const [open, setOpen] = useState(false);
   const hasModelReturn = step.model !== undefined || step.output !== undefined;
   const cacheRate = cacheRateOf(step.usage?.inputTokens, step.usage?.cachedInputTokens);
@@ -374,13 +383,53 @@ const StepItem = memo(function StepItem({ step }: { readonly step: GenerationSte
   );
 });
 
-/** 过程文本仅在展开后挂载，所有模型内容按纯文本展示。 */
-export const GenerationSteps = memo(function GenerationSteps({
-  steps,
-}: {
-  readonly steps: readonly GenerationStep[];
-}) {
+type StepSource =
+  | { readonly steps: readonly GenerationStep[] }
+  | { readonly saveId: string; readonly seq: number | "checkpoint" };
+
+const EMPTY_STEPS: readonly GenerationStep[] = [];
+
+/** 实时过程来自订阅；存档详情只在展开时读取，收起即释放，不在查询缓存中常驻整份上下文。 */
+export const GenerationSteps = memo(function GenerationSteps(source: StepSource) {
   const [open, setOpen] = useState(false);
+  const [saved, setSaved] = useState<readonly DisplayStep[] | string | null>(null);
+  const saveId = "saveId" in source ? source.saveId : undefined;
+  const seq = "seq" in source ? source.seq : undefined;
+  useEffect(() => {
+    if (!open || saveId === undefined || seq === undefined) return;
+    const controller = new AbortController();
+    const { signal } = controller;
+    const request =
+      seq === "checkpoint"
+        ? api.checkpointGeneration(saveId, signal)
+        : api.context(saveId, seq, signal);
+    void request.then(
+      ({ generationSteps }) => {
+        if (signal.aborted) return;
+        // 存盘时还在执行不等于此刻正在运行，不能把离线时长计入模型耗时。
+        setSaved(
+          generationSteps?.length
+            ? generationSteps.map((step) =>
+                step.status === "running" ? { ...step, status: "unfinished" as const } : step,
+              )
+            : "未找到保存的生成过程。",
+        );
+      },
+      (error: unknown) => {
+        if (!signal.aborted)
+          setSaved(
+            `读取失败：${error instanceof Error ? error.message : String(error)}。收起后可重新展开。`,
+          );
+      },
+    );
+    return () => controller.abort();
+  }, [open, saveId, seq]);
+  const steps =
+    "steps" in source
+      ? source.steps
+      : typeof saved === "string"
+        ? EMPTY_STEPS
+        : (saved ?? EMPTY_STEPS);
   const running = steps.some((step) => step.status === "running");
   const now = useLiveNow(running);
 
@@ -388,6 +437,7 @@ export const GenerationSteps = memo(function GenerationSteps({
     let completed = 0;
     let hasError = false;
     let hasStopped = false;
+    let missingEnd = false;
     let minStart = Number.POSITIVE_INFINITY;
     let maxEnd = 0;
     let actualIn = 0;
@@ -403,6 +453,7 @@ export const GenerationSteps = memo(function GenerationSteps({
       else if (step.status === "error" || step.status === "blocked") hasError = true;
       else if (step.status === "stopped") hasStopped = true;
       if (step.startedAt < minStart) minStart = step.startedAt;
+      if (step.finishedAt === undefined && step.status !== "running") missingEnd = true;
       const end = step.finishedAt ?? now;
       if (end > maxEnd) maxEnd = end;
       if (step.usage) {
@@ -422,14 +473,17 @@ export const GenerationSteps = memo(function GenerationSteps({
         estIn += step.estimatedInputTokens;
       }
     }
-    const overallStatus: GenerationStep["status"] = running
+    const overallStatus: DisplayStep["status"] = running
       ? "running"
       : hasError
         ? "error"
         : hasStopped
           ? "stopped"
-          : "complete";
-    const totalMs = Number.isFinite(minStart) ? Math.max(0, maxEnd - minStart) : 0;
+          : completed === steps.length
+            ? "complete"
+            : "unfinished";
+    const totalMs =
+      !missingEnd && Number.isFinite(minStart) ? Math.max(0, maxEnd - minStart) : undefined;
     const cacheRate =
       cacheUnknownSteps === 0 && cacheReportedSteps > 0
         ? cacheRateOf(actualIn, cachedIn)
@@ -449,15 +503,17 @@ export const GenerationSteps = memo(function GenerationSteps({
     };
   }, [steps, running, now]);
 
-  if (steps.length === 0) return null;
+  if (steps.length === 0 && "steps" in source) return null;
 
   return (
     <details
       className={styles.panel}
-      data-status={summary.overallStatus}
+      data-status={steps.length > 0 ? summary.overallStatus : undefined}
       open={open}
       onToggle={(event) => {
-        if (event.target === event.currentTarget) setOpen(event.currentTarget.open);
+        if (event.target !== event.currentTarget) return;
+        setOpen(event.currentTarget.open);
+        if (!event.currentTarget.open) setSaved(null);
       }}
     >
       <summary className={styles.summary}>
@@ -465,47 +521,63 @@ export const GenerationSteps = memo(function GenerationSteps({
           <span className={styles.arrow} aria-hidden>
             ▸
           </span>
-          <span className={styles.led} data-status={summary.overallStatus} aria-hidden />
-          <span className={styles.summaryTitle}>生成过程与遥测</span>
-          <span className={styles.countPill}>
-            {summary.completed}/{steps.length}
+          {steps.length > 0 && (
+            <span className={styles.led} data-status={summary.overallStatus} aria-hidden />
+          )}
+          <span className={styles.summaryTitle}>
+            {seq === "checkpoint" ? "断点生成过程与遥测" : "生成过程与遥测"}
           </span>
-        </span>
-        <span className={styles.summaryMeta}>
-          {summary.hasActual ? (
-            <span
-              className={styles.summaryChip}
-              title={
-                summary.estIn > 0
-                  ? `累计实报输入 ${summary.actualIn.toLocaleString()}（估算 ${summary.estIn.toLocaleString()}） · 输出 ${summary.actualOut.toLocaleString()}`
-                  : `累计实报输入 ${summary.actualIn.toLocaleString()} · 输出 ${summary.actualOut.toLocaleString()}`
-              }
-            >
-              入 {formatTokens(summary.actualIn)} · 出 {formatTokens(summary.actualOut)}
-            </span>
-          ) : summary.estIn > 0 ? (
-            <span className={styles.summaryChip} title="本轮累计估算输入 token">
-              估入 {formatTokens(summary.estIn)}
-            </span>
-          ) : null}
-          {(summary.cacheReportedSteps > 0 || summary.cacheUnknownSteps > 0) && (
-            <span
-              className={styles.cachePill}
-              title={`缓存命中实报 ${summary.cachedIn.toLocaleString()} tokens；${summary.cacheUnknownSteps} 个请求未报告缓存用量`}
-            >
-              {summary.cacheUnknownSteps > 0
-                ? summary.cacheReportedSteps > 0
-                  ? `缓存部分已报 ${formatTokens(summary.cachedIn)}`
-                  : "缓存用量未知"
-                : `缓存 ${summary.cacheRate ?? 0}%`}
+          {steps.length > 0 && (
+            <span className={styles.countPill}>
+              {summary.completed}/{steps.length}
             </span>
           )}
-          <span className={styles.totalTime}>{formatSeconds(summary.totalMs)}</span>
-          <span className={styles.hint}>含后台</span>
         </span>
+        {steps.length > 0 && (
+          <span className={styles.summaryMeta}>
+            {summary.hasActual ? (
+              <span
+                className={styles.summaryChip}
+                title={
+                  summary.estIn > 0
+                    ? `累计实报输入 ${summary.actualIn.toLocaleString()}（估算 ${summary.estIn.toLocaleString()}） · 输出 ${summary.actualOut.toLocaleString()}`
+                    : `累计实报输入 ${summary.actualIn.toLocaleString()} · 输出 ${summary.actualOut.toLocaleString()}`
+                }
+              >
+                入 {formatTokens(summary.actualIn)} · 出 {formatTokens(summary.actualOut)}
+              </span>
+            ) : summary.estIn > 0 ? (
+              <span className={styles.summaryChip} title="本轮累计估算输入 token">
+                估入 {formatTokens(summary.estIn)}
+              </span>
+            ) : null}
+            {(summary.cacheReportedSteps > 0 || summary.cacheUnknownSteps > 0) && (
+              <span
+                className={styles.cachePill}
+                title={`缓存命中实报 ${summary.cachedIn.toLocaleString()} tokens；${summary.cacheUnknownSteps} 个请求未报告缓存用量`}
+              >
+                {summary.cacheUnknownSteps > 0
+                  ? summary.cacheReportedSteps > 0
+                    ? `缓存部分已报 ${formatTokens(summary.cachedIn)}`
+                    : "缓存用量未知"
+                  : summary.cacheRate === undefined
+                    ? "缓存比例未知"
+                    : `缓存 ${summary.cacheRate}%`}
+              </span>
+            )}
+            {summary.totalMs !== undefined && (
+              <span className={styles.totalTime}>{formatSeconds(summary.totalMs)}</span>
+            )}
+          </span>
+        )}
       </summary>
       {open && (
         <div className={styles.steps}>
+          {steps.length === 0 && (
+            <p className={styles.empty} role="status">
+              {typeof saved === "string" ? saved : "正在读取生成过程…"}
+            </p>
+          )}
           {steps.map((step) => (
             <StepItem key={step.id} step={step} />
           ))}

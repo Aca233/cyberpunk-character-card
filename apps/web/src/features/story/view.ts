@@ -11,6 +11,9 @@ import { baseWeaponIdOf } from "./art";
 /** 剧情界面用到的纯函数：不碰 React，也不发请求 */
 
 export type View = PlayerView & {
+  readonly activeTurnId?: string;
+  readonly activeTurnInput?: TurnInput;
+  readonly activeRegenerateFrom?: number;
   readonly checkpoint?: TurnCheckpointSummary;
   readonly checkpointError?: string;
   readonly background?: {

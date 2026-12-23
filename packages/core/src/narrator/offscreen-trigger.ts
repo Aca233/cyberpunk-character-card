@@ -1,7 +1,7 @@
 import { stateOf } from "../domains";
 import type { LlmMessage } from "../kernel/ports";
 import type { Command } from "../kernel/system";
-import { effectiveTurns, type LogRecord } from "../kernel/turnlog";
+import { effectiveTurns, type LogRecord, storyTimeline } from "../kernel/turnlog";
 import type { WorldState } from "../kernel/world";
 import { TurnInputSchema } from "../schemas/turn";
 import {
@@ -92,7 +92,7 @@ export function currentTurnSeq(records: readonly LogRecord[]): number {
 
 /** 计算某通道失败后的保底重试回合号 */
 export function nextRetrySeq(records: readonly LogRecord[]): number {
-  return currentTurnSeq(records) + OFFSCREEN_RETRY_TURNS;
+  return storyTimeline(records).reality.size + OFFSCREEN_RETRY_TURNS;
 }
 
 /** 检测本轮是否出现了足以立刻激起城中余波的高烈度事件 */
@@ -152,9 +152,9 @@ export function trackOffscreenDue(
   const was = WorldClockStateSchema.parse(stateOf(before, "world"));
   const now = WorldClockStateSchema.parse(stateOf(after, "world"));
   const cursor = cursorOf(after, opts.track);
-  const seq = opts.records ? currentTurnSeq(opts.records) : null;
-
   if (cursor.retryAt !== null) {
+    // 日志中还包含操作、后台状态、作废和场外问答；不能用条数冒充玩家推进。
+    const seq = opts.records ? storyTimeline(opts.records).reality.size : null;
     const timeReady = after.time >= cursor.retryAt;
     const turnReady = cursor.retrySeq !== null && seq !== null && seq >= cursor.retrySeq;
     return timeReady || turnReady;

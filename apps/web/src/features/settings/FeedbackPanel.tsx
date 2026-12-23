@@ -55,7 +55,7 @@ const CATEGORIES: readonly {
     id: "trade",
     label: "交易 / 经济 / 义体 / 物品",
     tag: "bug,economy",
-    placeholder: "例：买义体/改枪/付定金后扣款不对、报价单异常、背包负重或物品丢失……",
+    placeholder: "例：买义体/改枪/付定金后扣款不对、服务会话异常、背包负重或物品丢失……",
   },
   {
     id: "npc",
@@ -227,12 +227,14 @@ function buildMarkdownSummary(params: {
       lines.push(
         `- 关联存档：\`${report.save.meta.title}\`（第 ${s.totalTurns} 轮 · ${s.locationName ?? s.locationId ?? "未知地点"} · ${s.gameTime} · ${s.eddies} €$ · ${s.sliceKeys?.length ?? 0} 个系统切片）`,
       );
-      if (report.save.checkpoint) {
+      if (report.save.checkpointError) {
+        lines.push(`- 断点异常：${report.save.checkpointError}`);
+      } else if (report.save.checkpoint) {
         lines.push(`- 挂起断点：\`${report.save.checkpoint.stage}\``);
       }
-      if (report.save.commerce.activeQuotes.length > 0) {
-        lines.push(`- 活跃报价单：${report.save.commerce.activeQuotes.length} 条`);
-      }
+      lines.push(`- 进行中或已暂停的服务会话：${report.save.commerce.activeSessions.length} 个`);
+    } else if (report.saveError) {
+      lines.push(`- 存档诊断失败：${report.saveError}`);
     }
     const failedApis = apiTraces.filter((t) => !t.ok);
     lines.push(
@@ -340,7 +342,7 @@ export function FeedbackPanel({ initialSaveId }: { readonly initialSaveId?: stri
     };
   }, []);
 
-  // 初始未指定存档时自动选中最新存档
+  // 初始未指定存档时自动选中最新存档；带 save= 的反馈入口沿用指定存档。
   useEffect(() => {
     if (selectedSaveId !== "" || initialSaveId === null) return;
     if (initialSaveId) {
@@ -624,7 +626,8 @@ export function FeedbackPanel({ initialSaveId }: { readonly initialSaveId?: stri
               onChange={(e) => setIncludeImages(e.target.checked)}
             />
             <span>
-              附带最近 15 条文生图元数据与立绘绑定（含提示词/协议/尺寸/告警，不含图片本体）
+              附带最近 15 条生图记录和图片绑定（含提示词，不含图片文件）。普通存档 JSON
+              不含生图及其绑定，请另存图片。
             </span>
           </label>
           <label className={styles.feedbackCheck}>
@@ -751,13 +754,26 @@ export function FeedbackPanel({ initialSaveId }: { readonly initialSaveId?: stri
                   </dd>
                 </div>
                 <div>
-                  <dt>拦截指令 / 报价 / 断点</dt>
-                  <dd data-tone={droppedCount > 0 ? "warn" : "ok"}>
-                    拦截 {droppedCount} · 报价 {report.save.commerce.activeQuotes.length} · 断点{" "}
-                    {report.save.checkpoint ? report.save.checkpoint.stage : "无"}
+                  <dt>拦截 / 服务 / 断点</dt>
+                  <dd data-tone={droppedCount > 0 || report.save.checkpointError ? "warn" : "ok"}>
+                    拦截 {droppedCount} · 服务会话 {report.save.commerce.activeSessions.length} ·
+                    断点{" "}
+                    {report.save.checkpointError ? "异常" : (report.save.checkpoint?.stage ?? "无")}
                   </dd>
                 </div>
+                {report.save.checkpointError && (
+                  <div>
+                    <dt>断点异常</dt>
+                    <dd data-tone="warn">{report.save.checkpointError}</dd>
+                  </div>
+                )}
               </>
+            )}
+            {report.saveError && (
+              <div>
+                <dt>存档诊断失败</dt>
+                <dd data-tone="warn">{report.saveError}</dd>
+              </div>
             )}
             <div>
               <dt>浏览器存储占用</dt>
@@ -792,7 +808,9 @@ export function FeedbackPanel({ initialSaveId }: { readonly initialSaveId?: stri
             </div>
           </dl>
         ) : (
-          <p className={styles.feedbackDim}>暂时无法读取诊断快照。</p>
+          <p className={styles.feedbackDim}>
+            暂时无法读取诊断快照：{diagQuery.error?.message ?? "请刷新后重试"}
+          </p>
         )}
 
         {failedApiTraces.length > 0 && (

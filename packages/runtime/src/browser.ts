@@ -6,6 +6,7 @@ import { TurnCheckpointStore } from "./checkpoints";
 import { ConfigService } from "./config";
 import { EmbeddingCacheStore } from "./embedding-cache";
 import { IdbDocStore, IdbSaveStore, openGameDb } from "./idb-store";
+import { checkWriter, type WriterOptions } from "./idb-transaction";
 import { ImageStore } from "./images";
 import { PresetStore } from "./presets";
 import { TurnHub } from "./turns";
@@ -31,9 +32,13 @@ export const LOCAL_ORIGIN = "http://localhost";
 const EXAMPLE_FILE = "config.example.json";
 
 export async function createLocalBackend(
-  options: { readonly dbName?: string; readonly factory?: IDBFactory } = {},
+  options: {
+    readonly dbName?: string;
+    readonly factory?: IDBFactory;
+    readonly ownership?: WriterOptions;
+  } = {},
 ): Promise<LocalBackend> {
-  const db = await openGameDb(options.dbName, options.factory);
+  const db = await openGameDb(options.dbName, options.factory, options.ownership);
   const docs = new IdbDocStore(db);
   // 示例配置跟着网页版本走：每次启动都写一份最新的，「用示例创建」照它建 config.json
   await docs.write(EXAMPLE_FILE, `${JSON.stringify(exampleConfig, null, 2)}\n`);
@@ -57,5 +62,13 @@ export async function createLocalBackend(
     backgroundEvents,
     log: (message) => console.warn(message),
   });
-  return { fetch: async (request) => app.fetch(request), hub, backgroundEvents };
+  return {
+    fetch: async (request) => {
+      // 没有 Web Locks 通知时，先拦住已失权页面的模型请求，持久化仍由写事务独立核对。
+      if (!options.ownership?.waitForLock) await checkWriter(db);
+      return app.fetch(request);
+    },
+    hub,
+    backgroundEvents,
+  };
 }

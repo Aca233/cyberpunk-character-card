@@ -1,7 +1,17 @@
 import { mkdir, readdir, readFile, rm } from "node:fs/promises";
-import { dirname, join } from "node:path";
+import { dirname, join, resolve } from "node:path";
 import { atomicWrite, isNotFound } from "./fsutil";
-import type { DocStore } from "./ports";
+import { KeyedMutex } from "./mutex";
+import {
+  assertCheckpointMatches,
+  type CheckpointExpectation,
+  checkpointForWrite,
+  type DocStore,
+  isSaveId,
+} from "./ports";
+
+// 文件版仅用于本地工具；同进程中不同 Store 实例共享同一份文件锁，不宣称跨进程写权。
+const checkpointLocks = new KeyedMutex();
 
 /** 带密钥的文件（config.json）只让当前用户能读写 */
 const SECRET_MODE = 0o600;
@@ -46,6 +56,22 @@ export class FileDocStore implements DocStore {
     const file = this.file(path);
     await mkdir(dirname(file), { recursive: true });
     await atomicWrite(file, text, options?.secret ? SECRET_MODE : undefined);
+  }
+
+  async writeCheckpoint(
+    saveId: string,
+    text: string | undefined,
+    expected: CheckpointExpectation,
+  ): Promise<boolean> {
+    if (!isSaveId(saveId)) throw new Error(`存档 id 不合法：${saveId}`);
+    const path = `turn-checkpoints/${saveId}.json`;
+    if (text !== undefined) checkpointForWrite(saveId, text, expected);
+    return checkpointLocks.run(resolve(this.file(path)), async () => {
+      assertCheckpointMatches(saveId, await this.read(path), expected);
+      if (text === undefined) return this.remove(path);
+      await this.write(path, text);
+      return true;
+    });
   }
 
   async remove(path: string): Promise<boolean> {

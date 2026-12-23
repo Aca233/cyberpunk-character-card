@@ -103,6 +103,7 @@ export interface TurnCheckpoint {
   readonly schemaVersion: 5;
   readonly turnId: string;
   readonly saveId: string;
+  readonly regenerateFrom?: number | undefined;
   readonly baseVersion: number;
   readonly input: TurnInput;
   readonly inputKey: string;
@@ -122,7 +123,8 @@ export interface TurnCheckpointSummary {
   readonly input: TurnInput;
   readonly narrativePreview?: string | undefined;
   readonly thoughtPreview?: string | undefined;
-  readonly generationSteps?: readonly GenerationStep[] | undefined;
+  readonly hasGenerationSteps: boolean;
+  readonly regenerateFrom?: number | undefined;
   readonly updatedAt: string;
 }
 
@@ -142,7 +144,8 @@ export function checkpointSummaryOf(cp: TurnCheckpoint): TurnCheckpointSummary {
     input: cp.input,
     ...(preview !== undefined ? { narrativePreview: preview } : {}),
     ...(thoughtPreview !== undefined ? { thoughtPreview } : {}),
-    ...(cp.generationSteps !== undefined ? { generationSteps: cp.generationSteps } : {}),
+    hasGenerationSteps: Boolean(cp.generationSteps?.length),
+    ...(cp.regenerateFrom !== undefined ? { regenerateFrom: cp.regenerateFrom } : {}),
     updatedAt: cp.updatedAt,
   };
 }

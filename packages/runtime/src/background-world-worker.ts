@@ -21,6 +21,7 @@ import {
   type BackgroundWorldStatus,
   backgroundWorldStatus,
   hasWorldTasks,
+  nextWorldFollowup,
   pendingWorldFollowups,
   WORLD_FOLLOWUP_TASK,
   type WorldFollowupResult,
@@ -30,8 +31,9 @@ import type { ConfigService } from "./config";
 import { GenerationTrace } from "./generation";
 import type { KeyedMutex } from "./mutex";
 import type { SaveStorage } from "./ports";
+import { CheckpointConflictError, SaveOwnershipError } from "./ports";
 import { AbortedError } from "./providers/http";
-import type { LlmRouter } from "./providers/index";
+import { frozenTextClient, type LlmRouter, resolveAuxiliary } from "./providers/index";
 import type { TurnHub } from "./turns";
 
 export interface BackgroundWorldLoaded {
@@ -103,7 +105,7 @@ export class BackgroundWorldWorker {
           pending,
           recoveringCancellation || this.workers.get(id)?.signal.aborted === false,
         );
-    if (status.status === "pending" || recoveringCancellation) this.schedule(id);
+    if (recoveringCancellation || nextWorldFollowup(pending)) this.schedule(id);
     return status;
   }
 
@@ -153,6 +155,13 @@ export class BackgroundWorldWorker {
         return { status: 409, body: { error: "本轮仍在生成，请结束后再恢复后台更新" } };
       }
       const pending = pendingWorldFollowups(records);
+      const { checkpoint, checkpointError } = await this.deps.checkpointState(id);
+      if (checkpointError || checkpoint) {
+        return {
+          status: 409,
+          body: { error: checkpointError ?? "请先继续或放弃未完成回合，再恢复后台更新" },
+        };
+      }
       const failed = pending.filter((job) => job.status !== "pending");
       const version = logVersion(records);
       const lines = failed.map((job, index) =>
@@ -226,7 +235,7 @@ export class BackgroundWorldWorker {
         if (characterRules.CharacterStateSchema.parse(stateOf(loaded.world, "character")).flashback)
           return;
         const { checkpoint, checkpointError } = await this.deps.checkpointState(id);
-        if (checkpointError || checkpoint?.baseVersion === logVersion(loaded.records)) return;
+        if (checkpointError || checkpoint) return;
         let pending = pendingWorldFollowups(loaded.records);
         const canceled = this.cancellations.get(id);
         if (canceled) {
@@ -264,8 +273,7 @@ export class BackgroundWorldWorker {
           }
           this.cancellations.delete(id);
         }
-        // 单条拒答或失败的任务保留原状态供玩家手动重试，但不队头阻塞后续新增的 pending 后台任务。
-        const next = pending.find((item) => item.status === "pending");
+        const next = nextWorldFollowup(pending);
         if (!next) return;
         const turns = effectiveTurns(loaded.records);
         const last = turns.at(-1);
@@ -321,13 +329,12 @@ export class BackgroundWorldWorker {
       let payload: WorldFollowupResult;
       let patches: BackgroundRecord["patches"] = [];
       try {
-        const aux = await this.deps.llm.resolve("aux");
-        const narrator = aux.ok ? undefined : await this.deps.llm.resolve("narrator");
-        const profile = aux.ok ? aux.profile : narrator?.ok ? narrator.profile : undefined;
-        if (!profile) throw new Error(aux.ok ? "辅助模型未配置" : aux.error);
+        const aux = await resolveAuxiliary(this.deps.llm);
+        if (!aux.ok) throw new Error(aux.error);
+        const { profile } = aux;
         const result = await runDeferredWorldTasks(
           {
-            llm: this.deps.llm,
+            llm: frozenTextClient(undefined, aux),
             rng: this.deps.rng,
             data: runtime.data,
             startTime: job.meta.startTime,
@@ -397,7 +404,7 @@ export class BackgroundWorldWorker {
         // 另一标签已完成、重试或接手同一待办时，旧 attempt 不能覆盖它的状态。
         if (active?.resultSeq !== job.version - 1) return false;
         const { checkpoint, checkpointError } = await this.deps.checkpointState(id);
-        if (checkpointError || checkpoint?.baseVersion === version) return false;
+        if (checkpointError || checkpoint) return false;
         if (signal.aborted || this.deps.hub.running(id) || this.pauses.has(id)) return false;
         const stale = version !== job.version;
         let mergePatches = patches;
@@ -471,6 +478,8 @@ export class BackgroundWorldWorker {
         try {
           await this.deps.saves.appendAt(id, version, line);
         } catch (error) {
+          if (error instanceof SaveOwnershipError || error instanceof CheckpointConflictError)
+            throw error;
           // 只重试保存已收到的结果；先核对首写是否成功，绝不再次请求模型。
           const stored = await this.deps.saves.loadLog(id);
           if (stored.records.length !== version) {

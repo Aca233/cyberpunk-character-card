@@ -81,6 +81,25 @@ export function pendingWorldFollowups(records: readonly LogRecord[]): PendingWor
   return pending;
 }
 
+/** 各轨会回看未处理的历史；不能用新的 pending 把同轨已拒答或中断的材料再次发出。
+ * 混合任务须整组保留，不能在写入其完成状态时丢掉被暂停的部分。 */
+export function nextWorldFollowup(pending: readonly PendingWorldFollowup[]) {
+  const held = { macro: false, social: false, summary: false };
+  for (const item of pending) {
+    if (item.status === "pending") continue;
+    held.macro ||= item.tasks.macro;
+    held.social ||= item.tasks.social;
+    held.summary ||= item.tasks.summary;
+  }
+  return pending.find(
+    ({ status, tasks }) =>
+      status === "pending" &&
+      !(held.macro && tasks.macro) &&
+      !(held.social && tasks.social) &&
+      !(held.summary && tasks.summary),
+  );
+}
+
 export interface BackgroundWorldStatus {
   readonly status: "pending" | "running" | "error" | "blocked" | "idle";
   readonly pending: number;

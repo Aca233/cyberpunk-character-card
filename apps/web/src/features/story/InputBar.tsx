@@ -1,4 +1,4 @@
-import type { TurnInput } from "@cp/core";
+import { type TurnInput, travelRules } from "@cp/core";
 import {
   type RefObject,
   useCallback,
@@ -61,6 +61,7 @@ export function InputBar({
   disabled,
   reason,
   draft,
+  travelDestination,
   onDraft,
   onSend,
   onStop,
@@ -88,6 +89,7 @@ export function InputBar({
   readonly disabled: boolean;
   readonly reason?: string | undefined;
   readonly draft: TurnInput;
+  readonly travelDestination?: string | undefined;
   readonly onDraft: (draft: Partial<TurnInput>) => void;
   readonly onSend: (input: TurnInput) => void;
   readonly onStop: () => void;
@@ -118,7 +120,7 @@ export function InputBar({
   readonly pendingUiActionsCount?: number | undefined;
   /** 退回上回合（将原输入填回输入框） */
   readonly onUndoLast?: (() => void) | undefined;
-  /** 作废上回合并用原输入重新发送 */
+  /** 用原输入重发，成功后才替换上回合 */
   readonly onResendLast?: (() => void) | undefined;
   /** 打开手动调整/修复变量面板 */
   readonly onOpenRepair?: (() => void) | undefined;
@@ -317,6 +319,8 @@ export function InputBar({
     }
     onSend({
       text,
+      ...(draft.mode !== undefined ? { mode: draft.mode } : {}),
+      ...(draft.travel !== undefined ? { travel: draft.travel } : {}),
       ...(reply && draft.replyTo !== undefined ? { replyTo: draft.replyTo } : {}),
       ...(boostOn ? { sandevistan: true } : {}),
     });
@@ -340,7 +344,7 @@ export function InputBar({
 
   const clearDraft = () => {
     setMention(null);
-    onDraft({ text: "" });
+    onDraft({ text: "", travel: undefined, mode: undefined });
     area.current?.focus();
   };
 
@@ -524,6 +528,30 @@ export function InputBar({
             </div>
           )}
 
+          {draft.travel && (
+            <div className={styles.replyBanner}>
+              <span className={styles.replyTag}>路线</span>
+              <span className={styles.replyText}>
+                <b>{travelRules.TRAVEL_MODE_LABELS[draft.travel.mode]}</b> →{" "}
+                {travelDestination ??
+                  mentionItems?.find((item) => item.key === `place:${draft.travel?.to}`)?.label ??
+                  draft.travel.to}
+              </span>
+              <button
+                type="button"
+                className={styles.replyClose}
+                onClick={() => {
+                  onDraft({ travel: undefined });
+                  area.current?.focus();
+                }}
+                aria-label="取消出行路线"
+                title="取消出行路线，保留文字"
+              >
+                ×
+              </button>
+            </div>
+          )}
+
           {reply && (
             <div className={styles.replyBanner}>
               <span className={styles.replyTag}>REPLY</span>
@@ -642,7 +670,7 @@ export function InputBar({
                   lastSentText
                 ) {
                   e.preventDefault();
-                  onDraft({ text: lastSentText });
+                  onDraft({ text: lastSentText, travel: undefined, mode: undefined });
                   const target = e.currentTarget;
                   requestAnimationFrame(() => {
                     const end = target.value.length;
@@ -812,7 +840,7 @@ export function InputBar({
                                 onResendLast();
                               }}
                             >
-                              {turnAction === "resend" ? "重发中…" : "确认重新发送"}
+                              {turnAction === "resend" ? "重发中…" : "确认重发 · 成功后替换"}
                             </button>
                             <button
                               type="button"
@@ -830,8 +858,8 @@ export function InputBar({
                             disabled={actionPending}
                             title={
                               pendingUiActionsCount > 0
-                                ? `作废上一回合及之后的 ${pendingUiActionsCount} 项界面操作，并用同样的输入重新发送`
-                                : "作废上一回合，用同样的输入重新发送并重新生成"
+                                ? `上一回合后有 ${pendingUiActionsCount} 项界面操作。重发成功保存后才替换原回合`
+                                : "用原输入重新生成，成功保存后才替换上一回合"
                             }
                             onClick={() => setConfirmTurnAction("resend")}
                           >

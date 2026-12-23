@@ -5,7 +5,9 @@ import type {
   BoardModule,
   BoardSlot,
   CharacterCard,
+  commerceRules,
   cyberwareRules,
+  GenerationStep,
   ImagePromptRequest,
   ImagePromptResult,
   ImageStyleConfig,
@@ -16,6 +18,7 @@ import type {
   PhoneChatRequest,
   TurnCheckpointSummary,
   TurnInput,
+  TurnRequest,
   TurnUsage,
   WorkshopGenerateFocus,
   WorkshopPack,
@@ -650,10 +653,15 @@ export type SubmitResult =
   | { readonly kind: "duplicate"; readonly seq: number; readonly version: number };
 
 /** 重新生成时要重发的内容：当时的玩家输入 */
-export type Regenerated = { readonly kind: "input"; readonly input: TurnInput };
+export type Regenerated = {
+  readonly kind: "input";
+  readonly input: TurnInput;
+  readonly regenerateFrom?: number;
+};
 
 export interface TurnContext {
   readonly seq: number;
+  readonly generationSteps: readonly GenerationStep[];
   readonly at: string;
   readonly input: TurnInput | null;
   readonly text: string;
@@ -767,7 +775,7 @@ export interface CityEventView {
   readonly updatedAt: number;
 }
 
-export type TurnBody = { requestId: string; baseVersion: number; input: TurnInput };
+export type TurnBody = Pick<TurnRequest, "requestId" | "baseVersion" | "input" | "regenerateFrom">;
 
 export interface RuntimeDiagnosticsReport {
   readonly schemaVersion: string;
@@ -911,10 +919,9 @@ export interface RuntimeDiagnosticsReport {
       readonly sliceKeys?: readonly string[];
     };
     readonly checkpoint: TurnCheckpointSummary | null;
+    readonly checkpointError: string | null;
     readonly commerce: {
-      readonly activeQuotes: readonly Record<string, unknown>[];
-      readonly activeSessions: readonly Record<string, unknown>[];
-      readonly registeredParties: readonly Record<string, unknown>[];
+      readonly activeSessions: readonly commerceRules.ServiceSession[];
     };
     readonly worldState?: {
       readonly time: number;
@@ -1180,6 +1187,14 @@ export const api = {
     request<{ ok: true }>("DELETE", `/saves/${encodeURIComponent(saveId)}`),
   glossary: () => request<{ glossary: Gloss[] }>("GET", "/glossary").then((r) => r.glossary),
   state: (saveId: string) => request<View>("GET", `/saves/${saveId}/state`),
+  checkpointGeneration: (saveId: string, signal?: AbortSignal) =>
+    request<{ generationSteps: readonly GenerationStep[] }>(
+      "GET",
+      `/saves/${saveId}/checkpoint/generation`,
+      undefined,
+      spoilerHeader(),
+      signal,
+    ),
   retryBackground: (saveId: string) =>
     request<{ pending: number }>("POST", `/saves/${saveId}/background/retry`),
   clearCheckpoint: (saveId: string) =>
@@ -1235,13 +1250,11 @@ export const api = {
     request<{ version: number; voided: number }>("POST", `/saves/${saveId}/restart`, {
       baseVersion,
     }),
-  /** 重新生成最后一轮：后端作废它，返回当时的输入，网页再按原流程提交 */
+  /** 取得原输入和替换目标；新结果提交成功后才替换原轮。 */
   regenerate: (saveId: string, baseVersion: number) =>
-    request<{ version: number; voided: number; pending: Regenerated }>(
-      "POST",
-      `/saves/${saveId}/regenerate`,
-      { baseVersion },
-    ),
+    request<{ version: number; pending: Regenerated }>("POST", `/saves/${saveId}/regenerate`, {
+      baseVersion,
+    }),
   undoTurn: (saveId: string, baseVersion: number, fromSeq?: number) =>
     request<{ version: number; voided: number; fromSeq: number; input?: TurnInput }>(
       "POST",
@@ -1250,12 +1263,13 @@ export const api = {
     ),
   stop: (saveId: string, turnId: string) =>
     request<{ stopping: boolean }>("POST", `/saves/${saveId}/turns/${turnId}/stop`),
-  context: (saveId: string, seq: number) =>
+  context: (saveId: string, seq: number, signal?: AbortSignal) =>
     request<TurnContext>(
       "GET",
       `/saves/${saveId}/turns/${seq}/context`,
       undefined,
       spoilerHeader(),
+      signal,
     ),
   /** 把这一轮生成成评测用例草稿 JSON 供浏览器下载 */
   evalCase: (saveId: string, seq: number) =>

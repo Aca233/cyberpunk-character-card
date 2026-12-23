@@ -21,6 +21,7 @@ export interface TurnRun {
   readonly requestId: string;
   readonly baseVersion: number;
   readonly input: TurnInput;
+  readonly regenerateFrom?: number | undefined;
   readonly controller: AbortController;
   /** 下标就是 SSE 的事件 id */
   readonly events: TurnEvent[];
@@ -59,7 +60,13 @@ export class TurnHub {
 
   constructor(private readonly now: () => number = Date.now) {}
 
-  start(saveId: string, requestId: string, baseVersion: number, input: TurnInput): TurnRun {
+  start(
+    saveId: string,
+    requestId: string,
+    baseVersion: number,
+    input: TurnInput,
+    regenerateFrom?: number,
+  ): TurnRun {
     this.sweep();
     const startedAt = this.now();
     this.firstStartedAt ??= startedAt;
@@ -69,6 +76,7 @@ export class TurnHub {
       if (
         candidate.saveId === saveId &&
         candidate.baseVersion === baseVersion &&
+        candidate.regenerateFrom === regenerateFrom &&
         turnInputKey(candidate.input) === inputKey
       ) {
         previous = candidate;
@@ -83,6 +91,7 @@ export class TurnHub {
       requestId,
       baseVersion,
       input,
+      regenerateFrom,
       controller: new AbortController(),
       events: [],
       startedAt,

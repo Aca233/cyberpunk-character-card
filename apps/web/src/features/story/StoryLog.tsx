@@ -1,7 +1,6 @@
 import {
   buildTurnSegmentPromptInput,
   extractThoughtFromText,
-  type GenerationStep,
   parseSpeechBlocks,
   type SpeechBlock,
   sanitizePresetNarrative,
@@ -81,8 +80,6 @@ function splitDisplayThought(
   return { body: sanitizePresetNarrative(inline.body), thought };
 }
 
-const EMPTY_GENERATION_STEPS: readonly GenerationStep[] = [];
-
 /** 高频步骤增量只更新这个面板，不让请求全文变化带着历史正文重绘。 */
 function CurrentGenerationSteps({
   saveId,
@@ -98,14 +95,13 @@ function CurrentGenerationSteps({
       steps: s.generationSteps,
     })),
   );
-  const steps = useMemo(() => {
-    const saved = checkpoint?.generationSteps ?? EMPTY_GENERATION_STEPS;
-    if (live.saveId !== saveId) return saved;
-    if (live.phase !== "idle") return live.steps;
-    // 恢复时后端会重放完整断点步骤；本地有结果就直接展示，避免同输入的新回合混入旧步骤。
-    return live.steps.length > 0 ? live.steps : saved;
-  }, [checkpoint, live, saveId]);
-  return <GenerationSteps steps={steps} />;
+  if (live.saveId !== saveId) return null;
+  // 事件流已经包含本次恢复和失败前的过程，不和旧断点拼接，也不重复读取。
+  if (live.steps.length > 0) return <GenerationSteps steps={live.steps} />;
+  if (live.phase !== "idle" || !checkpoint?.hasGenerationSteps) return null;
+  return (
+    <GenerationSteps key={`${saveId}:${checkpoint.updatedAt}`} saveId={saveId} seq="checkpoint" />
+  );
 }
 
 /** 黑话术语表只取一次；select 是模块级函数，react-query 会缓存编好的正则 */
@@ -1017,7 +1013,9 @@ const TurnBlock = memo(function TurnBlock({
           {attachedMedia}
         </>
       )}
-      <GenerationSteps steps={turn.generationSteps ?? EMPTY_GENERATION_STEPS} />
+      {prefs.spoilers && turn.hasGenerationSteps && (
+        <GenerationSteps saveId={saveId} seq={turn.seq} />
+      )}
       {autoPending && (
         <div className={styles.turnIllusPending} role="status">
           <span>
@@ -1072,7 +1070,7 @@ const TurnBlock = memo(function TurnBlock({
                   onRegenerate();
                 }}
               >
-                {turnAction === "resend" ? "重发中…" : "确认重新发送"}
+                {turnAction === "resend" ? "重发中…" : "确认重发 · 成功后替换"}
               </button>
               <button
                 type="button"
@@ -1092,7 +1090,7 @@ const TurnBlock = memo(function TurnBlock({
                 setConfirmUndo(false);
                 setConfirmRegen(true);
               }}
-              title="作废这一轮，用同样的输入重新发送并重新生成"
+              title="用原输入重新生成，成功保存后才替换这一轮"
             >
               {turnAction === "resend" ? "重发中…" : "重新发送"}
             </button>
@@ -1252,6 +1250,9 @@ function LiveTurn({
           {formatInput(live.pending.input)}
         </p>
       )}
+      {live.pending?.regenerateFrom !== undefined && (
+        <p className={styles.dim}>正在重发，成功保存后才替换原回合。</p>
+      )}
       {liveBoosting && (
         <p className={styles.boostLine}>
           <span>{`SANDEVISTAN // ${live.boost?.name ?? "斯安威斯坦"}超频`}</span>
@@ -1309,7 +1310,7 @@ function FloorRail({
                 aria-current={t.seq === currentSeq ? "true" : undefined}
                 onClick={() => onJump(t.seq)}
               >
-                <i aria-hidden />
+                <i className={styles.floorRailTick} aria-hidden />
                 <span className={styles.floorRailNum}>#{t.seq + 1}</span>
                 <span className={styles.floorRailTitle}>{title}</span>
               </button>
@@ -1352,7 +1353,8 @@ export function StoryLog({
   /** 0 轮新档开局引导快捷动作 */
   readonly openingGuide?: OpeningGuideActions | undefined;
 }) {
-  const generating = useStory((s) => s.phase !== "idle");
+  const generating = useStory((s) => s.saveId === saveId && s.phase !== "idle");
+  const { open: showGeneration } = useSpoilerView();
   const box = useRef<HTMLDivElement>(null);
   const liveArticleRef = useRef<HTMLElement | null>(null);
   const lastTurnArticleRef = useRef<HTMLElement | null>(null);
@@ -1664,7 +1666,7 @@ export function StoryLog({
               const trailingCount = view.turns.length - 1 - i;
               return (
                 <TurnBlock
-                  key={t.seq}
+                  key={`${saveId}:${t.seq}`}
                   turn={t}
                   view={view}
                   saveId={saveId}
@@ -1722,9 +1724,10 @@ export function StoryLog({
                     onGearHover={onGearHover}
                   />
                   <p className={styles.dim}>
-                    {view.checkpoint.stage === "narrated"
-                      ? "正文已保留，状态待同步"
-                      : "状态已同步，等待保存"}
+                    {view.checkpoint.stage === "extracted"
+                      ? "已提取状态，待核对保存"
+                      : "正文已保留，状态待同步"}
+                    {view.checkpoint.regenerateFrom !== undefined && " · 重发成功后才替换原回合"}
                   </p>
                 </article>
               )}
@@ -1737,14 +1740,16 @@ export function StoryLog({
               onGearHover={onGearHover}
               onContentUpdate={handleLiveUpdate}
               articleRef={liveArticleRef}
-              suppressed={liveSuppressed}
+              suppressed={!generating || liveSuppressed}
             />
-            <CurrentGenerationSteps
-              saveId={saveId}
-              checkpoint={
-                view.checkpoint?.baseVersion === view.version ? view.checkpoint : undefined
-              }
-            />
+            {showGeneration && (
+              <CurrentGenerationSteps
+                saveId={saveId}
+                checkpoint={
+                  view.checkpoint?.baseVersion === view.version ? view.checkpoint : undefined
+                }
+              />
+            )}
           </div>
         </div>
         <FloorRail
@@ -1848,7 +1853,7 @@ function ContextLink({ saveId, seq }: { readonly saveId: string; readonly seq: n
       to={`/settings?tab=context&save=${encodeURIComponent(saveId)}&seq=${seq}`}
       state={{ from: `/play/${encodeURIComponent(saveId)}` }}
     >
-      #{seq} 上下文
+      查看上下文
     </Link>
   );
 }

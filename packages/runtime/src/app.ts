@@ -8,7 +8,15 @@ import type { ConfigService } from "./config";
 import { EmbeddingCacheStore } from "./embedding-cache";
 import { GameService } from "./game";
 import type { ImageStore } from "./images";
-import { isSaveId, SaveNotFoundError, type SaveStorage } from "./ports";
+import {
+  CheckpointConflictError,
+  DuplicateRequestError,
+  isSaveId,
+  SaveMovedError,
+  SaveNotFoundError,
+  SaveOwnershipError,
+  type SaveStorage,
+} from "./ports";
 import type { PresetStore } from "./presets";
 import { ImageRouter, imageProtocolCapabilities } from "./providers/image";
 import { LlmRouter } from "./providers/index";
@@ -93,6 +101,16 @@ export function createApp(deps: AppDeps): Hono {
   });
   const app = new Hono();
   app.onError(async (error, c) => {
+    if (
+      error instanceof SaveOwnershipError ||
+      error instanceof CheckpointConflictError ||
+      error instanceof DuplicateRequestError
+    ) {
+      return c.json({ error: error.message, code: error.code }, 409);
+    }
+    if (error instanceof SaveMovedError) {
+      return c.json({ error: error.message, version: error.actual }, 409);
+    }
     const redact = await deps.config.redactor();
     log(`接口出错：${redact(error.stack ?? error.message)}`);
     return c.json({ error: "内部处理错误，详情见浏览器控制台" }, 500);

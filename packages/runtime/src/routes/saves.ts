@@ -90,6 +90,11 @@ export function saveRoutes(game: GameService): Hono {
     reply(c, await game.retryBackground(c.req.param("id"))),
   );
 
+  app.get("/:id/checkpoint/generation", async (c) => {
+    if (locked(c)) return c.json({ error: SPOILER_LOCKED }, 403);
+    return reply(c, await game.checkpointGeneration(c.req.param("id")));
+  });
+
   app.delete("/:id/checkpoint", async (c) =>
     reply(c, await game.clearCheckpoint(c.req.param("id"))),
   );

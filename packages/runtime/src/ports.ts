@@ -1,8 +1,15 @@
-import type { ParsedLog, SaveMeta, Snapshot, Storage, TurnCheckpoint } from "@cp/core";
+import {
+  type ParsedLog,
+  type SaveMeta,
+  type Snapshot,
+  type Storage,
+  type TurnCheckpoint,
+  TurnCheckpointSchema,
+} from "@cp/core";
 import { z } from "zod";
 
 /**
- * 存储接口：服务器用文件版（file-store.ts、storage.ts），纯前端用 IndexedDB 版。
+ * 存储接口：本地工具可用文件版 DocStore，纯前端运行时使用 IndexedDB。
  * 这个文件和它引用的东西不能依赖 Node，浏览器里也要能用
  */
 
@@ -19,6 +26,22 @@ export interface DocStore {
   write(path: string, text: string, options?: { readonly secret?: boolean }): Promise<void>;
   /** 删掉了返回 true，本来就没有返回 false */
   remove(path: string): Promise<boolean>;
+  /** 用上一份完整断点作条件；text 为 undefined 时只清除匹配的断点。 */
+  writeCheckpoint?(
+    saveId: string,
+    text: string | undefined,
+    expected: CheckpointExpectation,
+  ): Promise<boolean>;
+}
+
+/** null 表示要求断点不存在。损坏数据只允许显式按原文清理，不能当作空槽覆盖。 */
+export type CheckpointExpectation = TurnCheckpoint | null | { readonly corruptRaw: string };
+
+export interface AppendOptions {
+  /** 不传时必须没有断点，后台推演、手动重试等普通写入不能改变未完成回合的基线。 */
+  readonly clearCheckpoint?: TurnCheckpoint | undefined;
+  /** 本批最终提交的回合请求。 */
+  readonly requestId?: string | undefined;
 }
 
 /** 列表只投影展示字段，不代表存档已通过当前结构校验。 */
@@ -26,6 +49,8 @@ export type SaveListMeta = Pick<SaveMeta, "title" | "characterId" | "createdAt" 
 
 /** 存档：meta、只追加的回合日志、快照 */
 export interface SaveStorage extends Storage {
+  /** 支持日志与断点同事务条件提交，不再做提交后清理。 */
+  readonly atomicCheckpoints?: boolean;
   list(): Promise<string[]>;
   /** 仅读取列表展示字段，不触发迁移或完整读档。 */
   readSummary(id: string): Promise<SaveListMeta>;
@@ -35,6 +60,8 @@ export interface SaveStorage extends Storage {
   readMeta(id: string): Promise<SaveMeta>;
   /** 读取并严格解析完整日志；不完整或含未知字段时明确报错并保留原值。 */
   loadLog(id: string): Promise<ParsedLog>;
+  /** 从已验证的日志前缀之后读取原始整行，调用者校验增量记录与前缀的衔接。 */
+  readLogTail?(id: string, fromSeq: number): Promise<readonly string[]>;
   /** 导入新存档：meta、完整日志与快照必须一起提交；失败时不得留下可见的半份存档。 */
   createImported(
     id: string,
@@ -50,9 +77,14 @@ export interface SaveStorage extends Storage {
    * 写回前的快照核对：确认日志现在正好有 seq 条记录，再追加这一行，核对和追加不可分
    * （IndexedDB 版在同一个事务里做）。条数不对时什么都不写，抛 SaveMovedError；不自动重试
    */
-  appendAt(id: string, seq: number, line: string): Promise<void>;
+  appendAt(id: string, seq: number, line: string, options?: AppendOptions): Promise<void>;
   /** 同一次操作的多条记录：核对版本后全部写入，失败时不留下部分结果。 */
-  appendManyAt(id: string, seq: number, lines: readonly string[]): Promise<void>;
+  appendManyAt(
+    id: string,
+    seq: number,
+    lines: readonly string[],
+    options?: AppendOptions,
+  ): Promise<void>;
   /** 彻底删除整个存档（meta、日志、快照）；删掉了返回 true，本来就没有返回 false */
   remove(id: string): Promise<boolean>;
 }
@@ -73,6 +105,84 @@ export class SaveNotFoundError extends Error {
 
 export class SaveExistsError extends Error {
   override name = "SaveExistsError";
+}
+
+export class SaveOwnershipError extends Error {
+  override name = "SaveOwnershipError";
+  readonly code = "save_ownership_lost";
+  constructor() {
+    super("存档已由另一个标签页接管，此页面不能再写入。请在接管的页面继续游戏。");
+  }
+}
+
+export class CheckpointConflictError extends Error {
+  override name = "CheckpointConflictError";
+  readonly code = "checkpoint_conflict";
+  constructor() {
+    super("未完成回合的断点已变化或与本次操作不匹配，未写入。请刷新后检查断点。");
+  }
+}
+
+export class DuplicateRequestError extends Error {
+  override name = "DuplicateRequestError";
+  readonly code = "duplicate_request";
+  constructor() {
+    super("这次请求已经保存，未重复写入。请刷新存档后继续。");
+  }
+}
+
+/** 比较整个断点，而不只比较阶段或毫秒时间戳：同阶段补写过程也会改变断点。 */
+export function assertCheckpointMatches(
+  id: string,
+  raw: string | undefined,
+  expected: CheckpointExpectation,
+): void {
+  if (expected === null) {
+    if (raw !== undefined) throw new CheckpointConflictError();
+    return;
+  }
+  if (typeof raw !== "string") throw new CheckpointConflictError();
+  if ("corruptRaw" in expected) {
+    if (raw !== expected.corruptRaw) throw new CheckpointConflictError();
+    return;
+  }
+  if (expected.saveId !== id) throw new CheckpointConflictError();
+  const serialized = JSON.stringify(expected);
+  if (serialized === raw) return;
+  // 续跑读取后 schema 会按字段定义重新排序，不能仅按原始 JSON 键的顺序比较。
+  try {
+    const stored = TurnCheckpointSchema.parse(JSON.parse(raw));
+    if (
+      JSON.stringify(stored) === JSON.stringify(TurnCheckpointSchema.parse(JSON.parse(serialized)))
+    )
+      return;
+  } catch {
+    // 不能将损坏断点当作匹配，也不把断点内容写进错误信息。
+  }
+  throw new CheckpointConflictError();
+}
+
+/** 续跑保留原 turnId（也是重演种子），只能推进同一存档、基线和输入的断点。 */
+export function checkpointForWrite(
+  id: string,
+  text: string,
+  expected: CheckpointExpectation,
+): TurnCheckpoint {
+  const next = TurnCheckpointSchema.parse(JSON.parse(text));
+  if (
+    next.saveId !== id ||
+    (expected &&
+      ("corruptRaw" in expected ||
+        expected.turnId !== next.turnId ||
+        expected.baseVersion !== next.baseVersion ||
+        expected.inputKey !== next.inputKey ||
+        expected.regenerateFrom !== next.regenerateFrom ||
+        (expected.stage === "extracted" && next.stage !== "extracted") ||
+        (expected.stage === "narrated" && next.stage === "prepared")))
+  ) {
+    throw new CheckpointConflictError();
+  }
+  return next;
 }
 
 /** 写回前核对发现存档在等待期间被改过（记录条数和预期不同）；这一次什么都没写 */

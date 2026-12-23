@@ -204,12 +204,6 @@
   white-space: nowrap;
 }
 
-.hint {
-  color: var(--cp-text-faint);
-  font-size: 0.69rem;
-  letter-spacing: 0.03em;
-}
-
 .steps {
   border-top: 1px dashed color-mix(in srgb, var(--cp-cyan) 20%, transparent);
 }
@@ -497,6 +491,12 @@
   color: var(--cp-text-dim);
 }
 
+.steps > .empty {
+  margin: 0;
+  padding: 0.5rem 0.72rem;
+  color: var(--cp-text-dim);
+}
+
 @media (max-width: 520px) {
   .summary,
   .stepSummary {
@@ -505,10 +505,6 @@
 
   .stepBody {
     padding: 0.45rem 0.55rem 0.65rem;
-  }
-
-  .hint {
-    display: none;
   }
 
   .metricsGrid {

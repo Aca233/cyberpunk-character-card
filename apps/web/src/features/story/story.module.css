@@ -888,6 +888,8 @@
  */
 .floorRail {
   position: absolute;
+  display: flex;
+  max-height: 100%;
   top: 50%;
   right: 0.15rem;
   z-index: 3;
@@ -925,7 +927,6 @@
   display: flex;
   align-items: center;
   justify-content: flex-end;
-  gap: 0.3rem;
   padding: 0.12rem 0.2rem;
   font: inherit;
   color: var(--cp-text-faint);
@@ -935,7 +936,7 @@
   transition: color var(--dur-flash);
 }
 
-.floorRailItem > i {
+.floorRailTick {
   flex: none;
   width: 8px;
   height: 2px;
@@ -948,6 +949,10 @@
 /* 楼号平时不占位，悬停整条目录才出现；标题只走 title 提示，不在正文旁边铺开 */
 .floorRailNum {
   flex: none;
+  order: -1;
+  max-width: 0;
+  overflow: hidden;
+  white-space: nowrap;
   font-variant-numeric: tabular-nums;
   opacity: 0;
   transition: opacity var(--dur-flash);
@@ -966,7 +971,7 @@
   color: var(--cp-cyan);
 }
 
-.floorRailItem[data-current] > i {
+.floorRailItem[data-current] > .floorRailTick {
   width: 14px;
   background: var(--cp-cyan);
   box-shadow: 0 0 6px rgb(94 246 255 / 70%);
@@ -978,13 +983,15 @@
   color: var(--cp-cyan);
 }
 
-.floorRailItem:hover > i,
-.floorRailItem:focus-visible > i {
+.floorRailItem:hover > .floorRailTick,
+.floorRailItem:focus-visible > .floorRailTick {
   width: 14px;
 }
 
 .floorRail:hover .floorRailNum,
 .floorRail:focus-within .floorRailNum {
+  max-width: none;
+  margin-right: 0.3rem;
   opacity: 1;
 }
 
@@ -1360,8 +1367,11 @@
 
 .notice {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
-  gap: 0.8rem;
+  gap: 0.45rem 0.8rem;
+  max-height: 40dvh;
+  overflow-y: auto;
   max-width: var(--story-width);
   width: 100%;
   margin: 0 auto 0.6rem;
@@ -1374,7 +1384,24 @@
 }
 
 .notice > span {
-  flex: 1;
+  flex: 1 1 16rem;
+  overflow-wrap: anywhere;
+}
+
+@media (width < 560px) {
+  .notice {
+    gap: 0.4rem;
+    padding: 0.5rem;
+    background: color-mix(in srgb, var(--cp-panel) 80%, transparent);
+  }
+
+  .notice > span {
+    flex-basis: 100%;
+  }
+
+  .notice > button {
+    padding-inline: 0.65rem;
+  }
 }
 
 .notice[data-kind="lost"],
@@ -2172,6 +2199,18 @@
 }
 
 @media (width < 560px) {
+  .composerFooter:has(.regenConfirm) {
+    flex-wrap: wrap;
+  }
+
+  .composerFooter:has(.regenConfirm) .footerLeft {
+    flex-basis: 100%;
+  }
+
+  .composerFooter:has(.regenConfirm) .footerRight {
+    margin-left: auto;
+  }
+
   .turnQuickActions {
     padding-left: 0;
     border-left: 0;

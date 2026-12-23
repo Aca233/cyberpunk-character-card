@@ -7,112 +7,95 @@ import type { LocalBackend } from "@cp/runtime/browser";
  */
 
 /**
- * 多标签页：本地服务层的回合和锁都在页面内存里，两个标签页同时写同一份存档会互相顶掉。
- * 用 Web Locks 保证同一时间只有一个标签页在跑：
- * - checking：还在问浏览器
- * - owner：这个标签页在用
- * - elsewhere：另一个标签页在用；那边关掉后这里自动接上，也可以点「在这里继续」接管
- * - taken：本来在这里用，被别的标签页接管了；这里不再发任何请求，要刷新才能再用
- * 浏览器不支持 Web Locks 时直接当 owner
+ * Web Locks 负责明确的标签页接管；IndexedDB 代际负责每次事务的最终写守卫。
+ * 不支持 Web Locks 时仍领取独立代际，旧页的持久化事务也会被后一个页拒绝。
  */
 export type TabState = "checking" | "owner" | "elsewhere" | "taken";
 
 const LOCK = "cp-local-backend";
 let tab: TabState = "checking";
-let claimed = false;
-let waiting: AbortController | undefined;
 const watchers = new Set<() => void>();
-let markOwned: () => void = () => {};
-const owned = new Promise<void>((resolve) => {
-  markOwned = resolve;
-});
+let takeOver: (() => void) | undefined;
+let backend: Promise<LocalBackend> | undefined;
+let origin = "http://localhost";
 
 function setTab(next: TabState) {
   if (tab === "taken") return;
   tab = next;
-  if (next === "owner") markOwned();
   for (const watch of watchers) watch();
 }
 
-function requestLock(options: LockOptions) {
-  let granted = false;
-  navigator.locks
-    .request(LOCK, options, (lock) => {
-      if (!lock) {
-        setTab("elsewhere");
-        waitForLock();
-        return;
-      }
-      granted = true;
-      setTab("owner");
-      // 一直拿着，直到页面关掉或被接管
-      return new Promise<never>(() => {});
-    })
-    .catch(() => {
-      // 拿到过锁又被打断，只能是别的标签页 steal 了；排队被取消（AbortError）不用管
-      if (granted) setTab("taken");
+/** DB 已打开；获锁时同步排入代际事务，旧页面没有延迟加载后重新夺权的窗口。 */
+function waitForLock(claim: () => Promise<void>): Promise<void> {
+  return new Promise((resolve, reject) => {
+    const request = (options: LockOptions) => {
+      let granted = false;
+      navigator.locks
+        .request(LOCK, options, async (lock) => {
+          if (options.signal?.aborted || tab === "taken") return;
+          if (!lock) {
+            const waiting = new AbortController();
+            takeOver = () => {
+              waiting.abort();
+              takeOver = undefined;
+              setTab("checking");
+              request({ steal: true });
+            };
+            request({ signal: waiting.signal });
+            setTab("elsewhere");
+            return;
+          }
+          granted = true;
+          takeOver = undefined;
+          try {
+            await claim();
+            resolve();
+          } catch (error) {
+            reject(error);
+            return;
+          }
+          // 持有到页面关闭或被接管。即使失锁通知延迟，旧写入也过不了数据库守卫。
+          return new Promise<never>(() => {});
+        })
+        .catch((error: unknown) => {
+          if (options.signal?.aborted) return;
+          if (granted) setTab("taken");
+          reject(error);
+        });
+    };
+    request({ ifAvailable: true });
+  });
+}
+
+function localBackend(): Promise<LocalBackend> {
+  backend ??= import("@cp/runtime/browser").then(async (module) => {
+    origin = module.LOCAL_ORIGIN;
+    const local = await module.createLocalBackend({
+      ownership: {
+        ...(typeof navigator !== "undefined" && navigator.locks ? { waitForLock } : {}),
+        onOwnershipLost: () => setTab("taken"),
+      },
     });
-}
-
-function waitForLock() {
-  waiting = new AbortController();
-  requestLock({ signal: waiting.signal });
-}
-
-function claimTab() {
-  if (claimed) return;
-  claimed = true;
-  if (typeof navigator === "undefined" || !("locks" in navigator)) {
     setTab("owner");
-    return;
-  }
-  requestLock({ ifAvailable: true });
+    return local;
+  });
+  return backend;
 }
 
-/** 给 useSyncExternalStore 用 */
+/** 预热失败仍由正式请求呈现，不能在写权事务完成前开放页面。 */
+export function warmLocalBackend(): void {
+  if (tab !== "taken") void localBackend().catch(() => {});
+}
+
 export function subscribeTab(watch: () => void): () => void {
-  claimTab();
+  warmLocalBackend();
   watchers.add(watch);
   return () => watchers.delete(watch);
 }
 export const tabState = (): TabState => tab;
 
-/** 「在这里继续」：从另一个标签页手里接管；那边会停用 */
 export function takeOverTab() {
-  if (tab !== "elsewhere") return;
-  waiting?.abort();
-  requestLock({ steal: true });
-}
-
-let browserModule: Promise<typeof import("@cp/runtime/browser")> | undefined;
-let backend: Promise<LocalBackend> | undefined;
-let origin = "http://localhost";
-
-function loadBrowserServerModule(): Promise<typeof import("@cp/runtime/browser")> {
-  browserModule ??= import("@cp/runtime/browser");
-  return browserModule;
-}
-
-function localBackend(): Promise<LocalBackend> {
-  claimTab();
-  const modulePromise = loadBrowserServerModule();
-  backend ??= owned.then(() =>
-    modulePromise.then((m) => {
-      origin = m.LOCAL_ORIGIN;
-      return m.createLocalBackend();
-    }),
-  );
-  return backend;
-}
-
-/**
- * 启动期预热：并行拉取浏览器本地服务层 JS chunk；若本标签页持有锁，则一并提前完成 IndexedDB 初始化。
- * 不破坏多标签页 Web Locks 互斥协议，失败静默交由后续正式请求上报。
- */
-export function warmLocalBackend(): void {
-  if (tab === "taken") return;
-  void loadBrowserServerModule().catch(() => {});
-  void localBackend().catch(() => {});
+  if (tab === "elsewhere") takeOver?.();
 }
 
 class TabTakenError extends Error {
@@ -126,7 +109,6 @@ class TabTakenError extends Error {
 export async function apiFetch(path: string, init: RequestInit = {}): Promise<Response> {
   if (tab === "taken") throw new TabTakenError();
   const local = await localBackend();
-  // 等锁期间可能被接管；await 之后重新读一次，不沿用前面的类型收窄
   if (tabState() === "taken") throw new TabTakenError();
   return local.fetch(new Request(`${origin}/api${path}`, init));
 }

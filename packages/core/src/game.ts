@@ -682,6 +682,8 @@ export function sceneStartSeq(initial: WorldState, records: readonly LogRecord[]
   for (const record of records) {
     if (record.kind === "void" || record.kind === "audit" || voided.has(record.seq)) continue;
     world = applyRecordPatches(world, record.patches);
+    // 致死事件若同时收场，重来仍应回到事件发生前的场景，不能得到空撤销范围。
+    if (HealthStateSchema.parse(stateOf(world, "health")).condition === "dead") return start;
     const now = sceneOf(world);
     if (now !== scene) {
       scene = now;
@@ -751,6 +753,23 @@ function computePlayerView(
   const activeRecords = records.filter(
     (record) => record.kind !== "void" && !voided.has(record.seq),
   );
+  // 一轮可能同时致死并收场，死亡属于行动前的场景。后台诊断或摘要追加不能改变重来资格。
+  const fatal =
+    health.condition === "dead"
+      ? activeRecords.findLast(
+          (record) =>
+            "patches" in record &&
+            record.patches.some(({ path, value }) => {
+              const [root, domain, slice, key] = path;
+              if (root !== "slices" || domain !== "body" || slice !== "health") return false;
+              if (key === "condition") return value === "dead";
+              return (
+                path.length === 3 && HealthStateSchema.safeParse(value).data?.condition === "dead"
+              );
+            }),
+        )
+      : undefined;
+  const deathScene = fatal?.kind === "turn" ? (fatal.scene ?? clock.scene) : clock.scene;
   const blackouts = blackoutTurns(turns, stateOf(world, "psychosis"), activeRecords);
   const feed = registry.feed({ world, records, data });
   const carried = looseCyberwareView(
@@ -764,7 +783,7 @@ function computePlayerView(
     /** 角色死了时不为 null：每个场景能从开头重来一次，重来过后再死则落幕 */
     death:
       health.condition === "dead"
-        ? { canRestart: !restartedScenes(records).has(clock.scene) }
+        ? { scene: deathScene, canRestart: !restartedScenes(records).has(deathScene) }
         : null,
     /** 整局重来过几个场景，履历里记着 */
     restarts: restartedScenes(records).size,
@@ -957,7 +976,7 @@ function computePlayerView(
         sandevistan: input.sandevistan === true || boosted,
         text: t.text,
         thought: t.thought ?? null,
-        ...(t.generationSteps !== undefined ? { generationSteps: t.generationSteps } : {}),
+        hasGenerationSteps: Boolean(t.generationSteps?.length),
         media: t.media ?? [],
         imageContext: t.imageContext ?? null,
         draft: t.draft === true,

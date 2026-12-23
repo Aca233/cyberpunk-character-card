@@ -277,6 +277,7 @@ const base = {
   generationSteps: z.array(GenerationStepSchema).optional(),
   saveId: z.string().regex(/^[a-z0-9][a-z0-9-]{0,63}$/),
   baseVersion: count,
+  regenerateFrom: count.optional(),
   input: TurnInputSchema,
   inputKey: z.string().min(1),
   updatedAt: z.iso.datetime(),

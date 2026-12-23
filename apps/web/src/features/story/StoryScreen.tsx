@@ -87,7 +87,7 @@ import {
 } from "./Settlement";
 import { Shop } from "./Shop";
 import { buildTurnPromptRequest, ChoiceList, StoryLog } from "./StoryLog";
-import { useStory } from "./store";
+import { type Pending, pendingFromCheckpoint, useStory } from "./store";
 import styles from "./story.module.css";
 import { Toasts } from "./Toasts";
 import { TrackerPanel } from "./TrackerPanel";
@@ -113,6 +113,18 @@ interface AutoImageTask {
   readonly promptKey: string;
   readonly boundIds: string[];
 }
+
+type CheckpointAction =
+  | {
+      readonly kind: "rewrite";
+      readonly pending: Pending;
+      readonly checkpoint?: NonNullable<View["checkpoint"]>;
+    }
+  | {
+      readonly kind: "discard-retry";
+      readonly pending: Pending;
+      readonly checkpoint: NonNullable<View["checkpoint"]>;
+    };
 
 interface StorySaveContext {
   readonly saveId: string;
@@ -183,7 +195,6 @@ export function StoryScreen() {
   const {
     enter,
     submit: submitStory,
-    dismiss: dismissStory,
     stop: stopStory,
     setDraft,
     restoreDraft,
@@ -217,6 +228,8 @@ export function StoryScreen() {
     readonly bind: ImageTarget;
     readonly turnPromptKey?: string | undefined;
   } | null>(null);
+  const [checkpointAction, setCheckpointAction] = useState<CheckpointAction | null>(null);
+  const [checkpointActionError, setCheckpointActionError] = useState<string | null>(null);
   const [lightbox, setLightbox] = useState<{
     readonly id: string;
     /** 默认写实立绘的地址：没有 AI 生图时用这条看大图 */
@@ -365,6 +378,11 @@ export function StoryScreen() {
       client.refetchQueries({ queryKey: ["state", saveId], exact: true }, { throwOnError: true }),
     [client, saveId],
   );
+  useEffect(() => {
+    if (view?.activeTurnId && query.isSuccess && query.isFetchedAfterMount && !query.isFetching) {
+      useStory.getState().reconnect(saveId, view, refreshTurn);
+    }
+  }, [saveId, view, query.isSuccess, query.isFetchedAfterMount, query.isFetching, refreshTurn]);
 
   // 新的一轮写进存档后，和上一次看到的状态比，在右侧常驻列出变化通知，点一下即收起
   const [toasts, setToasts] = useState<readonly Toast[]>([]);
@@ -818,6 +836,11 @@ export function StoryScreen() {
             controller.signal,
           );
           if (!isAutoImageCurrent(seq, task)) return;
+          if (promptRes.fallbackReason) {
+            throw new Error(
+              `自动配图已停止：提示词提炼失败（${promptRes.fallbackReason}），未调用文生图。可改用本地提示词后手动配图。`,
+            );
+          }
           const generated = await api.generateImage(
             {
               prompt: promptRes.prompt,
@@ -1048,28 +1071,17 @@ export function StoryScreen() {
     [saveId, view?.turns, cancelTurnAutoImage],
   );
 
-  // 重新发送上一轮：作废最后一轮并用原输入立刻重发；若草稿为空则先备份进输入框，失败/停止时不丢输入
+  // 重新发送上一轮：生成候选，沿用原输入和目标；候选未成功前不替换原轮
   const regenerate = useCallback(async () => {
     if (busy || turnActionRef.current !== null) return;
     turnActionRef.current = "resend";
     setTurnAction("resend");
-    let nextSubmit: { version: number; pending: { kind: "input"; input: TurnInput } } | null = null;
     try {
       const baseVersion = await resolveLatestVersion();
       if (baseVersion === null) return;
       const r = await api.regenerate(saveId, baseVersion);
       if (saveContextRef.current !== saveContext) return;
-      cancelTurnImagesFrom(r.voided);
-      clearTransient(saveId);
-      const currentDraft = useStory.getState().draft;
-      const originalText = r.pending.input.text.trim();
-      if (currentDraft.text.trim() === "" && originalText !== "") {
-        restoreDraft(saveId, { ...r.pending.input, text: originalText });
-      }
-      suppressDiffRef.current = true;
-      await refresh();
-      if (saveContextRef.current !== saveContext) return;
-      nextSubmit = { version: r.version, pending: r.pending };
+      await submitStory(saveId, r.version, r.pending, refreshTurn);
     } catch (error) {
       if (saveContextRef.current !== saveContext) return;
       warn("regenerate", error);
@@ -1080,22 +1092,7 @@ export function StoryScreen() {
         setTurnAction(null);
       }
     }
-    if (nextSubmit && saveContextRef.current === saveContext) {
-      await submitStory(saveId, nextSubmit.version, nextSubmit.pending, refreshTurn);
-    }
-  }, [
-    busy,
-    saveId,
-    saveContext,
-    resolveLatestVersion,
-    cancelTurnImagesFrom,
-    clearTransient,
-    restoreDraft,
-    refresh,
-    refreshTurn,
-    warn,
-    submitStory,
-  ]);
+  }, [busy, saveId, saveContext, resolveLatestVersion, submitStory, refreshTurn, refresh, warn]);
 
   // 退回上回合（或指定历史回合之前）：作废目标回合及之后所有记录，并将原输入填回输入框便于修改重发
   const undoTurn = useCallback(
@@ -1404,18 +1401,40 @@ export function StoryScreen() {
     },
     [submitStory, saveId, version, view, refreshTurn],
   );
+  const inputRef = useRef<HTMLTextAreaElement>(null);
+  const focusInputEnd = useCallback(() => {
+    requestAnimationFrame(() => {
+      const el = inputRef.current;
+      if (!el || el.disabled) return;
+      el.focus();
+      const end = el.value.length;
+      el.setSelectionRange(end, end);
+    });
+  }, []);
+
   const retry = useCallback(() => {
-    const pending =
-      view?.checkpoint && view.checkpoint.baseVersion === version
-        ? ({ kind: "input", input: view.checkpoint.input } as const)
-        : story.pending;
-    dismissStory();
-    if (pending) void submitStory(saveId, version, pending, refreshTurn);
-  }, [story.pending, dismissStory, submitStory, saveId, version, refreshTurn, view?.checkpoint]);
+    const currentView = client.getQueryData<View>(["state", saveId]) ?? view;
+    const checkpoint =
+      currentView?.checkpoint && currentView.checkpoint.baseVersion === currentView.version
+        ? currentView.checkpoint
+        : undefined;
+    const pending = checkpoint ? pendingFromCheckpoint(checkpoint) : story.pending;
+    if (pending) void submitStory(saveId, currentView?.version ?? version, pending, refreshTurn);
+  }, [client, saveId, view, story.pending, version, submitStory, refreshTurn]);
   const clearCheckpoint = useCallback(async () => {
-    await api.clearCheckpoint(saveId);
-    await refresh();
-  }, [saveId, refresh]);
+    try {
+      await api.clearCheckpoint(saveId);
+      if (saveContextRef.current !== saveContext) return;
+      clearTransient(saveId);
+      await refresh();
+    } catch (error) {
+      if (saveContextRef.current !== saveContext) return;
+      warn("clear-checkpoint", error);
+      await refresh().catch((refreshError: unknown) =>
+        warn("clear-checkpoint-refresh", refreshError),
+      );
+    }
+  }, [saveId, saveContext, clearTransient, refresh, warn]);
   const commitCheckpointManual = useCallback(
     async (openRepairAfter = false) => {
       if (busy || turnActionRef.current !== null) return;
@@ -1442,59 +1461,124 @@ export function StoryScreen() {
     },
     [busy, saveId, saveContext, resolveLatestVersion, clearTransient, refresh, notifyInfo, warn],
   );
-  const discardAndRetry = useCallback(async () => {
+  const discardAndRetry = useCallback(() => {
     if (busy || turnActionRef.current !== null) return;
-    const pending =
-      story.pending ??
-      (view?.checkpoint && view.checkpoint.baseVersion === version
-        ? ({ kind: "input", input: view.checkpoint.input } as const)
-        : null);
-    dismissStory();
+    const currentView = client.getQueryData<View>(["state", saveId]) ?? view;
+    const checkpoint =
+      currentView?.checkpoint && currentView.checkpoint.baseVersion === currentView.version
+        ? currentView.checkpoint
+        : undefined;
+    if (!checkpoint) {
+      warn("discard-retry", new Error("当前没有可放弃的有效断点；已保留原稿，请刷新状态后重试。"));
+      void refresh();
+      return;
+    }
+    setCheckpointActionError(null);
+    setCheckpointAction({
+      kind: "discard-retry",
+      pending: pendingFromCheckpoint(checkpoint),
+      checkpoint,
+    });
+  }, [busy, client, saveId, view, warn, refresh]);
+
+  const requestRewrite = useCallback(() => {
+    const currentView = client.getQueryData<View>(["state", saveId]) ?? view;
+    const checkpoint =
+      currentView?.checkpoint && currentView.checkpoint.baseVersion === currentView.version
+        ? currentView.checkpoint
+        : undefined;
+    const pending = checkpoint ? pendingFromCheckpoint(checkpoint) : story.pending;
+    if (!pending) {
+      const error = new Error("找不到可恢复的原行动；输入框中的草稿保持不变。请刷新状态后再试。");
+      setCheckpointActionError(error.message);
+      warn("rewrite-checkpoint", error);
+      return;
+    }
+    setCheckpointActionError(null);
+    setCheckpointAction({
+      kind: "rewrite",
+      pending,
+      ...(checkpoint ? { checkpoint } : {}),
+    });
+  }, [client, saveId, view, story.pending, warn]);
+
+  const confirmCheckpointAction = useCallback(async () => {
+    const action = checkpointAction;
+    if (busy || !action || saveContextRef.current !== saveContext) return;
+    setCheckpointActionError(null);
     try {
-      await api.clearCheckpoint(saveId);
+      const fresh = await api.state(saveId);
       if (saveContextRef.current !== saveContext) return;
-      if (pending) {
-        const currentDraft = useStory.getState().draft;
-        const originalText = pending.input.text.trim();
-        if (currentDraft.text.trim() === "" && originalText !== "") {
-          restoreDraft(saveId, { ...pending.input, text: originalText });
+      client.setQueryData(["state", saveId], fresh);
+      const expected = action.checkpoint;
+      const live = fresh.checkpoint;
+      if (expected) {
+        const unchanged =
+          live !== undefined &&
+          live.baseVersion === expected.baseVersion &&
+          live.stage === expected.stage &&
+          fresh.version === expected.baseVersion &&
+          live.updatedAt === expected.updatedAt &&
+          live.regenerateFrom === expected.regenerateFrom &&
+          JSON.stringify(live.input) === JSON.stringify(expected.input);
+        if (!unchanged) {
+          setCheckpointActionError(
+            "断点或存档版本已经变化，未做任何修改；原稿仍在。请关闭后刷新状态。",
+          );
+          return;
         }
+        const result = await api.clearCheckpoint(saveId);
+        if (!result.cleared) throw new Error("断点已变化或不再存在，未能确认放弃；原稿已保留。");
+        if (saveContextRef.current !== saveContext) return;
+      } else if (live?.baseVersion === fresh.version) {
+        setCheckpointActionError("新断点已经出现，未做任何修改；原稿仍在。请关闭后刷新状态。");
+        return;
       }
+
+      if (action.kind === "rewrite") {
+        clearTransient(saveId);
+        restoreDraft(saveId, action.pending.input);
+        setCheckpointAction(null);
+        await refresh();
+        if (saveContextRef.current === saveContext) focusInputEnd();
+        return;
+      }
+
+      clearTransient(saveId);
+      const currentDraft = useStory.getState().draft;
+      if (currentDraft.text.trim() === "") restoreDraft(saveId, action.pending.input);
       await refresh();
       if (saveContextRef.current !== saveContext) return;
-      const latestVersion = client.getQueryData<View>(["state", saveId])?.version ?? version;
-      if (pending) void submitStory(saveId, latestVersion, pending, refreshTurn);
+      const latest = client.getQueryData<View>(["state", saveId]);
+      if (!latest)
+        throw new Error(
+          "断点已放弃，但无法读取最新存档版本；请刷新后再试。原行动仍保留在输入框中。",
+        );
+      setCheckpointAction(null);
+      await submitStory(saveId, latest.version, action.pending, refreshTurn);
     } catch (error) {
       if (saveContextRef.current !== saveContext) return;
-      warn("discard-retry", error);
-      await refresh();
+      const message = error instanceof Error ? error.message : String(error);
+      setCheckpointActionError(`${message} 原稿已保留，未发送新的行动。`);
+      warn(action.kind === "rewrite" ? "rewrite-checkpoint" : "discard-checkpoint", error);
+      await refresh().catch((refreshError: unknown) =>
+        warn("checkpoint-action-refresh", refreshError),
+      );
     }
   }, [
+    checkpointAction,
     busy,
-    client,
     saveContext,
-    story.pending,
-    dismissStory,
-    restoreDraft,
-    submitStory,
     saveId,
-    version,
+    client,
+    clearTransient,
+    restoreDraft,
     refresh,
     refreshTurn,
+    submitStory,
     warn,
-    view?.checkpoint,
+    focusInputEnd,
   ]);
-
-  const inputRef = useRef<HTMLTextAreaElement>(null);
-  const focusInputEnd = useCallback(() => {
-    requestAnimationFrame(() => {
-      const el = inputRef.current;
-      if (!el || el.disabled) return;
-      el.focus();
-      const end = el.value.length;
-      el.setSelectionRange(end, end);
-    });
-  }, []);
 
   const choose = useCallback(
     (index: number) => {
@@ -1506,6 +1590,7 @@ export function StoryScreen() {
         setDraft({
           text: choice.text,
           sandevistan: choiceBoost,
+          travel: undefined,
         });
         focusInputEnd();
         return;
@@ -1677,8 +1762,11 @@ export function StoryScreen() {
   const failure = story.failure;
   const activeCheckpoint =
     view.checkpoint && view.checkpoint.baseVersion === version ? view.checkpoint : undefined;
+  const retryPending = activeCheckpoint ? pendingFromCheckpoint(activeCheckpoint) : story.pending;
   const canCommitManual =
-    !busy && (activeCheckpoint?.stage === "narrated" || activeCheckpoint?.stage === "extracted");
+    !busy &&
+    activeCheckpoint?.regenerateFrom === undefined &&
+    (activeCheckpoint?.stage === "narrated" || activeCheckpoint?.stage === "extracted");
   const pendingTurn = !busy && Boolean(activeCheckpoint || view.checkpointError);
 
   // 钉住块时块里放的完整内容：页签放进 BioMonitor 展开顶栏，不再上下叠两道标题
@@ -2288,7 +2376,7 @@ export function StoryScreen() {
                   ? undefined
                   : (text) => {
                       if (prefs.choiceFillOnly) {
-                        setDraft({ text });
+                        setDraft({ text, travel: undefined });
                         focusInputEnd();
                       } else {
                         send({ text });
@@ -2313,7 +2401,7 @@ export function StoryScreen() {
                   <Button onClick={retry}>{activeCheckpoint ? "从断点重试" : "重新发送"}</Button>
                 )}
                 {failure.kind !== "refresh" && activeCheckpoint && (
-                  <Button onClick={() => void discardAndRetry()}>重新发送</Button>
+                  <Button onClick={discardAndRetry}>放弃断点并从头重试</Button>
                 )}
                 {failure.kind !== "refresh" && canCommitManual && (
                   <Button onClick={() => void commitCheckpointManual(true)}>
@@ -2343,7 +2431,7 @@ export function StoryScreen() {
                 {activeCheckpoint.stage === "narrated"
                   ? "正文已保留，状态待同步"
                   : activeCheckpoint.stage === "extracted"
-                    ? "状态已同步，等待保存"
+                    ? "已提取状态，待核对保存"
                     : "上下文已保存，等待生成正文"}{" "}
                 ·「
                 {activeCheckpoint.input.text.length > 36
@@ -2357,14 +2445,14 @@ export function StoryScreen() {
                   void story.submit(
                     saveId,
                     version,
-                    { kind: "input", input: activeCheckpoint.input },
+                    pendingFromCheckpoint(activeCheckpoint),
                     refreshTurn,
                   )
                 }
               >
                 {activeCheckpoint.stage === "narrated" ? "继续同步" : "从断点继续"}
               </Button>
-              <Button onClick={() => void discardAndRetry()}>重新发送</Button>
+              <Button onClick={discardAndRetry}>放弃断点并从头重试</Button>
               {canCommitManual && (
                 <Button onClick={() => void commitCheckpointManual(true)}>
                   跳过同步，直接保存
@@ -2440,6 +2528,11 @@ export function StoryScreen() {
                       : undefined
               }
               draft={story.draft}
+              travelDestination={
+                view.travel.destinations.find(
+                  (destination) => destination.id === story.draft.travel?.to,
+                )?.name
+              }
               onDraft={story.setDraft}
               reply={
                 story.draft.replyTo === undefined
@@ -2819,21 +2912,21 @@ export function StoryScreen() {
             onClose={story.dismiss}
             actions={
               <>
-                <Button primary onClick={story.dismiss}>
-                  改一改再发
-                </Button>
-                <Button onClick={retry}>{activeCheckpoint ? "从断点重试" : "原样重试"}</Button>
-                {activeCheckpoint && (
-                  <Button onClick={() => void discardAndRetry()}>清除断点重头生成</Button>
+                {retryPending && (
+                  <Button primary onClick={retry}>
+                    {activeCheckpoint ? "从断点重试" : "原样重试"}
+                  </Button>
                 )}
+                <Button onClick={requestRewrite}>改写后发送</Button>
+                {activeCheckpoint && <Button onClick={discardAndRetry}>放弃断点并从头重试</Button>}
               </>
             }
           >
             <p>{failure.message}</p>
             {activeCheckpoint && (
               <p>
-                已保存前面阶段：{activeCheckpoint.completedLabels.join("、")}
-                。重试将跳过已完成步骤。
+                当前断点阶段：{activeCheckpoint.stage}
+                。从断点重试会继续该轮；也可确认放弃断点并重新开始。
               </p>
             )}
             <p>
@@ -2848,14 +2941,12 @@ export function StoryScreen() {
             onClose={story.dismiss}
             actions={
               <>
-                {(failure.retryable || activeCheckpoint) && (
+                {retryPending && (failure.retryable || activeCheckpoint) && (
                   <Button primary onClick={retry}>
                     {activeCheckpoint ? "从断点重试" : "重试"}
                   </Button>
                 )}
-                {activeCheckpoint && (
-                  <Button onClick={() => void discardAndRetry()}>清除断点重头生成</Button>
-                )}
+                {activeCheckpoint && <Button onClick={discardAndRetry}>放弃断点并从头重试</Button>}
                 {canCommitManual && (
                   <Button onClick={() => void commitCheckpointManual(true)}>
                     跳过同步并手动修复
@@ -2867,7 +2958,7 @@ export function StoryScreen() {
           >
             <p>{failure.message}</p>
             {activeCheckpoint && (
-              <p>已保存进度：{activeCheckpoint.completedLabels.join("、")}，不会从头重跑。</p>
+              <p>当前断点阶段：{activeCheckpoint.stage}。从断点重试会继续这一轮。</p>
             )}
             {!failure.retryable && !failure.code && (
               <p>
@@ -2875,6 +2966,68 @@ export function StoryScreen() {
                 {activeCheckpoint ? "调整后可从断点重试，继续完成剩余步骤。" : "调整后再重试。"}
               </p>
             )}
+          </Dialog>
+        )}
+        {checkpointAction && (
+          <Dialog
+            title={
+              checkpointAction.kind === "rewrite" ? "放弃当前断点并改写？" : "放弃断点并重新开始？"
+            }
+            tone="warning"
+            onClose={() => {
+              setCheckpointAction(null);
+              setCheckpointActionError(null);
+            }}
+            actions={
+              <>
+                <Button
+                  primary
+                  onClick={() => void confirmCheckpointAction()}
+                  disabled={busy}
+                  reason={busy ? "当前回合仍在处理" : undefined}
+                >
+                  {checkpointAction.kind === "rewrite" ? "确认放弃并恢复原稿" : "确认放弃并重试"}
+                </Button>
+                <Button
+                  onClick={() => {
+                    setCheckpointAction(null);
+                    setCheckpointActionError(null);
+                  }}
+                >
+                  保留断点
+                </Button>
+              </>
+            }
+          >
+            {checkpointAction.kind === "rewrite" ? (
+              <>
+                <p>
+                  {checkpointAction.checkpoint
+                    ? `将放弃存档版本 ${checkpointAction.checkpoint.baseVersion} 的 ${checkpointAction.checkpoint.stage} 断点。`
+                    : "将恢复上次失败行动作为草稿，不删除存档内容。"}
+                  {checkpointAction.pending.regenerateFrom !== undefined
+                    ? "这次重发的候选尚未成功，不会删除原有回合；改写后将作为新行动发送。"
+                    : "不会自动发送，请先改写输入再手动发送。"}
+                </p>
+                {JSON.stringify(story.draft) !== JSON.stringify(checkpointAction.pending.input) && (
+                  <p>确认后会用断点中的完整行动替换当前输入框草稿（包括回复、路线和加速选项）。</p>
+                )}
+              </>
+            ) : (
+              <>
+                <p>
+                  将清除当前断点并从准备阶段重新尝试原行动。
+                  {checkpointAction.pending.regenerateFrom !== undefined
+                    ? "原回合会保留，只有新候选成功后才替换。"
+                    : "此前生成过程不会复用。"}
+                </p>
+                {story.draft.text.trim() !== "" &&
+                  story.draft.text.trim() !== checkpointAction.pending.input.text.trim() && (
+                    <p>已有其他草稿会保留在输入框，不覆盖；这次重试按原行动提交。</p>
+                  )}
+              </>
+            )}
+            {checkpointActionError && <p role="alert">{checkpointActionError}</p>}
           </Dialog>
         )}
         <ImageGenModal
