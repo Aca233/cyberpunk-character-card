@@ -44,15 +44,21 @@ export function applyWorkingMemory(
   command: MemoryWorkingCommand,
   now: number,
 ): ApplyOutcome {
+  if (draft.corrections[String(command.scene)])
+    return { ok: false, reason: "该场记忆已由玩家修正，不能重新写入旧提要或锚点" };
   const additions = new Map(command.anchors.map((anchor) => [anchor.id, anchor]));
   if (additions.size !== command.anchors.length) return { ok: false, reason: "场景锚点 id 重复" };
   for (const anchor of command.anchors) {
+    if (anchor.evidence.source === "input" && (anchor.kind === "fact" || anchor.settlement))
+      return { ok: false, reason: "玩家输入不能单独证明事实或结算" };
     const old = draft.anchors[anchor.id];
     if (old && (old.text !== anchor.text || old.kind !== anchor.kind))
       return { ok: false, reason: `记忆锚点 ${anchor.id} 已存在，不能改写原事实` };
   }
   const resolved = new Set<string>();
   for (const resolution of command.resolve) {
+    if (resolution.evidence.source !== "narrative")
+      return { ok: false, reason: "核销记忆锚点须有正文结果" };
     if (resolved.has(resolution.id)) return { ok: false, reason: "记忆锚点重复给出结果" };
     resolved.add(resolution.id);
     const anchor = draft.anchors[resolution.id];
@@ -86,6 +92,16 @@ export function applyWorkingMemory(
   return { ok: true };
 }
 
+/** 标题和重要度只影响展示。两域必须使用同一判定，不能单独删除人物经历。 */
+export function invalidatesSceneSources(
+  command: Pick<MemoryEditCommand, "action" | "text">,
+  previous: string,
+): boolean {
+  return (
+    command.action === "remove" || (command.text !== undefined && command.text.trim() !== previous)
+  );
+}
+
 /** 记忆面板：改写或删掉一条场景摘要；正文和玩家看到的对不上就不改 */
 export function editSceneSummary(
   draft: Draft<MemoryState>,
@@ -99,8 +115,7 @@ export function editSceneSummary(
   if (scene.text !== command.before) {
     return { ok: false, reason: `第 ${command.scene} 场的摘要已经变了，刷新后再改` };
   }
-  const invalidating =
-    command.action === "remove" || (command.text !== undefined && command.text !== scene.text);
+  const invalidating = invalidatesSceneSources(command, scene.text);
   if (
     invalidating &&
     (typeof sourceThrough !== "number" || !Number.isInteger(sourceThrough) || sourceThrough < -1)
@@ -118,8 +133,10 @@ export function editSceneSummary(
     return { ok: false, reason: "内容没变" };
   }
   // 只改标题/重要度不否定原事实；正文纠错使同场派生来源失效。
-  if (text !== scene.text)
+  if (invalidating) {
     invalidateSceneSources(draft, command.scene, "edit", now, sourceThrough as number);
+    scene.keywords = scene.keywords.filter((term) => text.includes(term));
+  }
   scene.title = title;
   scene.text = text;
   scene.importance = importance;

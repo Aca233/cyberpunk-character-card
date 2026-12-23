@@ -1,17 +1,23 @@
 import type { Draft } from "immer";
 import type { ApplyOutcome, Command } from "../../kernel/system";
 import { memberDeathBlocked } from "../../shared/physical";
-import { applyBehaviorChip, cyberwareCatalog, isActiveBehaviorMode } from "../cyberware";
+import { applyBehaviorChip, cyberwareCatalog } from "../cyberware";
 import { locationCatalog } from "../world";
 import { applyNpcBody, bodyProblems, EMPTY_NPC_BODY, sanitizeNpcBody } from "./body";
+import {
+  bondSources,
+  confirmsDeathNews,
+  invalidateNpcScene,
+  memoryBlocked,
+  recordKnowledge,
+  rememberBond,
+} from "./memory";
 import { selectNpcPortraitId } from "./portraits";
 import {
   type Doing,
-  KNOWN_KEPT,
   KNOWN_SOURCE_LABELS,
   LEDGER_KEPT,
   LEDGER_KIND_LABELS,
-  MEMORY_KEPT,
   NO_FACTION,
   NPC_SAMPLES_MAX,
   NPC_UNDECIDED_PREFIX,
@@ -182,6 +188,10 @@ export function seedNpc(
 
 /** 记忆面板：改写或删掉一条共同记忆；原文对不上就不改，死了的人的记忆也能改 */
 export function editNpcMemory(draft: Draft<NpcState>, command: NpcMemoryEdit): ApplyOutcome {
+  if (command.action === "invalidateScene") {
+    for (const npc of Object.values(draft.npcs)) invalidateNpcScene(npc, command.scene);
+    return { ok: true };
+  }
   const npc = draft.npcs[command.id];
   if (!npc) return { ok: false, reason: `没有 id 为 ${command.id} 的人物卡` };
   if (npc.memories[command.index] !== command.before) {
@@ -189,6 +199,7 @@ export function editNpcMemory(draft: Draft<NpcState>, command: NpcMemoryEdit): A
   }
   if (command.action === "remove") {
     npc.memories.splice(command.index, 1);
+    npc.memorySources?.splice(command.index, 1);
     return { ok: true, notes: [`删掉了和${npc.name}的一条共同记忆`] };
   }
   const text = command.text?.trim();
@@ -197,6 +208,7 @@ export function editNpcMemory(draft: Draft<NpcState>, command: NpcMemoryEdit): A
   if (npc.memories.some((m, i) => i !== command.index && m === text)) {
     return { ok: false, reason: `和${npc.name}已经有一条一样的共同记忆` };
   }
+  bondSources(npc)[command.index] = [{ kind: "player", at: command.at }];
   npc.memories[command.index] = text;
   return { ok: true, notes: [`改写了和${npc.name}的一条共同记忆`] };
 }
@@ -452,12 +464,12 @@ export function applyNpc(
   }
   // 死了的人也能被打听到
   if (command.type === "learn") {
-    if (command.death === true && npc.offscreenDeath && npc.offscreenDeath.knownAt === null) {
-      npc.offscreenDeath.knownAt = now;
-    }
-    if (npc.known.some((k) => k.text === command.text)) return { ok: true };
-    npc.known.push({ text: command.text, source: command.source, at: now });
-    if (npc.known.length > KNOWN_KEPT) npc.known.splice(0, npc.known.length - KNOWN_KEPT);
+    const verified =
+      command.death === true &&
+      typeof facts.tradeNarrative === "string" &&
+      confirmsDeathNews(npc, draft.npcs, facts.tradeNarrative, [command.evidence ?? command.text]);
+    const issue = recordKnowledge(npc, command, now, null, verified);
+    if (issue) return { ok: false, reason: issue };
     return {
       ok: true,
       notes: [`关于${npc.name}（${KNOWN_SOURCE_LABELS[command.source]}）：${command.text}`],
@@ -613,15 +625,7 @@ export function applyNpc(
       if (!npc.met && command.source !== "phone") {
         return { ok: false, reason: `还没见过 ${npc.name}，先用 meet 让这个人出场` };
       }
-      const active = Object.entries(npc.behaviorChips ?? {}).find(([, state]) =>
-        isActiveBehaviorMode(state.mode),
-      );
-      const profile = active ? cyberwareCatalog(data).get(active[0])?.behaviorChip : undefined;
-      if (
-        active?.[1].mode === "doll" &&
-        profile &&
-        (profile.awareness === "absent" || profile.recall === "none")
-      )
+      if (memoryBlocked(npc, data))
         return {
           ok: false,
           reason: `${npc.name} 当前处于玩偶托管断片态，不能形成本人共同记忆；设备摘要须另记，恢复清醒后实际告知或查阅才是本人所知`,
@@ -638,11 +642,7 @@ export function applyNpc(
       } else if (command.source === "told") {
         text = `后来被告知：${command.text}`;
       }
-      if (npc.memories.includes(text)) return { ok: true };
-      npc.memories.push(text);
-      if (npc.memories.length > MEMORY_KEPT) {
-        npc.memories.splice(0, npc.memories.length - MEMORY_KEPT);
-      }
+      rememberBond(npc, text, { kind: command.source ?? "experienced", at: now });
       return { ok: true };
     }
     case "doing": {

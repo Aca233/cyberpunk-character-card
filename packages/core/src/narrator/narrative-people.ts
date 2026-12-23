@@ -1,3 +1,4 @@
+import { evidenceMatches } from "../shared/evidence";
 import { ITEM_ART } from "../shared/item-art";
 import { NpcPortraitIdSchema } from "../shared/npc-portraits";
 import { cyberwareCatalog } from "../systems/cyberware/apply";
@@ -18,11 +19,16 @@ import { itemCatalog } from "../systems/inventory/apply";
 import { type ClothingSlot, type ItemDef, ItemDefSchema } from "../systems/inventory/schema";
 import { applyTie } from "../systems/npc/apply";
 import { applyNpcBody, CHROME_COMMON_ALIASES, ITEM_COMMON_ALIASES } from "../systems/npc/body";
-import { selectNpcPortraitId } from "../systems/npc/portraits";
 import {
-  KNOWN_KEPT,
+  confirmsDeathNews,
+  memoryBlocked,
+  recordKnowledge,
+  rememberBond,
+} from "../systems/npc/memory";
+import { selectNpcPortraitId } from "../systems/npc/portraits";
+import { isNpcOnStage } from "../systems/npc/presence";
+import {
   LEDGER_KEPT,
-  MEMORY_KEPT,
   NPC_CHROME_MAX,
   NPC_GEAR_MAX,
   NPC_UNDECIDED_PREFIX,
@@ -36,6 +42,7 @@ import { addContact, removeContact } from "../systems/phone/apply";
 import { BLACKOUTS_KEPT, DEPENDENCE_WINDOW } from "../systems/psychosis/schema";
 import { catalogNameAliases, foldEntityAlias } from "./entity-aliases";
 import { NarrativeChangeConflictError, type NarrativeDraft, requireState } from "./narrative-draft";
+import { extractSpeech } from "./speech";
 
 function vitals(npc: Npc): NpcVitals {
   npc.vitals ??= {
@@ -552,6 +559,20 @@ export function applyNpcScans(d: NarrativeDraft, npcIds: readonly string[]) {
   }
 }
 
+/** 同一个人的更新会合并，不能拿另一个字段（如换装、到场）的证据给记忆或死讯授权。 */
+function recordEvidence(
+  d: NarrativeDraft,
+  id: string,
+  field: "memories" | "known",
+  narrative: string,
+) {
+  return d.changes.updates.flatMap(({ target, set, evidence }) => {
+    if (target.kind !== "npc" || !set || !(field in set) || d.resolve("npc", target.id) !== id)
+      return [];
+    return evidence?.filter((quote) => evidenceMatches(narrative, quote)) ?? [];
+  });
+}
+
 export function applyPeople(d: NarrativeDraft) {
   const current = d.edit("world").location;
   for (const { localId, id, value, evidence } of d.creates("npc")) {
@@ -653,6 +674,8 @@ export function applyPeople(d: NarrativeDraft) {
     body(d, npc, gear, cyberware);
     npcs[finalId] = npc;
   }
+  let speech: ReturnType<typeof extractSpeech> | undefined;
+  const clock = d.current("world");
   const explicitlyMoved = new Set<string>();
   const pendingScans: string[] = [];
   for (const { id, set } of d.updates("npc")) {
@@ -705,14 +728,7 @@ export function applyPeople(d: NarrativeDraft) {
     if (!npc.alive) {
       npc.following = false;
       if (npc.vitals) npc.vitals.condition = "dead";
-      // 正文确认已死时，同步揭露先前的离屏死讯，避免人物档案永远显示活着。
-      if (
-        (set.alive === false || condition === "dead") &&
-        npc.offscreenDeath &&
-        npc.offscreenDeath.knownAt === null
-      ) {
-        npc.offscreenDeath.knownAt = d.time;
-      }
+      // 重申死亡事实不等于玩家得知死讯。只有下方独立的知情记录才能公开离屏死亡。
     } else if (npc.vitals?.condition === "dead") {
       npc.vitals.condition = "up";
     }
@@ -743,23 +759,30 @@ export function applyPeople(d: NarrativeDraft) {
       }
     }
     if (knownDoing) npc.knownDoing = { text: knownDoing, at: d.time };
-    if (memories) {
-      const merged = [...npc.memories];
-      for (const m of memories) {
-        if (!merged.includes(m)) merged.push(m);
-      }
-      npc.memories = merged.slice(-MEMORY_KEPT);
-    }
-    if (known) {
+    if (known?.length) {
+      speech ??= extractSpeech(d.narrative ?? "", d.current("npc").npcs);
+      const accepted = [];
+      const quotes = recordEvidence(d, id, "known", speech.narrative);
       for (const entry of known) {
-        if (entry.death === true && npc.offscreenDeath && npc.offscreenDeath.knownAt === null) {
-          npc.offscreenDeath.knownAt = d.time;
+        const verified = quotes.length > 0 || evidenceMatches(speech.narrative, entry.text);
+        if (!verified) {
+          d.notes.push(`关于${npc.name}的情报缺少本轮正文证据，未写入玩家认知`);
+          continue;
         }
-        if (!npc.known.some((k) => k.text === entry.text)) {
-          npc.known.push({ text: entry.text, source: entry.source, at: d.time });
-        }
+        const confirmed =
+          entry.death === true &&
+          confirmsDeathNews(
+            npc,
+            d.current("npc").npcs,
+            speech.narrative,
+            quotes.length ? quotes : [entry.text],
+          );
+        const issue = recordKnowledge(npc, entry, d.time, clock.scene, confirmed);
+        if (issue) d.notes.push(issue);
+        else accepted.push(entry);
       }
-      if (npc.known.length > KNOWN_KEPT) npc.known.splice(0, npc.known.length - KNOWN_KEPT);
+      if (accepted.length) set.known = accepted;
+      else delete set.known;
     }
     if (ledgerSettle) {
       for (const item of ledgerSettle) {
@@ -792,6 +815,7 @@ export function applyPeople(d: NarrativeDraft) {
         }
       }
     }
+    const blockedBefore = memories?.length && memoryBlocked(npc, d.data);
     if (behavior && npc.alive) {
       const states = npc.behaviorChips ?? {};
       for (const step of behavior) {
@@ -807,6 +831,38 @@ export function applyPeople(d: NarrativeDraft) {
         }
       }
       npc.behaviorChips = states;
+    }
+    if (memories?.length) {
+      speech ??= extractSpeech(d.narrative ?? "", d.current("npc").npcs);
+      const accepted = [];
+      const quotes = recordEvidence(d, id, "memories", speech.narrative);
+      const remote = speech.lines.filter((line) => line.speaker === id && line.channel !== "现场");
+      const onsite = npc.met && isNpcOnStage(npc, clock);
+      for (const text of memories) {
+        const proof = quotes.length ? quotes : [text];
+        const messaged = remote.some((line) =>
+          proof.some((q) => evidenceMatches(line.quote, q) || evidenceMatches(q, line.quote)),
+        );
+        if (
+          !npc.alive ||
+          blockedBefore ||
+          memoryBlocked(npc, d.data) ||
+          (!onsite && !messaged) ||
+          (!quotes.length && !evidenceMatches(speech.narrative, text))
+        ) {
+          d.notes.push(`${npc.name}缺少可亲历或通信获知的正文依据，未写入共同记忆`);
+          continue;
+        }
+        rememberBond(npc, text, {
+          kind: messaged ? "message" : "onsite",
+          scene: clock.scene,
+          at: d.time,
+        });
+        accepted.push(text);
+      }
+      // updates 的 set 也是结算回执，未授权内容不能以“已采纳”身份流入回放。
+      if (accepted.length) set.memories = accepted;
+      else delete set.memories;
     }
     if (scanned && npc.alive) {
       pendingScans.push(npc.id);

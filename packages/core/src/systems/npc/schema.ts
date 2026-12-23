@@ -344,10 +344,19 @@ export const KNOWN_SOURCE_LABELS: Readonly<Record<KnownSource, string>> = {
   scan: "扫描",
 };
 
+const DisclosureSchema = z.strictObject({
+  scene: z.number().int().min(0).nullable(),
+  at: z.number().int(),
+});
+
 export const KnownFactSchema = z.object({
   text: z.string().min(1).max(NPC_NOTE_CHARS),
   source: KnownSourceSchema,
   at: z.number().int(),
+  disclosures: z
+    .array(DisclosureSchema.extend({ source: KnownSourceSchema }))
+    .min(1)
+    .optional(),
 });
 export type KnownFact = z.infer<typeof KnownFactSchema>;
 
@@ -377,6 +386,21 @@ export const SeedTagSchema = z.object({
 });
 export type SeedTag = z.infer<typeof SeedTagSchema>;
 
+/** 来源由写入路径决定，不接受模型指定场次。私聊、规则结算、玩家手改与场景相互独立。 */
+const BondSourceSchema = z.union([
+  z.strictObject({
+    kind: z.enum(["onsite", "message"]),
+    scene: z.number().int().min(0),
+    at: z.number().int(),
+  }),
+  z.strictObject({
+    kind: z.enum(["phone", "experienced", "told", "log", "player"]),
+    at: z.number().int(),
+  }),
+  z.strictObject({ kind: z.literal("card"), at: z.null() }),
+]);
+export type BondSource = z.infer<typeof BondSourceSchema>;
+
 const BaseNpcSchema = NpcCardSchema.extend({
   behaviorChips: z.record(z.string(), BehaviorChipStateSchema).optional(),
   /** 兼容 v1.2.1 既有存档中的遗留可选字段（新卡不再写入） */
@@ -401,6 +425,8 @@ const BaseNpcSchema = NpcCardSchema.extend({
   lastSeenAt: z.number().int().nullable(),
   /** 和玩家角色的共同记忆，旧的在前 */
   memories: z.array(z.string()),
+  /** 与 memories 同下标；一句话可以在不同场合获知。无场景来源的人物卡原文不推断归属。 */
+  memorySources: z.array(z.array(BondSourceSchema).min(1)).optional(),
   /** 最近在做什么（只给模型看）：一句话和记下的游戏时间；旧存档没有 */
   doing: z
     .object({ text: z.string().min(1), at: z.number().int() })
@@ -425,6 +451,8 @@ const BaseNpcSchema = NpcCardSchema.extend({
       at: z.number().int(),
       /** 明确听说死讯的时间；不能从同一分钟内的普通情报推断知情 */
       knownAt: z.number().int().nullable().default(null),
+      /** 知情可有多个独立来源，不随 known 列表滚动而丢失。 */
+      disclosures: z.array(DisclosureSchema).min(1).optional(),
     })
     .nullable()
     .default(null),
@@ -476,7 +504,10 @@ const BaseNpcSchema = NpcCardSchema.extend({
     .nullable()
     .default(null),
 });
-export const NpcSchema = BaseNpcSchema;
+export const NpcSchema = BaseNpcSchema.refine(
+  (npc) => npc.memorySources === undefined || npc.memorySources.length === npc.memories.length,
+  { message: "人物共同记忆与来源数量不符，无法可靠重放", path: ["memorySources"] },
+);
 export type Npc = z.infer<typeof NpcSchema>;
 export type NpcVitals = NonNullable<Npc["vitals"]>;
 export type NpcInjury = NpcVitals["injuries"][number];
@@ -735,6 +766,13 @@ export const LearnSchema = z
       "seen 玩家角色亲眼看到，self 本人说的，told 别人说的，rumor 传闻、新闻，scan 扫描",
     ),
     death: z.boolean().optional().describe("本条明确得知此人已经死亡时写 true；普通情报不写"),
+    evidence: z
+      .string()
+      .trim()
+      .min(1)
+      .max(600)
+      .optional()
+      .describe("确认死讯时摘录本轮正文中玩家获知的原句"),
   })
   .describe(
     "玩家角色得知了有卡的人的一件事（身份、来历、去向、和谁有来往）：正文里真的透出来才写，一句话，写玩家角色以为的样子；对方骗人的话照骗的写，传闻照传的写。id 必须填【人物】里的目标人物 id（如 royce），不要给情报条目自造 slug",
@@ -1039,14 +1077,22 @@ export type SeedNpc = z.infer<typeof SeedNpcSchema>;
  * 只能由代码发出：玩家在记忆面板改写或删掉一条共同记忆。
  * index 是 memories 里的下标，before 是玩家看到的原文，对不上（期间又写了新的）就不改
  */
-export const NpcMemoryEditSchema = z.object({
-  type: z.literal("npc.memoryEdit"),
-  id: NpcIdSchema,
-  index: z.number().int().min(0),
-  before: z.string().min(1),
-  action: z.enum(["edit", "remove"]),
-  text: z.string().trim().min(1).max(NPC_NOTE_CHARS).optional(),
-});
+export const NpcMemoryEditSchema = z.union([
+  z.strictObject({
+    type: z.literal("npc.memoryEdit"),
+    id: NpcIdSchema,
+    index: z.number().int().min(0),
+    before: z.string().min(1),
+    action: z.enum(["edit", "remove"]),
+    at: z.number().int(),
+    text: z.string().trim().min(1).max(NPC_NOTE_CHARS).optional(),
+  }),
+  z.strictObject({
+    type: z.literal("npc.memoryEdit"),
+    action: z.literal("invalidateScene"),
+    scene: z.number().int().min(0),
+  }),
+]);
 export type NpcMemoryEdit = z.infer<typeof NpcMemoryEditSchema>;
 
 /** 只能由场外推演产生：把这个人较早的经历压成一段摘要，替换掉旧的摘要，经历只留最近 TIMELINE_TAIL 条 */

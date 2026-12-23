@@ -13,8 +13,14 @@ import {
 import { type Npc, NpcStateSchema, npcNamesOf, onStage } from "../systems/npc";
 import { withSavedPlaces } from "../systems/world/places";
 import { locationCatalog, WorldClockStateSchema } from "../systems/world/schema";
+import { turnNarrativeFingerprint } from "./checkpoint";
 import { presentNpcs } from "./offscreen";
-import { memoryAnchorText, unresolvedMemoryAnchor } from "./scene-memory";
+import {
+  anchorSourceLabel,
+  memoryAnchorText,
+  recentAnchorFirst,
+  unresolvedMemoryAnchor,
+} from "./scene-memory";
 import type { Memory } from "./stages";
 
 /** 传入已核对词边界的 UTF-16 偏移，按完整字符截取。 */
@@ -34,7 +40,7 @@ function clipAt(text: string, at: number, max: number): string {
 export type MemoryKind = "turn" | "scene" | "bond" | "city" | "anchor" | "pending";
 
 export interface MemoryEntry extends Memory {
-  /** 稳定 id：turn:12、scene:3、bond:judy:4、city:<事件 id> */
+  /** 稳定 id：turn:12、scene:3、bond:judy:<来源和文本指纹>、city:<事件 id> */
   readonly id: string;
   readonly kind: MemoryKind;
   /** 牵涉的有卡人物 id */
@@ -213,12 +219,12 @@ export function memoryPool(
     });
   }
   // 锚点不随滚动提要覆盖或收场消失；未兑现事项保留状态后独立参与检索。
-  for (const anchor of Object.values(memory.anchors)) {
+  for (const anchor of Object.values(memory.anchors).sort(recentAnchorFirst)) {
     if (covered.has(`anchor:${anchor.id}`)) continue;
     out.push({
       id: `anchor:${anchor.id}`,
       kind: "anchor",
-      title: `记忆锚点 ${anchor.id}：${anchor.evidence.source === "input" ? "玩家输入" : "定稿正文"}`,
+      title: `记忆锚点 ${anchor.id}：${anchorSourceLabel(anchor)}`,
       text: memoryAnchorText(anchor),
       people: anchor.people,
       place: anchor.place,
@@ -292,14 +298,16 @@ export function memoryPool(
   for (const n of npcs) {
     if (onStage(n, stage)) continue;
     n.memories.forEach((m, i) => {
+      const source = n.memorySources?.[i]?.[0];
+      const channel = source?.kind === "phone" || source?.kind === "message" ? "通信" : "共同记忆";
       out.push({
-        id: `bond:${n.id}:${i}`,
+        id: `bond:${n.id}:${turnNarrativeFingerprint(JSON.stringify([source, m]))}`,
         kind: "bond",
-        title: `和${n.name}：${oneLine(m, 20)}`,
+        title: `玩家与${n.name}（${n.id}）的${channel}：${oneLine(m, 20)}`,
         text: oneLine(m, MEMORY_CHARS),
         people: [n.id],
         place: null,
-        at: null,
+        at: source?.at ?? null,
         importance: "normal",
         keywords: [],
       });

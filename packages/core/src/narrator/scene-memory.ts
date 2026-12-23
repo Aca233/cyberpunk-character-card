@@ -43,6 +43,18 @@ export function unresolvedMemoryAnchor(anchor: MemoryAnchor): boolean {
   );
 }
 
+/** 热区与检索的同分顺序一致；核销发生在别场时，按最近的有效结果而不是初次登记排序。 */
+export function recentAnchorFirst(a: MemoryAnchor, b: MemoryAnchor): number {
+  const left = a.resolution ?? a;
+  const right = b.resolution ?? b;
+  return right.at - left.at || right.scene - left.scene || a.id.localeCompare(b.id);
+}
+
+export function anchorSourceLabel(anchor: MemoryAnchor): string {
+  const origin = anchor.evidence.source === "input" ? "玩家输入" : "定稿正文";
+  return anchor.resolution ? `${origin}；结果据定稿正文` : origin;
+}
+
 export function memoryAnchorText(anchor: MemoryAnchor): string {
   const status = anchor.resolution
     ? `${RESOLUTION_LABEL[anchor.resolution.outcome]}：${anchor.resolution.text}`
@@ -81,8 +93,8 @@ export function sceneMemoryContext(
       (a, b) =>
         Number(b.keywords.some((word) => input.includes(word))) -
           Number(a.keywords.some((word) => input.includes(word))) ||
-        (memory.corrections[String(b.scene)]?.at ?? 0) -
-          (memory.corrections[String(a.scene)]?.at ?? 0),
+        (memory.corrections[String(b.scene)]?.through ?? -1) -
+          (memory.corrections[String(a.scene)]?.through ?? -1),
     )
     .slice(0, 2);
   const roster = NpcStateSchema.parse(stateOf(world, "npc")).npcs;
@@ -99,7 +111,7 @@ export function sceneMemoryContext(
     return (
       Number(mentioned) * 8 +
       Number(unresolvedMemoryAnchor(anchor)) * 4 +
-      Number(anchor.scene === scene) * 2
+      Number((anchor.resolution ?? anchor).scene === scene) * 2
     );
   };
   const anchors = Object.values(memory.anchors)
@@ -108,8 +120,7 @@ export function sceneMemoryContext(
       (a, b) =>
         Number(b.pinned) - Number(a.pinned) ||
         b.score - a.score ||
-        a.anchor.at - b.anchor.at ||
-        a.anchor.id.localeCompare(b.anchor.id),
+        recentAnchorFirst(a.anchor, b.anchor),
     );
   if (!active && !pending && anchors.length === 0 && corrected.length === 0) return undefined;
   const lines = [
@@ -130,7 +141,7 @@ export function sceneMemoryContext(
   for (const { anchor, pinned, score } of anchors) {
     const extraMention = required.size > 0 && score >= 8;
     if (!pinned && !extraMention && shown >= ANCHORS_SHOWN) break;
-    const line = `- ${anchor.id}｜${memoryAnchorText(anchor)}〔来源：${anchor.evidence.source === "input" ? "玩家输入" : "定稿正文"}〕`;
+    const line = `- ${anchor.id}｜${memoryAnchorText(anchor)}〔来源：${anchorSourceLabel(anchor)}〕`;
     if (!pinned && !extraMention && size + line.length + 65 > SECTION_CHARS) continue;
     lines.push(line);
     visibleAnchorIds.add(anchor.id);
@@ -310,10 +321,8 @@ export function readSceneMemory(
     } else if (resolution.outcome === "fulfilled" && anchor.kind === "question") {
       itemErrors.push(`锚点 ${resolution.id} 应记录答案而非兑现`);
     }
-    if (resolution.outcome === "fulfilled" && resolution.evidence.source !== "narrative") {
-      itemErrors.push(
-        `锚点 ${resolution.id} 兑现须有正文结果，玩家输入中的行动意图不能单独结清承诺`,
-      );
+    if (resolution.evidence.source !== "narrative") {
+      itemErrors.push(`锚点 ${resolution.id} 兑现、取消或回答须有正文结果，不能仅凭玩家输入核销`);
     }
     const source = resolution.evidence.source === "input" ? input.text : narrative;
     if (!evidenceMatches(source, resolution.evidence.quote)) {

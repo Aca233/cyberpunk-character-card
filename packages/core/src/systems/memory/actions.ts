@@ -1,7 +1,8 @@
 import { z } from "zod";
 import { stateOf } from "../../domains";
 import { defineAction } from "../../kernel/system";
-import { NPC_NOTE_CHARS, NpcStateSchema } from "../npc";
+import { NPC_NOTE_CHARS, NpcStateSchema } from "../npc/schema";
+import { invalidatesSceneSources } from "./apply";
 import {
   IMPORTANCE_LABELS,
   ImportanceSchema,
@@ -58,6 +59,10 @@ export const memoryActions = {
             action: action.action,
             ...(removing ? {} : after),
           },
+          // 同一玩家操作内跨域提交，写入真实 NPC 补丁，检索、人物卡和私聊不再各自过滤。
+          ...(invalidatesSceneSources(action, scene.text)
+            ? [{ type: "npc.memoryEdit", action: "invalidateScene", scene: action.scene }]
+            : []),
           {
             type: "memory.log",
             what: "scene",
@@ -83,6 +88,7 @@ export const memoryActions = {
           type: "npc.memoryEdit",
           id: action.npc,
           index: action.index,
+          at: world.time,
           before: action.before,
           action: action.action,
           ...(removing ? {} : { text: action.text }),
