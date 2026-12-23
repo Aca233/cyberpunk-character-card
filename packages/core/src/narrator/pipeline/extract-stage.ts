@@ -13,53 +13,17 @@ import { NarrativeChangeConflictError } from "../narrative-draft";
 import { extractSpeech } from "../speech";
 import type { ExtractStageContext } from "./extract-context";
 import {
-  type ExtractRetryContext,
-  lookupMissingContext,
-  requestExtractShape,
-} from "./extract-request";
+  correctedExtract,
+  correctionPath,
+  manualCorrectionDomain,
+  manualCorrectionRequest,
+  mergeManualCorrection,
+  mergeMissingContextResolution,
+} from "./extract-correction";
+import { lookupMissingContext, requestExtractShape } from "./extract-request";
 import { settleNarrative, withOnsiteMeetings } from "./extract-settlement";
-import { NarratorAbortedError, NarratorBlockedError } from "./types";
 
 export type { ExtractStageContext } from "./extract-context";
-
-/** 将补查返回的增量变更并入原已确认变化，完整保留所有已确定项并去重（兼容增量与整包返回）。 */
-function mergeMissingContextResolution(original: ExtractShape, delta: ExtractShape): ExtractShape {
-  const mergeUnique = <T>(base: readonly T[], extra: readonly T[]): T[] => {
-    const out = [...base];
-    for (const item of extra) {
-      if (!out.some((existing) => equalDomainValue(existing, item))) out.push(item);
-    }
-    return out;
-  };
-  const baseNonMissing = original.narrativeChanges.unresolved.filter(
-    (row) => row.kind !== "missing_context",
-  );
-  return {
-    ...original,
-    ...(original.choices ? {} : delta.choices ? { choices: delta.choices } : {}),
-    ...(original.sceneMemory ? {} : delta.sceneMemory ? { sceneMemory: delta.sceneMemory } : {}),
-    ...(original.summary ? {} : delta.summary ? { summary: delta.summary } : {}),
-    ...(original.sceneEnd !== undefined
-      ? {}
-      : delta.sceneEnd !== undefined
-        ? { sceneEnd: delta.sceneEnd }
-        : {}),
-    narrativeChanges: {
-      updates: mergeUnique(original.narrativeChanges.updates, delta.narrativeChanges.updates),
-      creates: mergeUnique(original.narrativeChanges.creates, delta.narrativeChanges.creates),
-      removals: mergeUnique(original.narrativeChanges.removals, delta.narrativeChanges.removals),
-      facts: mergeUnique(original.narrativeChanges.facts, delta.narrativeChanges.facts),
-      unresolved: mergeUnique(baseNonMissing, delta.narrativeChanges.unresolved),
-    },
-  };
-}
-
-/** 判断同步阶段的异常是否允许由主模型兜底：安全拦截与玩家主动中止绝不重试。 */
-function canFallbackToNarrator(error: unknown): boolean {
-  if (error instanceof NarratorBlockedError || error instanceof NarratorAbortedError) return false;
-  if (error instanceof NarratorStageError) return error.retryable;
-  return true;
-}
 
 export async function runExtractAndSettleStage(
   ctx: ExtractStageContext,
@@ -90,26 +54,14 @@ export async function runExtractAndSettleStage(
     b.repairs = saved?.repairs ?? previous?.repairs ?? b.repairs;
     b.repairUsage = saved?.repairUsage ?? previous?.repairUsage ?? b.repairUsage;
   }
-  const reusable = previous && !previous.settlementFailure ? previous.shape : undefined;
   const { npcs } = stateOf<NpcState>(ctx.world, "npc");
   const speech = extractSpeech(narrative, npcs);
-  let usedNarratorFallback = false;
-  const requestExtract = async (retry?: ExtractRetryContext): Promise<ExtractShape> => {
-    try {
-      return await requestExtractShape(ctx, speech, retry, {
-        purpose: usedNarratorFallback ? "narrator" : "aux",
-      });
-    } catch (error) {
-      b.checkAborted();
-      if (usedNarratorFallback || !canFallbackToNarrator(error)) throw error;
-      usedNarratorFallback = true;
-      const reason = error instanceof Error ? error.message : String(error);
-      b.notes.push(`辅助模型状态同步受阻（${reason.slice(0, 80)}），已自动切换主模型兜底同步`);
-      return await requestExtractShape(ctx, speech, retry, { purpose: "narrator" });
-    }
-  };
+  b.checkAborted();
+  // 传输错误、拦截、空答、取消、截断和预算失败直接向上传播。retryable 仅供手动恢复。
   let shape =
-    saved?.shape ?? reusable ?? (preparedData.ooc ? emptyExtract() : await requestExtract());
+    saved?.shape ??
+    previous?.shape ??
+    (preparedData.ooc ? emptyExtract() : await requestExtractShape(ctx, speech));
   const progress = (): ExtractProgressCheckpoint => ({
     protocolVersion: 3,
     baseVersion,
@@ -120,27 +72,29 @@ export async function runExtractAndSettleStage(
     repairs: b.repairs,
     repairUsage: b.repairUsage,
   });
-  if (!saved && !reusable && !preparedData.ooc) await ctx.onExtractProgress?.(progress());
+  const stop = async (reason: string): Promise<never> => {
+    b.checkAborted();
+    if (!saved) await ctx.onExtractProgress?.({ ...progress(), settlementFailure: reason });
+    throw new NarratorStageError(
+      "extract",
+      `已保留正文，状态同步失败。${reason}`,
+      !saved,
+      saved ? "extracted" : "narrated",
+    );
+  };
+  if (!saved && !previous && !preparedData.ooc) await ctx.onExtractProgress?.(progress());
   if (!saved && !preparedData.ooc) {
     const context = lookupMissingContext(ctx, shape);
-    if (context) {
-      const delta = await requestExtract({ kind: "lookup", context, shape });
-      shape = mergeMissingContextResolution(shape, delta);
-      if (shape.narrativeChanges.unresolved.some((row) => row.kind === "missing_context")) {
-        const missing = shape.narrativeChanges.unresolved
-          .filter((row) => row.kind === "missing_context")
-          .map((row) => row.reason)
-          .join("；");
-        await ctx.onExtractProgress?.({ ...progress(), settlementFailure: missing });
-        throw new NarratorStageError(
-          "extract",
-          `已保留正文，仍需确认对象。${missing}`,
-          true,
-          "narrated",
-        );
-      }
+    if (context && b.claimExtractCorrection()) {
+      b.checkAborted();
+      const delta = await requestExtractShape(ctx, speech, { kind: "lookup", context, shape });
+      shape = mergeMissingContextResolution(shape, delta, context);
       await ctx.onExtractProgress?.(progress());
     }
+    const pending = shape.narrativeChanges.unresolved.filter(
+      (row) => row.kind !== "unmodeled_detail",
+    );
+    if (pending.length) return stop(`仍需确认：${pending.map((row) => row.reason).join("；")}`);
   }
   b.checkAborted();
   const settleAttempt = (candidate: ExtractShape): ExtractedCheckpointData => {
@@ -165,92 +119,45 @@ export async function runExtractAndSettleStage(
     return settleAttempt(shape);
   } catch (error) {
     b.notes.splice(noteCount);
-    // 结算发生可诊断的领域冲突时，回合内自动受控自愈 1 次，减少玩家手动重试。
-    if (
-      !saved &&
-      !preparedData.ooc &&
-      error instanceof NarrativeChangeConflictError &&
-      !shape.narrativeChanges.unresolved.some((row) => row.kind === "hard_conflict")
-    ) {
-      const failure = error.message;
-      b.notes.push(`状态同步检测到冲突，已自动校正一次：${failure}`);
-      try {
-        shape = await requestExtract({ kind: "heal", failure, shape });
-        await ctx.onExtractProgress?.(progress());
-        b.checkAborted();
-        const retryNoteCount = b.notes.length;
-        try {
-          return settleAttempt(shape);
-        } catch (retryError) {
-          b.notes.splice(retryNoteCount);
-          const retryMessage =
-            retryError instanceof Error ? retryError.message : String(retryError);
-          // 若首次校正仍由辅助模型完成且发生领域冲突，再由主模型兜底重新同步 1 次。
-          if (
-            !usedNarratorFallback &&
-            retryError instanceof NarrativeChangeConflictError &&
-            !shape.narrativeChanges.unresolved.some((row) => row.kind === "hard_conflict")
-          ) {
-            usedNarratorFallback = true;
-            b.notes.push(`辅助模型校正后仍有冲突，已切换主模型兜底同步：${retryMessage}`);
-            shape = await requestExtractShape(
-              ctx,
-              speech,
-              { kind: "heal", failure: retryMessage, shape },
-              { purpose: "narrator" },
-            );
-            await ctx.onExtractProgress?.(progress());
-            b.checkAborted();
-            const fallbackNoteCount = b.notes.length;
-            try {
-              return settleAttempt(shape);
-            } catch (fallbackError) {
-              b.notes.splice(fallbackNoteCount);
-              const fallbackMessage =
-                fallbackError instanceof Error ? fallbackError.message : String(fallbackError);
-              await ctx.onExtractProgress?.({ ...progress(), settlementFailure: fallbackMessage });
-              throw new NarratorStageError(
-                "extract",
-                `已保留正文，状态同步失败。${fallbackMessage}`,
-                true,
-                "narrated",
-              );
-            }
-          }
-          await ctx.onExtractProgress?.({ ...progress(), settlementFailure: retryMessage });
-          throw new NarratorStageError(
-            "extract",
-            `已保留正文，状态同步失败。${retryMessage}`,
-            true,
-            "narrated",
-          );
-        }
-      } catch (healError) {
-        if (
-          healError instanceof NarratorStageError ||
-          healError instanceof NarratorBlockedError ||
-          healError instanceof NarratorAbortedError
-        ) {
-          throw healError;
-        }
-        b.checkAborted();
-        const healMessage = healError instanceof Error ? healError.message : String(healError);
-        await ctx.onExtractProgress?.({ ...progress(), settlementFailure: healMessage });
-        throw new NarratorStageError(
-          "extract",
-          `已保留正文，状态同步失败。${healMessage}`,
-          true,
-          "narrated",
-        );
-      }
-    }
-    const message = error instanceof Error ? error.message : String(error);
-    if (!saved) await ctx.onExtractProgress?.({ ...progress(), settlementFailure: message });
-    throw new NarratorStageError(
-      "extract",
-      `已保留正文，状态同步失败。${message}`,
-      !saved,
-      saved ? "extracted" : "narrated",
+    b.checkAborted();
+    const failure = error instanceof Error ? error.message : String(error);
+    if (saved || preparedData.ooc || !(error instanceof NarrativeChangeConflictError))
+      return stop(failure);
+    const path = correctionPath(shape, failure);
+    // 只有玩家从失败断点继续，才允许针对实际遗漏补账；首次失败不自动再发。
+    const domain = previous?.settlementFailure ? manualCorrectionDomain(failure) : undefined;
+    if ((!path && !domain) || !b.claimExtractCorrection()) return stop(failure);
+    const candidate = await requestExtractShape(
+      ctx,
+      speech,
+      domain
+        ? manualCorrectionRequest(shape, domain, failure)
+        : {
+            kind: "heal",
+            failure: `${failure}。仅可修正 narrativeChanges.${path?.join(".")}，其他字段、顺序、证据均须保持不变。`,
+            shape,
+          },
     );
+    b.checkAborted();
+    const corrected = path
+      ? correctedExtract(shape, candidate, path)
+      : domain
+        ? mergeManualCorrection(shape, candidate, domain, speech.narrative)
+        : undefined;
+    if (!corrected) return stop(`校正未解决指定事项或改动了其他事项，未采用。${failure}`);
+    b.notes.push(domain ? `手动继续，按诊断补账：${failure}` : `已按诊断校正引用：${failure}`);
+    try {
+      return settleAttempt(corrected);
+    } catch (retryError) {
+      b.notes.splice(noteCount);
+      const nextFailure = retryError instanceof Error ? retryError.message : String(retryError);
+      // 同轮有多处遗漏时，已通过前一项核销才能推进到下一域。仅保存候选进度，不提交世界。
+      const nextDomain =
+        retryError instanceof NarrativeChangeConflictError
+          ? manualCorrectionDomain(nextFailure)
+          : undefined;
+      if (nextDomain && nextDomain !== domain) shape = corrected;
+      return stop(nextFailure);
+    }
   }
 }

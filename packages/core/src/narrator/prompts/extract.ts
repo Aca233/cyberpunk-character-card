@@ -2,9 +2,15 @@ import { stateOf } from "../../domains";
 import { projectState } from "../../game";
 import type { LogRecord } from "../../kernel/turnlog";
 import type { WorldState } from "../../kernel/world";
-import { NpcStateSchema } from "../../systems/npc/schema";
-import { extractWireContract } from "../block";
+import { NpcCardSchema, NpcStateSchema, npcNamesOf } from "../../systems/npc";
 import { COMMAND_DOC_LEGEND, commandDoc } from "../doc";
+import { foldEntityAlias } from "../entity-aliases";
+import {
+  type ExtractDomain,
+  type ExtractSelection,
+  extractWireContract,
+  scopedExtractWire,
+} from "../extract-wire";
 import { routeExtractDomains } from "../pipeline/router";
 import { extractSpeech } from "../speech";
 import { turnContext } from "../turn-context";
@@ -19,23 +25,73 @@ import {
   stageModules,
   staticBaseData,
 } from "./context";
+import { extractReferenceCatalog } from "./extract-catalog";
+import { selectExtractFields } from "./extract-fields";
 import { BOOKKEEPING_BASE, systemMessage, userMessage } from "./layers";
 import { npcEquipmentReference } from "./npc-equipment";
-import { extractDistrictResourcesSection, extractStaticWorldCatalog } from "./world-catalog";
+import { extractDistrictResourcesSection } from "./world-catalog";
 
 export const EXTRACT_TEMPERATURE = 0;
 
-export const EXTRACT_STAGE = `【按定稿同步状态】
-以结算前快照为起点，只记录定稿正文中已经发生的结果。成败、实付价格、交付、身体和关系变化均以正文为准。目录和路线只供定位，禁止重新定价、模拟后果或补演。已结算的界面操作已含在快照中，只记之后发生的变化。玩家明确的否定、消费上限或选择与实际结果直接冲突时，列入 unresolved(hard_conflict) 并附原句。
-- 只返回一个 JSON 对象，按变化域分桶（world、cash、people、body、items、combat、society、netspace、facts、unresolved）与回合元信息（sceneMemory、sceneEnd、summary、choices、clutch、pin、dropped）。若附有【正文作者本轮事实交接单】，优先按其快速核对硬变化（时间/地点/金钱/人员进出/物品伤势），但人物外貌、穿着、声线、台词样本、诉求底线与逐字证据仍须完整读取【本轮定稿正文】补全。无变化的域直接省略（接口要求提供时填 null），明确清空列表才写 []。evidence 为正文片段数组；时间以游戏分钟为单位，短暂停顿可不推进时间。
-- 本轮短名（localId、idTag 及 cash.deltas[].id）只用小写英文字母、数字和连字符，以字母或数字开头。引用本轮新增实体时写 new:短名，已有实体沿用快照或系统层目录中的原始 id（严禁给【内置人物名录】/【全量物品目录】/【义体目录】/【夜之城基础目录】里已有的实体重造新 id；命中街坊卡时填 existingCard）。
-- 现金与实物分别登记：现金记在 cash（实付在 deltas 写负数 delta，明确写出余额时只填 balance，计入自由服务、路费和委托实收；金额与余额矛盾时列入 hard_conflict）。随身总件数记在 items.holdings（含穿戴和快捷栏，常规物品直接用【物品目录】id），独立/剧情特殊物品才用 items.newItems（并填实 kind、ability、art 与 origin），装备变动记 items.equipment 最终态。
-- 逐人核对本轮当面出场（含无台词到场与互动）：已有卡在 people.presence 写 met=true（熟人重逢也要刷新，并顺手更新实质性的 relation、wearing、doing）；新建人物先核对【内置人物名录】确认确为新角色再写 people.creates（met=true）；转场/离场写明 location 并区分 lastKnownLocation。仅电话、消息、录像、回忆和他人提及时省略 met。新建当面出场或推动剧情的人物须立丰满：据定稿正文填实 pronoun、role、faction（对照【夜之城基础目录】势力表，无势力填 none）、look（2–3 个体貌特征）、outfit（当前衣着）、voice 与 samples（1–3 句口吻/原话）、want/limit（具体诉求与底线）、portraitId（成年真人对照【NPC 可用肖像目录】选）以及 gear/cyberware（**常规装备与义体必须优先填系统层目录中的真实 id**，磨损/旧化/颜色等外观描写留 look/outfit 不自建；基于官方型号的独特魔改按「基础id|定制名（特性）」写；仅目录确无对应型号的独有物/特种民用义体才按「简短名称（特性）」自建）；已有卡若标有「待补全」且本轮已照面或展现细节，须用 people.profiles 一次补全定型。本轮得知某人已死在 people.records.known 条目加 death=true；义眼扫描在 people.presence 写 scanned=true；人情/欠款/仇怨记 people.records 的 ledgerAdd / ledgerSettle（entry 为快照 1 起序号）；行为芯片写 people.records.behavior 数组；装备/义体清单变动记 people.profiles；人物间新关系记 people.ties（正文已向玩家揭露的方向务必把 aPlayerKnown/bPlayerKnown 设为 true 并摘录原句 evidence）。
-- 伤势、神经症状、赛博精神病（body.psychosis：发作/断片/压制剂/失控）与休整用药（body.rest）记在 body（newInjuries 务必填齐 tier、part、cause；injuries/removeInjuries、newSymptoms/removeSymptoms 属 NPC 或多人同名编号时填 owner 消歧）。冲突起止与场上敌人记在 combat（newFoes 补齐 npc 关联、archetype、tier、state）。委托、来信/实发回复、势力态度与入帮/违纪（society.factions）、通缉与悬赏（society.heat）、创伤、载具/行程、闪回（society.character.flashback）、拳赛/赛车（society.sidegigs）、NCPD 警情（society.ncpd）、个人心事（society.arcs）、宿敌（society.nemeses）、住处购租缴租（society.homes）记在 society。电子战骇入/潜网/热负荷（netspace.hacking）、芯片阅读与查毒破译插拔（netspace.shards）、超梦播放与三层扫描线索（netspace.braindance）记在 netspace。新地点记 world.newPlaces，场地警戒/增援倒计时/瘫痪硬件记 world.siteAlerts，明确抵达才改 world.location。
-- facts 按 creates / updates / resolves 登记长期事实、承诺、计划、疑问或带来源的说法（只询价用 kind=report），依据写在 value.evidence（含 source 和 quote）。人物说法、提议和未发生打算不能当事实。提交前核对所有已发生的收支、物品去向、身体变化和最终地点。
-- sceneMemory.text 简要更新本场经过；收场才设 sceneEnd=true 并附 summary；choices 给出 2–4 个玩家下一步可选方向（结束时留空；source 仅角色专属特质或已装义体触发时写「类别：名称」，普通选项省略/置 null）；高风险关键时刻或需置顶的重大伏笔才设 clutch / pin，其余省略。`;
+function stageRules(fields: ExtractSelection, lookup = false): string {
+  return [
+    `【按定稿同步状态】
+以结算前快照为起点，只记录本轮定稿正文中已发生的结果。目录和路线只供定位，不重新定价、模拟后果或补演。已执行的界面操作已含在快照中，不重复记账。交接单只供查漏；逐项核对正文中的收支、物品、伤亡、时间地点、人员进出和承诺。每项变化附定稿逐字 evidence，不把交接单、意图、猜测或否定当作凭据。
+只返回一个按域分桶的 JSON 对象，无变化的字段省略（接口要求时填 null），明确清空列表才写 []。已发生但协议没有对应字段时逐项在 uncovered 报告域与原句，不能漏掉或改记模糊事实。域名：world 时地/期限/警戒，cash 现金，people 人物/关系，body 身体/义体，items 资产/拆件，combat 战斗，society 委托/消息/势力/通缉/创伤/行程/闪回/赛事/警情/心事/宿敌/住处，netspace 骇入/芯片/超梦，facts 长期事实。对象不明填 unresolved(missing_context) 并附称呼、原句与可确定的 targetKind、targetId；与玩家明确否定、消费上限或选择直接冲突填 hard_conflict。
+本轮短名只用小写英文字母、数字和连字符，以字母或数字开头。新实体引用写 new:短名，已有实体沿用原 id；候选不全不代表不存在。时间按实际经过的游戏分钟，短暂停顿可不推进；明确抵达才改地点。`,
+    fields.world === true &&
+      "- 新地点写 world.newPlaces，场地警戒、增援倒计时与瘫痪硬件写 siteAlerts。",
+    fields.cash &&
+      "- 只询价、报价、承诺不算成交。实付与实收（含服务、路费和委托）在 cash.deltas 逐笔记负数与正数；明确写出余额时只填 balance，金额与余额矛盾列入 hard_conflict。钱与交付物分开记，不能漏掉一边。",
+    fields.items &&
+      "- items.holdings 记随身总量（含穿戴和快捷栏），常规物品用目录 id；独立特殊物件才用 newItems，填实 kind、ability、art 和 origin。装备变动记 equipment 最终态。",
+    fields.items === true &&
+      "- 义体拆件的持有、状况、新增和移除分别记入 items.parts、newParts 和 removeParts。",
+    fields.people &&
+      "- 逐人核对当面出场，含无台词到场与重逢。已有卡在 people.presence 写 met=true；仅电话、消息、录像、回忆和他人提及时省略。区分实际位置与 lastKnownLocation。核对关系、穿着、近况和扫描；得知死讯在 records.known 标 death，人情与仇怨用 ledgerAdd/ledgerSettle，行为芯片用 behavior。人物间新关系记 ties，标清向玩家揭露的方向并引原句。",
+    fields.people === true &&
+      "- 新建人物先核对内置名录和已有候选，命中街坊用 existingCard；当面出场或推动剧情者在 people.creates 依据正文补全身份、体貌、衣着、声线、台词样本、诉求、底线、肖像与装备。待补全的旧卡定型或换装用 profiles。常规装备与义体复用真实 id，磨损颜色留在 look/outfit，魔改写基础id|定制名（特性），仅确无对应型号的独有物才自建。",
+    fields.people !== true &&
+      fields.people?.includes("profiles") &&
+      "- 既有人物装备或义体清单变动用 people.profiles，沿用真实型号 id。",
+    fields.body &&
+      "- 伤势、症状、义体、精神病发作/断片/压制与休整用药记在 body；新伤写 tier、part、cause，NPC 或多人同名编号时填 owner。死亡必须有同一主体的明确死亡原句。",
+    fields.combat &&
+      "- 冲突起止和敌人状态记在 combat；newFoes 补齐 npc 关联、archetype、tier、state。",
+    fields.society &&
+      "- society 仅记已发生的社会事件。来信与实际发出的回复、委托与实际付款、行程与实际扣费分别核对。",
+    fields.netspace &&
+      "- netspace 核对实际骇入、潜网、热负荷、芯片阅读/查毒/破译/插拔与超梦播放和三层扫描线索。",
+    fields.facts &&
+      "- facts 按 creates / updates / resolves 登记长期事实、承诺、计划、疑问或带来源的说法（只询价用 kind=report）。value.evidence 必须附 source 和 quote。人物说法与未发生打算不能当事实。",
+    !lookup &&
+      "- sceneMemory.text 简要更新本场经过；收场才设 sceneEnd=true 并附 summary。choices 给出 2–4 个玩家可选方向（结束留空，专属特质或已装义体触发才填 source）。高风险关键时刻或重大伏笔才设 clutch / pin。",
+  ]
+    .filter(Boolean)
+    .join("\n");
+}
 
-export const EXTRACT_FORMAT = `${COMMAND_DOC_LEGEND}\n${commandDoc("ExtractDoc", extractWireContract.schema, true)}`;
+// 完整规则保留给静态覆盖检查；在线请求和修复一律使用本次窄协议。
+export const EXTRACT_STAGE = stageRules({
+  world: true,
+  cash: true,
+  people: true,
+  body: true,
+  items: true,
+  combat: true,
+  society: true,
+  netspace: true,
+  facts: true,
+});
+const docs = new WeakMap<typeof extractWireContract, string>();
+function formatOf(contract: typeof extractWireContract): string {
+  const cached = docs.get(contract);
+  if (cached) return cached;
+  const format = `${COMMAND_DOC_LEGEND}\n${commandDoc("ExtractDoc", contract.schema, true)}`;
+  docs.set(contract, format);
+  return format;
+}
+export const EXTRACT_FORMAT = formatOf(extractWireContract);
 export function extractRules(staticCatalog?: string): string {
   return systemMessage("extract", [
     BOOKKEEPING_BASE,
@@ -56,27 +112,69 @@ export function buildExtractPrompt(
     readonly newNpcLikely?: boolean;
     readonly speech?: ReturnType<typeof extractSpeech>;
     readonly ledger?: string | undefined;
+    readonly reopen?: readonly ExtractDomain[];
+    readonly lookup?: string | undefined;
+    readonly lookupOnly?: boolean;
   } = {},
-): NarratorPrompt & { readonly contract: typeof extractWireContract } {
+): NarratorPrompt &
+  ReturnType<typeof scopedExtractWire> & {
+    readonly format: string;
+    readonly compactMessages: () => NarratorPrompt["messages"];
+  } {
   const context = extras.context ?? turnContext(world, records, plan.input);
-  const speech =
-    routeHints.speech ?? extractSpeech(narrative, NpcStateSchema.parse(stateOf(world, "npc")).npcs);
+  const npcs = NpcStateSchema.parse(stateOf(world, "npc")).npcs;
+  const speech = routeHints.speech ?? extractSpeech(narrative, npcs);
   narrative = speech.narrative;
   const ledger = routeHints.ledger?.trim() || undefined;
-  const lookupText = ledger
-    ? `${plan.input.text}\n${ledger}\n${narrative}`
-    : `${plan.input.text}\n${narrative}`;
+  const source = [ledger, narrative].filter(Boolean).join("\n");
+  // 说话人标记不属于定稿原句，但可能是固定街坊唯一的身份线索。
+  const speakers = speech.lines.map((line) => line.speaker);
+  const lookupText = [plan.input.text, source, ...speakers, routeHints.lookup]
+    .filter(Boolean)
+    .join("\n");
+  const fixed = NpcCardSchema.array().safeParse(extras.data?.everydayPeople);
+  const names = foldEntityAlias(lookupText);
+  const newCard =
+    fixed.success &&
+    fixed.data.some(
+      (card) =>
+        !npcs[card.id] &&
+        [card.id, ...npcNamesOf(card)].some((name) => {
+          const alias = foldEntityAlias(name);
+          return alias.length >= 2 && names.includes(alias);
+        }),
+    );
   const view = projectState(world, context.promptRecords, extras.data);
   const data = extractCatalogData(world, extras.data ?? {});
   const route = routeExtractDomains(
     world,
     plan.input,
-    stageModules(world, plan.input, extras, narrative),
-    ledger ? `${ledger}\n${narrative}` : narrative,
-    { data, newNpcLikely: speech.newSpeaker || Boolean(routeHints.newNpcLikely) },
+    stageModules(world, plan.input, extras, source),
+    source,
+    { data, newNpcLikely: newCard || speech.newSpeaker || Boolean(routeHints.newNpcLikely) },
   );
   const modules = route.modules;
-  // 路由只决定补充哪些只读材料，所有回合使用同一个可写协议。
+  // 每个待补项均指明目标域时，只重开这些域，避免再次交付已确认的现金或物品。
+  const fields: ExtractSelection =
+    routeHints.lookupOnly && routeHints.reopen?.length
+      ? Object.fromEntries(routeHints.reopen.map((domain) => [domain, true]))
+      : selectExtractFields(
+          world,
+          plan.input,
+          route,
+          speech,
+          lookupText,
+          !!context.flashback,
+          routeHints.reopen,
+        );
+  const wire = scopedExtractWire(fields);
+  const format = formatOf(wire.contract);
+  const active = new Set(modules.map((m) => m.id));
+  if (routeHints.reopen?.includes("body")) active.add("cyberpsychosis");
+  for (const id of ["factions", "trauma", "heat", "sidegigs"] as const)
+    if (fields.society === true || fields.society?.includes(id)) active.add(id);
+  for (const id of ["hacking", "shards", "braindance"] as const)
+    if (fields.netspace === true || fields.netspace?.includes(id)) active.add(id);
   const scene = auxiliaryContext(
     world,
     records,
@@ -85,57 +183,60 @@ export function buildExtractPrompt(
     { ...extras, context },
     lookupText,
     true,
-    new Set(modules.map((m) => m.id)),
+    active,
     speech.speakers,
   );
-  const includeNpcGearGuide = route.includeNpcCreate || route.includeNpcProfile;
-  const staticCatalog = extras.compactCatalogs
-    ? undefined
-    : extractStaticWorldCatalog(staticBaseData(extras.data));
-  const districtResources = extractDistrictResourcesSection(
-    world,
-    extras.data,
-    includeNpcGearGuide,
-  );
-  const compactNpcHint =
-    extras.compactCatalogs && includeNpcGearGuide
-      ? npcEquipmentReference(world, extras.data, true)
-      : undefined;
-  const artGuides = extractArtGuides(
-    ledger ? `${ledger}\n${narrative}` : narrative,
-    route.includeCatalogLookup,
-    includeNpcGearGuide,
-    extras.compactCatalogs,
-  );
-  const content = userMessage({
-    scene: districtResources ? [...scene, districtResources] : scene,
-    input: `【玩家输入】\n${formatInput(plan.input)}`,
-    after: [
-      compactNpcHint,
-      ...artGuides,
-      extras.decided?.length ? `【本轮操作与条件】\n${extras.decided.join("\n")}` : undefined,
-      speech.attribution,
-      ledger
-        ? `【正文作者本轮事实交接单（优先据此查表映射，再以定稿正文核对逐字证据与遗漏）】\n${ledger}`
-        : undefined,
-      `【本轮定稿正文】\n${narrative}`,
-    ],
-    reminder: context.flashback
-      ? "本轮为闪回，现实状态冻结。"
-      : "只提交定稿正文相对于快照的实际变化。",
-  });
-  const system = systemMessage("extract", [
-    BOOKKEEPING_BASE,
-    EXTRACT_STAGE,
-    ...(staticCatalog ? [staticCatalog] : []),
-  ]);
+  const includeNpcGearGuide = fields.people === true || fields.people?.includes("profiles");
+  const npcHint = includeNpcGearGuide ? npcEquipmentReference(world, extras.data, true) : undefined;
+  const rules = stageRules(fields, routeHints.lookupOnly);
+  // 两档材料只替换静态目录、城区索引和配图，不重复投影世界或重新检索快照。
+  const render = (compact: boolean): Pick<NarratorPrompt, "messages" | "rules"> => {
+    const staticCatalog = extractReferenceCatalog(
+      staticBaseData(extras.data),
+      fields,
+      lookupText,
+      compact,
+    );
+    const districtResources =
+      !compact && (fields.world === true || (fields.items && fields.cash && active.has("merchant")))
+        ? extractDistrictResourcesSection(world, extras.data, false)
+        : undefined;
+    const artGuides = extractArtGuides(source, !!fields.items, fields.people === true, compact);
+    const content = userMessage({
+      scene: districtResources ? [...scene, districtResources] : scene,
+      input: `【玩家输入】\n${formatInput(plan.input)}`,
+      after: [
+        npcHint,
+        ...artGuides,
+        extras.decided?.length ? `【本轮操作与条件】\n${extras.decided.join("\n")}` : undefined,
+        speech.attribution,
+        ledger
+          ? `【正文作者本轮事实交接单（只供查漏，须以定稿正文核对逐字证据）】\n${ledger}`
+          : undefined,
+        `【本轮定稿正文】\n${narrative}`,
+      ],
+      reminder: context.flashback
+        ? "本轮为闪回，现实状态冻结。"
+        : "只提交定稿正文相对于快照的实际变化。",
+    });
+    const system = systemMessage("extract", [
+      BOOKKEEPING_BASE,
+      rules,
+      ...(staticCatalog ? [staticCatalog] : []),
+    ]);
+    return {
+      rules: system.length,
+      messages: [
+        { role: "system", content: system, schemaFallbackContent: `${system}\n\n${format}` },
+        { role: "user", content },
+      ],
+    };
+  };
   return {
-    contract: extractWireContract,
-    rules: system.length,
-    messages: [
-      { role: "system", content: system, schemaFallbackContent: extractRules(staticCatalog) },
-      { role: "user", content },
-    ],
+    ...wire,
+    format,
+    ...render(!!extras.compactCatalogs),
+    compactMessages: () => render(true).messages,
     modules: modules.map((m) => m.id),
   };
 }

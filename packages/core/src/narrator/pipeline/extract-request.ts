@@ -1,174 +1,239 @@
 import { projectState } from "../../game";
-import {
-  type ExtractShape,
-  ExtractWireDocSchema,
-  extractWireContract,
-  readExtractShape,
-} from "../block";
+import type { LlmRequest } from "../../kernel/ports";
+import { evidenceMatches } from "../../shared/evidence";
+import { type ExtractShape, readExtractShape } from "../block";
 import { DEFAULT_WINDOW, requestInputTokens } from "../budget";
 import { NarratorStageError } from "../checkpoint";
 import { responseJsonSchema } from "../doc";
-import { buildExtractPrompt, EXTRACT_FORMAT, EXTRACT_TEMPERATURE } from "../prompts";
+import { changeSources, pendingDomain, type Unresolved } from "../extract-sources";
+import { buildExtractPrompt, EXTRACT_TEMPERATURE, estimateTokens } from "../prompts";
 import { missingEntityContext } from "../prompts/auxiliary-context";
+import { jsonSchema, objectOf } from "../semantic/wire-codec";
 import type { extractSpeech } from "../speech";
 import type { ExtractStageContext } from "./extract-context";
-import { addUsage, NarratorBlockedError, NarratorIncompleteReplyError, noteOnce } from "./types";
+import {
+  addUsage,
+  NarratorBlockedError,
+  NarratorEmptyReplyError,
+  NarratorIncompleteReplyError,
+  noteOnce,
+} from "./types";
 
-export function lookupMissingContext(ctx: ExtractStageContext, shape: ExtractShape) {
-  const unresolved = shape.narrativeChanges.unresolved;
-  if (unresolved.some((row) => row.kind === "hard_conflict")) return undefined;
-  const query = unresolved
-    .filter((row) => row.kind === "missing_context")
+// 兼容端可能内联全部 $ref 并为每个对象添加 propertyOrdering（旧式 responseSchema）。
+// 在原有严格协议/文字回退估算之上另取上界；不改变发送的 schema 或通用统计口径。
+const expandedCosts = new WeakMap<object, number>();
+function extractInputTokens(
+  request: LlmRequest,
+  sparse: ReturnType<typeof buildExtractPrompt>["sparseSchema"],
+) {
+  let cost = expandedCosts.get(sparse);
+  if (cost === undefined) {
+    const inline = JSON.stringify(jsonSchema(sparse), (_key, value: unknown) => {
+      const node = objectOf(value);
+      const props = objectOf(node?.properties);
+      return props ? { ...node, propertyOrdering: Object.keys(props) } : value;
+    });
+    cost = Math.max(
+      estimateTokens(inline),
+      estimateTokens(JSON.stringify(request.responseFormat?.sparseSchema ?? {})),
+    );
+    expandedCosts.set(sparse, cost);
+  }
+  const native = requestInputTokens({
+    purpose: request.purpose,
+    messages: request.messages.map(({ role, content }) => ({ role, content })),
+  });
+  return Math.max(requestInputTokens(request), native + cost);
+}
+
+function pendingItems(shape: ExtractShape) {
+  return shape.narrativeChanges.unresolved.filter((row) => row.kind === "missing_context");
+}
+
+function lookupQuery(rows: readonly Unresolved[]) {
+  return rows
     .map((row) => [row.target?.id, row.reason, ...(row.evidence ?? [])].join(" "))
     .join("\n");
-  if (!query) return undefined;
+}
+
+export function lookupMissingContext(ctx: ExtractStageContext, shape: ExtractShape) {
+  if (shape.narrativeChanges.unresolved.some((row) => row.kind === "hard_conflict"))
+    return undefined;
+  const missing = pendingItems(shape);
+  if (!missing.length) return undefined;
   const data = ctx.deps.data ?? {};
-  return missingEntityContext(ctx.world, projectState(ctx.world, ctx.records, data), data, query);
+  const entities = missingEntityContext(
+    ctx.world,
+    projectState(ctx.world, ctx.records, data),
+    data,
+    lookupQuery(missing),
+  );
+  // 缺的是契约时，即使没有可检索的实体（例如玩家突然受伤），也要走同一次补查。
+  return (
+    entities ??
+    (missing.some((row) => row.target?.kind === "uncovered")
+      ? JSON.stringify({ entries: [], jobs: [], deadlines: [] })
+      : undefined)
+  );
 }
 
 export type ExtractRetryContext =
   | { readonly kind: "lookup"; readonly context: string; readonly shape: ExtractShape }
   | { readonly kind: "heal"; readonly failure: string; readonly shape: ExtractShape };
 
-export type ExtractRequestOptions = {
-  readonly purpose?: "aux" | "narrator";
-};
+function pendingError(reason: string) {
+  return new NarratorStageError("extract", `已保留正文，状态待同步。${reason}`, true, "narrated");
+}
+
+/** 引文只用于把补查逐项对回原事件；主体、金额与是否真的发生仍须交结算核验。 */
+function checkUncovered(
+  rows: readonly Unresolved[],
+  narrative: string,
+  delta?: ExtractShape,
+  prior?: ExtractShape,
+) {
+  const sources = delta && changeSources(delta.narrativeChanges, prior?.narrativeChanges);
+  for (const row of rows) {
+    if (row.target?.kind !== "uncovered") continue;
+    const domain = pendingDomain(row);
+    if (
+      !domain ||
+      !row.evidence?.length ||
+      row.evidence.some((quote) => !evidenceMatches(narrative, quote))
+    )
+      throw pendingError("未覆盖事件缺少有效的变化域或定稿原句。");
+    if (
+      sources &&
+      !row.evidence.every((quote) =>
+        sources.some(
+          (source) =>
+            source.domain === domain &&
+            source.evidence?.some(
+              (cited) => evidenceMatches(narrative, cited) && evidenceMatches(cited, quote),
+            ),
+        ),
+      )
+    )
+      throw pendingError(`补查未能核实 ${domain} 变化：${row.reason}`);
+  }
+}
 
 export async function requestExtractShape(
   ctx: ExtractStageContext,
   speech: ReturnType<typeof extractSpeech>,
   retry?: ExtractRetryContext,
-  options?: ExtractRequestOptions,
 ): Promise<ExtractShape> {
   const { deps, world, records, plan, extras, preparedData, narrative, b } = ctx;
-  const purpose = options?.purpose ?? "aux";
-  const isFallback = purpose === "narrator";
   const previous = deps.checkpoint?.narrated?.extractProgress;
+  const correction =
+    retry?.kind === "heal"
+      ? retry
+      : !retry && previous?.settlementFailure
+        ? { failure: previous.settlementFailure, shape: previous.shape }
+        : undefined;
+  const prior = retry?.shape ?? correction?.shape;
+  const missing = prior ? pendingItems(prior) : [];
+  checkUncovered(missing, speech.narrative);
+  const reopen = missing.map(pendingDomain).filter((domain) => domain !== undefined);
+  if (correction) {
+    for (const { domain } of changeSources(correction.shape.narrativeChanges)) reopen.push(domain);
+  }
   deps.onStage?.({
     stage: "extract",
-    label: isFallback ? "主模型兜底同步" : retry?.kind === "heal" ? "校正状态冲突" : "同步状态",
-    detail: isFallback
-      ? retry?.kind === "heal"
-        ? "辅助模型校正受阻，已切换主模型重新校正本轮变化"
-        : "辅助模型同步受阻，已切换主模型兜底同步"
-      : retry?.kind === "lookup"
-        ? "从本轮原始存档补查对象身份"
-        : retry?.kind === "heal"
-          ? "按结算诊断自动修正本轮变化"
+    label: retry?.kind === "heal" ? "校正状态冲突" : "同步状态",
+    detail:
+      retry?.kind === "lookup"
+        ? "从本轮原始存档补查对象身份和未覆盖变化"
+        : correction
+          ? "按结算诊断修正本轮变化"
           : "按定稿正文记录本轮实际变化",
   });
-  const window = isFallback
-    ? (deps.contextWindow ?? DEFAULT_WINDOW)
-    : (deps.auxContextWindow ?? deps.contextWindow ?? DEFAULT_WINDOW);
-  const output =
-    (isFallback ? undefined : deps.auxMaxOutputTokens) ??
-    Math.max(1, Math.min(16384, Math.floor(window / 4)));
-  const responseFormat = responseJsonSchema("extract", extractWireContract.schema, {
-    descriptions: true,
-    sparseSchema: ExtractWireDocSchema,
-  });
-  const build = (compactCatalogs: boolean) => {
-    const prompt = buildExtractPrompt(
-      world,
-      records,
-      plan,
-      {
-        ...extras,
-        compactCatalogs,
-        decided: preparedData.decided,
-        recalled: [...preparedData.recalled, ...preparedData.expanded],
-      },
-      narrative,
-      { newNpcLikely: !!preparedData.newNpcLikely, speech, ledger: ctx.ledger },
-    );
-    const messages = [...prompt.messages];
-    if (retry?.kind === "lookup") {
-      const unresolvedMissing = retry.shape.narrativeChanges.unresolved.filter(
-        (row) => row.kind === "missing_context",
-      );
-      messages.push({
-        role: "user",
-        content: `【同一基线补充的对象资料】${retry.context}\n请仅针对以下待确认项补充对应域的增量变化（如 people/items/world/society/facts 等，已确认的其他变化无需重复输出）；仍无法区分的项保留在 unresolved。\n待确认项：${JSON.stringify(unresolvedMissing)}`,
-      });
-    } else if (retry?.kind === "heal") {
-      messages.push({
-        role: "user",
-        content: `【本次同步诊断】${retry.failure}\n请以同一份正文和结算前快照按分桶格式重新给出修正后的完整变化，保留其他已确认事项。若原文确有不可调和矛盾，将其放入 unresolved(hard_conflict)。\n原变化如下：\n${JSON.stringify(retry.shape)}`,
-      });
-    } else if (previous?.settlementFailure) {
-      messages.push({
-        role: "user",
-        content: `【上次同步诊断】${previous.settlementFailure}\n以同一份正文和基线按分桶格式校正原变化，保留其他事项。若原文确有矛盾，继续标明冲突。\n${JSON.stringify(previous.shape)}`,
-      });
-    }
-    return {
-      purpose,
-      temperature: EXTRACT_TEMPERATURE,
-      reasoningEffort: "minimal" as const,
-      maxOutputTokens: output,
-      responseFormat,
-      messages,
-      ...(deps.saveId
-        ? {
-            cacheKey: isFallback
-              ? `cp:${deps.saveId}:extract:narrator-fallback`
-              : `cp:${deps.saveId}:extract:bucketed`,
-          }
-        : {}),
-    };
+  const window = deps.auxContextWindow ?? deps.contextWindow ?? DEFAULT_WINDOW;
+  const output = deps.auxMaxOutputTokens ?? Math.max(1, Math.min(16_384, Math.floor(window / 4)));
+  const prompt = buildExtractPrompt(
+    world,
+    records,
+    plan,
+    {
+      ...extras,
+      compactCatalogs: false,
+      decided: preparedData.decided,
+      recalled: [...preparedData.recalled, ...preparedData.expanded],
+    },
+    narrative,
+    {
+      newNpcLikely: !!preparedData.newNpcLikely,
+      speech,
+      ledger: ctx.ledger,
+      reopen,
+      lookup: lookupQuery(missing),
+      lookupOnly: retry?.kind === "lookup" && reopen.length === missing.length,
+    },
+  );
+  const supplement: LlmRequest["messages"][number][] = [];
+  if (retry?.kind === "lookup") {
+    // 增量可能引用上一包新建的对象；传短名和身份，不再次提交已确认的账目。
+    const refs = retry.shape.narrativeChanges.creates.map(({ kind, localId, value }) => ({
+      kind,
+      id: `new:${localId}`,
+      name:
+        "name" in value ? value.name : "definition" in value ? value.definition.name : undefined,
+    }));
+    supplement.push({
+      role: "user",
+      content: `【同一基线补充的对象资料】${retry.context}${refs.length ? `\n本轮新增对象（只供引用）：${JSON.stringify(refs)}` : ""}\n只提交以下待确认项的增量变化，不重复原账目。target.kind=uncovered 时 target.id 为本次补开的变化域，不是实体 id。逐项保留其定稿原句作为对应变化的 evidence；仍无法确认的项保留在 unresolved。\n待确认项：${JSON.stringify(missing)}`,
+    });
+  } else if (correction) {
+    supplement.push({
+      role: "user",
+      content: `【同步诊断】${correction.failure}\n以同一份正文和结算前快照按分桶格式校正原变化，保留其他已确认事项。若原文确有不可调和矛盾，将其放入 unresolved(hard_conflict)。\n原变化如下：\n${JSON.stringify(correction.shape)}`,
+    });
+  }
+  let request: LlmRequest = {
+    purpose: "aux",
+    temperature: EXTRACT_TEMPERATURE,
+    reasoningEffort: "minimal",
+    maxOutputTokens: output,
+    responseFormat: responseJsonSchema("extract", prompt.contract.schema, {
+      descriptions: true,
+      sparseSchema: prompt.sparseSchema,
+    }),
+    messages: [...prompt.messages, ...supplement],
+    ...(deps.saveId ? { cacheKey: `cp:${deps.saveId}:extract:bucketed` } : {}),
   };
-  let request = build(false);
-  if (requestInputTokens(request) > window - output) {
-    request = build(true);
+  let tokens = extractInputTokens(request, prompt.sparseSchema);
+  if (tokens + output > window) {
+    request = { ...request, messages: [...prompt.compactMessages(), ...supplement] };
+    tokens = extractInputTokens(request, prompt.sparseSchema);
     noteOnce(b.notes, "辅助窗口紧张，已切换为精简目录模式");
   }
-  const tokens = requestInputTokens(request);
-  if (tokens > window - output)
-    throw new NarratorStageError(
-      "extract",
-      `已保留正文。同步需要 ${tokens} 输入和 ${output} 输出，超过辅助窗口 ${window}，请调整窗口或输出上限后重试。`,
-      true,
-      "narrated",
+  if (tokens + output > window)
+    throw pendingError(
+      `同步需要 ${tokens} 输入和 ${output} 输出，超过辅助窗口 ${window}，请调整窗口或输出上限后重试。`,
     );
-  b.groundExtractRepair(request.messages[1]?.content ?? narrative);
+  const contract = { schema: prompt.contract.schema, doc: prompt.format, decode: readExtractShape };
+  b.groundExtractRepair(
+    request.messages
+      .slice(1)
+      .map((m) => m.content)
+      .join("\n\n"),
+  );
   try {
     const reply = await b.call(request);
     if ("blocked" in reply)
       throw new NarratorBlockedError(`状态同步被拦截，已保留正文。${reply.blocked}`);
     b.auxUsage = addUsage(b.auxUsage, reply.usage);
     if (!reply.text.trim())
-      throw new NarratorStageError(
-        "extract",
-        "辅助模型返回空回复，已保留正文，状态待同步。",
-        true,
-        "narrated",
-      );
-    const result = await b.readExtract(
-      reply.text,
-      {
-        schema: extractWireContract.schema,
-        doc: EXTRACT_FORMAT,
-        decode: readExtractShape,
-      },
-      purpose,
-    );
-    if (!result)
-      throw new NarratorStageError(
-        "extract",
-        `已保留正文，状态待同步。${b.dropped.at(-1)?.reason ?? "变化集格式有误"}`,
-        true,
-        "narrated",
-      );
+      throw new NarratorEmptyReplyError("辅助模型返回空回复，已保留正文，状态待同步。");
+    const result = await b.readExtract(reply.text, contract, "aux");
+    if (!result) throw pendingError(b.dropped.at(-1)?.reason ?? "变化集格式有误");
+    checkUncovered(pendingItems(result), speech.narrative);
+    if (missing.length) checkUncovered(missing, speech.narrative, result, prior);
     return result;
   } catch (error) {
     b.checkAborted();
     if (error instanceof NarratorIncompleteReplyError)
-      throw new NarratorStageError(
-        "extract",
-        `已保留正文，状态同步中断。${error.message}`,
-        true,
-        "narrated",
-      );
+      throw pendingError(`状态同步中断。${error.message}`);
     throw error;
   }
 }

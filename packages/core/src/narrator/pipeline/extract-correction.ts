@@ -1,0 +1,247 @@
+import { equalDomainValue } from "../../domains/values";
+import type { ExtractShape } from "../block";
+import { evidenceMatches } from "../evidence";
+import { pendingDomain } from "../extract-sources";
+import { preservesRepairFields, type RepairPath } from "../repair-preservation";
+
+/** 语法修复只接受分隔符修正，不许增删原有字段、改变层次或改写任一叶子。 */
+export function preservesExtractSyntax(raw: string, fixed: unknown): boolean {
+  const tokens = (text: string) => {
+    const body = text
+      .trim()
+      .replace(/^```(?:json)?\s*/i, "")
+      .replace(/\s*```$/, "");
+    return body.match(/"(?:[^"\\]|\\.)*"|-?\d+(?:\.\d+)?(?:[eE][+-]?\d+)?|[^\s,:]/g) ?? [];
+  };
+  if (!fixed || typeof fixed !== "object") return false;
+  const before = tokens(raw);
+  const after = tokens(JSON.stringify(fixed));
+  return before.length === after.length && before.every((token, i) => token === after[i]);
+}
+
+type Changes = ExtractShape["narrativeChanges"];
+type Missing = Changes["unresolved"][number];
+type Reference = { kind: string; id: string; evidence?: readonly string[] | undefined };
+
+function mergeUnique<T>(base: readonly T[], extra: readonly T[]): T[] {
+  const out = [...base];
+  for (const item of extra) {
+    if (!out.some((existing) => equalDomainValue(existing, item))) out.push(item);
+  }
+  return out;
+}
+
+type Entry = { kind: string; id: string; name: string };
+
+/** 仅使用本次本地生成的候选表，不采信模型自己提供的别名或同名猜测。 */
+function matchesMissing(row: Missing, ref: Reference, entries: readonly Entry[]): boolean {
+  const { target, evidence } = row;
+  if (target?.kind === "uncovered") {
+    if (!evidence?.length || pendingDomain({ ...row, target: ref }) !== target.id) return false;
+  } else if (target) {
+    if (target.kind !== ref.kind) return false;
+    if (target.id !== ref.id) {
+      const kind = target.kind === "holding" ? "item" : target.kind;
+      const candidates = entries.filter((entry) => entry.kind === kind && entry.name === target.id);
+      if (candidates.length !== 1 || candidates[0]?.id !== ref.id) return false;
+    }
+  } else if (!evidence?.length) return false;
+  return (
+    !evidence?.length ||
+    evidence.every((quote) => ref.evidence?.some((e) => evidenceMatches(e, quote)))
+  );
+}
+
+/** 只用本次实际新增的变化逐条核销；同一条变化不可同时核销多个待确认项。 */
+export function mergeMissingContextResolution(
+  original: ExtractShape,
+  delta: ExtractShape,
+  context: string,
+): ExtractShape {
+  const { entries } = JSON.parse(context) as { entries: Entry[] };
+  const base = original.narrativeChanges;
+  const extra = delta.narrativeChanges;
+  const updates = mergeUnique(base.updates, extra.updates);
+  const creates = mergeUnique(base.creates, extra.creates);
+  const removals = mergeUnique(base.removals, extra.removals);
+  const facts = mergeUnique(base.facts, extra.facts);
+  const refs: Reference[] = [
+    ...updates.slice(base.updates.length).map((row) => ({ ...row.target, evidence: row.evidence })),
+    ...removals
+      .slice(base.removals.length)
+      .map((row) => ({ ...row.target, evidence: row.evidence })),
+    ...creates
+      .slice(base.creates.length)
+      .map((row) => ({ kind: row.kind, id: `new:${row.localId}`, evidence: row.evidence })),
+    ...facts.slice(base.facts.length).map((row) => ({
+      kind: "fact",
+      id: row.action === "create" ? `new:${row.localId}` : row.id,
+      evidence: row.value.evidence?.source === "narrative" ? [row.value.evidence.quote] : [],
+    })),
+  ];
+  const missing = base.unresolved.filter((row) => row.kind === "missing_context");
+  // 不能借补查夹带无关写入或把已确认项换个说法重复计入。保留原断点让调用方明确报错。
+  if (refs.some((ref) => !missing.some((row) => matchesMissing(row, ref, entries))))
+    return original;
+  const pending = base.unresolved.filter((row) => {
+    if (row.kind !== "missing_context") return true;
+    const i = refs.findIndex((ref) => matchesMissing(row, ref, entries));
+    if (i < 0) return true;
+    refs.splice(i, 1);
+    return false;
+  });
+  return {
+    ...original,
+    narrativeChanges: {
+      updates,
+      creates,
+      removals,
+      facts,
+      unresolved: mergeUnique(pending, extra.unresolved),
+    },
+  };
+}
+
+/** 仅允许精确定位到单条变更的引用错误校正；没有结构化诊断时保守地拒绝整包改写。 */
+export function correctionPath(shape: ExtractShape, failure: string): RepairPath | undefined {
+  const paths: RepairPath[] = [];
+  for (const [index, { target, set }] of shape.narrativeChanges.updates.entries()) {
+    const { kind, id } = target;
+    if (
+      (kind === "holding" && failure === `无法定位物品 ${id}，新增物品需登记名称与去向`) ||
+      (kind === "npc" && failure === `人物 ${id} 无法在本轮基线或新增实体中定位`)
+    )
+      paths.push(["updates", index, "target", "id"]);
+    if (
+      kind === "world" &&
+      set &&
+      "location" in set &&
+      set.location &&
+      failure === `找不到地点 ${set.location}`
+    )
+      paths.push(["updates", index, "set", "location"]);
+  }
+  return paths.length === 1 ? paths[0] : undefined;
+}
+
+export function correctedExtract(
+  original: ExtractShape,
+  candidate: ExtractShape,
+  path: RepairPath,
+): ExtractShape | undefined {
+  if (!preservesRepairFields(original.narrativeChanges, candidate.narrativeChanges, [path]))
+    return undefined;
+  if (equalDomainValue(original.narrativeChanges, candidate.narrativeChanges)) return undefined;
+  // 可选的 location 字段也不得删除，修正后的引用必须存在。
+  let value: unknown = candidate.narrativeChanges;
+  for (const key of path) {
+    if (!value || typeof value !== "object" || !Object.hasOwn(value, key)) return undefined;
+    value = Reflect.get(value, key);
+  }
+  if (typeof value !== "string" || !value.trim()) return undefined;
+  return { ...original, narrativeChanges: candidate.narrativeChanges };
+}
+
+/** 只认本次从基线重算得到的诊断。存档中的失败文本不能授予写权限。 */
+export function manualCorrectionDomain(failure: string) {
+  if (
+    /^定稿已付款 \d+ 欧元，现金支出遗漏或金额不符，请核对 cash$/u.test(failure) ||
+    /^定稿余额为 \d+ 欧元，候选余额 \d+ 不符$/u.test(failure) ||
+    /^定稿记载实际收支净额 -?\d+，但现金变化为 -?\d+ 欧元$/u.test(failure)
+  )
+    return "cash";
+  if (/^定稿或交接单有得物「.+」，缺少对应随身物品增加，请核对 items$/u.test(failure))
+    return "items";
+  if (failure === "定稿或交接单明确玩家受伤，未结算对应伤势，请核对 body.newInjuries 及归属")
+    return "body";
+  return undefined;
+}
+
+type ManualDomain = NonNullable<ReturnType<typeof manualCorrectionDomain>>;
+
+/** 诊断只在本次请求中作为待补项开启对应域，不写入断点。 */
+export function manualCorrectionRequest(
+  shape: ExtractShape,
+  domain: ManualDomain,
+  failure: string,
+) {
+  const base = shape.narrativeChanges;
+  const reason = `手动继续：${failure}。仅补交 ${domain} 的缺项及定稿原句证据，禁止改写其他事项。`;
+  const pending: Missing = {
+    kind: "missing_context",
+    target: { kind: domain, id: "player" },
+    reason,
+  };
+  return {
+    kind: "heal" as const,
+    failure: reason,
+    shape: { ...shape, narrativeChanges: { ...base, unresolved: [...base.unresolved, pending] } },
+  };
+}
+
+/** 接受增量或原样回显，合并以原账为准；不让校正覆盖其他域、事实、未决项或回合元数据。 */
+export function mergeManualCorrection(
+  original: ExtractShape,
+  candidate: ExtractShape,
+  domain: ManualDomain,
+  narrative: string,
+): ExtractShape | undefined {
+  const base = original.narrativeChanges;
+  const extra = candidate.narrativeChanges;
+  for (const key of ["facts", "removals", "unresolved"] as const) {
+    if (extra[key].some((row) => !base[key].some((old) => equalDomainValue(old, row))))
+      return undefined;
+  }
+  const updates = mergeUnique(base.updates, extra.updates);
+  const creates = mergeUnique(base.creates, extra.creates);
+  const added = updates.slice(base.updates.length);
+  const created = creates.slice(base.creates.length);
+  const rows = [...added, ...created];
+  if (
+    !rows.length ||
+    rows.some(
+      (row) => !row.evidence?.length || !row.evidence.every((q) => evidenceMatches(narrative, q)),
+    )
+  )
+    return undefined;
+  if (domain === "cash") {
+    if (created.length || added.some((row) => row.target.kind !== "economy")) return undefined;
+    // 只有唯一同凭据的错额才可替换；其他已有收支全部保留，合账后重新校验总额与玩家上限。
+    const cash = base.updates.filter((row) => row.target.kind === "economy");
+    const [old] = cash;
+    const [next] = added;
+    if (
+      old &&
+      next &&
+      cash.length === 1 &&
+      added.length === 1 &&
+      old.id === next.id &&
+      equalDomainValue(old.evidence, next.evidence)
+    ) {
+      updates[updates.indexOf(old)] = next;
+      updates.pop();
+    }
+  } else if (domain === "body") {
+    const [row] = created;
+    if (rows.length !== 1 || row?.kind !== "injury" || (row.value.owner ?? "player") !== "player")
+      return undefined;
+  } else {
+    const [item] = created;
+    const [holding] = added;
+    if (rows.length !== 1) return undefined;
+    if (item) {
+      if (item.kind !== "item" || item.value.holder !== "player") return undefined;
+    } else if (
+      holding?.target.kind !== "holding" ||
+      holding.set ||
+      !("delta" in holding) ||
+      typeof holding.delta !== "object" ||
+      holding.delta === null ||
+      !("quantity" in holding.delta) ||
+      typeof holding.delta.quantity !== "number" ||
+      holding.delta.quantity <= 0
+    )
+      return undefined;
+  }
+  return { ...original, narrativeChanges: { ...base, updates, creates } };
+}

@@ -261,14 +261,14 @@ const PeopleBucketSchema = z
             .max(12)
             .optional()
             .describe(
-              "随身武器/衣物/物品数组：常规件一律填系统层【物品目录】真实 id（磨损/旧化留在 look/outfit，不要自建）；基于官方型号的独特魔改写「基础id|定制名（特性说明）」；仅目录无对应型号的剧情独有物才写「简短名称（用途）」",
+              "随身武器/衣物/物品数组：常规件一律填【物品目录】或候选中的真实 id（磨损/旧化留在 look/outfit，不要自建）；基于官方型号的独特魔改写「基础id|定制名（特性说明）」；仅目录无对应型号的剧情独有物才写「简短名称（用途）」",
             ),
           cyberware: z
             .array(id)
             .max(14)
             .optional()
             .describe(
-              "已装义体数组：常规植入体一律填系统层【义体目录】真实 id；基于官方型号的独特魔改写「基础id|定制名（特性与弱点）」；仅目录无对应型号的民用特种义体才写「简短名称（特性与弱点）」",
+              "已装义体数组：常规植入体一律填【义体目录】或候选中的真实 id；基于官方型号的独特魔改写「基础id|定制名（特性与弱点）」；仅目录无对应型号的民用特种义体才写「简短名称（特性与弱点）」",
             ),
           evidence,
         }),
@@ -315,14 +315,14 @@ const PeopleBucketSchema = z
             .max(12)
             .optional()
             .describe(
-              "随身武器/衣物/物品数组：常规件一律填系统层【物品目录】真实 id（贴合身份财力，磨损旧化留在 look/outfit 不自建）；基于官方型号的独特魔改写「基础id|定制名（特性说明）」；仅目录确无对应型号的独有物才写「简短名称（用途）」",
+              "随身武器/衣物/物品数组：常规件一律填【物品目录】或候选中的真实 id（贴合身份财力，磨损旧化留在 look/outfit 不自建）；基于官方型号的独特魔改写「基础id|定制名（特性说明）」；仅目录确无对应型号的独有物才写「简短名称（用途）」",
             ),
           cyberware: z
             .array(id)
             .max(14)
             .optional()
             .describe(
-              "已装义体数组：常规植入体一律填系统层【义体目录】真实 id（贴合职业财力）；基于官方型号的独特魔改写「基础id|定制名（特性与弱点）」；仅目录确无对应型号的民用特种义体才写「简短名称（特性与弱点）」，纯肉身才留空",
+              "已装义体数组：常规植入体一律填【义体目录】或候选中的真实 id（贴合职业财力）；基于官方型号的独特魔改写「基础id|定制名（特性与弱点）」；仅目录确无对应型号的民用特种义体才写「简短名称（特性与弱点）」，纯肉身才留空",
             ),
           faction: id
             .optional()
@@ -404,11 +404,9 @@ const BodyBucketSchema = z
           localId,
           owner: id.optional().describe("省略为玩家，人物受伤写人物 id"),
           tier: DamageTierSchema.optional().describe(
-            "伤势分级（graze 擦伤 / light 轻伤 / heavy 重伤 / lethal 致命伤）；正文已明确受伤时必填，漏填将退化为纯文本记忆而不会记入伤情面板",
+            "按正文伤势选择擦伤、重伤或致命伤，明确受伤时必填",
           ),
-          part: BodyPartSchema.optional().describe(
-            "受伤部位（head / torso / leftArm / rightArm / leftLeg / rightLeg），按正文伤处填写",
-          ),
+          part: BodyPartSchema.optional().describe("按正文伤处填写受伤部位"),
           cause: text.max(240).describe("具体致伤原因与伤情描述"),
           treated: z.boolean().optional().describe("本轮已当场包扎/急救则写 true"),
           healsAt: amount.optional().describe("仅正文明确恢复时刻时填写绝对分钟"),
@@ -1019,12 +1017,7 @@ const WireUnresolvedSchema = z.strictObject({
   evidence,
 });
 
-/**
- * 面向模型的按域分桶稀疏协议：
- * - 消除 24+13 巨型 anyOf 联合体，每个变化域独立成桶，无变化直接省略/置 null；
- * - 确定性无损展开回内部 NarrativeChangeSet，保持事务结算、日志与断点 100% 一致。
- */
-export const ExtractWireDocSchema = z.strictObject({
+const buckets = z.strictObject({
   world: WorldBucketSchema.optional(),
   cash: CashBucketSchema.optional(),
   people: PeopleBucketSchema.optional(),
@@ -1034,6 +1027,22 @@ export const ExtractWireDocSchema = z.strictObject({
   society: SocietyBucketSchema.optional(),
   netspace: NetspaceBucketSchema.optional(),
   facts: FactsBucketSchema.optional(),
+});
+
+export const ExtractDomainSchema = buckets.keyof();
+export type ExtractDomain = z.infer<typeof ExtractDomainSchema>;
+
+const common = {
+  uncovered: z
+    .array(
+      z.strictObject({
+        domain: ExtractDomainSchema,
+        evidence: evidence.unwrap().min(1).describe("定稿中的连续原句，补查时逐项核对"),
+        reason: text.max(300).optional(),
+      }),
+    )
+    .optional()
+    .describe("已发生但当前协议缺字段的变化，按域逐项报告；不能以省略或 dropped 代替"),
   unresolved: z.array(WireUnresolvedSchema).optional(),
   choices: z
     .array(WireChoiceSchema)
@@ -1057,25 +1066,54 @@ export const ExtractWireDocSchema = z.strictObject({
     .array(z.string())
     .optional()
     .describe("正文提及但因未发生或仅提议而未记账的事项简短说明，可省略"),
-});
+};
 
+/** 完整本地校验器。非约束端主动报告的意外变化同样须通过校验，不能按路由丢字段。 */
+export const ExtractWireDocSchema = z.strictObject({ ...buckets.shape, ...common });
 export type ExtractWireDoc = z.infer<typeof ExtractWireDocSchema>;
 
 /** OpenAI strict 等需要全字段 required+nullable 端点的封闭 Wire 契约 */
 export const extractWireContract = wireCodec(jsonSchema(ExtractWireDocSchema));
 
-const WIRE_BUCKET_KEYS = new Set([
-  "world",
-  "cash",
-  "people",
-  "body",
-  "items",
-  "combat",
-  "society",
-  "netspace",
-  "facts",
-  "unresolved",
-]);
+export type ExtractSelection = {
+  [K in ExtractDomain]?: true | readonly (keyof NonNullable<ExtractWireDoc[K]> & string)[];
+};
+
+interface ScopedWire {
+  readonly sparseSchema: z.ZodType;
+  readonly contract: typeof extractWireContract;
+}
+
+// 键仅由有限的协议字段组成，不含输入、实体或存档数据。复用严格/稀疏协议及其下游编译结果。
+const scopedWires = new Map<string, ScopedWire>();
+
+export function scopedExtractWire(selection: ExtractSelection): ScopedWire {
+  const key = JSON.stringify(selection);
+  const cached = scopedWires.get(key);
+  if (cached) return cached;
+  const fields: Record<string, z.ZodType> = {};
+  for (const name of ExtractDomainSchema.options) {
+    const selected = selection[name];
+    if (!selected) continue;
+    const bucket = buckets.shape[name];
+    if (selected === true) fields[name] = bucket;
+    else if (selected.length) {
+      const shape: Record<string, z.ZodType> = bucket.unwrap().shape;
+      fields[name] = z
+        .strictObject(
+          Object.fromEntries(
+            Object.entries(shape).filter(([field]) => selected.some((key) => key === field)),
+          ),
+        )
+        .optional();
+    }
+  }
+  const sparseSchema = z.strictObject({ ...fields, ...common });
+  const wire = { sparseSchema, contract: wireCodec(jsonSchema(sparseSchema)) };
+  if (scopedWires.size >= 32) scopedWires.delete(scopedWires.keys().next().value as string);
+  scopedWires.set(key, wire);
+  return wire;
+}
 
 /** 判断原始 JSON 是否采用按域分桶的新版 Wire 格式（而非旧版 narrativeChanges 包装） */
 export function isBucketedExtractWire(input: JsonObject): boolean {
@@ -1090,10 +1128,8 @@ export function isBucketedExtractWire(input: JsonObject): boolean {
   ) {
     return false;
   }
-  return Object.keys(input).some(
-    (key) =>
-      WIRE_BUCKET_KEYS.has(key) || key === "choices" || key === "sceneMemory" || key === "sceneEnd",
-  );
+  // 稀疏端可只返回 pin、clutch 等元信息；与严格端的其余字段补 null 等价。
+  return Object.keys(input).some((key) => Object.hasOwn(ExtractWireDocSchema.shape, key));
 }
 
 function definedEntries(obj: Record<string, unknown>): Record<string, unknown> {
@@ -1445,7 +1481,15 @@ export function wireDocToNarrativeExtract(doc: ExtractWireDoc): {
     }
   }
 
-  // 9. unresolved
+  // 用既有待补查项随断点保存，不给尚未覆盖的变化任何直接写入权限。
+  for (const row of doc.uncovered ?? []) {
+    unresolved.push({
+      kind: "missing_context",
+      target: { kind: "uncovered", id: row.domain },
+      reason: row.reason ?? `缺少 ${row.domain} 域的变化字段`,
+      evidence: row.evidence,
+    });
+  }
   for (const row of doc.unresolved ?? []) {
     unresolved.push({
       kind: row.kind,
@@ -1641,6 +1685,7 @@ export function normalizeBucketedWireInput(
     next.netspace = ns;
   }
 
+  if (next.uncovered !== undefined) next.uncovered = normArr(next.uncovered);
   if (next.unresolved !== undefined) {
     next.unresolved = normArr(next.unresolved);
   }

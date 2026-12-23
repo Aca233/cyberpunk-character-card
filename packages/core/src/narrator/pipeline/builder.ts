@@ -22,6 +22,7 @@ import { responseJsonSchema, schemaDoc } from "../doc";
 import { preservesRepairContainerValue } from "../repair-preservation";
 import { modelJsonBody } from "../thought";
 import { REPAIR_OUTPUT_TOKENS, RepairBudget, type RepairStage } from "../validation";
+import { preservesExtractSyntax } from "./extract-correction";
 import {
   addUsage,
   type Dropped,
@@ -325,6 +326,7 @@ export class TurnBuilder {
   auxUsage: LlmUsage = ZERO_USAGE;
   private readonly repairBudget = new RepairBudget();
   private extractRepairContext: string | undefined;
+  private extractCorrectionUsed = false;
 
   constructor(private readonly deps: NarratorDeps) {
     this.generationSteps = (deps.checkpoint?.generationSteps ?? []).map((step) => ({ ...step }));
@@ -514,6 +516,22 @@ export class TurnBuilder {
     this.extractRepairContext = context;
   }
 
+  /** 本次执行只允许一次额外同步：格式修复、对象补查和领域校正不能串联。 */
+  claimExtractCorrection(): boolean {
+    if (this.extractCorrectionUsed) return false;
+    this.extractCorrectionUsed = true;
+    return true;
+  }
+
+  private requestLimits(purpose: LlmRequest["purpose"], requested?: number) {
+    const main = purpose === "narrator";
+    const window =
+      (main ? undefined : this.deps.auxContextWindow) ?? this.deps.contextWindow ?? DEFAULT_WINDOW;
+    const connection = main ? this.deps.maxOutputTokens : this.deps.auxMaxOutputTokens;
+    const task = requested ?? Math.max(1, Math.min(16_384, Math.floor(window / 4)));
+    return { window, output: Math.min(task, connection ?? task) };
+  }
+
   checkAborted(): void {
     if (this.deps.signal?.aborted) throw new NarratorAbortedError("已停止生成");
   }
@@ -523,17 +541,16 @@ export class TurnBuilder {
   }
 
   /** 调一次模型，收完全部文字 */
-  async call(request: LlmRequest, trace?: { stage: TurnStage; label: string }): Promise<Reply> {
+  async call(
+    request: LlmRequest,
+    trace?: { stage: TurnStage; label: string },
+    supplement = false,
+  ): Promise<Reply> {
     this.checkAborted();
-    const isNarrator = request.purpose === "narrator";
-    const callWindow = isNarrator
-      ? (this.deps.contextWindow ?? DEFAULT_WINDOW)
-      : (this.deps.auxContextWindow ?? this.deps.contextWindow ?? DEFAULT_WINDOW);
-    // 辅助调用也可能把思考计入输出；未配置时与抽取共用窗口比例，避免固定 4K 提前截断。
-    const output =
-      request.maxOutputTokens ??
-      (isNarrator ? undefined : this.deps.auxMaxOutputTokens) ??
-      Math.max(1, Math.min(16_384, Math.floor(callWindow / 4)));
+    const { window: callWindow, output } = this.requestLimits(
+      request.purpose,
+      request.maxOutputTokens,
+    );
     request = { ...request, maxOutputTokens: output };
     const callStage = trace ?? generationCallStage(request);
     const stepId = this.beginStep(callStage.stage, callStage.label, generationInput(request), {
@@ -544,8 +561,8 @@ export class TurnBuilder {
         ? "格式修复阶段"
         : request.responseFormat?.name === "summary"
           ? "场景摘要阶段"
-          : isNarrator
-            ? "主模型兜底同步阶段"
+          : request.responseFormat?.name === "extract"
+            ? "状态同步阶段"
             : "辅助阶段";
     try {
       assertRequestBudget(request, callWindow, output, label);
@@ -555,6 +572,7 @@ export class TurnBuilder {
       let finishReason = "";
       let completion: Extract<LlmEvent, { type: "done" }> | undefined;
       try {
+        this.checkAborted();
         for await (const event of this.deps.llm.stream(request, this.deps.signal)) {
           this.checkAborted();
           this.observeModelEvent(stepId, event);
@@ -571,22 +589,60 @@ export class TurnBuilder {
             completion = event;
             usage = event.usage;
             finishReason = event.finishReason;
+            if (
+              [finishReason, event.upstreamFinishReason].some(
+                (reason) =>
+                  reason &&
+                  /^(?:refusal|content_filter|content_policy_violation|safety|prohibited_content|blocklist)$/i.test(
+                    reason.trim(),
+                  ),
+              )
+            ) {
+              const reason = `${label}被上游模型拦截`;
+              this.finishStep(stepId, "blocked", {
+                error: reason,
+                finishReason,
+                ...(usage ? { usage } : {}),
+              });
+              return { blocked: reason, generationStepId: stepId };
+            }
+            break;
           }
         }
       } catch (streamError) {
+        this.checkAborted();
+        if (
+          streamError instanceof Error &&
+          (streamError.name === "AbortedError" || streamError.name === "AbortError")
+        )
+          throw new NarratorAbortedError("已停止生成");
         if (
           text.trim() === "" &&
           thoughtChars >= 1_500 &&
           streamError instanceof Error &&
-          !(streamError instanceof NarratorAbortedError)
+          streamError.name === "EmptyReplyError"
         ) {
-          throw new Error(
+          throw new NarratorEmptyReplyError(
             `${streamError.message}（辅助模型已思考 ${thoughtChars} 字但仍未产出 JSON，建议将辅助模型的思考强度调至关闭/最低，或改用非思考快模型）`,
           );
         }
         throw streamError;
       }
       this.checkAborted();
+      // 思考标签外仅余空代码围栏，也不是可修复的 JSON。空流同样是终态。
+      text = modelJsonBody(text);
+      if (!text || /^```(?:json)?\s*```$/i.test(text)) {
+        const detail = isLengthFinish(finishReason)
+          ? `输出额度 ${output} token 用尽，未返回可用内容`
+          : "没有返回可用内容";
+        const error = new NarratorEmptyReplyError(`${label}${detail}`);
+        this.finishStep(stepId, "error", {
+          error: error.message,
+          finishReason,
+          ...(usage ? { usage } : {}),
+        });
+        throw error;
+      }
       if (!completeFinish(finishReason)) {
         const detail = isLengthFinish(finishReason)
           ? `上游返回输出截断（结束原因：${finishReason}；${usage ? `上游报告输出 ${usage.outputTokens} token；` : "上游未报告用量；"}本次请求上限 ${output} token），未采用不完整结果。思考可能占用输出额度，中转站也可能另设上限；请检查该连接的实际输出限制与思考预算后重试`
@@ -598,9 +654,6 @@ export class TurnBuilder {
         });
         throw new NarratorIncompleteReplyError(detail);
       }
-      // 只把正式输出交给后续解析和修复，纯思考回复不能触发第二次模型调用。
-      text = modelJsonBody(text);
-      if (!text) throw new NarratorEmptyReplyError(`${label}没有返回可用内容`);
       this.finishStep(stepId, "complete", {
         result: "模型回复已完整接收",
         finishReason,
@@ -610,6 +663,13 @@ export class TurnBuilder {
     } catch (error) {
       if (this.generationSteps.find((step) => step.id === stepId)?.status === "running")
         this.failStep(stepId, error);
+      // 后台沿用终态锁存通道，不能把空答标成普通网络失败，在下一批自动重发。
+      if (
+        supplement &&
+        error instanceof Error &&
+        (error instanceof NarratorEmptyReplyError || error.name === "EmptyReplyError")
+      )
+        return { blocked: generationError(error), generationStepId: stepId };
       throw error;
     }
   }
@@ -620,7 +680,7 @@ export class TurnBuilder {
     trace?: { stage: TurnStage; label: string },
   ): Promise<Reply | { failed: true; error: string }> {
     try {
-      return await this.call(request, trace);
+      return await this.call(request, trace, true);
     } catch (error) {
       this.checkAborted();
       if (error instanceof NarratorAbortedError || error instanceof NarratorBlockedError)
@@ -655,14 +715,10 @@ export class TurnBuilder {
     const content = renderContent(format?.schema ? undefined : format?.doc);
     const fallbackContent = format?.schema ? renderContent(format.doc) : undefined;
     const system = `${REPAIR_SYSTEM}${format ? "根对象只含 value 字段，将指定的修复结果放入 value。无法保留全部事实时将 value 设为 null。" : "实在修不了就输出 null。"}`;
-    const callWindow =
-      purpose === "narrator"
-        ? (this.deps.contextWindow ?? DEFAULT_WINDOW)
-        : (this.deps.auxContextWindow ?? this.deps.contextWindow ?? DEFAULT_WINDOW);
-    const outputTokens = grounding
-      ? ((purpose === "aux" ? this.deps.auxMaxOutputTokens : undefined) ??
-        Math.max(1, Math.min(16_384, Math.floor(callWindow / 4))))
-      : REPAIR_OUTPUT_TOKENS;
+    const { window: callWindow, output: outputTokens } = this.requestLimits(
+      purpose,
+      grounding ? undefined : REPAIR_OUTPUT_TOKENS,
+    );
     const denied = this.repairBudget.claim(
       stage,
       `${system}\n${fallbackContent ?? content}`,
@@ -670,6 +726,10 @@ export class TurnBuilder {
     );
     if (denied) {
       noteOnce(this.notes, `${stageLabel}：${denied}，未追加修复请求`);
+      return undefined;
+    }
+    if (stage === "extract" && !this.claimExtractCorrection()) {
+      noteOnce(this.notes, "同步追加请求额度已用完，未追加格式修复");
       return undefined;
     }
     this.repairs += 1;
@@ -703,10 +763,7 @@ export class TurnBuilder {
       ? await this.call(request, trace)
       : await this.supplement(request, trace);
     if ("blocked" in reply) {
-      if (required)
-        throw new NarratorBlockedError(`格式修复（${stageLabel}）被上游模型拦截：${reply.blocked}`);
-      noteOnce(this.notes, `格式修复（${stageLabel}）被上游模型拦截，未采用修复结果`);
-      return undefined;
+      throw new NarratorBlockedError(`格式修复（${stageLabel}）未能继续：${reply.blocked}`);
     }
     if ("failed" in reply) {
       noteOnce(this.notes, `格式修复（${stageLabel}）请求失败，未采用修复结果`);
@@ -817,6 +874,10 @@ export class TurnBuilder {
       );
       return undefined;
     }
+    if (!/^\s*(?:```(?:json)?\s*)?\{\s*"/i.test(text)) {
+      this.drop("抽取", text, "没有可核对的 JSON 字段，已保留正文，等待重新同步", "format");
+      return undefined;
+    }
     const fixed = await this.repair(
       "extract",
       `下面的 JSON 无法解析（${reason}）。只修复 JSON 语法，保留 narrativeChanges 的全部字段、金额、来源和次序，不能增删事项。`,
@@ -825,8 +886,11 @@ export class TurnBuilder {
       purpose,
     );
     const second = fixed === undefined ? undefined : contract.decode(fixed);
-    if (second?.ok && !preservesCashEntries(text, second.extract)) {
-      const detail = "格式修复前后的现金账目无法逐笔核对，已保留正文，等待重新同步";
+    if (
+      second?.ok &&
+      (!preservesExtractSyntax(text, fixed) || !preservesCashEntries(text, second.extract))
+    ) {
+      const detail = "格式修复前后的字段与账目无法逐项核对，已保留正文，等待重新同步";
       this.repairResult("extract", detail, false);
       this.drop("抽取", text, detail, "format");
       return undefined;
