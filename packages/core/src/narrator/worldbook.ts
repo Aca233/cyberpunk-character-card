@@ -1,13 +1,14 @@
 import type { LlmMessage } from "../kernel/ports";
-import { expandMacros, type MacroContext } from "./preset";
+import { expandMacros, hasTurnMacros, type MacroContext } from "./preset";
+import { planPromptSlots } from "./prompt-slots";
 import { estimateTokens } from "./prompts/layers";
 
 /**
  * 酒馆（SillyTavern）世界书（World Info / Lorebook）解析、关键词扫描与上下文注入：
  * - 兼容标准 SillyTavern World Info JSON（entries 为对象映射或数组）以及角色卡 V2/V3 的 character_book；
- * - 蓝灯常驻（constant 且非 @D）归入静态 system 前缀块，跨回合稳定命中 KV 缓存；
+ * - 蓝灯常驻（constant 且非 @D）归入 system 前缀块，易变宏标记为潜在缓存边界；
  * - 绿灯关键词动态命中（非 constant 且非 @D）放入本轮 user 消息【附加世界书】槽位，不击穿静态缓存；
- * - @D（position === "at_depth"）按设定 depth 与 role 插入对话历史，且先于酒馆预设叠加，零干扰预设破甲链路。
+ * - @D（position === "at_depth"）与酒馆预设共同按原文槽位注入，保留 depth 与 role。
  */
 
 export type WorldbookPosition = "before" | "after" | "at_depth";
@@ -66,15 +67,16 @@ export interface WorldbookHit {
   readonly order: number;
   readonly content: string;
   readonly tokens: number;
+  readonly turnMacros?: boolean;
 }
 
 export interface ResolvedWorldbook {
-  /** 蓝灯常驻（非 @D）合并段：可安全放入静态 system 缓存层 */
+  /** 蓝灯常驻（非 @D）合并段：在 system 原位保留，含易变宏时不保证缓存稳定 */
   readonly constantBefore: string | undefined;
   readonly constantAfter: string | undefined;
   /** 绿灯动态命中（非 @D）条目：按 order 排好，放进 user 消息，超预算时可从低优先级裁起 */
   readonly dynamicEntries: readonly WorldbookHit[];
-  /** @D 深度注入条目：按 depth / order 排好 */
+  /** @D 深度注入条目：按 order 排好，和预设统一定位 */
   readonly atDepth: readonly WorldbookHit[];
   /** 全部命中条目明细（含估算 token），供预算与上下文查看器追踪 */
   readonly hits: readonly WorldbookHit[];
@@ -491,6 +493,7 @@ export function resolveWorldbooks(
       order: entry.order,
       content: expanded,
       tokens: estimateTokens(expanded) + 6,
+      ...(hasTurnMacros(entry.content) ? { turnMacros: true } : {}),
     }))
     .sort((a, b) => a.order - b.order || a.entryName.localeCompare(b.entryName));
 
@@ -520,24 +523,13 @@ export function worldbookDynamicSection(entries: readonly WorldbookHit[]): strin
   return ["【附加世界书】", ...entries.map((e) => e.content)].join("\n\n");
 }
 
-/**
- * 将 @D 深度世界书条目插入消息序列（必须在 applyExpandedPreset 之前调用，确保酒馆预设的 head 与 depth:0 破甲位置完全不受影响）。
- */
+/** 单独使用世界书的入口；同时启用预设时由 planPromptSlots 在同一组原文槽位上编排。 */
 export function applyWorldbookDepth(
   messages: readonly LlmMessage[],
   atDepth: readonly WorldbookHit[],
   positions?: Map<WorldbookHit, LlmMessage>,
 ): LlmMessage[] {
-  if (atDepth.length === 0) return [...messages];
-  const out = [...messages];
-  const sorted = [...atDepth].sort((a, b) => b.depth - a.depth || a.order - b.order);
-  const firstNonSystem = out.findIndex((m) => m.role !== "system");
-  const minIndex = firstNonSystem >= 0 ? firstNonSystem : out.length - 1;
-  for (const item of sorted) {
-    const at = Math.max(minIndex, out.length - 1 - item.depth);
-    const message = { role: item.role, content: item.content };
-    positions?.set(item, message);
-    out.splice(at, 0, message);
-  }
-  return out;
+  const plan = planPromptSlots(undefined, atDepth);
+  if (positions) for (const [hit, message] of plan.worldbook) positions.set(hit, message);
+  return plan.render(messages).messages;
 }

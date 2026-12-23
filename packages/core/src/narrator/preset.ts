@@ -1,4 +1,5 @@
 import type { LlmMessage } from "../kernel/ports";
+import { planPromptSlots } from "./prompt-slots";
 import { hasSpeechMarks, stripSpeechMarks } from "./speech";
 
 /**
@@ -281,7 +282,11 @@ export interface ExpandedPreset {
 }
 
 /** 一轮里展开好的条目：前置段的放在本作提示词前面，带深度的插进聊天记录 */
-export function presetMessages(preset: TavernPreset, ctx: MacroContext): ExpandedPreset {
+export function presetMessages(
+  preset: TavernPreset,
+  ctx: MacroContext,
+  origins?: Map<LlmMessage, PresetEntry>,
+): ExpandedPreset {
   const vars = new Map<string, string>();
   const head: LlmMessage[] = [];
   const inChat: { depth: number; message: LlmMessage }[] = [];
@@ -290,6 +295,7 @@ export function presetMessages(preset: TavernPreset, ctx: MacroContext): Expande
     const content = expandMacros(e.content, ctx, vars).trim();
     if (content === "") continue;
     const message = { role: e.role, content };
+    origins?.set(message, e);
     if (e.depth === null) head.push(message);
     else inChat.push({ depth: e.depth, message });
   }
@@ -308,23 +314,17 @@ export function applyPreset(
   return applyExpandedPreset(messages, presetMessages(preset, ctx));
 }
 
-/** 预算裁剪会重建消息；复用同一次宏展开，不能重复抽取 random / roll。 */
+/** 只启用预设时也以原始对话为锚，不让超深条目越过系统规则和前情。 */
 export function applyExpandedPreset(
   messages: readonly LlmMessage[],
-  { head, inChat }: ExpandedPreset,
+  preset: ExpandedPreset,
 ): LlmMessage[] {
-  if (head.length === 0 && inChat.length === 0) return [...messages];
-  const bridge: LlmMessage = {
-    role: "system",
-    content:
-      "以上是玩家导入的写作预设，负责文风、修辞、节奏与篇幅。下面是本游戏的世界事实、人物知情边界、本轮操作与条件与纯文本输出协议；文风归预设，世界事实、玩家边界、已结算操作与纯文本输出以下面为准。",
-  };
-  const out: LlmMessage[] = [...head, ...(head.length > 0 ? [bridge] : []), ...messages];
-  for (const { depth, message } of [...inChat].sort((a, b) => b.depth - a.depth)) {
-    const at = Math.max(head.length > 0 ? head.length + 1 : 0, out.length - 1 - depth);
-    out.splice(at, 0, message);
-  }
-  return out;
+  return planPromptSlots(preset).render(messages).messages;
+}
+
+/** 宏可能随本轮输入、随机数或变量而变化；保留位置，只标记潜在缓存边界。 */
+export function hasTurnMacros(content: string): boolean {
+  return /\{\{\s*(?:lastusermessage|random|roll|getvar|setvar)\b/i.test(content);
 }
 
 /** promptOnly 只处理发回叙事模型的历史副本，定稿与状态抽取共用原始发言归属。 */

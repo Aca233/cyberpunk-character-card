@@ -20,16 +20,12 @@ import {
   stepDownHistory,
 } from "../budget";
 import type { PreparedCheckpointData } from "../checkpoint";
-import { applyExpandedPreset, presetMessages } from "../preset";
+import { hasTurnMacros, type PresetEntry, presetMessages } from "../preset";
+import { planPromptSlots } from "../prompt-slots";
 import { buildNarratorPrompt } from "../prompts";
 import { estimateTokens } from "../prompts/layers";
 import { hotScenes } from "../retrieve";
-import {
-  applyWorldbookDepth,
-  resolveWorldbooks,
-  type WorldbookHit,
-  worldbookDynamicSection,
-} from "../worldbook";
+import { resolveWorldbooks, worldbookDynamicSection } from "../worldbook";
 import {
   expandPreparationMemories,
   type PreparedMemoryExpansion,
@@ -58,10 +54,8 @@ export function buildPreparedNarration(
     lastUserMessage: plan.input.text,
     roll: (sides: number) => deps.rng.roll(sides),
   };
-  const expandedPreset = preset ? presetMessages(preset, macroCtx) : undefined;
-  const presetTokens = expandedPreset
-    ? applyExpandedPreset([], expandedPreset).reduce((n, m) => n + estimateTokens(m.content), 0)
-    : 0;
+  const presetOrigins = new Map<LlmMessage, PresetEntry>();
+  const expandedPreset = preset ? presetMessages(preset, macroCtx, presetOrigins) : undefined;
   const resolvedWorldbook =
     !ooc && deps.worldbooks && deps.worldbooks.length > 0
       ? (() => {
@@ -92,6 +86,10 @@ export function buildPreparedNarration(
           });
         })()
       : undefined;
+  const slots = planPromptSlots(expandedPreset, resolvedWorldbook?.atDepth);
+  const presetTokens =
+    slots.prefix.reduce((n, m) => n + estimateTokens(m.content), 0) +
+    (expandedPreset?.inChat.reduce((n, item) => n + estimateTokens(item.message.content), 0) ?? 0);
   let dynamicWorldbookEntries = resolvedWorldbook ? [...resolvedWorldbook.dynamicEntries] : [];
   const atDepthTokens = resolvedWorldbook
     ? resolvedWorldbook.atDepth.reduce((n, e) => n + e.tokens, 0)
@@ -115,8 +113,8 @@ export function buildPreparedNarration(
   let includeDistrictDirectory = extras.data !== undefined && plan.input.mode !== "ooc";
   let includeWorldGuide = extras.data !== undefined && plan.input.mode !== "ooc";
 
-  const build = () =>
-    buildNarratorPrompt(world, records, plan, {
+  const build = () => {
+    const prompt = buildNarratorPrompt(world, records, plan, {
       ...extras,
       context: search.context,
       includeWorldGuide,
@@ -132,24 +130,20 @@ export function buildPreparedNarration(
       history: hot,
       recapTokens,
     });
-  let limit = budget.window - maxOutputTokens;
-  const messagesOf = (p: ReturnType<typeof build>, positions?: Map<WorldbookHit, LlmMessage>) => {
-    const withWorldbook = resolvedWorldbook
-      ? applyWorldbookDepth(p.messages, resolvedWorldbook.atDepth, positions)
-      : p.messages;
-    return expandedPreset ? applyExpandedPreset(withWorldbook, expandedPreset) : withWorldbook;
+    const { messages, maxDepth } = slots.render(prompt.messages);
+    const total = requestInputTokens({ purpose: "narrator", messages });
+    return { prompt, messages, maxDepth, total };
   };
-  const totalOf = (p: ReturnType<typeof build>) =>
-    requestInputTokens({ purpose: "narrator", messages: messagesOf(p) });
+  let limit = budget.window - maxOutputTokens;
   const omitted = new Set<string>();
   const refreshCoverage = () => {
     const selected = expandPreparationMemories(ctx, search, hot, recapTokens, omitted);
     ({ recalled, expanded, retrieval, exact } = selected);
     for (const cut of selected.cuts) if (!cuts.includes(cut)) cuts.push(cut);
   };
-  let prompt = build();
-  let total = totalOf(prompt);
-  while (total > limit) {
+  let built = build();
+  while (built.total > limit) {
+    const { prompt, total } = built;
     const previousCuts = cuts.length;
     if (includeDistrictDirectory) {
       includeDistrictDirectory = false;
@@ -188,15 +182,13 @@ export function buildPreparedNarration(
         `正文输入约 ${total} token，超出预算 ${limit} 共 ${total - limit} token。规则 ${prompt.parts?.rules}、现场 ${prompt.parts?.hot}、原文 ${prompt.parts?.history}、预设 ${presetTokens}。请缩短预设、停用部分常驻世界书或提高上下文窗口后重试。`,
       );
     }
-    prompt = build();
-    const updated = totalOf(prompt);
+    built = build();
     if (cuts.length > previousCuts)
-      cuts[previousCuts] += `（完整输入 ${total} → ${updated} token）`;
-    total = updated;
+      cuts[previousCuts] += `（完整输入 ${total} → ${built.total} token）`;
   }
+  const { prompt, messages: narrateMessages, total, maxDepth } = built;
   const used = prompt.parts ?? {};
-  const positions = new Map<WorldbookHit, LlmMessage>();
-  const narrateMessages = messagesOf(prompt, positions);
+  const positions = new Map(narrateMessages.map((message, i) => [message, i]));
   const last = narrateMessages.length - 1;
   const sources: { id: string; message: number; reason: string }[] = [];
   for (const source of prompt.sceneSources ?? []) sources.push({ ...source, message: last });
@@ -237,25 +229,39 @@ export function buildPreparedNarration(
   const history = prompt.messages.filter((m) => m.role === "assistant");
   for (const [i, turn] of turns.entries()) {
     const message = history[i];
-    const index = message ? narrateMessages.indexOf(message) : -1;
+    const index = message ? (positions.get(message) ?? -1) : -1;
     if (index >= 0) sources.push({ id: `turn:${turn.seq}`, message: index, reason: "近期原文" });
+  }
+  const depthReason = (depth: number) =>
+    depth > maxDepth ? `深度 ${depth} → ${maxDepth}（钳至原文起点）` : `深度 ${depth}`;
+  const macroReason = "（含易变宏，此处起缓存前缀可能变化）";
+  for (const [target, entry] of presetOrigins) {
+    const message = positions.get(target);
+    if (message === undefined) continue;
+    const location = entry.depth === null ? "前置" : depthReason(entry.depth);
+    sources.push({
+      id: `preset:${entry.id}`,
+      message,
+      reason: `写作预设 · ${location}${hasTurnMacros(entry.content) ? macroReason : ""}`,
+    });
   }
   for (const hit of resolvedWorldbook?.hits ?? []) {
     if (!hit.constant && hit.position !== "at_depth" && !dynamicWorldbookEntries.includes(hit))
       continue;
     const target =
       hit.position === "at_depth"
-        ? positions.get(hit)
+        ? slots.worldbook.get(hit)
         : hit.constant
           ? prompt.messages[0]
           : prompt.messages.at(-1);
-    const message = target ? narrateMessages.indexOf(target) : -1;
-    if (message >= 0)
-      sources.push({
-        id: `worldbook:${hit.bookId}:${hit.entryId}`,
-        message,
-        reason: hit.matchedKey ?? "常驻世界书",
-      });
+    const message = target ? positions.get(target) : undefined;
+    if (message === undefined) continue;
+    const location = hit.position === "at_depth" ? ` · ${depthReason(hit.depth)}` : "";
+    sources.push({
+      id: `worldbook:${hit.bookId}:${hit.entryId}`,
+      message,
+      reason: `${hit.matchedKey ?? "常驻世界书"}${location}${hit.turnMacros ? macroReason : ""}`,
+    });
   }
   const worldbookTokens = (used.worldbook ?? 0) + atDepthTokens;
   const budgetTrace: BudgetTrace = {
