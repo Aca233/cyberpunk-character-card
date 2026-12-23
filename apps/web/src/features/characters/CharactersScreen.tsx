@@ -23,6 +23,7 @@ import { CharacterCreator } from "./CharacterCreator";
 import {
   clearDraft,
   emptyBoard,
+  getLocalNpcLibraryError,
   LOCAL_CYBERWARE_EVENT,
   LOCAL_ITEMS_EVENT,
   loadDraft,
@@ -214,6 +215,11 @@ export function CharactersScreen() {
       }),
     [],
   );
+
+  useEffect(() => {
+    const error = getLocalNpcLibraryError();
+    if (error) setShareNotice({ tone: "error", text: error });
+  }, []);
 
   useEffect(() => {
     const syncChrome = () => setLocalChrome(loadLocalCustomCyberware());
@@ -678,19 +684,34 @@ export function CharactersScreen() {
   };
 
   const handleResetNpcOverride = (id: string, displayName?: string) => {
-    removeLocalNpcOverride(id);
-    setNpcEditor(null);
-    setShareNotice({
-      tone: "ok",
-      text: displayName ? `已恢复「${displayName}」的原作默认设定` : "已恢复原作默认设定",
-    });
+    try {
+      removeLocalNpcOverride(id);
+      setNpcEditor(null);
+      setShareNotice({
+        tone: "ok",
+        text: displayName ? `已恢复「${displayName}」的原作默认设定` : "已恢复原作默认设定",
+      });
+    } catch (error) {
+      setShareNotice({
+        tone: "error",
+        text: error instanceof Error ? error.message : "恢复原作人物失败，原档案未更改",
+      });
+    }
   };
 
   const handleDeleteCustomNpc = (card: npcRules.NpcCard) => {
-    removeLocalCustomNpc(card.id);
-    setDeletingNpc(null);
-    setNpcEditor(null);
-    setShareNotice({ tone: "ok", text: `已删除自建 NPC「${card.name}」` });
+    try {
+      removeLocalCustomNpc(card.id);
+      setDeletingNpc(null);
+      setNpcEditor(null);
+      setShareNotice({ tone: "ok", text: `已删除自建 NPC「${card.name}」` });
+    } catch (error) {
+      setDeletingNpc(null);
+      setShareNotice({
+        tone: "error",
+        text: error instanceof Error ? error.message : "删除 NPC 失败，原档案未更改",
+      });
+    }
   };
 
   const headCode =

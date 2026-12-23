@@ -624,86 +624,131 @@ export function subscribeLocalCustomNpcs(listener: () => void): () => void {
   };
 }
 
-export function loadLocalCustomNpcs(): npcRules.NpcCard[] {
+const localNpcLibraryErrors = new Map<string, string>();
+
+function readLocalNpcLibrary(key: string, label: string): npcRules.NpcCard[] {
+  let raw: string | null;
   try {
-    const raw = localStorage.getItem(LOCAL_CUSTOM_NPCS_KEY);
-    if (!raw) return [];
-    const parsed: unknown = JSON.parse(raw);
-    if (!Array.isArray(parsed)) return [];
-    const out: npcRules.NpcCard[] = [];
-    for (const entry of parsed) {
-      const result = npcRules.NpcCardSchema.safeParse(entry);
-      if (result.success) out.push(result.data);
+    raw = localStorage.getItem(key);
+  } catch (cause) {
+    const error = new Error(`读取${label}失败，请检查浏览器是否允许本站使用本地存储。`, { cause });
+    localNpcLibraryErrors.set(key, error.message);
+    throw error;
+  }
+  if (raw === null || raw === "") {
+    localNpcLibraryErrors.delete(key);
+    return [];
+  }
+
+  let value: unknown;
+  try {
+    value = JSON.parse(raw);
+  } catch (cause) {
+    const error = new Error(
+      `${label}数据格式损坏，未加载任何人物；请先导出或修复原始数据后再保存。`,
+      { cause },
+    );
+    localNpcLibraryErrors.set(key, error.message);
+    throw error;
+  }
+  if (!Array.isArray(value)) {
+    const error = new Error(`${label}数据不是人物卡列表，未覆盖原始数据。`);
+    localNpcLibraryErrors.set(key, error.message);
+    throw error;
+  }
+  const cards = value.map((entry, index) => {
+    const parsed = npcRules.NpcCardSchema.safeParse(entry);
+    if (!parsed.success) {
+      const issue = parsed.error.issues[0];
+      const error = new Error(
+        `${label}第 ${index + 1} 张人物卡校验失败（${issue?.path.join(".") || "人物卡"}：${issue?.message ?? "格式错误"}），未覆盖原始数据。`,
+      );
+      localNpcLibraryErrors.set(key, error.message);
+      throw error;
     }
-    return out;
+    return parsed.data;
+  });
+  localNpcLibraryErrors.delete(key);
+  return cards;
+}
+
+function loadLocalNpcLibrarySafely(key: string, label: string): npcRules.NpcCard[] {
+  try {
+    return readLocalNpcLibrary(key, label);
   } catch {
     return [];
   }
 }
 
+function writeLocalNpcLibrary(
+  key: string,
+  label: string,
+  cards: readonly npcRules.NpcCard[],
+): void {
+  try {
+    localStorage.setItem(key, JSON.stringify(cards));
+  } catch (cause) {
+    const quota = cause instanceof Error && cause.name === "QuotaExceededError";
+    const error = new Error(
+      quota
+        ? `${label}保存失败：浏览器本地存储空间不足，原人物数据未更改。`
+        : `${label}保存失败：浏览器未允许写入本地存储，原人物数据未更改。`,
+      { cause },
+    );
+    localNpcLibraryErrors.set(key, error.message);
+    throw error;
+  }
+  localNpcLibraryErrors.delete(key);
+  emitLocalNpcsEvent();
+}
+
+export function getLocalNpcLibraryError(): string | null {
+  const errors = [...localNpcLibraryErrors.values()];
+  return errors.length > 0 ? errors.join(" ") : null;
+}
+
+export function loadLocalCustomNpcs(): npcRules.NpcCard[] {
+  return loadLocalNpcLibrarySafely(LOCAL_CUSTOM_NPCS_KEY, "自建 NPC 人物库");
+}
+
 export function saveLocalCustomNpc(npc: npcRules.NpcCard): npcRules.NpcCard[] {
   const parsed = npcRules.NpcCardSchema.parse({ ...npc, canon: false });
-  const existing = loadLocalCustomNpcs().filter((item) => item.id !== parsed.id);
+  const existing = readLocalNpcLibrary(LOCAL_CUSTOM_NPCS_KEY, "自建 NPC 人物库").filter(
+    (item) => item.id !== parsed.id,
+  );
   const next = [parsed, ...existing].slice(0, CUSTOM_NPCS_MAX);
-  try {
-    localStorage.setItem(LOCAL_CUSTOM_NPCS_KEY, JSON.stringify(next));
-    emitLocalNpcsEvent();
-  } catch {
-    // ignore
-  }
+  writeLocalNpcLibrary(LOCAL_CUSTOM_NPCS_KEY, "自建 NPC 人物库", next);
   return next;
 }
 
 export function removeLocalCustomNpc(id: string): npcRules.NpcCard[] {
-  const next = loadLocalCustomNpcs().filter((item) => item.id !== id);
-  try {
-    localStorage.setItem(LOCAL_CUSTOM_NPCS_KEY, JSON.stringify(next));
-    emitLocalNpcsEvent();
-  } catch {
-    // ignore
-  }
+  const next = readLocalNpcLibrary(LOCAL_CUSTOM_NPCS_KEY, "自建 NPC 人物库").filter(
+    (item) => item.id !== id,
+  );
+  writeLocalNpcLibrary(LOCAL_CUSTOM_NPCS_KEY, "自建 NPC 人物库", next);
   return next;
 }
 
 /** 本地持久化的原作/世界 NPC 改写档案（在角色档案库直接编辑原作 NPC 时保存，创建新存档或建档时自动生效） */
 export function loadLocalNpcOverrides(): npcRules.NpcCard[] {
-  try {
-    const raw = localStorage.getItem(LOCAL_NPC_OVERRIDES_KEY);
-    if (!raw) return [];
-    const parsed: unknown = JSON.parse(raw);
-    if (!Array.isArray(parsed)) return [];
-    const out: npcRules.NpcCard[] = [];
-    for (const entry of parsed) {
-      const result = npcRules.NpcCardSchema.safeParse(entry);
-      if (result.success) out.push(result.data);
-    }
-    return out;
-  } catch {
-    return [];
-  }
+  return loadLocalNpcLibrarySafely(LOCAL_NPC_OVERRIDES_KEY, "原作人物覆写库");
 }
 
 export function saveLocalNpcOverride(npc: npcRules.NpcCard): npcRules.NpcCard[] {
   const parsed = npcRules.NpcCardSchema.parse(npc);
-  const existing = loadLocalNpcOverrides().filter((item) => item.id !== parsed.id);
+  const existing = readLocalNpcLibrary(LOCAL_NPC_OVERRIDES_KEY, "原作人物覆写库").filter(
+    (item) => item.id !== parsed.id,
+  );
   const next = [parsed, ...existing].slice(0, NPC_OVERRIDES_MAX);
-  try {
-    localStorage.setItem(LOCAL_NPC_OVERRIDES_KEY, JSON.stringify(next));
-    emitLocalNpcsEvent();
-  } catch {
-    // ignore
-  }
+  writeLocalNpcLibrary(LOCAL_NPC_OVERRIDES_KEY, "原作人物覆写库", next);
   return next;
 }
 
 export function removeLocalNpcOverride(id: string): npcRules.NpcCard[] {
-  const next = loadLocalNpcOverrides().filter((item) => item.id !== id);
-  try {
-    localStorage.setItem(LOCAL_NPC_OVERRIDES_KEY, JSON.stringify(next));
-    emitLocalNpcsEvent();
-  } catch {
-    // ignore
-  }
+  const next = readLocalNpcLibrary(LOCAL_NPC_OVERRIDES_KEY, "原作人物覆写库").filter(
+    (item) => item.id !== id,
+  );
+  writeLocalNpcLibrary(LOCAL_NPC_OVERRIDES_KEY, "原作人物覆写库", next);
   return next;
 }
 
@@ -783,8 +828,14 @@ export function backfillLocalNpcCards(): {
     return out;
   };
   return {
-    customNpcs: sync(loadLocalCustomNpcs, saveLocalCustomNpc),
-    npcOverrides: sync(loadLocalNpcOverrides, saveLocalNpcOverride),
+    customNpcs: sync(
+      () => readLocalNpcLibrary(LOCAL_CUSTOM_NPCS_KEY, "自建 NPC 人物库"),
+      saveLocalCustomNpc,
+    ),
+    npcOverrides: sync(
+      () => readLocalNpcLibrary(LOCAL_NPC_OVERRIDES_KEY, "原作人物覆写库"),
+      saveLocalNpcOverride,
+    ),
   };
 }
 
@@ -988,7 +1039,9 @@ export function exportLocalWorkshopPack(
         ]
       : [],
   );
-  const localNpcs = loadLocalCustomNpcs().map(embedNpcBodyDefs);
+  const localNpcs = readLocalNpcLibrary(LOCAL_CUSTOM_NPCS_KEY, "自建 NPC 人物库").map(
+    embedNpcBodyDefs,
+  );
   return WorkshopPackSchema.parse({
     id: `wk-local-${Date.now().toString(36)}`,
     title,

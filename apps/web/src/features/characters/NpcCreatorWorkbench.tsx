@@ -504,7 +504,11 @@ export function NpcCreatorWorkbench({
       return;
     }
     // 装备/义体里引用到的本地自建定义随卡面内嵌，开新档时服务端按快照进目录
-    onSave(embedNpcBodyDefs(parsed.data));
+    try {
+      onSave(embedNpcBodyDefs(parsed.data));
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : "NPC 保存失败，请检查本地人物库后重试");
+    }
   };
 
   const goToStep = (step: NpcStepId) => {

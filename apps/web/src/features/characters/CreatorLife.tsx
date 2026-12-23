@@ -22,6 +22,7 @@ import { Portrait } from "../../ui/Portrait";
 import { portraitOf } from "../story/art";
 import styles from "./characters.module.css";
 import {
+  getLocalNpcLibraryError,
   loadLocalCustomNpcs,
   loadLocalNpcOverrides,
   removeLocalCustomNpc,
@@ -400,7 +401,11 @@ export function PeoplePicker({
   const [editor, setEditor] = useState<ActiveNpcEditor | null>(null);
   useLayer(() => setEditor(null), editor !== null);
   const [loadingNpcId, setLoadingNpcId] = useState<string | null>(null);
-  const [editorError, setEditorError] = useState<string | null>(null);
+  const [editorError, setEditorError] = useState<string | null>(() => getLocalNpcLibraryError());
+  useEffect(() => {
+    const error = getLocalNpcLibraryError();
+    if (error) setEditorError(error);
+  }, []);
   const [query, setQuery] = useState("");
   const [filter, setFilter] = useState<PeopleFilter>("all");
 
@@ -635,7 +640,12 @@ export function PeoplePicker({
   const resetCanonOverride = (id: string) => {
     const orig = data.npcs.find((n) => n.id === id);
     // 同步清理角色级与全局本地覆写，避免「恢复默认」或「切回女 V」被全局覆写盖回
-    removeLocalNpcOverride(id);
+    try {
+      removeLocalNpcOverride(id);
+    } catch (error) {
+      setEditorError(error instanceof Error ? error.message : "恢复原作人物失败，原档案未更改");
+      return;
+    }
     const nextOverrides = (board.npcOverrides ?? []).filter((o) => o.id !== id);
     const nextAcq = orig
       ? board.acquaintances.map((item) =>
@@ -676,7 +686,12 @@ export function PeoplePicker({
   };
 
   const deleteCustomNpc = (id: string) => {
-    removeLocalCustomNpc(id);
+    try {
+      removeLocalCustomNpc(id);
+    } catch (error) {
+      setEditorError(error instanceof Error ? error.message : "删除 NPC 失败，原档案未更改");
+      return;
+    }
     commit({
       ...board,
       customNpcs: (board.customNpcs ?? []).filter((c) => c.id !== id),
