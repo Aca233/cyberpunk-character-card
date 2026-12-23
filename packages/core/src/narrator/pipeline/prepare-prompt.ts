@@ -37,7 +37,7 @@ import type { NarratorDeps } from "./types";
 /** 原样组合预设与世界书，再以可解释的裁剪顺序满足完整请求预算。 */
 export function buildPreparedNarration(
   ctx: PrepareStageContext,
-  facts: Pick<PreparedCheckpointData, "trip" | "decided" | "newNpcLikely">,
+  facts: Pick<PreparedCheckpointData, "trip" | "decided" | "newNpcLikely" | "plannerContext">,
   search: PreparedMemorySearch,
   memories: PreparedMemoryExpansion,
 ) {
@@ -117,6 +117,8 @@ export function buildPreparedNarration(
     const prompt = buildNarratorPrompt(world, records, plan, {
       ...extras,
       context: search.context,
+      newNpcLikely: facts.newNpcLikely,
+      plannerContext: facts.plannerContext,
       includeWorldGuide,
       includeDistrictDirectory,
       hasPreset: preset !== undefined,

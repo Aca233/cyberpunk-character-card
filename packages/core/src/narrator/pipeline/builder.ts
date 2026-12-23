@@ -295,6 +295,8 @@ export function generationError(error: unknown): string {
 
 export function generationCallStage(request: LlmRequest): { stage: TurnStage; label: string } {
   switch (request.responseFormat?.name) {
+    case "planner":
+      return { stage: "prepare", label: "世界规划" };
     case "extract":
       return { stage: "extract", label: "同步状态" };
     case "repair":
@@ -557,13 +559,15 @@ export class TurnBuilder {
       estimatedInputTokens: requestInputTokens(request),
     });
     const label =
-      request.responseFormat?.name === "repair"
-        ? "格式修复阶段"
-        : request.responseFormat?.name === "summary"
-          ? "场景摘要阶段"
-          : request.responseFormat?.name === "extract"
-            ? "状态同步阶段"
-            : "辅助阶段";
+      request.responseFormat?.name === "planner"
+        ? "世界规划阶段"
+        : request.responseFormat?.name === "repair"
+          ? "格式修复阶段"
+          : request.responseFormat?.name === "summary"
+            ? "场景摘要阶段"
+            : request.responseFormat?.name === "extract"
+              ? "状态同步阶段"
+              : "辅助阶段";
     try {
       assertRequestBudget(request, callWindow, output, label);
       let text = "";

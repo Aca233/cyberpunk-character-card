@@ -16,7 +16,7 @@ import { extractSpeech } from "../speech";
 import { turnContext } from "../turn-context";
 import { extractArtGuides } from "./art-guides";
 import { auxiliaryContext } from "./auxiliary-context";
-import { extractCatalogData } from "./catalogs";
+import { equipmentMentionGuide, extractCatalogData } from "./catalogs";
 import {
   formatInput,
   type NarratorPlan,
@@ -38,19 +38,19 @@ function stageRules(fields: ExtractSelection, lookup = false): string {
     `【按定稿同步状态】
 以结算前快照为起点，只记录本轮定稿正文中已发生的结果。目录和路线只供定位，不重新定价、模拟后果或补演。已执行的界面操作已含在快照中，不重复记账。交接单只供查漏；逐项核对正文中的收支、物品、伤亡、时间地点、人员进出和承诺。每项变化附定稿逐字 evidence，不把交接单、意图、猜测或否定当作凭据。
 只返回一个按域分桶的 JSON 对象，无变化的字段省略（接口要求时填 null），明确清空列表才写 []。已发生但协议没有对应字段时逐项在 uncovered 报告域与原句，不能漏掉或改记模糊事实。域名：world 时地/期限/警戒，cash 现金，people 人物/关系，body 身体/义体，items 资产/拆件，combat 战斗，society 委托/消息/势力/通缉/创伤/行程/闪回/赛事/警情/心事/宿敌/住处，netspace 骇入/芯片/超梦，facts 长期事实。对象不明填 unresolved(missing_context) 并附称呼、原句与可确定的 targetKind、targetId；与玩家明确否定、消费上限或选择直接冲突填 hard_conflict。
-本轮短名只用小写英文字母、数字和连字符，以字母或数字开头。新实体引用写 new:短名，已有实体沿用原 id；候选不全不代表不存在。时间按实际经过的游戏分钟，短暂停顿可不推进；明确抵达才改地点。`,
+本轮短名只用小写英文字母、数字和连字符，以字母或数字开头。新实体引用写 new:短名，已有实体沿用原 id；候选不全不代表不存在。共享索引仅供核名，不证明在场、持有、安装或成交。计划外物品与义体也要按持有人、型号和别名核对；唯一匹配复用原 id，同件只记一次。无法消歧用 unresolved(missing_context)，不造型号。时间按实际经过的游戏分钟，短暂停顿可不推进；明确抵达才改地点。`,
     fields.world === true &&
       "- 新地点写 world.newPlaces，场地警戒、增援倒计时与瘫痪硬件写 siteAlerts。",
     fields.cash &&
       "- 只询价、报价、承诺不算成交。实付与实收（含服务、路费和委托）在 cash.deltas 逐笔记负数与正数；明确写出余额时只填 balance，金额与余额矛盾列入 hard_conflict。钱与交付物分开记，不能漏掉一边。",
     fields.items &&
-      "- items.holdings 记随身总量（含穿戴和快捷栏），常规物品用目录 id；独立特殊物件才用 newItems，填实 kind、ability、art 和 origin。装备变动记 equipment 最终态。",
+      "- items.holdings 记随身总量（含穿戴和快捷栏），常规物品用目录 id；已有独立物件转手只用 itemUpdates.holder；首次取得的独立剧情道具才用 newItems，附含原名的定稿引文；不在此创建装备型号。装备变动记 equipment 最终态。",
     fields.items === true &&
       "- 义体拆件的持有、状况、新增和移除分别记入 items.parts、newParts 和 removeParts。",
     fields.people &&
       "- 逐人核对当面出场，含无台词到场与重逢。已有卡在 people.presence 写 met=true；仅电话、消息、录像、回忆和他人提及时省略。区分实际位置与 lastKnownLocation。核对关系、穿着、近况和扫描；得知死讯在 records.known 标 death，人情与仇怨用 ledgerAdd/ledgerSettle，行为芯片用 behavior。人物间新关系记 ties，标清向玩家揭露的方向并引原句。",
     fields.people === true &&
-      "- 新建人物先核对内置名录和已有候选，命中街坊用 existingCard；当面出场或推动剧情者在 people.creates 依据正文补全身份、体貌、衣着、声线、台词样本、诉求、底线、肖像与装备。待补全的旧卡定型或换装用 profiles。常规装备与义体复用真实 id，磨损颜色留在 look/outfit，魔改写基础id|定制名（特性），仅确无对应型号的独有物才自建。",
+      "- 新建人物先核对内置名录和已有候选，命中街坊用 existingCard；当面出场或推动剧情者在 people.creates 依据正文补全身份、体貌、衣着、声线、台词样本、诉求、底线、肖像与装备。待补全的旧卡定型或换装用 profiles。常规装备与义体复用真实 id，磨损颜色留在 look/outfit，确有功能改装才写基础id|定制名（改装原文）。未说明的配装不填。",
     fields.people !== true &&
       fields.people?.includes("profiles") &&
       "- 既有人物装备或义体清单变动用 people.profiles，沿用真实型号 id。",
@@ -186,9 +186,15 @@ export function buildExtractPrompt(
     active,
     speech.speakers,
   );
-  const includeNpcGearGuide = fields.people === true || fields.people?.includes("profiles");
-  const npcHint = includeNpcGearGuide ? npcEquipmentReference(world, extras.data, true) : undefined;
+  const includeNpcGearGuide =
+    !extras.plannerContext &&
+    fields.people === true &&
+    (route.includeNpcCreate || route.includeNpcProfile);
+  const npcHint = includeNpcGearGuide
+    ? npcEquipmentReference(world, extras.data, true, plan.input.text)
+    : undefined;
   const rules = stageRules(fields, routeHints.lookupOnly);
+  const equipment = equipmentMentionGuide(world, extras.data ?? {}, narrative, true);
   // 两档材料只替换静态目录、城区索引和配图，不重复投影世界或重新检索快照。
   const render = (compact: boolean): Pick<NarratorPrompt, "messages" | "rules"> => {
     const staticCatalog = extractReferenceCatalog(
@@ -206,7 +212,10 @@ export function buildExtractPrompt(
       scene: districtResources ? [...scene, districtResources] : scene,
       input: `【玩家输入】\n${formatInput(plan.input)}`,
       after: [
-        npcHint,
+        extras.plannerContext
+          ? `【本轮共享实体索引｜仅供核名，不作发生凭据】\n${extras.plannerContext}`
+          : npcHint,
+        equipment,
         ...artGuides,
         extras.decided?.length ? `【本轮操作与条件】\n${extras.decided.join("\n")}` : undefined,
         speech.attribution,

@@ -142,6 +142,7 @@ const PreparedSchema: z.ZodType<PreparedCheckpointData> = z
         replyTo: z.number().int().positive().optional(),
       })
       .optional(),
+    plannerContext: z.string().optional(),
     liveInput: TurnInputSchema,
     ooc: z.boolean(),
     activeBoost: z.strictObject({ id: z.string(), name: z.string() }).optional(),
@@ -183,6 +184,7 @@ const PreparedSchema: z.ZodType<PreparedCheckpointData> = z
   .transform((prepared) => ({
     ...prepared,
     activeBoost: prepared.activeBoost,
+    plannerContext: prepared.plannerContext,
     retrieval: prepared.retrieval,
     trip: prepared.trip,
     presetName: prepared.presetName,

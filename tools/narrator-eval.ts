@@ -180,10 +180,11 @@ async function offline(
   let moduleCases = 0;
   let moduleFailures = 0;
   let routed = 0;
-  const estimates: number[] = [];
+  const plannerEstimates: number[] = [];
+  const syncEstimates: number[] = [];
   let failed = 0;
-  const peak = { narrate: 0, extract: 0 };
-  const peakCase = { narrate: "", extract: "" };
+  const peak = { planner: 0, narrate: 0, extract: 0 };
+  const peakCase = { planner: "", narrate: "", extract: "" };
   for (const c of cases) {
     const scenario = scenarios.get(c.id) as Scenario;
     const extras = { data: gameData, opening: scenario.opening };
@@ -193,45 +194,52 @@ async function offline(
     if (modules.length) moduleCases++;
     if (modules.some((f) => !f.ok)) moduleFailures++;
     const run = await offlineTurn(c, scenario);
-    if (run.tokens !== undefined) estimates.push(run.tokens);
+    const { planner } = run;
+    if (planner) plannerEstimates.push(planner.input);
+    if (run.tokens !== undefined) syncEstimates.push(run.tokens);
     if (run.normalRoute) routed++;
     const bad = [...modules, ...run.findings].filter((f) => !f.ok);
     if (bad.length > 0) failed += 1;
     const chars = prompt.messages.reduce((n, m) => n + m.content.length, 0);
     // 规则层：只算系统消息里守则、阶段说明、输出约定和规则模块那一段
-    const layer = (
-      stage: keyof typeof peak,
-      built: { messages: readonly { content: string }[]; rules: number },
-    ) => {
-      const tokens = estimateTokens(built.messages[0]?.content.slice(0, built.rules) ?? "");
+    const layer = (stage: keyof typeof peak, tokens: number) => {
       if (tokens > peak[stage]) {
         peak[stage] = tokens;
         peakCase[stage] = c.id;
       }
     };
-    layer("narrate", prompt);
+    const ruleTokens = (built: { messages: readonly { content: string }[]; rules: number }) =>
+      estimateTokens(built.messages[0]?.content.slice(0, built.rules) ?? "");
+    if (planner) layer("planner", planner.rules);
+    layer("narrate", ruleTokens(prompt));
     layer(
       "extract",
-      buildExtractPrompt(world, records, plan, extras, c.narrative ?? "你抬头看雨。"),
+      ruleTokens(buildExtractPrompt(world, records, plan, extras, c.narrative ?? "你抬头看雨。")),
     );
     console.log(
-      `${bad.length > 0 ? "✗" : "✓"} ${c.id.padEnd(28)} 模块 [${prompt.modules.join(",")}] 共 ${chars} 字；${run.route}；同步输入约 ${run.tokens ?? "未知"}${bad.length > 0 ? `  ${bad.map((f) => `${f.name}：${f.detail}`).join("；")}` : ""}`,
+      `${bad.length > 0 ? "✗" : "✓"} ${c.id.padEnd(28)} 模块 [${prompt.modules.join(",")}] 共 ${chars} 字；${run.route}；规划输入约 ${planner?.input ?? "未知"}；同步输入约 ${run.tokens ?? "未知"}${bad.length > 0 ? `  ${bad.map((f) => `${f.name}：${f.detail}`).join("；")}` : ""}`,
     );
   }
   console.log(
-    `\n搭建 ${cases.length} 例，其中 ${moduleCases} 例含模块断言、${moduleFailures} 例模块不符；固定剧情流两次正常调用 ${routed}/${cases.length}，含补丁重放等检查失败 ${failed} 例。`,
+    `\n搭建 ${cases.length} 例，其中 ${moduleCases} 例含模块断言、${moduleFailures} 例模块不符；固定剧情流三次正常调用 ${routed}/${cases.length}，含补丁重放等检查失败 ${failed} 例。`,
   );
   console.log(
     `仅 ${cases.filter((c) => c.narrative).length} 例含固定定稿和同步夹具，其他只测中性回复。不代表模型抽取、剧情质量、场外识别或存档提交成功率。`,
   );
-  estimates.sort((a, b) => a - b);
-  const percentile = (p: number) => estimates[Math.ceil(estimates.length * p) - 1] ?? "无样本";
-  console.log(
-    `完整同步输入估算（含协议，${estimates.length} 次）：P50 ${percentile(0.5)}，P95 ${percentile(0.95)}；非上游用量。`,
-  );
-  const labels = { narrate: "生成正文", extract: "同步状态" } as const;
+  for (const [label, estimates] of [
+    ["规划", plannerEstimates],
+    ["同步", syncEstimates],
+  ] as const) {
+    estimates.sort((a, b) => a - b);
+    const percentile = (p: number) => estimates[Math.ceil(estimates.length * p) - 1] ?? "无样本";
+    console.log(
+      `完整${label}输入估算（含协议，${estimates.length} 次）：P50 ${percentile(0.5)}，P95 ${percentile(0.95)}；非上游用量。`,
+    );
+  }
+  const labels = { planner: "世界规划", narrate: "生成正文", extract: "同步状态" } as const;
   console.log(`\n规则层（粗估 token，汉字按 1 个算；32K 模型的预算约 ${RULE_BUDGET_TOKENS}）：`);
-  for (const stage of ["narrate", "extract"] as const) {
+  for (const stage of ["planner", "narrate", "extract"] as const) {
+    if (!peakCase[stage]) continue;
     const over = peak[stage] > RULE_BUDGET_TOKENS;
     console.log(
       `${over ? "!" : "✓"} ${labels[stage]} 最多约 ${peak[stage]}（${peakCase[stage]}）${over ? "  超出预算，只是提醒" : ""}`,
@@ -494,7 +502,7 @@ async function main(): Promise<number> {
   }
   const u = (x: Usage) => `输入 ${x.inputTokens}，输出 ${x.outputTokens}`;
   console.log(
-    `\ntoken 用量：叙事模型 ${u(usage.narrator)}；抽取和核对 ${u(usage.aux)}；格式修复 ${u(usage.repair)}；评分 ${u(usage.grader)}；连不上后重连 ${reconnects} 次`,
+    `\ntoken 用量：叙事模型 ${u(usage.narrator)}；辅助模型（世界规划、抽取和核对）${u(usage.aux)}；格式修复 ${u(usage.repair)}；评分 ${u(usage.grader)}；连不上后重连 ${reconnects} 次`,
   );
   // ⑤ 审守则的提醒：只统计，不算失败
   const flagged = [...results.entries()].flatMap(([id, runs]) =>

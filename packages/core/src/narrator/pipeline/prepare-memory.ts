@@ -197,6 +197,38 @@ export async function retrievePreparationMemories(ctx: PrepareStageContext) {
 
 export type PreparedMemorySearch = Awaited<ReturnType<typeof retrievePreparationMemories>>;
 
+/** 只从本轮合格的旧记忆中补召回。规划词不获得玩家点名的强制保留权。 */
+export function withPlannerQueries(
+  ctx: PrepareStageContext,
+  search: PreparedMemorySearch,
+  queries: readonly string[],
+): PreparedMemorySearch {
+  if (!queries.length) return search;
+  const input = queries.join("\n");
+  return {
+    ...search,
+    candidatesFor(history, recap) {
+      const { pool, ranked } = search.candidatesFor(history, recap);
+      const scores = new Map(
+        scoreMemories(pool, ctx.world, { input, context: "" }).map((row) => [
+          row.entry.id,
+          row.score,
+        ]),
+      );
+      const next = ranked.map((row) => {
+        const score = Math.min(1, scores.get(row.entry.id) ?? 0);
+        return score > row.score
+          ? { ...row, score, parts: `规划补查 ${score}；${row.parts}` }
+          : row;
+      });
+      return {
+        pool,
+        ranked: next.sort((a, b) => Number(b.exact) - Number(a.exact) || b.score - a.score),
+      };
+    },
+  };
+}
+
 /** 按相关度保留核心记忆，再在剩余额度内补充场景与关联线索。 */
 export function expandPreparationMemories(
   ctx: PrepareStageContext,

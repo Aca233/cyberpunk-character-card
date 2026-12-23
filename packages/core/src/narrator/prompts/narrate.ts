@@ -9,11 +9,13 @@ import { InventoryStateSchema } from "../../systems/inventory/schema";
 import { NpcStateSchema } from "../../systems/npc/schema";
 import { registry } from "../../systems/registry";
 import { examplesSection } from "../examples";
+import { narrativeNeedsNpcEquipment } from "../pipeline/prepare-equipment";
 import { applyPresetRegex } from "../preset";
 import { anchorIdOf } from "../scene-memory";
 import { stripSpeechMarks } from "../speech";
 import type { Memory } from "../stages";
 import { turnContext } from "../turn-context";
+import { equipmentMentionGuide } from "./catalogs";
 import {
   activeOpening,
   boostNote,
@@ -24,6 +26,7 @@ import {
   type NarratorPrompt,
   narrateTablesOf,
   type PromptExtras,
+  plannerContextSection,
   recapFor,
   situation,
   stageModules,
@@ -37,6 +40,7 @@ import {
   systemMessage,
   userMessage,
 } from "./layers";
+import { npcEquipmentReference } from "./npc-equipment";
 import { narrateDistrictDirectorySection, narrateStaticWorldGuide } from "./world-catalog";
 
 /**
@@ -73,7 +77,7 @@ export const NARRATE_OUTPUT = `【输出】
 【隐藏事实交接（正文末尾）】
 剧情正文写完后，另起一行用 <ledger> 与 </ledger> 包裹 3–8 行极简中文，列清本轮已实际发生的硬事实（仅供后台同步面板，玩家不可见；【场外回答】不写）：
 - 只写已发生的变化：经过时间、抵达地点、现金增减或余额、当面出场/离场/生死/随行人物、物品/装备/义体/车辆/留置/住处变动、伤势/症状/休整用药/战斗/委托/消息/势力/通缉/警情/赛事/心事/宿敌/骇入潜网/芯片超梦/承诺；无变化项省略。
-- 若本轮首次登场新人物、新特殊物品、新委托或新伤势，各用半行附注核心要素（新人物写身份/势力/醒目外貌穿着与关键装备义体；新物品写类别与用途；新委托写发包人/目标/报酬/地点；新伤势写受伤部位与轻重程度），方便后台完整建档。
+- 若本轮首次登场新人物、新特殊物品、新委托或新伤势，各用半行附注核心要素（新人物写身份/势力/醒目外貌穿着与关键装备义体；新物品写类别与用途；新委托写发包人/目标/报酬/地点；新伤势写受伤部位与轻重程度），方便后台完整建档。涉及物品或义体时沿用目录全名或已登记名称，写明归谁；不把同一件的简称、外观当成新品。
 - 用大白话直写结果，不写 JSON、不写英文代码或内部 ID，不复述修辞，也不写尚未发生的打算。`;
 
 const narrateCore = new Map<boolean, string>();
@@ -301,6 +305,17 @@ export function buildNarratorPrompt(
     { ...extras, opening, context, onSource: (id, reason) => sceneSources.push({ id, reason }) },
     "narrate",
   );
+  const planner = plannerContextSection(extras.plannerContext);
+  if (planner) scene.push(planner);
+  if (!planner && !isOoc && !context.flashback && extras.data?.items) {
+    const text = plan.input.text;
+    const mentions = equipmentMentionGuide(world, extras.data, text);
+    if (mentions) scene.push(mentions);
+    if (extras.newNpcLikely ?? narrativeNeedsNpcEquipment(world, false, text, extras.data)) {
+      const gear = npcEquipmentReference(world, extras.data, false, text);
+      if (gear) scene.push(gear);
+    }
+  }
   const recalled = extras.recalled?.filter((memory) => {
     const id = anchorIdOf(memory);
     return !context.scene?.covered.has(memory.id ?? `anchor:${id}`);

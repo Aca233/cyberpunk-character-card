@@ -1,11 +1,16 @@
 import { sandevistanOf } from "../../systems/cyberware";
 import { type PlannedTrip, tripText } from "../../systems/travel";
 import type { PreparedCheckpointData } from "../checkpoint";
+import { runPlannerStage } from "./planner-stage";
 import { preflightTravel } from "./preflight-stage";
-import { narrativeNeedsNpcEquipment } from "./prepare-equipment";
-import { expandPreparationMemories, retrievePreparationMemories } from "./prepare-memory";
+import {
+  expandPreparationMemories,
+  retrievePreparationMemories,
+  withPlannerQueries,
+} from "./prepare-memory";
 import { buildPreparedNarration } from "./prepare-prompt";
 import type { PrepareStageContext } from "./prepare-types";
+import { addUsage } from "./types";
 
 export { hasUndecidedOnStage, narrativeNeedsNpcEquipment } from "./prepare-equipment";
 export { refreshPreparedBudget } from "./prepare-prompt";
@@ -17,7 +22,12 @@ export async function runPrepareStage(ctx: PrepareStageContext): Promise<Prepare
   const label = "准备上下文";
   deps.onStage?.({ stage: "prepare", label, detail: "整理当前局面、人物与记忆" });
   const prepareStep = b.beginStep("prepare", label);
-  const search = await retrievePreparationMemories(ctx);
+  const initial = await retrievePreparationMemories(ctx);
+  const planned = ooc ? undefined : await runPlannerStage(ctx, initial);
+  b.auxUsage = addUsage(b.auxUsage, planned?.usage);
+  const plannerContext = planned?.plannerContext;
+  const newNpcLikely = planned?.newNpcLikely ?? false;
+  const search = withPlannerQueries(ctx, initial, planned?.memoryQueries ?? []);
   const memory = expandPreparationMemories(ctx, search);
   const decided: string[] = [];
   let trip: PlannedTrip | undefined;
@@ -41,9 +51,13 @@ export async function runPrepareStage(ctx: PrepareStageContext): Promise<Prepare
       }
     }
   }
-  const newNpcLikely =
-    !ooc && !inFlashback && narrativeNeedsNpcEquipment(world, false, plan.input.text, deps.data);
-  const narration = buildPreparedNarration(ctx, { trip, decided, newNpcLikely }, search, memory);
+
+  const narration = buildPreparedNarration(
+    ctx,
+    { trip, decided, newNpcLikely, plannerContext },
+    search,
+    memory,
+  );
   const {
     recalled,
     retrieval,
@@ -66,6 +80,7 @@ export async function runPrepareStage(ctx: PrepareStageContext): Promise<Prepare
     trip,
     decided,
     newNpcLikely,
+    plannerContext,
     budgetTrace,
     promptModules,
     narrateMessages,

@@ -1833,7 +1833,7 @@ export class GameService {
       }
       const narratorModel = resolved?.profile.model;
       const auxModel = aux?.profile.model;
-      const stageModel = (stage: TurnStage): string | undefined => {
+      const stageModel = (stage: TurnStage, label: string): string | undefined => {
         switch (stage) {
           case "narrate":
             return narratorModel;
@@ -1843,13 +1843,14 @@ export class GameService {
           case "summary":
             return auxModel;
           case "prepare":
+            return label === "世界规划" ? auxModel : undefined;
           case "commit":
             return undefined;
         }
       };
       const snapshot = (step: GenerationStep) => {
         if (run.finishedAt !== null) return;
-        const model = step.model ?? stageModel(step.stage);
+        const model = step.model ?? stageModel(step.stage, step.label);
         trace.snapshot({ ...step, ...(model ? { model } : {}) });
       };
       for (const step of checkpoint?.generationSteps ?? []) snapshot(step);
@@ -1925,7 +1926,7 @@ export class GameService {
           onText: (text) => hub.push(run, { type: "text", text }),
           onThought: (text) => hub.push(run, { type: "thought", text }),
           onStage: (info) => {
-            const model = stageModel(info.stage);
+            const model = stageModel(info.stage, info.label);
             hub.push(run, { type: "stage", ...info, ...(model ? { model } : {}) });
           },
           onBoost: (boost) => hub.push(run, { type: "boost", ...boost }),

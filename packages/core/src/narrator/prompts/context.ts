@@ -172,6 +172,9 @@ export interface PromptExtras {
   readonly includeWorldGuide?: boolean | undefined;
   /** 正文 user 层当前城区既有店铺/诊所与其余内置人物名录，默认开启；紧窗口可先撤下。 */
   readonly includeDistrictDirectory?: boolean | undefined;
+  /** 可选 Planner 检索/创作参考；由正文提示词单独标为暂定计划，不混入玩家自由输入。 */
+  readonly plannerContext?: string | undefined;
+  readonly newNpcLikely?: boolean | undefined;
   readonly compactCatalogs?: boolean | undefined;
 }
 
@@ -208,6 +211,15 @@ export function stateSummary(
   }
   byData.set(data, rendered);
   return rendered;
+}
+
+/** 只提供本地检索的身份候选，不把规划器的推测混入事实。 */
+export function plannerContextSection(plannerContext: string | undefined): string | undefined {
+  const content = plannerContext?.trim();
+  if (!content) return undefined;
+  return `【本轮共享实体索引｜只供核名与选型】
+${content}
+索引不代表在场、持有或成交，不必安排候选出现。正文只写名称，不输出内部 ID。`;
 }
 
 export function formatInput(input: TurnInput): string {

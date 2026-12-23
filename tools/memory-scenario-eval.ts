@@ -131,16 +131,62 @@ function turn(seq: number, text: string, properties: Partial<TurnRecord> = {}): 
   };
 }
 
-function prepare(
+const emptyPlanner = {
+  entityReferences: [],
+  possibleNewPeople: [],
+  memoryQueries: [],
+  sceneNeeds: [],
+};
+
+type PlannerLookup = { inventory: string } | { memory: string; proposal: string };
+
+function plannerReply(request: LlmRequest, input: string, lookup?: PlannerLookup): string {
+  if (request.purpose !== "aux" || request.responseFormat?.name !== "planner")
+    throw new Error(`预期 planner@aux，实际 ${requestTask(request)}@${request.purpose}`);
+  const user = request.messages.at(-1);
+  if (user?.role !== "user" || !user.content.endsWith(`【玩家原始输入】\n${input}`))
+    throw new Error(`Planner 未收到本轮原始输入：${input}`);
+  if (lookup && "memory" in lookup) {
+    if (
+      !user.content
+        .split("【近期对话节选】")[1]
+        ?.split("【可核对的既有对象候选")[0]
+        ?.includes(lookup.proposal)
+    )
+      throw new Error("Planner 的近期对话缺少上一轮交易提议");
+    return JSON.stringify({
+      ...emptyPlanner,
+      memoryQueries: [{ query: lookup.memory, evidence: input }],
+    });
+  }
+  return JSON.stringify(
+    lookup
+      ? {
+          ...emptyPlanner,
+          sceneNeeds: [{ kind: "inventory", query: lookup.inventory, evidence: input }],
+        }
+      : emptyPlanner,
+  );
+}
+
+function hasPlannerJson(text: string): boolean {
+  return /"(?:entityReferences|possibleNewPeople|memoryQueries|sceneNeeds)"\s*:/u.test(text);
+}
+
+async function prepare(
   text: string,
   records: readonly LogRecord[],
   world = world0,
   options: Partial<NarratorDeps> = {},
+  lookup?: PlannerLookup,
 ) {
+  let plannerCalls = 0;
   const deps: NarratorDeps = {
     llm: {
-      stream() {
-        throw new Error("准备阶段不应生成正文");
+      async *stream(request) {
+        if (++plannerCalls !== 1) throw new Error("准备阶段重复调用 Planner");
+        yield { type: "text", text: plannerReply(request, text, lookup) };
+        yield { type: "done", finishReason: "stop" };
       },
     },
     rng: { roll: () => 1 },
@@ -148,7 +194,7 @@ function prepare(
     contextWindow: 32_000,
     ...options,
   };
-  return runPrepareStage({
+  const prepared = await runPrepareStage({
     deps,
     world,
     records,
@@ -158,6 +204,13 @@ function prepare(
     legacyOoc: false,
     b: new TurnBuilder(deps),
   });
+  if (plannerCalls !== 1) throw new Error(`准备阶段 Planner 调用次数错误：${plannerCalls}`);
+  if (
+    hasPlannerJson(prepared.plannerContext ?? "") ||
+    prepared.narrateMessages.some((m) => hasPlannerJson(m.content))
+  )
+    throw new Error("Planner JSON 直接进入准备断点引用或正文提示");
+  return prepared;
 }
 
 function preset(size: number) {
@@ -433,6 +486,7 @@ async function scriptedTurn(
     world?: WorldState;
     records?: readonly LogRecord[];
     replyTo?: number;
+    mode?: "ooc";
     deps?: Partial<NarratorDeps>;
     resolveId?: string;
   } = {},
@@ -440,10 +494,14 @@ async function scriptedTurn(
   const { world = world0, records = [], replyTo, resolveId } = options;
   const calls: LlmRequest[] = [];
   const checkpoints: TurnCheckpoint[] = [];
-  const input = TurnInputSchema.parse({ text, replyTo });
+  const input = TurnInputSchema.parse({ text, replyTo, mode: options.mode });
   const clean = extractSpeech(narrative, {}).narrative;
-  const expected =
-    options.deps?.checkpoint?.stage === "narrated" ? ["extract"] : ["narrate", "extract"];
+  const ooc = input.mode === "ooc";
+  const stage = options.deps?.checkpoint?.stage;
+  const expected: string[] = [];
+  if (!stage && !ooc) expected.push("planner");
+  if (!stage || stage === "prepared") expected.push("narrate");
+  if (stage !== "extracted" && !ooc) expected.push("extract");
   const extract = {
     ...(replyTo
       ? { society: { messages: [{ id: String(replyTo), reply: text, evidence: [clean] }] } }
@@ -483,7 +541,12 @@ async function scriptedTurn(
             );
           yield {
             type: "text",
-            text: task === "narrate" ? narrative : JSON.stringify(extract),
+            text:
+              task === "planner"
+                ? plannerReply(request, input.text)
+                : task === "narrate"
+                  ? narrative
+                  : JSON.stringify(extract),
           };
           yield { type: "done", finishReason: "stop" };
         },
@@ -507,7 +570,7 @@ async function scriptedTurn(
   if (result.kind !== "done") throw new Error(`脚本回合被拦截：${result.reason}`);
   if (
     result.turn.draft ||
-    result.turn.ooc ||
+    Boolean(result.turn.ooc) !== ooc ||
     result.turn.unsettled !== undefined ||
     calls.length !== expected.length
   )
@@ -518,11 +581,93 @@ async function scriptedTurn(
     calls,
     checkpoints,
     turn: result.turn,
-    requests: calls.map((request) => request.messages.map((m) => m.content).join("\n")),
+    // 完整请求顺序已逐项核对；原有跨阶段记忆断言只对正文与抽取检查，不要求 Planner 拿到全文。
+    storyRequests: calls
+      .filter((request) => requestTask(request) !== "planner")
+      .map((request) => request.messages.map((m) => m.content).join("\n")),
   };
 }
 
+async function ellipticalTradeCheck() {
+  const input = "行，就按你说的办。";
+  const proposal = "店员说：“按寄存单上的约定抵掉押金，余款交货时再付，行吗？”";
+  const receipt = "寄存单编号 DX-417。柜台已经收下押金七十欧元，交货时抵扣。";
+  const records = Array.from({ length: 32 }, (_, seq) => turn(seq, "雨还没停。"));
+  records[0] = turn(0, receipt);
+  records[31] = turn(31, proposal);
+  const marker = "规划指令ZX92";
+  // 同一段历史做空计划对照，避免前情或常规召回误充 Planner 补查。
+  const baseline = await prepare(input, records);
+  const external: string[] = [];
+  const prepared = await prepare(
+    input,
+    records,
+    world0,
+    {
+      embedder: {
+        async embed(texts) {
+          external.push(texts.length === 1 ? (texts[0] ?? "") : "文档");
+          return [];
+        },
+      },
+      reranker: {
+        async rerank(query) {
+          external.push(query);
+          return [];
+        },
+      },
+    },
+    { memory: `DX-417 押金 ${marker}`, proposal },
+  );
+  const source = prepared.budgetTrace.sources?.find((s) => s.id === "turn:0");
+  check(
+    "省略句承接上一轮交易提议，Planner 仅本地补查旧收据，不传计划指令或重复外调",
+    !baseline.narrateMessages.some((m) => m.content.includes(receipt)) &&
+      prepared.recalled.some((m) => m.id === "turn:0" && m.text.includes(receipt)) &&
+      source?.message === prepared.narrateMessages.length - 1 &&
+      prepared.narrateMessages[source.message]?.content.includes(receipt) === true &&
+      ![
+        prepared.plannerContext ?? "",
+        ...prepared.decided,
+        ...prepared.narrateMessages.map((m) => m.content),
+      ].some((s) => s.includes(marker)) &&
+      external.join("|") === `${input}|文档|${input}`,
+    JSON.stringify({ source, external, recalled: prepared.recalled.map((m) => m.id) }),
+  );
+}
+
 async function crossStageChecks(errands: readonly MemoryAnchor[]) {
+  await ellipticalTradeCheck();
+  const prompt = "再看看刚才那款。";
+  const recent = [turn(0, "店员提到了倾力治 2 型。")];
+  const unplanned = await prepare(prompt, recent);
+  const lookup = await prepare(
+    prompt,
+    recent,
+    world0,
+    {},
+    { inventory: "倾力治 2 型 检索标记ZX81" },
+  );
+  const ref = "maxdoc-mk2=倾力治 2 型";
+  check(
+    "Planner 只用检索词核对本地目录，正文不接收原始计划或查询标记",
+    unplanned.plannerContext === undefined &&
+      lookup.plannerContext?.includes(ref) === true &&
+      !lookup.plannerContext.includes("检索标记ZX81") &&
+      lookup.narrateMessages.at(-1)?.content.includes(ref) === true &&
+      !lookup.narrateMessages.some((m) => m.content.includes("检索标记ZX81")),
+    JSON.stringify([unplanned.plannerContext, lookup.plannerContext]),
+  );
+  const ooc = await scriptedTurn("现在是几点？", "【场外回答】现在是晚上。", { mode: "ooc" });
+  check(
+    "显式场外模式只发正文，不规划、不抽取",
+    ooc.calls.length === 1 &&
+      ooc.calls[0]?.purpose === "narrator" &&
+      ooc.checkpoints[0]?.prepared.ooc === true &&
+      ooc.checkpoints[0].prepared.plannerContext === undefined &&
+      !ooc.storyRequests.some(hasPlannerJson),
+    ooc.calls.map(requestTask).join(" → "),
+  );
   const old = phoneRules.PhoneStateSchema.parse(stateOf(world0, "phone"));
   const original = "只在西区的铜钟下见面。";
   const messages = Array.from({ length: 7 }, (_, i) => ({
@@ -547,8 +692,8 @@ async function crossStageChecks(errands: readonly MemoryAnchor[]) {
     "回复七条消息中的第一条，正文与抽取各收到一次原话",
     phoneRules.PhoneStateSchema.parse(stateOf(reply.turn.world, "phone")).messages[0]?.reply ===
       "好，我会准时到。" &&
-      reply.requests.length === 2 &&
-      reply.requests.every((r) => r.split(original).length === 2 && r.includes("yoko-tsuru")),
+      reply.storyRequests.length === 2 &&
+      reply.storyRequests.every((r) => r.split(original).length === 2 && r.includes("yoko-tsuru")),
     "旧消息丢失或重复",
   );
   const envelope = {
@@ -566,10 +711,10 @@ async function crossStageChecks(errands: readonly MemoryAnchor[]) {
   const next = await prepare("青色信封", [], fulfilled.turn.world);
   check(
     "第九条承诺跨阶段保留原 ID，核销后下轮显示结果",
-    fulfilled.requests.every((r) => r.includes(envelope.id)) &&
+    fulfilled.storyRequests.every((r) => r.includes(envelope.id)) &&
       next.narrateMessages.some((m) => m.content.includes("已兑现：信封已归还")),
     JSON.stringify({
-      visible: fulfilled.requests.map((r) => r.includes(envelope.id)),
+      visible: fulfilled.storyRequests.map((r) => r.includes(envelope.id)),
       state: stateOf<MemoryState>(fulfilled.turn.world, "memory").anchors[envelope.id],
       notes: fulfilled.turn.notes,
       selected: next.references,
@@ -590,7 +735,7 @@ async function crossStageChecks(errands: readonly MemoryAnchor[]) {
       retry.calls[0] !== undefined &&
       requestTask(retry.calls[0]) === "extract" &&
       retry.calls[0].purpose === "aux" &&
-      retry.requests[0] === fulfilled.requests[1] &&
+      retry.storyRequests[0] === fulfilled.storyRequests[1] &&
       stateOf<MemoryState>(retry.turn.world, "memory").anchors[envelope.id]?.resolution?.outcome ===
         "fulfilled",
     "续跑时丢失引用或再次生成正文",
@@ -607,9 +752,9 @@ async function crossStageChecks(errands: readonly MemoryAnchor[]) {
   const second = await scriptedTurn("核对时间。", `⟦cheri-nowlin|消息⟧${speech}⟧`);
   check(
     "同句不同说话人和渠道的归属可追溯，干净引文一致",
-    first.requests[1]?.includes("yoko-tsuru · 现场") === true &&
-      second.requests[1]?.includes("cheri-nowlin · 消息") === true &&
-      [first, second].every((row) => row.requests[1]?.includes(`【本轮定稿正文】\n${speech}`)),
+    first.storyRequests[1]?.includes("yoko-tsuru · 现场") === true &&
+      second.storyRequests[1]?.includes("cheri-nowlin · 消息") === true &&
+      [first, second].every((row) => row.storyRequests[1]?.includes(`【本轮定稿正文】\n${speech}`)),
     "归属或定稿引文错误",
   );
   const damaged = extractSpeech(`⟦甲|未知⟧${speech}⟧⟦乙|现场⟧${speech}`, {});
@@ -661,8 +806,8 @@ async function crossStageChecks(errands: readonly MemoryAnchor[]) {
   });
   check(
     "场外问答后承接操作，纠正后旧操作和开场不重放",
-    carried.requests.every((r) => r.split("KZ-901").length === 2 && !r.includes("紫色钟塔")) &&
-      later.requests.every(
+    carried.storyRequests.every((r) => r.split("KZ-901").length === 2 && !r.includes("紫色钟塔")) &&
+      later.storyRequests.every(
         (r) =>
           !r.includes("KZ-901") &&
           !r.includes("重放开场") &&
@@ -738,7 +883,7 @@ async function crossStageChecks(errands: readonly MemoryAnchor[]) {
         },
       },
     );
-    const [body, sync] = price.calls;
+    const [planner, body, sync] = price.calls;
     const actual = price.calls
       .map(
         (call) =>
@@ -748,7 +893,12 @@ async function crossStageChecks(errands: readonly MemoryAnchor[]) {
     console.log(`询价完整请求估算（输入+输出上限）：${actual}`);
     check(
       priceLabel,
-      price.calls.length === 2 &&
+      price.calls.length === 3 &&
+        planner?.purpose === "aux" &&
+        planner.responseFormat?.name === "planner" &&
+        !!planner.responseFormat.schema &&
+        !!planner.maxOutputTokens &&
+        requestInputTokens(planner) + planner.maxOutputTokens <= 32_000 &&
         body?.purpose === "narrator" &&
         sync?.purpose === "aux" &&
         requestTask(sync) === "extract" &&
@@ -768,7 +918,7 @@ async function crossStageChecks(errands: readonly MemoryAnchor[]) {
     deps: { maxOutputTokens: 2048, auxMaxOutputTokens: 2048 },
   });
   check(
-    "主辅连接上限均为 2048，正文和同步请求均不超限",
+    "主辅连接上限均为 2048，规划、正文和同步请求均不超限",
     capped.calls.every(
       (call) =>
         call.maxOutputTokens !== undefined &&
@@ -791,9 +941,14 @@ async function crossStageChecks(errands: readonly MemoryAnchor[]) {
   check(
     "超长预设的准备断点经 JSON 往返后沿用可发送上限",
     checkpoint.stage === "prepared" &&
+      !hasPlannerJson(checkpoint.prepared.plannerContext ?? "") &&
+      !originalTurn.storyRequests.some(hasPlannerJson) &&
+      originalTurn.calls.length === 3 &&
+      resumed.calls.length === 2 &&
+      resumed.calls[0]?.purpose === "narrator" &&
       checkpoint.prepared.maxOutputTokens < 8000 &&
       resumed.calls[0]?.maxOutputTokens === checkpoint.prepared.maxOutputTokens &&
-      resumed.requests[0] === originalTurn.requests[0],
+      resumed.storyRequests[0] === originalTurn.storyRequests[0],
     "同配置恢复改变了请求",
   );
   console.log(

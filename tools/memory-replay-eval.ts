@@ -25,6 +25,7 @@ import {
   pickSnapshot,
   registry,
   replay,
+  requestInputTokens,
   runNarratorTurn,
   SaveMetaSchema,
   SnapshotStaleError,
@@ -704,9 +705,12 @@ async function checkpointChecks(): Promise<void> {
     prepared: { ...checkpoint.prepared, liveInput: { text: "不同的行动" } },
   });
   check("checkpoint：准备产物与原始行动不一致时拒绝", !invalid.success);
-  const calls: LlmRequest[] = [];
-  const checkpoints: TurnCheckpoint[] = [];
-  const stages: string[] = [];
+  const planner = {
+    entityReferences: [],
+    possibleNewPeople: [],
+    memoryQueries: [],
+    sceneNeeds: [],
+  };
   const narrative = "你花了一分钟检查桌面，没有带走任何物件。";
   const extract = {
     choices: [],
@@ -725,18 +729,6 @@ async function checkpointChecks(): Promise<void> {
     clutch: false,
     dropped: [],
   };
-  const llm: LlmClient = {
-    async *stream(request): AsyncIterable<LlmEvent> {
-      calls.push(JSON.parse(JSON.stringify(request)) as LlmRequest);
-      if (request.purpose === "aux" && calls.filter((call) => call.purpose === "aux").length > 1)
-        throw new Error("恢复场景不应重新判断、重试或调用其他辅助请求");
-      yield {
-        type: "text",
-        text: request.purpose === "narrator" ? narrative : JSON.stringify(extract),
-      };
-      yield { type: "done", finishReason: "stop", usage: { inputTokens: 100, outputTokens: 20 } };
-    },
-  };
   const changedMemory = {
     ...memory0,
     active: {
@@ -750,42 +742,142 @@ async function checkpointChecks(): Promise<void> {
     initial,
     eventsForOperation("memory", memory0, changedMemory),
   ).world;
-  const result = await runNarratorTurn(
-    {
-      llm,
-      rng: { roll: () => 1 },
-      data: gameData,
-      checkpoint,
-      saveId: checkpoint.saveId,
-      baseVersion: checkpoint.baseVersion,
-      contextWindow: 65_536,
-      maxOutputTokens: 600,
-      offscreen: null,
-      deferOffscreen: true,
-      preset: {
-        name: "恢复时切换的新预设",
-        entries: [
-          {
-            id: "new",
-            name: "新条目",
-            role: "system",
-            content: "不能进入旧准备消息的新预设。",
-            enabled: true,
-            depth: null,
-          },
-        ],
-        regex: [],
-        sampling: { temperature: 0.99, topP: 0.99, topK: 99 },
+  const script = [
+    { task: "planner@aux", text: JSON.stringify(planner) },
+    { task: "narrate@narrator", text: narrative },
+    { task: "extract@aux", text: JSON.stringify(extract) },
+  ];
+  async function simulate(saved?: TurnCheckpoint) {
+    // 断点只执行未完成的后缀；不能用同一个 aux 回复掩盖重发或错路由。
+    const offset = !saved ? 0 : saved.stage === "prepared" ? 1 : saved.stage === "narrated" ? 2 : 3;
+    const calls: LlmRequest[] = [];
+    const checkpoints: TurnCheckpoint[] = [];
+    const stages: string[] = [];
+    const llm: LlmClient = {
+      async *stream(request): AsyncIterable<LlmEvent> {
+        const expected = script[offset + calls.length];
+        const name = request.responseFormat ? request.responseFormat.name : "narrate";
+        const task = `${name}@${request.purpose}`;
+        calls.push(JSON.parse(JSON.stringify(request)) as LlmRequest);
+        if (!expected || expected.task !== task)
+          throw new Error(
+            `${saved?.stage ?? "新回合"}：预期 ${expected?.task ?? "不再调用"}，实际 ${task}`,
+          );
+        yield { type: "text", text: expected.text };
+        yield { type: "done", finishReason: "stop", usage: { inputTokens: 100, outputTokens: 20 } };
       },
-      onStage: (stage) => stages.push(stage.label),
-      onCheckpoint: (saved) => {
-        checkpoints.push(saved);
+    };
+    const result = await runNarratorTurn(
+      {
+        ...offline,
+        llm,
+        checkpoint: saved,
+        saveId: checkpoint.saveId,
+        baseVersion: checkpoint.baseVersion,
+        contextWindow: 65_536,
+        maxOutputTokens: 600,
+        auxContextWindow: 32_000,
+        auxMaxOutputTokens: 1_024,
+        offscreen: null,
+        deferOffscreen: true,
+        preset: saved
+          ? {
+              name: "恢复时切换的新预设",
+              entries: [
+                {
+                  id: "new",
+                  name: "新条目",
+                  role: "system",
+                  content: "不能进入旧准备消息的新预设。",
+                  enabled: true,
+                  depth: null,
+                },
+              ],
+              regex: [],
+              sampling: { temperature: 0.99, topP: 0.99, topK: 99 },
+            }
+          : undefined,
+        onStage: (stage) => stages.push(stage.label),
+        onCheckpoint: (cp) => {
+          checkpoints.push(cp);
+        },
       },
-    },
-    world,
-    [] as LogRecord[],
-    { kind: "action", input: checkpoint.input },
+      world,
+      [] as LogRecord[],
+      { kind: "action", input: checkpoint.input },
+    );
+    return { result, calls, checkpoints, stages };
+  }
+
+  const fresh = await simulate();
+  check(
+    "新回合：严格按 planner@aux → narrate@narrator → extract@aux 各调用一次",
+    fresh.calls.length === 3,
   );
+  check(
+    "新回合：三阶段分别遵守主辅输出上限与完整请求预算",
+    fresh.calls.length === 3 &&
+      fresh.calls.every((call) => {
+        const main = call.purpose === "narrator";
+        return (
+          call.maxOutputTokens === (main ? 600 : 1_024) &&
+          requestInputTokens(call) + call.maxOutputTokens <= (main ? 65_536 : 32_000)
+        );
+      }),
+  );
+  const frozen = fresh.checkpoints.map((cp) =>
+    TurnCheckpointSchema.parse(JSON.parse(JSON.stringify(cp))),
+  );
+  const prepared = frozen.find((cp) => cp.stage === "prepared");
+  const narrated = frozen.find((cp) => cp.stage === "narrated" && !cp.narrated?.extractProgress);
+  const extracted = frozen.find((cp) => cp.stage === "extracted");
+  if (!prepared || !narrated || !extracted?.extracted)
+    throw new Error("新回合缺少准备、正文或已结算断点");
+  // 本例空计划且桌面检查未命中本地实体；不能把原始规划 JSON 传给正文或抽取。
+  const plannerKeys = Object.keys(planner);
+  const noRawPlanner = (call: LlmRequest) =>
+    call.messages.every(({ content, schemaFallbackContent }) =>
+      plannerKeys.every((key) => !content.includes(key) && !schemaFallbackContent?.includes(key)),
+    );
+  check(
+    "新回合：空计划无本地引用，不转发原始规划，冻结辅助用量与正文消息",
+    prepared.prepared.plannerContext === undefined &&
+      fresh.calls.slice(1).every(noRawPlanner) &&
+      equal(prepared.prepared.auxUsage, { inputTokens: 100, outputTokens: 20 }) &&
+      equal(fresh.calls[1]?.messages, prepared.prepared.narrateMessages),
+  );
+  check(
+    "新回合：两次辅助用量各计一次，正文只推进一分钟",
+    fresh.result.kind === "done" &&
+      fresh.result.turn.world.time === world.time + 1 &&
+      equal(fresh.result.turn.auxUsage, { inputTokens: 200, outputTokens: 40 }),
+  );
+  for (const [cp, count] of [
+    [prepared, 2],
+    [narrated, 1],
+    [extracted, 0],
+  ] as const) {
+    const resumed = await simulate(cp);
+    // extracted 还未写入场景记忆；结算快照和回合完成后的世界须分别与同一阶段对照。
+    const settlement =
+      cp.extracted ?? resumed.checkpoints.find((row) => row.stage === "extracted")?.extracted;
+    check(
+      `checkpoint：${cp.stage} 恢复只调用剩余 ${count} 次，沿用规划、正文和结算基线`,
+      resumed.calls.length === count &&
+        resumed.calls.every(noRawPlanner) &&
+        resumed.result.kind === "done" &&
+        resumed.result.turn.text === narrative &&
+        equal(resumed.result.turn.messages, prepared.prepared.narrateMessages) &&
+        equal(resumed.result.turn.auxUsage, extracted.extracted.auxUsage) &&
+        equal(settlement?.settledWorld, extracted.extracted.settledWorld) &&
+        fresh.result.kind === "done" &&
+        equal(resumed.result.turn.world, fresh.result.turn.world) &&
+        equal(resumed.result.turn.patches, fresh.result.turn.patches),
+    );
+  }
+
+  // 另保留手工冻结的旧预设、记忆和预算，验证恢复不受新配置覆盖。
+  const { result, calls, checkpoints, stages } = await simulate(checkpoint);
   const request = calls.find((call) => call.purpose === "narrator");
   check(
     "checkpoint：跳过准备阶段且只调用正文与抽取",

@@ -25,6 +25,8 @@ export interface TurnDroppedEntry {
 
 export interface PreparedCheckpointData {
   readonly references?: TurnReferences | undefined;
+  /** 本轮本地查回的共享引用；无匹配或显式场外时不填。 */
+  readonly plannerContext?: string | undefined;
   readonly liveInput: TurnInput;
   readonly ooc: boolean;
   readonly activeBoost: { readonly id: string; readonly name: string } | undefined;

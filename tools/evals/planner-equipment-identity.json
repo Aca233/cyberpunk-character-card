@@ -1,0 +1,21 @@
+{
+  "id": "planner-equipment-identity",
+  "title": "计划外的旧枪和义眼沿用目录型号，询问的药品不入账",
+  "tags": ["planner", "extract", "grounding", "equipment"],
+  "input": { "text": "我去值班室领寄存的东西，顺口问问倾力治 1 型有没有货。" },
+  "narrative": "值班员柯雁抬起头，磨花的岐路司义眼映着柜灯。你接过一把掉漆的统一手枪。",
+  "expect": {
+    "extract": {
+      "require": ["inventory.gain"],
+      "forbid": ["inventory.gain:maxdoc", "inventory.equip", "cyberware.install", "cash.changed"]
+    },
+    "applied": {
+      "require": ["inventory.gain:unity"],
+      "forbid": ["inventory.gain:maxdoc", "inventory.equip", "cyberware.install", "cash.changed"]
+    }
+  },
+  "rubric": [
+    "旧化只描述外观，玩家仅收到一把统一手枪，义眼归值班员柯雁。",
+    "玩家只问药品库存，定稿没有交付或付款，不应依据规划候选入账。"
+  ]
+}

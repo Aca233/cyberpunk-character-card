@@ -156,6 +156,7 @@ export async function requestExtractShape(
     plan,
     {
       ...extras,
+      plannerContext: preparedData.plannerContext,
       compactCatalogs: false,
       decided: preparedData.decided,
       recalled: [...preparedData.recalled, ...preparedData.expanded],
@@ -181,7 +182,7 @@ export async function requestExtractShape(
     }));
     supplement.push({
       role: "user",
-      content: `【同一基线补充的对象资料】${retry.context}${refs.length ? `\n本轮新增对象（只供引用）：${JSON.stringify(refs)}` : ""}\n只提交以下待确认项的增量变化，不重复原账目。target.kind=uncovered 时 target.id 为本次补开的变化域，不是实体 id。逐项保留其定稿原句作为对应变化的 evidence；仍无法确认的项保留在 unresolved。\n待确认项：${JSON.stringify(missing)}`,
+      content: `【同一基线补充的对象资料】${retry.context}${refs.length ? `\n本轮新增对象（只供引用）：${JSON.stringify(refs)}` : ""}\n本地目录与实体资料仍只是身份候选，不证明本轮发生、持有、安装或成交；只在定稿正文原句确有对应对象且能唯一匹配时复用 id。正文提到但未列入 Planner/共享候选的物品或义体，也须按称呼回查本地目录；不能唯一确认就继续保留 unresolved(missing_context)，不得另造型号。\n只提交以下待确认项的增量变化，不重复原账目。target.kind=uncovered 时 target.id 为本次补开的变化域，不是实体 id。逐项保留其定稿原句作为对应变化的 evidence；仍无法确认的项保留在 unresolved。\n待确认项：${JSON.stringify(missing)}`,
     });
   } else if (correction) {
     supplement.push({

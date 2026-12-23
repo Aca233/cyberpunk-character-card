@@ -53,7 +53,7 @@ function withoutExtractProgress(narrated: NarratedCheckpointData): NarratedCheck
 }
 
 /**
- * 组装上下文 → 生成正文 → 按定稿同步状态 → 场外演化与记忆归档。
+ * 只读规划与检索 → 生成正文 → 按定稿同步状态 → 场外演化与记忆归档。
  * 只算出结果，不写日志：写日志、加锁和版本核对由调用方负责。
  */
 export async function runNarratorTurn(

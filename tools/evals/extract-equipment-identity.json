@@ -1,0 +1,11 @@
+{
+  "id": "extract-equipment-identity",
+  "title": "常规装备即使带旧化描述或被误报为新品也应复用型号",
+  "tags": ["extract", "grounding"],
+  "input": { "text": "我向陌生保安领一支倾力治，再看一眼他的义眼和配枪。" },
+  "narrative": "保安岑鹭的基础岐路司义眼上有划痕，腰间的统一手枪也掉了漆。你接过一支倾力治 1 型。",
+  "expect": {
+    "extract": { "require": ["inventory.gain"] },
+    "applied": { "require": ["inventory.gain:maxdoc"] }
+  }
+}

@@ -87,7 +87,7 @@ export interface NarratorTurn {
   readonly ooc: boolean;
   /** 叙事模型的用量（写正文） */
   readonly usage: LlmUsage | undefined;
-  /** 辅助模型的用量（抽取、场外推演和场景摘要） */
+  /** 辅助模型的用量（世界规划、抽取、场外推演和场景摘要） */
   readonly auxUsage: LlmUsage;
   /** 修格式用的辅助模型调用次数和用量 */
   readonly repairs: number;
