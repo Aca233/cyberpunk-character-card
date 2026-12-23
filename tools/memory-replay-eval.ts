@@ -7,6 +7,7 @@
 import { DEFAULT_LOADOUT, DEFAULT_OPENING, gameContent, gameData } from "@cp/content";
 import {
   applyDomainEvents,
+  applyNarrativeChangeSet,
   applyPlayerAction,
   effectiveTurns,
   eventsForOperation,
@@ -18,20 +19,30 @@ import {
   memoryPool,
   memoryRules,
   newGameWorld,
+  npcRules,
+  type PlayerAction,
   parseLog,
   pickSnapshot,
+  registry,
   replay,
   runNarratorTurn,
+  SaveMetaSchema,
   SnapshotStaleError,
+  sceneMemoryContext,
+  scoreMemories,
   serializeRecord,
   stateOf,
   type TurnCheckpoint,
   TurnCheckpointSchema,
   turnInputKey,
+  validateDomainWorld,
   type WorldState,
+  type worldRules,
 } from "@cp/core";
 import { memoryRecords } from "../packages/core/src/systems/memory/records";
 import type { MemoryState } from "../packages/core/src/systems/memory/schema";
+
+import { prepareSaveBundle, saveInitialWorld } from "../packages/runtime/src/save-migration";
 
 const failures: string[] = [];
 let assertions = 0;
@@ -49,16 +60,37 @@ function equal(left: unknown, right: unknown): boolean {
   return JSON.stringify(left) === JSON.stringify(right);
 }
 
-const initial = newGameWorld(
-  {
-    startTime: Date.UTC(2077, 9, 1, 22) / 60_000,
-    opening: DEFAULT_OPENING,
-    loadouts: [DEFAULT_LOADOUT],
-  },
-  gameContent,
-);
-const memory0 = stateOf<MemoryState>(initial, "memory");
 const at = new Date(0).toISOString();
+const meta = SaveMetaSchema.parse({
+  schemaVersion: 3,
+  title: "离线记忆回放",
+  characterId: "memory-eval",
+  createdAt: at,
+  startTime: Date.UTC(2077, 9, 1, 22) / 60_000,
+  opening: DEFAULT_OPENING,
+  loadouts: [DEFAULT_LOADOUT],
+});
+const initial = newGameWorld(meta, gameContent);
+const memory0 = stateOf<MemoryState>(initial, "memory");
+
+function snapshotChecks() {
+  const zero = JSON.parse(JSON.stringify({ nextSeq: 0, world: initial }));
+  const rebuilt = saveInitialWorld(JSON.parse(JSON.stringify(meta)));
+  check("开档：零号快照与元信息独立重建的世界一致", equal(zero.world, rebuilt));
+  const bundle = prepareSaveBundle({ meta, records: [], snapshots: [zero] });
+  check("开档：完整存档校验接纳独立生成的零号快照", equal(bundle.snapshots[0]?.world, zero.world));
+  let rejected = false;
+  try {
+    prepareSaveBundle({
+      meta,
+      records: [],
+      snapshots: [{ ...zero, world: { ...zero.world, time: zero.world.time + 1 } }],
+    });
+  } catch (error) {
+    rejected = error instanceof Error && error.message.includes("快照 0");
+  }
+  check("开档：坏的零号快照不得自证", rejected);
+}
 
 function fixtureWorld() {
   const memory: MemoryState = {
@@ -266,6 +298,355 @@ function archivalChecks() {
   );
 }
 
+const offline = { rng: { roll: () => 1 }, data: gameData };
+const roster = (world: WorldState) => stateOf<npcRules.NpcState>(world, "npc").npcs;
+
+/** 定稿写入、现场和场外、私聊、玩家手改均走产品入口；不手工推断同句的来源。 */
+function bondChecks() {
+  const [first, second] = Object.values(roster(initial)).filter((npc) => npc.canon && npc.alive);
+  if (!first || !second) throw new Error("记忆评测需要两位在世的原作人物");
+  const id = first.id;
+  const other = second.id;
+  const old = "门卡编号 KEY-881 已交给你。";
+  const repeated = "天亮前要确认接头时间。";
+  const privateNote = "私聊另约见面。";
+  const hand = "旧地址门口会合。";
+  const accepted = "玩家确认在新地址会合。";
+  const outside = "不在场的人不能知道这个秘密。";
+  const notes = [old, repeated, hand, privateNote];
+  const base = { nextSeq: 0, world: JSON.parse(JSON.stringify(initial)) as WorldState };
+  let world = base.world;
+  const records: LogRecord[] = [];
+  const person = (w: WorldState) => {
+    const npc = roster(w)[id];
+    if (!npc) throw new Error("重放后人物卡缺失");
+    return npc;
+  };
+  function appendTurn(scene: number, narrative: string, updates: unknown[]) {
+    const result = applyNarrativeChangeSet(
+      world,
+      {
+        updates,
+        creates: [],
+        removals: [],
+        facts: [],
+        unresolved: [],
+      },
+      { ...offline, turnId: `memory-scene-${scene}`, narrative, sceneEnd: true },
+    );
+    const summary = registry.applyCommands(
+      result.world,
+      [
+        {
+          type: "memory.scene",
+          scene,
+          title: "见面",
+          people: [id],
+          importance: "normal",
+          place: null,
+          text: narrative,
+          keywords: scene ? [] : ["KEY-881"],
+        },
+      ],
+      offline,
+    );
+    if (summary.results.some((r) => !r.result.ok)) throw new Error("测试场景存档失败");
+    records.push(
+      LogRecordSchema.parse({
+        kind: "turn",
+        seq: records.length,
+        at,
+        requestId: `memory-scene-${scene}`,
+        baseVersion: records.length,
+        input: { text: "继续" },
+        commands: result.records,
+        dropped: [],
+        text: narrative,
+        patches: [...result.patches, ...summary.patches],
+        scene,
+      }),
+    );
+    world = summary.world;
+  }
+  const action = (edit: Extract<PlayerAction, { type: "editMemory" }>) => {
+    const result = applyPlayerAction(world, edit, {
+      ...offline,
+      facts: { memorySourceThrough: records.length - 1 },
+    });
+    if (!result.ok) throw new Error(`记忆操作失败：${result.reason}`);
+    records.push(
+      LogRecordSchema.parse({
+        kind: "action",
+        seq: records.length,
+        at,
+        requestId: `memory-op-${records.length}`,
+        action: edit,
+        commands: result.commands,
+        notes: result.notes,
+        patches: result.patches,
+      }),
+    );
+    world = result.world;
+  };
+  const start = notes.join("");
+  appendTurn(0, start, [
+    { target: { kind: "npc", id }, set: { met: true, memories: notes }, evidence: notes },
+    { target: { kind: "npc", id: other }, set: { memories: [outside] }, evidence: [old] },
+  ]);
+  check(
+    "人物卡：定稿写明当面见面后保存场景来源，未在场者不得知情",
+    equal(person(world).memories, notes) &&
+      person(world).memorySources?.[0]?.[0]?.kind === "onsite" &&
+      !roster(world)[other]?.memories.includes(outside),
+  );
+  const later = "另一场也用过门卡，但号码不同。";
+  appendTurn(1, repeated + later, [
+    { target: { kind: "world", id: "world" }, delta: { time: 1 }, evidence: [later] },
+    {
+      target: { kind: "npc", id },
+      set: { met: true, memories: [repeated, later] },
+      evidence: [repeated, later],
+    },
+  ]);
+  const phone = registry.applyCommands(
+    world,
+    [
+      { type: "memory", id, source: "phone", text: privateNote },
+      { type: "memory", id: other, source: "phone", text: hand },
+    ],
+    offline,
+  );
+  if (phone.results.some((r) => !r.result.ok)) throw new Error("私聊记忆写入失败");
+  const moved = applyDomainEvents(
+    phone.world,
+    eventsForOperation("npc", stateOf(phone.world, "npc"), {
+      ...stateOf<npcRules.NpcState>(phone.world, "npc"),
+      npcs: { ...roster(phone.world), [id]: { ...person(phone.world), lastSeenAt: null } },
+    }),
+  );
+  records.push(
+    LogRecordSchema.parse({
+      kind: "action",
+      seq: records.length,
+      at,
+      requestId: "memory-phone",
+      action: { type: "phone" },
+      commands: [],
+      notes: [],
+      patches: [...phone.patches, ...moved.patches],
+    }),
+  );
+  world = moved.world;
+  action({
+    type: "editMemory",
+    what: "bond",
+    action: "edit",
+    npc: id,
+    index: 2,
+    before: hand,
+    text: accepted,
+  });
+  const edit = { type: "editMemory", what: "scene", scene: 0, before: start } as const;
+  const before = world;
+  action({ ...edit, action: "edit", title: "只改标题", importance: "key" });
+  check("只改标题和重要度保留全部人物来源", equal(roster(before), roster(world)));
+  check(
+    "来源数量损坏显式拒绝",
+    !npcRules.NpcSchema.safeParse({ ...person(world), memorySources: [] }).success,
+  );
+  const branched = world;
+  const through = records.length;
+  for (const mode of ["edit", "remove"] as const) {
+    records.length = through;
+    world = branched;
+    action({ ...edit, action: mode, ...(mode === "edit" ? { text: "纠正后无门卡交易。" } : {}) });
+    const parsed = parseLog(records.map(serializeRecord).join("")).records;
+    const bundle = prepareSaveBundle(
+      JSON.parse(
+        JSON.stringify({
+          meta,
+          records: parsed,
+          snapshots: [base, { nextSeq: parsed.length, world }],
+        }),
+      ),
+    );
+    const restored = replay(base, bundle.records);
+    validateDomainWorld(restored);
+    const npc = person(restored);
+    const pool = memoryPool(restored, parsed, 0, 0, "KEY-881");
+    const cast = npcRules.castSection(
+      { npcs: { [id]: { ...npc, following: true } } },
+      { location: null, sceneStartedAt: 0, stage: "narrate" },
+    );
+    check(
+      `${mode}：重放后人物卡、人物提示和召回池均无旧编号`,
+      equal(roster(world), roster(restored)) &&
+        !npc.memories.includes(old) &&
+        cast.includes(later) &&
+        !cast.includes("KEY-881") &&
+        pool.some((entry) => entry.kind === "bond" && entry.text === later) &&
+        !JSON.stringify(pool).includes("KEY-881"),
+    );
+    check(
+      `${mode}：保留别场同句、手改、独立私聊和另一人的同句`,
+      equal(npc.memories, [repeated, accepted, privateNote, later]) &&
+        equal(
+          npc.memorySources?.map((row) => row.map((s) => ("scene" in s ? s.scene : s.kind))),
+          [[1], ["player"], ["phone"], [1]],
+        ) &&
+        roster(restored)[other]?.memories.includes(hand) === true,
+    );
+    const undo = LogRecordSchema.parse({
+      kind: "void",
+      seq: parsed.length,
+      at,
+      target: through,
+      reason: "undo",
+    });
+    const undone = replay(base, [...parsed, undo]);
+    check(
+      `${mode}：撤回重放恢复人物原句、来源和检索`,
+      equal(roster(undone), roster(branched)) &&
+        memoryPool(undone, [...parsed, undo], 0, 0).some(
+          (entry) => entry.kind === "bond" && entry.text === old,
+        ),
+    );
+    action({
+      type: "editMemory",
+      what: "scene",
+      action: "remove",
+      scene: 1,
+      before: repeated + later,
+    });
+    check(
+      `${mode}：最后一份场景依据被撤掉才移除同句`,
+      equal(person(world).memories, [accepted, privateNote]),
+    );
+  }
+}
+
+function sourceChecks() {
+  const { world } = fixtureWorld();
+  const person = Object.values(roster(world)).find(
+    (npc) => npc.canon && npc.alive && !npc.following,
+  );
+  if (!person) throw new Error("离屏死讯评测缺少原作人物");
+  const { id, name } = person;
+  const dead = registry.applyCommands(
+    world,
+    [{ type: "npc.offscreenDeath", id, cause: "离屏事件" }],
+    offline,
+  ).world;
+  const news = `你收到通知：${name}已经死亡。`;
+  const learn = (source: string, narrative: string, quote: string) =>
+    applyNarrativeChangeSet(
+      dead,
+      {
+        updates: [
+          {
+            target: { kind: "npc", id },
+            set: { known: [{ text: news, source, death: true }] },
+            evidence: [quote],
+          },
+        ],
+        creates: [],
+        removals: [],
+        facts: [],
+        unresolved: [],
+      },
+      { ...offline, narrative, turnId: "memory-news" },
+    ).world;
+  const weather = "窗外下起了大雨。";
+  check(
+    "传闻、无关引文和否定句不授予死讯知情",
+    [
+      learn("rumor", news, news),
+      learn("told", weather, weather),
+      learn("told", `如果${name}已经死亡，你会收到通知。`, `${name}已经死亡`),
+    ].every(
+      (state) =>
+        roster(state)[id]?.offscreenDeath?.knownAt === null &&
+        roster(state)[id]?.known.length === 0,
+    ),
+  );
+  const told = learn("told", news, news);
+  check(
+    "明确披露后的知情时间与死亡事实分账",
+    roster(told)[id]?.offscreenDeath?.knownAt === told.time,
+  );
+  const corrected = applyPlayerAction(
+    told,
+    { type: "editMemory", what: "scene", scene: 0, action: "remove", before: "摘要原文" },
+    { ...offline, facts: { memorySourceThrough: 0 } },
+  );
+  check(
+    "撤销披露只收回知情，不复活已死人物",
+    corrected.ok && equal(roster(corrected.world)[id], roster(dead)[id]),
+  );
+
+  const mem = stateOf<MemoryState>(world, "memory");
+  const original = mem.anchors.fact;
+  if (!original) throw new Error("锚点评测缺少基线");
+  const clock = stateOf<worldRules.WorldClockState>(world, "world");
+  const next = applyDomainEvents(world, eventsForOperation("world", clock, { ...clock, scene: 1 }));
+  const text = "一分钟后，门卡已经放进抽屉。";
+  const updated = applyNarrativeChangeSet(
+    next.world,
+    {
+      updates: [{ target: { kind: "world", id: "world" }, delta: { time: 1 }, evidence: [text] }],
+      creates: [],
+      removals: [],
+      facts: [
+        {
+          action: "update",
+          id: original.id,
+          value: { text, evidence: { source: "narrative", quote: text } },
+        },
+      ],
+      unresolved: [],
+    },
+    { ...offline, narrative: text, turnId: "memory-update" },
+  ).world;
+  const removed = applyPlayerAction(
+    updated,
+    { type: "editMemory", what: "scene", scene: 0, action: "remove", before: "摘要原文" },
+    { ...offline, facts: { memorySourceThrough: 1 } },
+  );
+  const latest = removed.ok
+    ? stateOf<MemoryState>(removed.world, "memory").anchors.fact
+    : undefined;
+  check(
+    "跨场更新同一锚点后删除旧场，保留新版本及其场次、地点和时间",
+    latest?.text === text &&
+      latest.scene === 1 &&
+      latest.place === clock.location &&
+      latest.at === world.time + 1,
+  );
+
+  const anchors = Object.fromEntries(
+    Array.from({ length: 10 }, (_, i) => {
+      const id = `rank-${i}`;
+      return [id, { ...original, id, scene: 1, at: world.time + i }];
+    }),
+  );
+  const ranked = applyDomainEvents(
+    world,
+    eventsForOperation("memory", mem, { ...mem, anchors }),
+  ).world;
+  const hot = sceneMemoryContext(ranked);
+  const cold = scoreMemories(memoryPool(ranked, [], 0, 0), ranked, { input: "", context: "" });
+  check(
+    "同分锚点热区和检索均优先最近版本",
+    hot?.visibleAnchorIds.has("rank-9") === true &&
+      !hot.visibleAnchorIds.has("rank-0") &&
+      cold.find((row) => row.entry.kind === "anchor")?.entry.id === "anchor:rank-9",
+  );
+  check(
+    "指定锚点优先于同分时间排序",
+    sceneMemoryContext(ranked, "", new Set(["rank-0"]))?.visibleAnchorIds.has("rank-0") === true,
+  );
+}
+
 function preparedCheckpoint(): TurnCheckpoint {
   const input = { text: "继续检查桌面" };
   return TurnCheckpointSchema.parse({
@@ -454,8 +835,11 @@ async function checkpointChecks(): Promise<void> {
 }
 
 async function main(): Promise<void> {
+  snapshotChecks();
   replayChecks();
   archivalChecks();
+  bondChecks();
+  sourceChecks();
   await checkpointChecks();
   console.log(`\n记忆回放与断点评估：${assertions - failures.length}/${assertions} 项通过。`);
   console.log("本工具验证确定性保存/重放/恢复契约，不评判模型对人物知情边界或来源冲突的语义遵守。");

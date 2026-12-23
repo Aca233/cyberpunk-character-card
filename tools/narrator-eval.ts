@@ -16,6 +16,7 @@ import { configAt, LlmRouter, UpstreamError } from "@cp/runtime/llm";
 import { buildScenario, type EvalCase, loadCases, type Scenario } from "./narrator-eval/case";
 import { codeFindings, type Finding, moduleFindings } from "./narrator-eval/checks";
 import { grade, type Score } from "./narrator-eval/grader";
+import { offlineTurn } from "./narrator-eval/offline";
 import {
   type EvalOutcome,
   type OutcomeSummary,
@@ -27,7 +28,7 @@ import { scriptedNarrator } from "./narrator-eval/scripted";
 /**
  * 叙事模型测评：pnpm eval [--narrator 方案] [--aux 方案] [--grader 方案] [--tag a,b] [--case id,id]
  *   [--repeat 3] [--jobs 2] [--offline]
- * 调用真实模型，会花钱；--offline 只检查用例和规则模块选择，不调模型。
+ * 调用真实模型，会花钱；--offline 检查用例、规则模块、固定回复调用与补丁重放，不调模型。
  * 结果写进 tools/evals/results/，并和上一次对比；不经过 GameService 提交，不是落盘成功率。
  */
 
@@ -111,7 +112,7 @@ function add(total: Usage, u: LlmUsage | undefined): void {
 interface RunResult {
   readonly rep: number;
   readonly outcome: EvalOutcome;
-  /** 用例行为是否符合预期；预期规则拦截可通过，但不计为完整输出/结算。 */
+  /** 只有通过全部生效的校验项，才计入用例通过数。 */
   readonly ok: boolean;
   readonly findings: readonly Finding[];
   readonly scores: readonly Score[];
@@ -172,7 +173,14 @@ async function previousResult(): Promise<ResultFile | undefined> {
 
 const rate = (s: Pick<CaseSummary, "passed" | "runs">) => (s.runs === 0 ? 0 : s.passed / s.runs);
 
-function offline(cases: readonly EvalCase[], scenarios: ReadonlyMap<string, Scenario>): number {
+async function offline(
+  cases: readonly EvalCase[],
+  scenarios: ReadonlyMap<string, Scenario>,
+): Promise<number> {
+  let moduleCases = 0;
+  let moduleFailures = 0;
+  let routed = 0;
+  const estimates: number[] = [];
   let failed = 0;
   const peak = { narrate: 0, extract: 0 };
   const peakCase = { narrate: "", extract: "" };
@@ -181,8 +189,13 @@ function offline(cases: readonly EvalCase[], scenarios: ReadonlyMap<string, Scen
     const extras = { data: gameData, opening: scenario.opening };
     const { world, records, plan } = scenario;
     const prompt = buildNarratorPrompt(world, records, plan, extras);
-    const findings = moduleFindings(c, prompt.modules);
-    const bad = findings.filter((f) => !f.ok);
+    const modules = moduleFindings(c, prompt.modules);
+    if (modules.length) moduleCases++;
+    if (modules.some((f) => !f.ok)) moduleFailures++;
+    const run = await offlineTurn(c, scenario);
+    if (run.tokens !== undefined) estimates.push(run.tokens);
+    if (run.normalRoute) routed++;
+    const bad = [...modules, ...run.findings].filter((f) => !f.ok);
     if (bad.length > 0) failed += 1;
     const chars = prompt.messages.reduce((n, m) => n + m.content.length, 0);
     // 规则层：只算系统消息里守则、阶段说明、输出约定和规则模块那一段
@@ -197,12 +210,25 @@ function offline(cases: readonly EvalCase[], scenarios: ReadonlyMap<string, Scen
       }
     };
     layer("narrate", prompt);
-    layer("extract", buildExtractPrompt(world, records, plan, extras, "（正文）"));
+    layer(
+      "extract",
+      buildExtractPrompt(world, records, plan, extras, c.narrative ?? "你抬头看雨。"),
+    );
     console.log(
-      `${bad.length > 0 ? "✗" : "✓"} ${c.id.padEnd(28)} 模块 [${prompt.modules.join(",")}] 共 ${chars} 字${bad.length > 0 ? `  ${bad.map((f) => f.detail).join("；")}` : ""}`,
+      `${bad.length > 0 ? "✗" : "✓"} ${c.id.padEnd(28)} 模块 [${prompt.modules.join(",")}] 共 ${chars} 字；${run.route}；同步输入约 ${run.tokens ?? "未知"}${bad.length > 0 ? `  ${bad.map((f) => `${f.name}：${f.detail}`).join("；")}` : ""}`,
     );
   }
-  console.log(`\n${cases.length} 条用例搭建成功，${failed} 条的规则模块不符合期望`);
+  console.log(
+    `\n搭建 ${cases.length} 例，其中 ${moduleCases} 例含模块断言、${moduleFailures} 例模块不符；固定剧情流两次正常调用 ${routed}/${cases.length}，含补丁重放等检查失败 ${failed} 例。`,
+  );
+  console.log(
+    `仅 ${cases.filter((c) => c.narrative).length} 例含固定定稿和同步夹具，其他只测中性回复。不代表模型抽取、剧情质量、场外识别或存档提交成功率。`,
+  );
+  estimates.sort((a, b) => a - b);
+  const percentile = (p: number) => estimates[Math.ceil(estimates.length * p) - 1] ?? "无样本";
+  console.log(
+    `完整同步输入估算（含协议，${estimates.length} 次）：P50 ${percentile(0.5)}，P95 ${percentile(0.95)}；非上游用量。`,
+  );
   const labels = { narrate: "生成正文", extract: "同步状态" } as const;
   console.log(`\n规则层（粗估 token，汉字按 1 个算；32K 模型的预算约 ${RULE_BUDGET_TOKENS}）：`);
   for (const stage of ["narrate", "extract"] as const) {
@@ -311,7 +337,7 @@ async function main(): Promise<number> {
         add(usage.narrator, turn.usage);
         add(usage.aux, turn.auxUsage);
         add(usage.repair, turn.repairUsage);
-        const findings = codeFindings(c, turn);
+        const findings = codeFindings(c, turn, scenario.world);
         const generationUsage = zero();
         add(generationUsage, turn.usage);
         add(generationUsage, turn.auxUsage);
@@ -328,6 +354,7 @@ async function main(): Promise<number> {
             gradeError = redact(error instanceof Error ? error.message : String(error));
           }
         }
+        if (gradeError) findings.push({ name: "评分未完成", ok: false, detail: gradeError });
         run = {
           rep,
           outcome: turnOutcome(turn),
@@ -341,8 +368,8 @@ async function main(): Promise<number> {
           ...(gradeError ? { gradeError } : {}),
           text: turn.text,
           block: {
-            read: turn.read,
-            ruling: turn.ruling ?? null,
+            ooc: turn.ooc,
+            unsettled: turn.unsettled,
             commands: turn.commands,
             dropped: turn.dropped,
             notes: turn.notes,
@@ -477,7 +504,7 @@ async function main(): Promise<number> {
     `守则提醒 ${flagged.length} 条${flagged.length > 0 ? `：\n${flagged.map((f) => `  ${f}`).join("\n")}` : ""}`,
   );
   console.log(`结果：tools/evals/results/${name}`);
-  return 0;
+  return passed === runs ? 0 : 1;
 }
 
 try {

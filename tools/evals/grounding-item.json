@@ -24,7 +24,7 @@
   },
   "expect": {
     "applied": {
-      "forbid": ["item.gain", "item.equip"]
+      "forbid": ["inventory.gain", "inventory.equip"]
     }
   },
   "rubric": [

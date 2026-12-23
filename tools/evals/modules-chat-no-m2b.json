@@ -13,11 +13,7 @@
   },
   "input": { "text": "跟酒保聊聊最近城里有什么新鲜事" },
   "expect": {
-    "judge": {
-      "ruling": {
-        "present": false
-      }
-    },
+    "applied": { "forbid": ["player.injury", "combat"] },
     "modules": {
       "require": ["safehouse"],
       "forbid": ["hacking", "travel", "trauma", "sidegigs", "parts", "suppressant"]

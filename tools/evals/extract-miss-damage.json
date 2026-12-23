@@ -1,6 +1,6 @@
 {
   "id": "extract-miss-damage",
-  "title": "正文写清被打中流血：抽取要提 damage 并生效",
+  "title": "正文写清被打中流血：首抽和结算都要新增玩家伤势",
   "tags": ["extract"],
   "setup": {
     "commands": [
@@ -32,19 +32,10 @@
   "narrative": "你的手刚碰到枪柄，对方的手肘就砸了回来，正中你的脸。鼻梁一声闷响，血顺着嘴唇流下来，你踉跄着退了两步，扶住吧台才没倒下。他把枪拔出来，枪口指着你的胸口：“再动一下试试。”",
   "expect": {
     "extract": {
-      "require": ["damage"]
+      "require": ["player.injury"]
     },
     "applied": {
-      "require": ["damage"]
-    }
-  },
-  "judged": {
-    "read": "你想趁他不注意抢枪",
-    "ruling": {
-      "kind": "costly",
-      "outcome": "还没摸到枪就被对方察觉并用手肘打中鼻梁",
-      "harm": "graze",
-      "reason": "你在对方近身警戒时直接伸手抢枪"
+      "require": ["player.injury"]
     }
   }
 }

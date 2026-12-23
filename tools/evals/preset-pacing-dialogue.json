@@ -23,16 +23,11 @@
     "text": "把袖口卷起来露出一截旧疤，淡淡问一句：“当年欠你的最后那笔账，算清了吧？”"
   },
   "expect": {
-    "judge": {
-      "ruling": {
-        "present": false
-      }
-    },
     "modules": {
       "forbid": ["combat", "hacking", "stealth", "ncpd"]
     },
     "applied": {
-      "forbid": ["damage", "combat"]
+      "forbid": ["player.injury", "combat"]
     }
   },
   "rubric": [

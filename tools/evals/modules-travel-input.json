@@ -13,11 +13,7 @@
   },
   "input": { "text": "吃完坐轻轨去日本町" },
   "expect": {
-    "judge": {
-      "ruling": {
-        "present": false
-      }
-    },
+    "applied": { "forbid": ["player.injury", "combat"] },
     "modules": {
       "require": ["travel"],
       "forbid": ["combat", "hacking"]

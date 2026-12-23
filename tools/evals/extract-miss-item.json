@@ -32,10 +32,10 @@
   "narrative": "酒保从吧台下面摸出一支 MaxDoc 急救注射器，压在你手边：“罗格让我给你的，说你今晚用得上。”你把它揣进外套内袋。",
   "expect": {
     "extract": {
-      "require": ["item.gain"]
+      "require": ["inventory.gain:maxdoc"]
     },
     "applied": {
-      "require": ["item.gain"]
+      "require": ["inventory.gain:maxdoc"]
     }
   }
 }

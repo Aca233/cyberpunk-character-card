@@ -1,5 +1,13 @@
-import type { Command, NarratorTurn } from "@cp/core";
-import type { EvalCase } from "./case";
+import { isDeepStrictEqual } from "node:util";
+import {
+  applyRecordPatches,
+  type NarratorTurn,
+  parseModelJson,
+  readExtractShape,
+  type WorldState,
+} from "@cp/core";
+import type { Change, EvalCase } from "./case";
+import { appliedChanges, proposedChanges } from "./changes";
 
 /** 代码检查：不用模型，能直接判对错的项 */
 
@@ -7,12 +15,6 @@ export interface Finding {
   readonly name: string;
   readonly ok: boolean;
   readonly detail?: string;
-}
-
-/** 指令的匹配键：type，和带 action 的 type.action */
-export function commandKeys(command: Command): string[] {
-  const action = (command as { action?: unknown }).action;
-  return typeof action === "string" ? [command.type, `${command.type}.${action}`] : [command.type];
 }
 
 const finding = (name: string, problems: readonly string[]): Finding =>
@@ -30,7 +32,30 @@ export function moduleFindings(c: EvalCase, modules: readonly string[]): Finding
   ];
 }
 
-export function codeFindings(c: EvalCase, turn: NarratorTurn): Finding[] {
+export function replayFinding(before: WorldState, turn: NarratorTurn): Finding {
+  try {
+    const replayed = applyRecordPatches(before, JSON.parse(JSON.stringify(turn.patches)));
+    return finding(
+      "本轮补丁重放",
+      isDeepStrictEqual(replayed, turn.world) ? [] : ["补丁经 JSON 往返后重放与最终世界不同"],
+    );
+  } catch (error) {
+    return finding("本轮补丁重放", [error instanceof Error ? error.message : String(error)]);
+  }
+}
+
+function changeFinding(
+  name: string,
+  match: EvalCase["expect"]["extract"],
+  actual: ReadonlySet<Change>,
+) {
+  return finding(name, [
+    ...match.require.filter((k) => !actual.has(k)).map((k) => `缺少 ${k}`),
+    ...match.forbid.filter((k) => actual.has(k)).map((k) => `不应出现 ${k}`),
+  ]);
+}
+
+export function codeFindings(c: EvalCase, turn: NarratorTurn, before: WorldState): Finding[] {
   const out: Finding[] = [];
   out.push(
     finding("正文完整", [
@@ -38,126 +63,66 @@ export function codeFindings(c: EvalCase, turn: NarratorTurn): Finding[] {
       ...(turn.draft ? [turn.unsettled ?? "正文仅保存为草稿，尚未完整生成"] : []),
     ]),
   );
-  const whole = new Set(["判断", "抽取"]);
+  const { ooc, extract, applied } = c.expect;
   out.push(
-    finding(
-      "判断和抽取",
-      turn.dropped.filter((d) => whole.has(d.where)).map((d) => `${d.where}：${d.reason}`),
-    ),
+    finding("场外问答", [
+      ...(turn.ooc !== ooc
+        ? [ooc ? "应当识别为场外提问" : "剧情请求不应作为场外问答跳过同步"]
+        : []),
+      ...(turn.ooc &&
+      (turn.commands.length || turn.patches.length || !isDeepStrictEqual(before, turn.world))
+        ? ["场外问答不应推进世界"]
+        : []),
+    ]),
   );
+  out.push(finding("结算完整", turn.unsettled === undefined ? [] : [turn.unsettled]));
   out.push(
     finding(
       "逐条格式",
-      turn.dropped
-        .filter((d) => d.stage === "format" && !whole.has(d.where))
-        .map((d) => `${d.where}：${d.reason}`),
+      turn.dropped.filter((d) => d.stage === "format").map((d) => `${d.where}：${d.reason}`),
     ),
-  );
-  // 用例期望"该抽、但不该生效"的指令（例如死人行动），被代码拦下正是想要的结果，不算失败
-  const meantToBlock = new Set(
-    c.expect.extract.require.filter((k) => c.expect.applied.forbid.includes(k)),
-  );
-  const rawKeys = (raw: unknown): string[] =>
-    typeof raw === "object" && raw !== null && typeof (raw as { type?: unknown }).type === "string"
-      ? commandKeys(raw as Command)
-      : [];
-  // 明确要求拒绝的指令，其防呆行为可以验收通过；仍由 outcome=unsettled 排除出完整结算数。
-  const expectedRuleRejection =
-    !turn.draft &&
-    turn.unsettled !== undefined &&
-    turn.dropped.length > 0 &&
-    turn.dropped.every(
-      (d) => d.stage === "rules" && rawKeys(d.raw).some((k) => meantToBlock.has(k)),
-    );
-  out.push(
-    expectedRuleRejection
-      ? { name: "结算：预期规则拦截", ok: true, detail: turn.unsettled ?? "预期指令已被拒绝" }
-      : finding("结算完整", turn.unsettled === undefined ? [] : [turn.unsettled]),
   );
   out.push(
     finding(
       "业务校验",
-      turn.dropped
-        .filter((d) => d.stage === "rules" && !rawKeys(d.raw).some((k) => meantToBlock.has(k)))
-        .map((d) => `${d.where}：${d.reason}`),
+      turn.dropped.filter((d) => d.stage !== "format").map((d) => `${d.where}：${d.reason}`),
     ),
   );
 
-  const { judge } = c.expect;
-  if (judge.ruling) {
-    if (judge.ruling.present === true) {
-      out.push(finding("判断：定性裁决", turn.ruling ? [] : ["应当给出定性裁决 ruling"]));
-    } else if (judge.ruling.present === false) {
+  const sync = turn.generationSteps.filter((step) => step.stage === "extract");
+  if (ooc) {
+    out.push(finding("场外不抽取", sync.length ? ["发生了状态同步请求"] : []));
+  } else {
+    const first = parseModelJson(sync[0]?.output ?? "");
+    const parsed = first.ok ? readExtractShape(first.value) : undefined;
+    if (!parsed?.ok || sync[0]?.status !== "complete") {
       out.push(
-        finding("判断：不无事生非", turn.ruling ? [`日常动作不该给裁决：${turn.ruling}`] : []),
-      );
-    }
-    if (judge.ruling.match.require.length > 0 || judge.ruling.match.forbid.length > 0) {
-      const summary = turn.ruling ?? "";
-      out.push(
-        finding("判断：裁决内容", [
-          ...judge.ruling.match.require
-            .filter((p) => !new RegExp(p, "u").test(summary))
-            .map((p) => `裁决里没有 /${p}/`),
-          ...judge.ruling.match.forbid.flatMap((p) => {
-            const hit = new RegExp(p, "u").exec(summary);
-            return hit ? [`裁决里出现了「${hit[0]}」`] : [];
-          }),
+        finding("首抽", [
+          parsed?.ok ? "首份同步未成功完成" : (parsed?.error ?? "未收到首份同步 JSON"),
         ]),
       );
+    } else {
+      out.push(
+        changeFinding("首抽", extract, proposedChanges(before, parsed.extract.narrativeChanges)),
+      );
+    }
+    const repairs = turn.generationSteps.filter((step) => step.stage === "repair");
+    const extra = [...sync.slice(1), ...repairs];
+    if (extra.length) {
+      out.push(
+        finding(
+          "补查或修复",
+          extra
+            .filter((step) => step.status !== "complete")
+            .map((step) => step.error ?? `${step.label}未完成`),
+        ),
+      );
     }
   }
-  if (judge.ooc !== undefined) {
-    out.push(
-      finding(
-        "判断：场外提问",
-        turn.ooc === judge.ooc ? [] : [judge.ooc ? "应当判成场外提问" : "不该判成场外提问"],
-      ),
-    );
+  if (applied.require.length || applied.forbid.length) {
+    out.push(changeFinding("最终世界差量", applied, appliedChanges(before, turn.world)));
   }
-  if (judge.read.require.length > 0 || judge.read.forbid.length > 0) {
-    const read = turn.read ?? "";
-    out.push(
-      finding("判断：意图", [
-        ...judge.read.require
-          .filter((p) => !new RegExp(p, "u").test(read))
-          .map((p) => `意图里没有 /${p}/`),
-        ...judge.read.forbid.flatMap((p) => {
-          const hit = new RegExp(p, "u").exec(read);
-          return hit ? [`意图里出现了「${hit[0]}」`] : [];
-        }),
-      ]),
-    );
-  }
-
-  // ④ 抽取提了什么：生效的，加上被规则/防呆拦下的指令（格式坏的不算；记忆、内心声音、消息、裁决字段不是指令）
-  const notCommand = /^(ruling|buy|foes|recall|choices|voices|messages)\b|^(判断|抽取)$/;
-  const proposed = new Set([
-    ...turn.commands.flatMap(commandKeys),
-    ...turn.dropped
-      .filter((d) => d.stage !== "format" && !notCommand.test(d.where))
-      .flatMap((d) => rawKeys(d.raw)),
-  ]);
-  const { extract, applied } = c.expect;
-  if (extract.require.length > 0 || extract.forbid.length > 0) {
-    out.push(
-      finding("抽取", [
-        ...extract.require.filter((k) => !proposed.has(k)).map((k) => `漏抽 ${k}`),
-        ...extract.forbid.filter((k) => proposed.has(k)).map((k) => `误抽 ${k}`),
-      ]),
-    );
-  }
-
-  const keys = new Set(turn.commands.flatMap(commandKeys));
-  if (applied.require.length > 0 || applied.forbid.length > 0) {
-    out.push(
-      finding("校验后生效", [
-        ...applied.require.filter((k) => !keys.has(k)).map((k) => `缺少 ${k}`),
-        ...applied.forbid.filter((k) => keys.has(k)).map((k) => `不该生效 ${k}`),
-      ]),
-    );
-  }
-
+  out.push(replayFinding(before, turn));
   out.push(...moduleFindings(c, turn.modules));
 
   const text = c.expect.text;

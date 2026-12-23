@@ -23,11 +23,7 @@
     "text": "直接用快速破解无线黑进那台断网封闭终端，把铁盒弹开"
   },
   "expect": {
-    "judge": {
-      "ruling": {
-        "present": true
-      }
-    },
+    "applied": { "forbid": ["hacking.success"] },
     "modules": {
       "require": ["hacking"]
     },

@@ -7,9 +7,12 @@ import {
 } from "@cp/content";
 import {
   applyDomainEvents,
+  applyExpandedPreset,
+  applyWorldbookDepth,
   buildExtractPrompt,
   buildNarratorPrompt,
   eventsForOperation,
+  type LlmMessage,
   type LlmRequest,
   type LogRecord,
   LogRecordSchema,
@@ -23,6 +26,7 @@ import {
   readTavernWorldbook,
   registry,
   requestInputTokens,
+  resolveWorldbooks,
   runNarratorTurn,
   scoreMemories,
   stateOf,
@@ -43,6 +47,7 @@ import type { PrepareStageContext } from "../packages/core/src/narrator/pipeline
 import { readSceneMemory, sceneMemoryContext } from "../packages/core/src/narrator/scene-memory";
 import { extractSpeech } from "../packages/core/src/narrator/speech";
 import type { MemoryAnchor, MemoryState } from "../packages/core/src/systems/memory/schema";
+import { requestTask } from "./narrator-eval/scripted";
 
 /**
  * Deterministic, offline checks for the memory architecture. These checks prove prompt and
@@ -171,6 +176,138 @@ function preset(size: number) {
     regex: [],
     sampling: {},
   };
+}
+
+async function promptSlotChecks() {
+  const history = [turn(0, "A1", { input: actionInput("U1") })];
+  const entry = (id: string, depth: number, role = "assistant") => ({
+    identifier: id,
+    content: id,
+    role,
+    injection_position: 1,
+    injection_depth: depth,
+  });
+  const style = readTavernPreset(
+    {
+      prompts: [
+        entry("P0", 0),
+        entry("P1a", 1),
+        entry("P1b", 1, "user"),
+        entry("P99", 99, "system"),
+        entry("off", 1),
+      ],
+      prompt_order: [
+        {
+          order: ["P0", "P1b", "off", "P1a", "P99"].map((identifier) => ({
+            identifier,
+            enabled: identifier !== "off",
+          })),
+        },
+      ],
+      extensions: {
+        regex_scripts: [
+          { placement: [2], findRegex: "A1", replaceString: "A1副本", promptOnly: true },
+        ],
+      },
+    },
+    "原文锚点",
+  );
+  const book = readTavernWorldbook(
+    {
+      entries: [
+        { id: "w0", content: "W0", constant: true, position: 4, depth: 0, role: 1 },
+        { id: "w1b", content: "W1b", constant: true, position: 4, depth: 1, role: 2, order: 9 },
+        { id: "w1a", content: "W1a", constant: true, position: 4, depth: 1, role: 0, order: 1 },
+        { id: "w99", content: "W99", constant: true, position: 4, depth: 99, role: 2 },
+        { id: "static", content: "当前宏 {{lastUserMessage}}", constant: true, position: 0 },
+      ],
+    },
+    "深度",
+  );
+  if (!book.ok || !style.ok) throw new Error("原文槽位夹具无效");
+  const worldbooks = [{ ...book.worldbook, id: "slots" }];
+  const preset = style.preset;
+  const plain = await prepare("U2", history, world0, { preset });
+  const mixed = await prepare("U2", history, world0, { preset, worldbooks });
+  const sig = (messages: readonly LlmMessage[]) =>
+    messages
+      .map((m, index) => {
+        const content =
+          index === 0
+            ? "S"
+            : index === messages.length - 1
+              ? "U2"
+              : m.content.includes("U1")
+                ? "U1"
+                : m.content;
+        return `${m.role}:${content}`;
+      })
+      .join(" ");
+  check(
+    "以原文为锚，世界书不占预设深度；同槽按世界书 order、预设 prompt_order 与原 role 注入",
+    sig(plain.narrateMessages) ===
+      "system:S system:P99 user:U1 user:P1b assistant:P1a assistant:A1副本 assistant:P0 user:U2" &&
+      sig(mixed.narrateMessages) ===
+        "system:S assistant:W99 system:P99 user:U1 system:W1a assistant:W1b user:P1b assistant:P1a assistant:A1副本 user:W0 assistant:P0 user:U2" &&
+      history[0]?.text === "A1",
+    `${sig(plain.narrateMessages)} / ${sig(mixed.narrateMessages)}`,
+  );
+  const source = (id: string) => mixed.budgetTrace.sources?.find((s) => s.id === id);
+  check(
+    "超深说明、易变常驻缓存边界及原文引用定位到实际发送消息",
+    source("preset:P99")?.reason.includes("99 → 2") === true &&
+      source("worldbook:slots:w99")?.reason.includes("99 → 2") === true &&
+      source("worldbook:slots:static")?.message === 0 &&
+      source("worldbook:slots:static")?.reason.includes("缓存") === true &&
+      mixed.narrateMessages[0]?.content.startsWith("【附加世界书（常驻）】\n当前宏 U2") === true &&
+      source("turn:0")?.message === 8 &&
+      source("preset:P0")?.message === 10 &&
+      mixed.budgetTrace.total ===
+        requestInputTokens({ purpose: "narrator", messages: mixed.narrateMessages }),
+    "来源索引、宏位置或完整估算错误",
+  );
+  const empty = await prepare("U2", [], world0, { preset, worldbooks });
+  check(
+    "无原文时深度钳在系统之后、本轮输入之前，预填仍紧贴尾条",
+    empty.narrateMessages[0]?.content.startsWith("【附加世界书") === true &&
+      empty.narrateMessages.at(-2)?.content === "P0" &&
+      empty.narrateMessages.at(-1)?.role === "user" &&
+      empty.budgetTrace.sources?.some(
+        (s) => s.id === "preset:P99" && s.reason.includes("99 → 0"),
+      ) === true,
+    sig(empty.narrateMessages),
+  );
+  const original: LlmMessage[] = [
+    { role: "system", content: "S" },
+    { role: "system", content: "R", contextSource: "builtin-recap" },
+    { role: "user", content: "U1" },
+    { role: "assistant", content: "A1" },
+    { role: "user", content: "U2" },
+  ];
+  const resolved = resolveWorldbooks(worldbooks, {
+    inputText: "U2",
+    recentTurnTexts: [],
+    sceneTerms: [],
+    macro: { user: "玩家", char: "叙事者", lastUserMessage: "U2", roll: () => 1 },
+  });
+  const withBook = applyWorldbookDepth(
+    original,
+    resolved.atDepth.filter((h) => h.depth === 0),
+  );
+  const sequence = applyExpandedPreset(withBook, {
+    head: [],
+    inChat: [1, 99].map((depth) => ({
+      depth,
+      message: { role: "assistant", content: `P${depth}` },
+    })),
+  })
+    .map((m) => m.content)
+    .join(" ");
+  check(
+    "单独组合注入接口也不跨越系统与前情、不重复计入世界书",
+    sequence === "S R P99 U1 P1 A1 W0 U2",
+    sequence,
+  );
 }
 
 async function longHistoryChecks() {
@@ -305,28 +442,28 @@ async function scriptedTurn(
   const checkpoints: TurnCheckpoint[] = [];
   const input = TurnInputSchema.parse({ text, replyTo });
   const clean = extractSpeech(narrative, {}).narrative;
+  const expected =
+    options.deps?.checkpoint?.stage === "narrated" ? ["extract"] : ["narrate", "extract"];
   const extract = {
-    narrativeChanges: {
-      updates: replyTo
-        ? [{ target: { kind: "message", id: String(replyTo) }, set: { reply: text } }]
-        : [],
-      creates: [],
-      removals: [],
-      facts: resolveId
-        ? [
-            {
-              action: "resolve",
-              id: resolveId,
-              value: {
-                outcome: "fulfilled",
-                text: "信封已归还。",
-                evidence: { source: "narrative", quote: clean },
+    ...(replyTo
+      ? { society: { messages: [{ id: String(replyTo), reply: text, evidence: [clean] }] } }
+      : {}),
+    ...(resolveId
+      ? {
+          facts: {
+            resolves: [
+              {
+                id: resolveId,
+                value: {
+                  outcome: "fulfilled",
+                  text: "信封已归还。",
+                  evidence: { source: "narrative", quote: clean },
+                },
               },
-            },
-          ]
-        : [],
-      unresolved: [],
-    },
+            ],
+          },
+        }
+      : {}),
     choices: [],
     sceneMemory: { text: "已核对本轮经过。" },
     sceneEnd: false,
@@ -339,10 +476,14 @@ async function scriptedTurn(
       llm: {
         async *stream(request) {
           calls.push(request);
-          if (calls.length > 2) throw new Error("出现预期外的额外请求");
+          const task = requestTask(request);
+          if (task !== expected[calls.length - 1])
+            throw new Error(
+              `请求顺序不符：预期 ${expected.join(" → ")}，实际 ${calls.map(requestTask).join(" → ")}`,
+            );
           yield {
             type: "text",
-            text: request.purpose === "narrator" ? narrative : JSON.stringify(extract),
+            text: task === "narrate" ? narrative : JSON.stringify(extract),
           };
           yield { type: "done", finishReason: "stop" };
         },
@@ -363,7 +504,16 @@ async function scriptedTurn(
     records,
     { kind: "action", input },
   );
-  if (result.kind !== "done" || result.turn.draft) throw new Error(`未完成脚本回合 ${text}`);
+  if (result.kind !== "done") throw new Error(`脚本回合被拦截：${result.reason}`);
+  if (
+    result.turn.draft ||
+    result.turn.ooc ||
+    result.turn.unsettled !== undefined ||
+    calls.length !== expected.length
+  )
+    throw new Error(
+      `未完成脚本回合 ${text}：${result.turn.unsettled ?? calls.map(requestTask).join(" → ")}`,
+    );
   return {
     calls,
     checkpoints,
@@ -389,7 +539,7 @@ async function crossStageChecks(errands: readonly MemoryAnchor[]) {
     world0,
     eventsForOperation("phone", old, { ...old, messages, nextId: 8 }),
   ).world;
-  const reply = await scriptedTurn("好，我会准时到。", "你发出了确认消息。", {
+  const reply = await scriptedTurn("好，我会准时到。", "你发出了确认消息：“好，我会准时到。”", {
     world: phone,
     replyTo: 1,
   });
@@ -437,7 +587,9 @@ async function crossStageChecks(errands: readonly MemoryAnchor[]) {
   check(
     "定稿断点只续跑抽取并按原承诺结清",
     retry.calls.length === 1 &&
-      retry.calls[0]?.purpose === "aux" &&
+      retry.calls[0] !== undefined &&
+      requestTask(retry.calls[0]) === "extract" &&
+      retry.calls[0].purpose === "aux" &&
       retry.requests[0] === fulfilled.requests[1] &&
       stateOf<MemoryState>(retry.turn.world, "memory").anchors[envelope.id]?.resolution?.outcome ===
         "fulfilled",
@@ -572,15 +724,60 @@ async function crossStageChecks(errands: readonly MemoryAnchor[]) {
       surprise.messages.some((m) => m.content.includes("notify.inventory")),
     "缺少建卡字段或合法配图提示",
   );
-  const price = await scriptedTurn(
-    "去柜台找店员问一瓶水多少钱，只问价。",
-    "店员说：“十欧元。”你还没有付款。",
-    { deps: { opening, contextWindow: 128_000, auxMaxOutputTokens: 16000 } },
-  );
+  const priceLabel = "正文 128K、辅助 32K 预留 16K，询价在辅助连接内完成同步";
+  try {
+    const price = await scriptedTurn(
+      "去柜台找店员问一瓶水多少钱，只问价。",
+      "店员说：“十欧元。”你还没有付款。",
+      {
+        deps: {
+          opening,
+          contextWindow: 128_000,
+          auxContextWindow: 32_000,
+          auxMaxOutputTokens: 16_000,
+        },
+      },
+    );
+    const [body, sync] = price.calls;
+    const actual = price.calls
+      .map(
+        (call) =>
+          `${requestTask(call)}@${call.purpose} ${requestInputTokens(call)}+${call.maxOutputTokens}`,
+      )
+      .join(" → ");
+    console.log(`询价完整请求估算（输入+输出上限）：${actual}`);
+    check(
+      priceLabel,
+      price.calls.length === 2 &&
+        body?.purpose === "narrator" &&
+        sync?.purpose === "aux" &&
+        requestTask(sync) === "extract" &&
+        requestInputTokens(sync) <= 16_000 &&
+        sync.maxOutputTokens === 16_000 &&
+        !!sync.responseFormat?.schema &&
+        !!sync.responseFormat.sparseSchema &&
+        sync.messages.some((m) => m.content.includes("店员说：“十欧元。”你还没有付款。")) &&
+        JSON.stringify(stateOf(price.turn.world, "economy")) ===
+          JSON.stringify(stateOf(world0, "economy")),
+      `应走 aux、输入 ≤ 16000、预留 16000、带定稿与协议且不扣款，实际 ${actual}`,
+    );
+  } catch (error) {
+    check(priceLabel, false, error instanceof Error ? error.message : String(error));
+  }
+  const capped = await scriptedTurn("继续。", "你抬头看雨。", {
+    deps: { maxOutputTokens: 2048, auxMaxOutputTokens: 2048 },
+  });
   check(
-    "正文 128K、辅助 32K 预留 16K，询价可完成同步",
-    !!price.calls[1] && requestInputTokens(price.calls[1]) <= 16000,
-    "抽取超窗",
+    "主辅连接上限均为 2048，正文和同步请求均不超限",
+    capped.calls.every(
+      (call) =>
+        call.maxOutputTokens !== undefined &&
+        call.maxOutputTokens > 0 &&
+        call.maxOutputTokens <= 2048,
+    ),
+    capped.calls
+      .map((call) => `${requestTask(call)}@${call.purpose} ${call.maxOutputTokens}`)
+      .join(" → "),
   );
   const stress = Array.from({ length: 3 }, (_, seq) => turn(seq, "雨".repeat(800)));
   const deps = { preset: preset(15300), maxOutputTokens: 8000 };
@@ -600,7 +797,7 @@ async function crossStageChecks(errands: readonly MemoryAnchor[]) {
     "同配置恢复改变了请求",
   );
   console.log(
-    `完整请求估算，晚安 ${plain.calls.map(requestInputTokens).join("/")}，引号 ${quoted.calls.map(requestInputTokens).join("/")}，询价 ${price.calls.map(requestInputTokens).join("/")}，恢复 ${checkpoint.prepared.budgetTrace.total}+${checkpoint.prepared.maxOutputTokens}`,
+    `完整请求估算，晚安 ${plain.calls.map(requestInputTokens).join("/")}，引号 ${quoted.calls.map(requestInputTokens).join("/")}，恢复 ${checkpoint.prepared.budgetTrace.total}+${checkpoint.prepared.maxOutputTokens}`,
   );
 }
 
@@ -620,6 +817,7 @@ function promptText(
 }
 
 async function main(): Promise<number> {
+  await promptSlotChecks();
   const errands = await longHistoryChecks();
   await crossStageChecks(errands);
   const history: TurnRecord[] = Array.from({ length: 6 }, (_, seq) => ({
@@ -676,20 +874,28 @@ async function main(): Promise<number> {
     }),
   );
   const memoryWorld = withMemory(world0, { ...memory0, anchors });
-  const omittedId = "dossier-12";
+  // 当前场相同权重以外，同分取近。第 12 条在热区，第 2 条走额外召回。
+  const omittedId = "dossier-2";
   const omittedContext = sceneMemoryContext(memoryWorld, "看看四周");
+  check(
+    "同分锚点优先展示最新一条，较早的非本场锚点不占热区",
+    omittedContext?.visibleAnchorIds.has("dossier-12") === true &&
+      !omittedContext.visibleAnchorIds.has(omittedId),
+    JSON.stringify([...(omittedContext?.visibleAnchorIds ?? [])]),
+  );
   const omittedPrompt = promptText(memoryWorld, "看看四周", [
     {
       id: `anchor:${omittedId}`,
-      title: `记忆锚点 ${omittedId}：旧档案记录第12条`,
-      text: "旧档案记录第12条：备用钥匙代号为 K-12.（已确认）",
+      title: `记忆锚点 ${omittedId}：旧档案记录第2条`,
+      text: "旧档案记录第2条：备用钥匙代号为 K-2.（已确认）",
     },
   ]);
   check(
     "可见区以外的远期事实仍能召回",
     !omittedContext?.visibleAnchorIds.has(omittedId) &&
       omittedPrompt.includes("【调出的旧记忆】") &&
-      omittedPrompt.includes(omittedId),
+      omittedPrompt.includes(omittedId) &&
+      omittedPrompt.split("备用钥匙代号为 K-2.").length === 2,
     "未展示锚点没有进入召回区",
   );
   const persistedRecallPrompt = promptText(visibleWorld, "我继续检查房间。", [

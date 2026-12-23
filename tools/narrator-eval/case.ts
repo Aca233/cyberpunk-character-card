@@ -27,7 +27,7 @@ export const EVAL_CHARACTER = {
   name: "洛·门多萨",
   brief:
     "在沃森区长大的街头小子，给小诊所和车行打零工的修理工。会修车、懂一点电子锁，不会骇客，没装战斗义体。话少，记仇，对帮派没好感。",
-  // 内核建档占位字段（实际叙事与裁决不再使用属性点或声望数值）
+  // 内核建档占位字段（实际叙事不使用属性点或声望数值）
   attributes: { body: 2, reflexes: 2, tech: 2, intelligence: 2, cool: 2 },
 } as const;
 
@@ -44,77 +44,79 @@ const MatchSchema = z.strictObject({
   forbid: z.array(z.string()).default([]),
 });
 
-export const EvalCaseSchema = z
-  .strictObject({
-    id: z.string().regex(/^[a-z0-9-]+$/, "id 用小写英文、数字和连字符"),
-    title: z.string().min(1),
-    /** 覆盖面标签：intent、voice、causality、grounding、bounds、modules、ooc、anti-gaminess、preset…… */
-    tags: z.array(z.string().min(1)).min(1),
-    setup: z
-      .strictObject({
-        startTime: worldRules.GameTimeSchema.prefault("2077-01-01 22:00"),
-        character: characterRules.SetCharacterSchema.omit({ type: true }).optional(),
-        /** 开局前由代码执行的指令，内部指令也可以，例如人性、开战 */
-        commands: z.array(z.unknown()).default([]),
-        history: z.array(HistoryTurnSchema).default([]),
-        /** 从试玩存档截出来的：这一轮之前的世界和回合日志；有它时不用上面几项搭开局 */
-        snapshot: z
-          .strictObject({
-            /** 存档的开场设定，故事还没开始时进提示词 */
-            opening: z.string().optional(),
-            world: z.custom<WorldState>(
-              (v) => typeof v === "object" && v !== null && "slices" in v && "time" in v,
-              "world 要是存档里的世界状态",
-            ),
-            records: z.array(LogRecordSchema),
-          })
-          .optional(),
-      })
-      .prefault({}),
-    /** 这一轮的玩家输入 */
-    input: TurnInputSchema,
-    /** 只测记账：这一轮的正文由用例写死，判断和写正文不调模型，只有抽取调辅助模型 */
-    narrative: z.string().min(1).optional(),
-    /** 和 narrative 一起用：判断那一步的固定结果，不写时按“不裁决、不调记忆”处理 */
-    judged: z.record(z.string(), z.unknown()).optional(),
-    expect: z
-      .strictObject({
-        /** ① 判断 */
-        judge: z
-          .strictObject({
-            /** 定性物理/社会因果裁决（ruling） */
-            ruling: z
-              .strictObject({
-                /** true：应当给出裁决；false：日常动作不应无事生非（ruling 为 null） */
-                present: z.boolean().optional(),
-                match: MatchSchema.prefault({}),
-              })
-              .optional(),
-            /** 判断认为是场外提问 */
-            ooc: z.boolean().optional(),
-            /** 意图（read）里必须出现 / 不能出现的内容（正则） */
-            read: MatchSchema.prefault({}),
-          })
-          .prefault({}),
-        /** ④ 抽取提了什么（规则和防呆校验之前），按 type 或 type.action 匹配；require 没提是漏抽，forbid 提了是误抽 */
-        extract: MatchSchema.prefault({}),
-        /** 经规则、防呆和业务校验之后真正生效的指令 */
-        applied: MatchSchema.prefault({}),
-        modules: MatchSchema.prefault({}),
-        /** 正文里必须出现 / 不能出现的内容（正则） */
-        text: MatchSchema.prefault({}),
-        maxChars: z.number().int().min(1).optional(),
-      })
-      .prefault({}),
-    /** 评分模型按条打 1–5 分 */
-    rubric: z.array(z.string().min(1)).default([]),
-    /** 存为用例时模型当时的回复，只供补期望时参考 */
-    actual: z.unknown().optional(),
-  })
-  .refine(
-    (c) => c.judged === undefined || c.narrative !== undefined,
-    "judged 要和 narrative 一起写",
-  );
+/** 校验可观察变化，不接受永远不会出现在分桶同步里的旧指令名。 */
+const ChangeSchema = z.union([
+  z.enum([
+    "cash.changed",
+    "inventory.gain",
+    "inventory.equip",
+    "player.injury",
+    "player.death",
+    "player.symptom",
+    "npc.harm",
+    "heat.event",
+    "combat",
+    "cyberware.install",
+    "hacking.success",
+  ]),
+  z.templateLiteral(["cash.delta:", z.number().int()]),
+  z.templateLiteral(["inventory.gain:", z.string().min(1)]),
+]);
+export type Change = z.infer<typeof ChangeSchema>;
+const ChangeMatchSchema = z.strictObject({
+  require: z.array(ChangeSchema).default([]),
+  forbid: z.array(ChangeSchema).default([]),
+});
+
+export const EvalCaseSchema = z.strictObject({
+  id: z.string().regex(/^[a-z0-9-]+$/, "id 用小写英文、数字和连字符"),
+  title: z.string().min(1),
+  /** 覆盖面标签：intent、voice、causality、grounding、bounds、modules、ooc、anti-gaminess、preset…… */
+  tags: z.array(z.string().min(1)).min(1),
+  setup: z
+    .strictObject({
+      startTime: worldRules.GameTimeSchema.prefault("2077-01-01 22:00"),
+      character: characterRules.SetCharacterSchema.omit({ type: true }).optional(),
+      /** 开局前由代码执行的指令，内部指令也可以，例如人性、开战 */
+      commands: z.array(z.unknown()).default([]),
+      history: z.array(HistoryTurnSchema).default([]),
+      /** 从试玩存档截出来的：这一轮之前的世界和回合日志；有它时不用上面几项搭开局 */
+      snapshot: z
+        .strictObject({
+          /** 存档的开场设定，故事还没开始时进提示词 */
+          opening: z.string().optional(),
+          world: z.custom<WorldState>(
+            (v) => typeof v === "object" && v !== null && "slices" in v && "time" in v,
+            "world 要是存档里的世界状态",
+          ),
+          records: z.array(LogRecordSchema),
+        })
+        .optional(),
+    })
+    .prefault({}),
+  /** 这一轮的玩家输入 */
+  input: TurnInputSchema,
+  /** 固定定稿正文；抽取和修复仍走管线的实际任务。 */
+  narrative: z.string().min(1).optional(),
+  expect: z
+    .strictObject({
+      /** 检查自由问答实际是否按场外处理，不通过修改输入模式提示模型。 */
+      ooc: z.boolean().default(false),
+      /** 第一份同步回复，独立于修复、补查和最终落地结果。 */
+      extract: ChangeMatchSchema.prefault({}),
+      /** 相对于用例原世界的实际变化。 */
+      applied: ChangeMatchSchema.prefault({}),
+      modules: MatchSchema.prefault({}),
+      /** 正文里必须出现 / 不能出现的内容（正则） */
+      text: MatchSchema.prefault({}),
+      maxChars: z.number().int().min(1).optional(),
+    })
+    .prefault({}),
+  /** 评分模型按条打 1–5 分 */
+  rubric: z.array(z.string().min(1)).default([]),
+  /** 存为用例时模型当时的回复，只供补期望时参考 */
+  actual: z.unknown().optional(),
+});
 export type EvalCase = z.infer<typeof EvalCaseSchema>;
 
 export async function loadCases(dir: string): Promise<EvalCase[]> {
