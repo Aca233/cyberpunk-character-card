@@ -82,7 +82,7 @@ import type { worldView } from "./systems/world";
 import { formatGameTime } from "./systems/world/apply";
 import { withSavedPlaces } from "./systems/world/places";
 import { type LocationDef, locationCatalog, WorldClockStateSchema } from "./systems/world/schema";
-import { pendingUiActions, uiActionsBeforeTurn } from "./ui-actions";
+import { indexUiActions } from "./ui-actions";
 
 /** 状态接口最多带最近这么多轮的正文；更早的按需翻页 */
 export const VIEW_TURNS = 50;
@@ -731,6 +731,72 @@ export { type Looks, perceivedLine } from "./systems/npc";
 
 const EMPTY_DATA: Readonly<Record<string, unknown>> = Object.freeze({});
 
+function storyIndex(world: WorldState, records: readonly LogRecord[]) {
+  const { voided } = storyTimeline(records);
+  const activeRecords = records.filter((r) => r.kind !== "void" && !voided.has(r.seq));
+  const turns = effectiveTurns(records);
+  const blackouts = blackoutTurns(turns, stateOf(world, "psychosis"), activeRecords);
+  return { activeRecords, turns, blackouts, actions: indexUiActions(records) };
+}
+
+function storyRows({ turns, blackouts, actions }: ReturnType<typeof storyIndex>, end: number) {
+  const start = Math.max(0, end - VIEW_TURNS);
+  return turns.slice(start, end).map((t, i) => {
+    const input = turnInput(t.input);
+    const uiActions = actions.byTurn.get(t.seq) ?? [];
+    const boosted = t.commands.some(
+      (c) =>
+        typeof c === "object" && c !== null && (c as { type?: unknown }).type === "cyberware.boost",
+    );
+    return {
+      seq: t.seq,
+      /** 场景的第一轮：给出场景标题卡的一行；界面按叙事偏好决定显示不显示 */
+      sceneTitle:
+        t.title !== undefined && t.scene !== undefined && turns[start + i - 1]?.scene !== t.scene
+          ? t.title
+          : null,
+      /** 这一轮弹出的特写卡 */
+      closeup: t.closeup ?? null,
+      at: t.at,
+      /** 这一轮开始前通过界面直接完成的操作（已随本轮一起写进正文） */
+      uiActions,
+      input,
+      /** 这一轮是否真正开启了斯安威斯坦（含界面开关、选项或判断阶段识别） */
+      sandevistan: input.sandevistan === true || boosted,
+      text: t.text,
+      thought: t.thought ?? null,
+      hasGenerationSteps: Boolean(t.generationSteps?.length),
+      media: t.media ?? [],
+      imageContext: t.imageContext ?? null,
+      draft: t.draft === true,
+      /** 未采用的生成内容或记忆引用条数，不代表本轮数值未结算。 */
+      dropped: t.dropped.length,
+      /** 未定稿的原因：正文和账目对不上，界面提示并给“重新生成” */
+      unsettled: t.unsettled ?? null,
+      /** 这一轮短暂失控：玩家的意图和实际发生的事 */
+      lostControl: lostControlOf(t.commands),
+      /** 这一轮的赛博精神病发作：诱因和严重度 */
+      episode: episodeOf(t.commands),
+      /** 落在严重发作后的记忆空白里：角色视角折起来，原文以回合日志为准 */
+      blackout: blackouts.has(t.seq),
+    };
+  });
+}
+
+/** 真实序号作排他游标，不能按页截断后才处理撤回、替换或记忆空白。 */
+export function projectStoryPage(world: WorldState, records: readonly LogRecord[], before: number) {
+  const story = storyIndex(world, records);
+  const end = story.turns.findIndex((turn) => turn.seq === before);
+  if (end < 0) return undefined;
+  return {
+    version: logVersion(records),
+    totalTurns: story.turns.length,
+    earlier: Math.max(0, end - VIEW_TURNS),
+    turns: storyRows(story, end),
+  };
+}
+export type StoryHistoryPage = NonNullable<ReturnType<typeof projectStoryPage>>;
+
 function computePlayerView(
   world: WorldState,
   records: readonly LogRecord[],
@@ -741,18 +807,8 @@ function computePlayerView(
   const clockView = views.clock as ReturnType<typeof worldView>;
   const clock = WorldClockStateSchema.parse(stateOf(world, "world"));
   const health = HealthStateSchema.parse(stateOf(world, "health"));
-  const turns = effectiveTurns(records);
-  const timeline = storyTimeline(records);
-  const priorReality = new Map<number, number>();
-  let lastReality = -1;
-  for (const seq of timeline.reality) {
-    priorReality.set(seq, lastReality);
-    lastReality = seq;
-  }
-  const voided = voidedSeqs(records);
-  const activeRecords = records.filter(
-    (record) => record.kind !== "void" && !voided.has(record.seq),
-  );
+  const story = storyIndex(world, records);
+  const { activeRecords, turns } = story;
   // 一轮可能同时致死并收场，死亡属于行动前的场景。后台诊断或摘要追加不能改变重来资格。
   const fatal =
     health.condition === "dead"
@@ -770,7 +826,6 @@ function computePlayerView(
         )
       : undefined;
   const deathScene = fatal?.kind === "turn" ? (fatal.scene ?? clock.scene) : clock.scene;
-  const blackouts = blackoutTurns(turns, stateOf(world, "psychosis"), activeRecords);
   const feed = registry.feed({ world, records, data });
   const carried = looseCyberwareView(
     views.inventory as ReturnType<typeof inventoryView>,
@@ -944,54 +999,9 @@ function computePlayerView(
     /** 别人眼里的你：交给叙事模型，NPC 的第一反应照这一行写 */
     perceived: views.perceived as ReturnType<typeof perceivedView>,
     /** 上一轮之后玩家在界面直接完成、待写进下一条正文的操作 */
-    pendingUiActions: pendingUiActions(records, timeline.lastReality),
+    pendingUiActions: story.actions.pending,
     totalTurns: turns.length,
-    turns: turns.slice(-VIEW_TURNS).map((t, i, shown) => {
-      const input = turnInput(t.input);
-      const prevTurnSeq = priorReality.get(t.seq);
-      const uiActions =
-        prevTurnSeq === undefined ? [] : uiActionsBeforeTurn(records, t.seq, prevTurnSeq);
-      const boosted = t.commands.some(
-        (c) =>
-          typeof c === "object" &&
-          c !== null &&
-          (c as { type?: unknown }).type === "cyberware.boost",
-      );
-      return {
-        seq: t.seq,
-        /** 场景的第一轮：给出场景标题卡的一行；界面按叙事偏好决定显示不显示 */
-        sceneTitle:
-          t.title !== undefined &&
-          t.scene !== undefined &&
-          turns[turns.length - shown.length + i - 1]?.scene !== t.scene
-            ? t.title
-            : null,
-        /** 这一轮弹出的特写卡 */
-        closeup: t.closeup ?? null,
-        at: t.at,
-        /** 这一轮开始前通过界面直接完成的操作（已随本轮一起写进正文） */
-        uiActions,
-        input,
-        /** 这一轮是否真正开启了斯安威斯坦（含界面开关、选项或判断阶段识别） */
-        sandevistan: input.sandevistan === true || boosted,
-        text: t.text,
-        thought: t.thought ?? null,
-        hasGenerationSteps: Boolean(t.generationSteps?.length),
-        media: t.media ?? [],
-        imageContext: t.imageContext ?? null,
-        draft: t.draft === true,
-        /** 未采用的生成内容或记忆引用条数，不代表本轮数值未结算。 */
-        dropped: t.dropped.length,
-        /** 未定稿的原因：正文和账目对不上，界面提示并给“重新生成” */
-        unsettled: t.unsettled ?? null,
-        /** 这一轮短暂失控：玩家的意图和实际发生的事 */
-        lostControl: lostControlOf(t.commands),
-        /** 这一轮的赛博精神病发作：诱因和严重度 */
-        episode: episodeOf(t.commands),
-        /** 落在严重发作后的记忆空白里：角色视角折起来，原文以回合日志为准 */
-        blackout: blackouts.has(t.seq),
-      };
-    }),
+    turns: storyRows(story, turns.length),
   };
 }
 

@@ -1,4 +1,4 @@
-import { type ActionRecord, type LogRecord, storyTimeline, voidedSeqs } from "./kernel/turnlog";
+import { type ActionRecord, type LogRecord, storyTimeline } from "./kernel/turnlog";
 
 /**
  * 玩家在界面上直接点击完成的、且在游戏世界里真实发生的行为。
@@ -93,64 +93,36 @@ function scanTargetIdOf(record: ActionRecord): string | undefined {
   return type === "scanNpc" && typeof id === "string" && id !== "" ? id : undefined;
 }
 
-function effectiveUiActions(
-  records: readonly LogRecord[],
-  afterSeq: number,
-  beforeSeq?: number,
-): UiActionEntry[] {
-  const voided = voidedSeqs(records);
-  const previouslyScanned = new Set<string>();
-  const out: UiActionEntry[] = [];
+/** 一次沿有效时间线分配界面回执。场外、闪回和草稿都不消费回执。 */
+export function indexUiActions(records: readonly LogRecord[]) {
+  const { voided, reality } = storyTimeline(records);
+  const scanned = new Set<string>();
+  const byTurn = new Map<number, readonly UiActionEntry[]>();
+  let pending: UiActionEntry[] = [];
   for (const record of records) {
     if (voided.has(record.seq)) continue;
-    if (record.kind === "turn") {
-      if (record.seq <= afterSeq) {
-        for (const cmd of record.commands) {
-          if (typeof cmd !== "object" || cmd === null) continue;
-          const { type, id } = cmd as { type?: unknown; id?: unknown };
-          if (type === "npcScan" && typeof id === "string" && id !== "") {
-            previouslyScanned.add(id);
-          }
-        }
+    if (record.kind === "turn" && reality.has(record.seq)) {
+      if (pending.length) byTurn.set(record.seq, pending);
+      pending = [];
+      for (const cmd of record.commands) {
+        if (typeof cmd !== "object" || cmd === null) continue;
+        const { type, id } = cmd as { type?: unknown; id?: unknown };
+        if (type === "npcScan" && typeof id === "string" && id) scanned.add(id);
       }
-      continue;
     }
     if (record.kind !== "action") continue;
     const scanId = scanTargetIdOf(record);
-    if (record.seq <= afterSeq) {
-      if (scanId) previouslyScanned.add(scanId);
-      continue;
-    }
-    if (beforeSeq !== undefined && record.seq >= beforeSeq) continue;
     if (scanId) {
-      if (previouslyScanned.has(scanId)) continue;
-      previouslyScanned.add(scanId);
+      if (scanned.has(scanId)) continue;
+      scanned.add(scanId);
     }
     const type = actionTypeOf(record);
     const summary = summarizeUiAction(record);
-    if (!type || !summary) continue;
-    out.push({ seq: record.seq, type, summary });
+    if (type && summary) pending.push({ seq: record.seq, type, summary });
   }
-  return out;
+  return { byTurn, pending };
 }
 
-/**
- * 只有已提交的现实剧情会承接操作。始终传入完整日志，避免记忆纠错改变操作边界。
- */
-export function pendingUiActions(
-  records: readonly LogRecord[],
-  afterSeq = storyTimeline(records).lastReality,
-): readonly UiActionEntry[] {
-  return effectiveUiActions(records, afterSeq);
-}
-
-/**
- * 某一个具体回合之前（自上一个现实剧情回合以来）发生的界面操作，供 StoryLog 回显。
- */
-export function uiActionsBeforeTurn(
-  records: readonly LogRecord[],
-  turnSeq: number,
-  prevTurnSeq: number,
-): readonly UiActionEntry[] {
-  return effectiveUiActions(records, prevTurnSeq, turnSeq);
+export function pendingUiActions(records: readonly LogRecord[]): readonly UiActionEntry[] {
+  return indexUiActions(records).pending;
 }

@@ -16,6 +16,7 @@ import type {
   Loadout,
   npcRules,
   PhoneChatRequest,
+  StoryHistoryPage,
   TurnCheckpointSummary,
   TurnInput,
   TurnRequest,
@@ -1186,6 +1187,11 @@ export const api = {
   deleteSave: (saveId: string) =>
     request<{ ok: true }>("DELETE", `/saves/${encodeURIComponent(saveId)}`),
   glossary: () => request<{ glossary: Gloss[] }>("GET", "/glossary").then((r) => r.glossary),
+  history: (saveId: string, version: number, before: number) =>
+    request<StoryHistoryPage>(
+      "GET",
+      `/saves/${saveId}/history?version=${version}&before=${before}`,
+    ),
   state: (saveId: string) => request<View>("GET", `/saves/${saveId}/state`),
   checkpointGeneration: (saveId: string, signal?: AbortSignal) =>
     request<{ generationSteps: readonly GenerationStep[] }>(

@@ -86,6 +86,18 @@ export function saveRoutes(game: GameService): Hono {
 
   app.get("/:id/state", async (c) => c.json(await game.state(c.req.param("id"))));
 
+  app.get("/:id/history", async (c) => {
+    const version = c.req.query("version") ?? "";
+    const before = c.req.query("before") ?? "";
+    if (
+      ![version, before].every(
+        (value) => /^\d+$/.test(value) && Number.isSafeInteger(Number(value)),
+      )
+    )
+      return c.json({ error: "剧情版本或回合序号不合法" }, 400);
+    return reply(c, await game.history(c.req.param("id"), Number(version), Number(before)));
+  });
+
   app.post("/:id/background/retry", async (c) => {
     const track = c.req.query("track");
     if (track !== undefined && track !== "macro" && track !== "social" && track !== "summary")

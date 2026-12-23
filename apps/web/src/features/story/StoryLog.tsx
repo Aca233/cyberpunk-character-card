@@ -54,6 +54,7 @@ import {
 import { useStory } from "./store";
 import styles from "./story.module.css";
 import { ThoughtBlock } from "./ThoughtBlock";
+import { useStoryHistory } from "./useStoryHistory";
 import {
   type Choice,
   districtIcon,
@@ -736,6 +737,7 @@ function computeInterleaveSlots(paragraphCount: number, imageCount: number): Map
 }
 
 const TurnBlock = memo(function TurnBlock({
+  archived,
   turn,
   view,
   saveId,
@@ -760,6 +762,7 @@ const TurnBlock = memo(function TurnBlock({
   /** 只有最后一轮、没在生成时才有 */
   readonly onRegenerate?: (() => void) | undefined;
   /** 退回回合：撤回本轮（若为历史楼层则连同其后的楼层一并撤回） */
+  readonly archived: boolean;
   readonly onUndo?: (() => Promise<void>) | undefined;
   /** 当前全局正在执行的撤回/重发状态 */
   readonly turnAction?: "undo" | "resend" | null | undefined;
@@ -884,22 +887,24 @@ const TurnBlock = memo(function TurnBlock({
         </button>
         <figcaption className={styles.turnIllusFoot}>
           <span>{label}</span>
-          <span className={styles.turnIllusActions}>
-            <button
-              type="button"
-              className={styles.regenerate}
-              onClick={() => openSlotRedraw(slot, total)}
-            >
-              重绘
-            </button>
-            <button
-              type="button"
-              className={styles.regenerate}
-              onClick={() => void saveImages?.unbindImage({ kind: "turn", seq: turn.seq, slot })}
-            >
-              移除
-            </button>
-          </span>
+          {!archived && (
+            <span className={styles.turnIllusActions}>
+              <button
+                type="button"
+                className={styles.regenerate}
+                onClick={() => openSlotRedraw(slot, total)}
+              >
+                重绘
+              </button>
+              <button
+                type="button"
+                className={styles.regenerate}
+                onClick={() => void saveImages?.unbindImage({ kind: "turn", seq: turn.seq, slot })}
+              >
+                移除
+              </button>
+            </span>
+          )}
         </figcaption>
       </figure>
     );
@@ -1016,7 +1021,7 @@ const TurnBlock = memo(function TurnBlock({
       {prefs.spoilers && turn.hasGenerationSteps && (
         <GenerationSteps saveId={saveId} seq={turn.seq} />
       )}
-      {autoPending && (
+      {!archived && autoPending && (
         <div className={styles.turnIllusPending} role="status">
           <span>
             {imageProgress && imageProgress.total > 1
@@ -1043,7 +1048,7 @@ const TurnBlock = memo(function TurnBlock({
           </span>
         </div>
       )}
-      {!autoPending && imageError && (
+      {!archived && !autoPending && imageError && (
         <div className={styles.turnIllusPending} role="status">
           <span>插图未能采用：{imageError}</span>
           <button type="button" className={styles.regenerate} onClick={openWholeTurnIllustration}>
@@ -1145,7 +1150,7 @@ const TurnBlock = memo(function TurnBlock({
               {undoing ? "退回中…" : trailingCount > 0 ? "退回至此之前" : "退回上回合"}
             </button>
           ))}
-        {saveImages && turnImageIds.length === 0 && !autoPending && (
+        {!archived && saveImages && turnImageIds.length === 0 && !autoPending && (
           <button
             type="button"
             className={styles.regenerate}
@@ -1155,7 +1160,8 @@ const TurnBlock = memo(function TurnBlock({
             生成插图
           </button>
         )}
-        {saveImages &&
+        {!archived &&
+          saveImages &&
           turnImageIds.length > 0 &&
           turnImageIds.length < MAX_TURN_ILLUSTRATIONS &&
           !autoPending && (
@@ -1293,7 +1299,7 @@ function FloorRail({
     <nav className={styles.floorRail} aria-label="楼层目录">
       <ol className={styles.floorRailList}>
         {earlier > 0 && (
-          <li className={styles.floorRailArchived} title={`更早的 ${earlier} 轮已归档，无法跳转`}>
+          <li className={styles.floorRailArchived} title={`更早的 ${earlier} 轮可在正文顶部加载`}>
             <span>+{earlier}</span>
           </li>
         )}
@@ -1356,6 +1362,7 @@ export function StoryLog({
   const generating = useStory((s) => s.saveId === saveId && s.phase !== "idle");
   const { open: showGeneration } = useSpoilerView();
   const box = useRef<HTMLDivElement>(null);
+  const { turns, earlier, load, loading, error } = useStoryHistory(saveId, view, box);
   const liveArticleRef = useRef<HTMLElement | null>(null);
   const lastTurnArticleRef = useRef<HTMLElement | null>(null);
   // manual: 不自动滚动；reveal-start: 新回合开头进视口后自动停住；follow-bottom: 用户主动点「跟随最新生成」时贴底
@@ -1573,7 +1580,7 @@ export function StoryLog({
   }, [generating, liveSuppressed, preserveReadingAnchor]);
 
   // 回合数或断点状态变化时仅刷新「回到最新」按钮显隐，不强行滚到底部
-  const contentSig = `${view.turns.length}:${view.checkpoint?.updatedAt ?? ""}:${view.offers.read ?? ""}`;
+  const contentSig = `${turns.length}:${view.checkpoint?.updatedAt ?? ""}:${view.offers.read ?? ""}`;
   useLayoutEffect(() => {
     if (contentSig) syncAtBottom();
   }, [contentSig, syncAtBottom]);
@@ -1602,10 +1609,10 @@ export function StoryLog({
   useEffect(() => {
     if (!saveId) return;
     const spot = loadReadingSpot(saveId);
-    if (spot && !view.turns.some((t) => t.seq === spot.seq)) {
+    if (spot && spot.seq >= (turns[0]?.seq ?? 0) && !turns.some((t) => t.seq === spot.seq)) {
       persistReadingSpot(saveId, null);
     }
-  }, [saveId, view.turns]);
+  }, [saveId, turns]);
 
   const [gearHover, setGearHover] = useState<GearHoverState | null>(null);
   const onGearHover = useCallback<OnGearHover>((next) => setGearHover(next), []);
@@ -1623,7 +1630,6 @@ export function StoryLog({
     return () => el.removeEventListener("scroll", hide);
   }, []);
 
-  const earlier = view.totalTurns - view.turns.length;
   const glossary = useGlossary();
   const speakers = useMemo(() => speakersOf(view), [view]);
   const actors = useMemo(() => speechActorsOf(view), [view]);
@@ -1648,10 +1654,20 @@ export function StoryLog({
         <div className={styles.log} ref={box} aria-live="polite" aria-busy={generating}>
           <div className={styles.logInner}>
             {earlier > 0 && (
-              <p className={styles.earlier}>
+              <button
+                type="button"
+                className={styles.earlier}
+                disabled={loading || generating}
+                onClick={load}
+                title={error?.message}
+              >
                 <span>ARCHIVE</span>
-                更早的 {earlier} 轮已归档
-              </p>
+                {loading
+                  ? "正在读取…"
+                  : error
+                    ? "读取失败，点击重试"
+                    : `加载更早的剧情 · 还剩 ${earlier} 轮`}
+              </button>
             )}
             {view.turns.length === 0 && !generating && (
               <OpeningGuide
@@ -1662,11 +1678,13 @@ export function StoryLog({
                 onMarkHover={onMarkHover}
               />
             )}
-            {view.turns.map((t, i) => {
-              const trailingCount = view.turns.length - 1 - i;
+            {turns.map((t, i) => {
+              const trailingCount = turns.length - 1 - i;
+              const archived = trailingCount >= view.turns.length;
               return (
                 <TurnBlock
                   key={`${saveId}:${t.seq}`}
+                  archived={archived}
                   turn={t}
                   view={view}
                   saveId={saveId}
@@ -1675,7 +1693,7 @@ export function StoryLog({
                   gearMatcher={gearMatcher}
                   onGearHover={onGearHover}
                   onRegenerate={trailingCount === 0 && !generating ? onRegenerate : undefined}
-                  onUndo={onUndo && !generating ? () => onUndo(t.seq) : undefined}
+                  onUndo={!archived && onUndo && !generating ? () => onUndo(t.seq) : undefined}
                   turnAction={turnAction}
                   trailingCount={trailingCount}
                   onMark={onMark}
@@ -1752,12 +1770,7 @@ export function StoryLog({
             )}
           </div>
         </div>
-        <FloorRail
-          turns={view.turns}
-          earlier={earlier}
-          currentSeq={currentSeq}
-          onJump={jumpToFloor}
-        />
+        <FloorRail turns={turns} earlier={earlier} currentSeq={currentSeq} onJump={jumpToFloor} />
         {gearHover && <GearHoverCard hover={gearHover} />}
         {markHover && <EntityHoverCard hover={markHover} view={view} />}
         {!atBottom && (

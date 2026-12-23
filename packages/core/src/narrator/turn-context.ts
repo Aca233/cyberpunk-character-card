@@ -29,7 +29,7 @@ export function turnContext(
   const timeline = storyTimeline(records);
   const flashback = CharacterStateSchema.parse(stateOf(world, "character")).flashback;
   const active = input.mode !== "ooc" && !flashback;
-  const actions = active ? pendingUiActions(records, timeline.lastReality) : [];
+  const actions = active ? pendingUiActions(records) : [];
   const reply =
     input.replyTo === undefined
       ? undefined

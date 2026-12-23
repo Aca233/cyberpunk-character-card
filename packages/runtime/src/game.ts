@@ -61,6 +61,7 @@ import {
   pickSnapshot,
   pickStartLocation,
   projectState,
+  projectStoryPage,
   type Rng,
   replay,
   runNarratorTurn,
@@ -644,6 +645,22 @@ export class GameService {
         version,
       },
     };
+  }
+
+  history(id: string, version: number, before: number): Promise<Reply> {
+    return this.locks.run(id, async (): Promise<Reply> => {
+      const { world, records, steps } = await this.reader.load(id);
+      const page =
+        version === logVersion(records) ? projectStoryPage(world, records, before) : undefined;
+      if (!page) return { status: 409, body: { error: "剧情记录已变化，请刷新后再查看历史" } };
+      return {
+        status: 200,
+        body: {
+          ...page,
+          turns: page.turns.map((turn) => ({ ...turn, hasGenerationSteps: steps.has(turn.seq) })),
+        },
+      };
+    });
   }
 
   async state(id: string): Promise<
