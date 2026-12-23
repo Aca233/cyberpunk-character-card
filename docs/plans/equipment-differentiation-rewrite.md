@@ -25,12 +25,12 @@
 
 ## 四、轻量化引擎贯通（零新系统、零 UI 膨胀）
 
-- [packages/core/src/systems/inventory/status.ts](file:///c:/cyberpunk-character-card/packages/core/src/systems/inventory/status.ts)：
+- [packages/core/src/systems/inventory/status.ts](../../packages/core/src/systems/inventory/status.ts)：
   - 随身武器行补充精炼武器特质（`summarizeAbility(detail.ability, 72)`），让模型在每轮直接看到手中武器的独特脾气与短板。
   - 手部智能联锁判定同步识别 `tyger-claws-tattoo`（虎爪帮智能联锁纹身）。
-- [packages/core/src/systems/inventory/schema.ts](file:///c:/cyberpunk-character-card/packages/core/src/systems/inventory/schema.ts)：
+- [packages/core/src/systems/inventory/schema.ts](../../packages/core/src/systems/inventory/schema.ts)：
   - 承重骨骼集合 `LOAD_BEARING_CYBERWARE` 同步纳入 `cargo-spine-frame`（工业负重脊柱架）。
-- [packages/core/src/systems/cyberware/status.ts](file:///c:/cyberpunk-character-card/packages/core/src/systems/cyberware/status.ts)：
+- [packages/core/src/systems/cyberware/status.ts](../../packages/core/src/systems/cyberware/status.ts)：
   - 将 `trimAbility` 上限适度放宽至 88 字，确保义体的绝活与代价不被过早腰斩；元素手臂变体在状态栏显式标出元素属性。
 
 ## 五、验收清单

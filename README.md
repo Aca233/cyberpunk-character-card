@@ -1,71 +1,63 @@
 # 赛博朋克2091
 
-夜之城文字角色扮演游戏。由大语言模型扮演所有 NPC 与夜之城本身，玩家扮演自建佣兵，通过自由文字交互与检定推动剧情发展，界面还原游戏原作视觉风格。
+夜之城文字角色扮演游戏。你可以自建角色或选择预设角色，用自由文字交涉、潜入或战斗。模型扮演 NPC 并讲述现场，规则引擎核对伤势、战利品和人际关系等变化。自由行动通常经过 **Planner（规划）→ Narrator（叙事）→ Extract（提取变更）**，再由规则引擎校验并结算。
 
-### 核心特性
+[文档索引](docs/README.md) · [玩法与机制](docs/gameplay-mechanics.md) · [存档与恢复](docs/save-and-recovery.md) · [创意工坊](docs/workshop-authoring.md) · [创伤小组会籍](docs/trauma-membership.md)
 
-- **叙事导向的自由行动**：没有死板的轮次与技能槽限制。打斗、交涉、潜入或逃亡完全依据叙事推进，底层代码负责结算检定、伤口留疤、战利品与人际影响（死者亲属结仇、黑客反噬、流言扩散）。
-- **纯前端静态运行**：整个游戏完全作为静态网页运行，无独立后端进程。存档、角色卡、酒馆预设、模型连接配置与密钥全部保存在浏览器本地 IndexedDB 中，前端直接请求模型 API，隐私安全且零后端成本。
-- **创伤小组会员服务**：在人物页办理银卡或白金卡，管理续期、升级和退会，并按会籍、伤势和现场条件呼叫紧急救援。详见 [会籍规则](docs/trauma-membership.md)。
+## 本地启动
 
----
-
-## 技术架构
-
-项目采用 pnpm Monorepo 组织，唯一可部署产物是 `apps/web` 的静态网页：
-
-| 目录               | 包名          | 职责                                                                                                                                     |
-| ------------------ | ------------- | ---------------------------------------------------------------------------------------------------------------------------------------- |
-| `apps/web`         | `@cp/web`     | React 19 + Vite 静态前端应用，界面、音频与交互逻辑                                                                                       |
-| `packages/runtime` | `@cp/runtime` | 浏览器端本地运行时层：基于 Hono 内存虚拟路由（`app.fetch`）+ IndexedDB 事务存储 + 多模型直连适配；另导出 `./llm` 供本地 CLI 测评脚本使用 |
-| `packages/core`    | `@cp/core`    | 规则内核、回合日志重放、状态投影与叙事提示词编排（纯逻辑，零 React / Node 依赖）                                                         |
-| `packages/content` | `@cp/content` | 夜之城世界观静态数据、人物、地点、装备、义体与任务目录                                                                                   |
-| `tools`            | `@cp/tools`   | 本地开发辅助工具（素材处理与校验、数据校验、CLI 叙事评测、一键发布）                                                                     |
-
-更多设计文档见 [玩法与机制总览](docs/gameplay-mechanics.md) 与 [因果结算设计](docs/causal-settlement-design.md)。
-
----
-
-## 快速上手
+使用 Node.js 24+ 和 pnpm 12（[package.json](package.json) 指定 `12.14.0`）。以下命令均在仓库根目录执行。
 
 ```bash
 pnpm install
-pnpm dev     # 启动纯静态前端开发服务器（http://127.0.0.1:5177）
-pnpm check   # 类型检查 + Biome + 数据校验
+pnpm pick-assets --source "解包目录"  # 首次准备素材时替换为实际路径
+pnpm dev                             # http://127.0.0.1:5177
 ```
 
-- **环境要求**：Node 24+，pnpm 12。
-- **游戏素材**：原作解包素材放置于 `apps/web/public/assets/local/`（仅供个人本地使用，不随仓库分发）。
-- **CLI 测评配置（可选）**：仅命令行测评工具 `pnpm eval` 需要在本地新建 `config.json`（参考 `config.example.json`），默认不进入版本库。
+- **素材**：`apps/web/public/assets/local/` 不随 Git 分发。`pick-assets` 从已有的解包目录生成界面和音频素材及索引，默认是仅供本机使用的 `demo` 档。缺少素材时不会自动生成演示资源。已有完整素材可跳过生成，运行 `pnpm check-assets` 核对。
+- **网页配置**：首次使用时，浏览器按 [config.example.json](config.example.json) 初始化空连接列表，不覆盖已有配置。进入「设置 → 模型连接」添加连接，再指定叙事模型和辅助模型，两者可以共用一个连接。
+- **命令行评测**：`pnpm eval --offline` 使用固定回复，不调用外部模型。`pnpm eval` 默认读取仓库根目录的 `config.json`（已被 Git 忽略），会调用模型。网页不读取此文件，启动游戏无需创建它。不要把密钥写进随网页打包的示例配置。
 
-## 静态构建与部署
+## 数据与网络请求
 
-所有玩家数据（存档、角色卡、预设、模型密钥）均由浏览器 IndexedDB 本地管理，页面直接通过 CORS 调用模型服务商。
+- **本地数据**：存档、角色卡、预设、图片和模型配置（含密钥）保存在当前浏览器、当前站点的 IndexedDB。开发与预览端口不同，数据不互通。清除网站数据会删除本地记录；换浏览器、换站点或清理前，请在「读取存档 → 导出备份」保存 JSON。导入会新建存档。
+- **模型请求**：浏览器对跨域公网 HTTP(S) 模型地址直接使用同源 `/api/proxy`，不会先直连失败再重发。请求内容和鉴权信息会经过代理并发往模型服务商；[代理处理函数](functions/api/proxy.ts) 不记录或保存这些内容。只在可信站点使用自己的密钥。同源、本机和内网地址由浏览器直连，跨域时需让上游允许页面来源（CORS）。
+- **创意工坊**：本地编辑和 JSON 导入不依赖社区服务。发布到社区后，其他人可浏览和下载数据包；线上工坊用 D1 保存已发布的 JSON 包及可选封面。发布管理密钥保存在浏览器 `localStorage`，请另行备份。
+
+## 项目结构
+
+游戏无需独立后端进程。浏览器运行时在页面内处理游戏逻辑和存档请求，服务端只提供模型代理和社区工坊。
+
+| 目录               | 职责                                                                                                       |
+| ------------------ | ---------------------------------------------------------------------------------------------------------- |
+| `apps/web`         | React + Vite 界面，通过 [transport.ts](apps/web/src/api/transport.ts) 接入 `@cp/runtime/browser`           |
+| `packages/runtime` | Hono 内存路由（`app.fetch`）、IndexedDB 存储、回合事件和模型适配；另导出 `@cp/runtime/llm` 供 CLI 评测使用 |
+| `packages/core`    | 规则结算、日志重放、状态投影与叙事编排                                                                     |
+| `packages/content` | 世界观、人物、地点、装备、义体和任务等静态数据                                                             |
+| `functions/api`    | Cloudflare Pages Functions：`/api/proxy` 与 `/api/community-workshop/*`                                    |
+| `tools`            | 素材处理、数据校验、模型评测和发布脚本                                                                     |
+
+`core` 与 `content` 是纯逻辑包，不依赖 React、Hono 或 Node.js 内置模块。
+
+## 检查、构建与部署
 
 ```bash
-pnpm dev                                    # 本地开发预览
-pnpm build                                  # 构建静态产物至 apps/web/dist
-CP_BASE=/仓库名/ pnpm --filter @cp/web build # GitHub Pages 项目子路径站点构建
+pnpm check     # 类型检查、Biome、内容数据校验
+pnpm build     # 先运行 check-assets，通过后构建到 apps/web/dist
+pnpm preview   # 预览构建产物，默认 http://127.0.0.1:5178
 ```
 
-- **路由与刷新**：使用 Hash 路由（`#/menu`），静态托管任意子路径刷新均不会 404，无需配置服务端重定向。
-- **素材与构建**：素材目录不进 Git。本地完成构建后，直接将 `apps/web/dist` 上传托管。如果未解包正式素材，会以 demo 素材兜底运行并在界面标注提示。
-- **跨域与连接**：浏览器优先直连模型服务商；上游不支持 CORS 时自动改走同源的 `/api/proxy`（`functions/api/proxy.ts`，Cloudflare Pages Function，无状态透传，密钥仍由浏览器每次请求携带，不落盘）。转发只放行公网地址，本机地址（如本地 Ollama、`127.0.0.1`）始终浏览器直连，需配置 `OLLAMA_ORIGINS`。部署须在仓库根目录执行 `pnpm deploy`，wrangler 才会带上 `functions/`。
-- **数据安全**：存档仅保存在当前浏览器的存储区，清理浏览器缓存会导致存档丢失；请随时在「读取存档」页面导出 JSON 备份。
+**开发与预览**：`pnpm dev` 和 `pnpm preview` 都通过 [Vite 中间件](apps/web/vite.config.ts) 复用两个服务端处理函数。社区工坊用内存模拟 D1，重启服务后发布内容清空，不影响浏览器里的本地数据。
 
-### 部署到 Cloudflare Pages
+公开部署前请确认素材可分发，使用 `pnpm pick-assets --tier release --install "游戏安装目录" --source "重新解包目录"` 准备发布素材。`demo` 档通过构建检查不代表可以公开分发。
 
-通过 Wrangler 直接上传构建产物（`apps/web/wrangler.toml` 项目名为 `cyberpunk`，对应域名 `https://cyberpunk-am6.pages.dev`）：
+**纯静态托管**：只上传 `apps/web/dist` 不会部署上述接口。可以使用本地工坊和可直连的模型，但跨域公网模型请求和社区工坊需要另行提供对应接口。页面使用 Hash 路由（如 `#/menu`）。部署到子路径时，构建前将 `CP_BASE` 设为 `/仓库名/`（保留首尾斜杠）；社区接口跟随该前缀，代理仍请求站点根路径 `/api/proxy`。
+
+**Cloudflare Pages**：从仓库根目录部署，让 Wrangler 同时加载 `functions/` 和根目录的 [wrangler.toml](wrangler.toml)。首次自建时，先核对 Pages 项目名（部署脚本指定 `cyberpunk`），将 `WORKSHOP_DB` 绑定到自己的 D1 数据库，并在目标库执行 [建表脚本](migrations/0001_workshop_hub.sql)。未绑定时社区接口返回 503，本地工坊仍可用。
 
 ```bash
-npx wrangler login                          # 首次使用需登录
-pnpm deploy                                 # 构建并部署 apps/web/dist 到 Cloudflare Pages
-pnpm push                                   # 一键推送 GitHub 并构建部署 Cloudflare Pages
+npx wrangler login   # 首次登录
+pnpm run deploy      # 构建并部署到 Pages，不推送 Git
 ```
 
-- **Windows 一键双击**：直接双击根目录的 [`publish.cmd`](publish.cmd)，即可自动完成 GitHub 推送 + 构建并部署 Cloudflare Pages（若有未提交改动会交互提示输入 commit 说明，也支持命令行传参，例如 `.\publish.cmd -m "说明"`、`.\publish.cmd --check`、`.\publish.cmd --skip-git`、`.\publish.cmd --skip-pages`）。
-
-> **Windows PowerShell 子路径构建提示**：PowerShell 不支持 `VAR=val cmd` 行内环境变量写法，如需指定 `CP_BASE` 可执行：
-> `$env:CP_BASE='/仓库名/'; pnpm build`。
-- 线上地址：https://cyberpunk-am6.pages.dev
-- 首次进入时系统会依据 `config.example.json` 自动初始化本地配置，初次使用请在设置中添加自己的模型连接。
+如需同时推送 Git 和部署 Pages，可用 `pnpm run push` 或 Windows 下的 [publish.cmd](publish.cmd)。该脚本可能执行 `git add -A` 并提交全部改动，运行前请先检查工作区。

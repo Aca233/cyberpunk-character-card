@@ -31,7 +31,7 @@
 ### 弱模型抽取成功率低的 6 个直接代码根因
 
 1. **全量 `null` 填表地狱（[wire-codec.ts](../../packages/core/src/narrator/semantic/wire-codec.ts#L197-L203)）**：为了迁就 OpenAI `strict: true`，把所有可选字段统统强制改成 `required + nullable`。弱模型每写一条简单事实都要手工补齐几十个 `null`，漏写一个键或写成 `{}` 立刻 `strictObject` 整包拒收。
-2. **三到四层嵌套 + 4 个抽象 DAG 控制字段（[turn-delta.ts](../../packages/core/src/narrator/turn-delta.ts#L108-L135)、[compile-delta.ts](../../packages/core/src/narrator/pipeline/compile-delta.ts)）**：弱模型不仅要把字段精准塞进 `facts[i].commerce.offers[0]` / `facts[i].npcs[0].met`，还要同时搞对 `causedBy`（逐字复制前序 `evidence`）、`dependsOnMainAction`、`afterPrevious`、`atomicWithPrevious` 四个布尔/引文组合，极易把字段写错层级或标错依赖。
+2. **三到四层嵌套 + 4 个抽象 DAG 控制字段（turn-delta.ts（旧路径 `packages/core/src/narrator/turn-delta.ts#L108-L135`）、compile-delta.ts（旧路径 `packages/core/src/narrator/pipeline/compile-delta.ts`））**：弱模型不仅要把字段精准塞进 `facts[i].commerce.offers[0]` / `facts[i].npcs[0].met`，还要同时搞对 `causedBy`（逐字复制前序 `evidence`）、`dependsOnMainAction`、`afterPrevious`、`atomicWithPrevious` 四个布尔/引文组合，极易把字段写错层级或标错依赖。
 3. **裸 `includes` 逐字引文校验（[extract-request.ts](../../packages/core/src/narrator/pipeline/extract-request.ts#L269)）**：直接用 `!extractNarrative.includes(quote)`，连同仓 [scene-memory.ts](../../packages/core/src/narrator/scene-memory.ts#L157) 已实现的无损标点/空白归一化 `normalizeEvidenceText` 都没复用——弱模型把中文引号 `“”` 写成 `""` 或省略号写成 `...` 就直接整轮判死刑。
 4. **7,073 token 自创符号 DSL 文档 + 零骨架示例**：非 OpenAI 官方端点（大多数弱模型、Flash、DeepSeek、Qwen、中转站）走 `json_object` + 7K token 密集压缩符号语法树，没有极简 JSON 骨架示范，弱模型极易读晕。
 5. **“连坐制”一票否决 + 脆弱的 JSON Pointer Patch 修复（[builder.ts](../../packages/core/src/narrator/pipeline/builder.ts#L694-L715)）**：哪怕核心钱货和时间完全抽对，只要一条无关紧要的旁枝记录（`note` / `doing` / `choices` / `observations` / 空 `facts` 项）格式有瑕，整包校验失败，随后让弱模型去写成功率极低的 `{"patches":[{"path":[...]}]}` 补丁。
@@ -59,7 +59,7 @@
 - **消灭 3 个高错误率 DAG 布尔字段**：
   - 从模型协议中移除 `causedBy`、`afterPrevious`、`atomicWithPrevious`（这些是内核事务引擎的实现细节，根本不该让弱模型填！）；
   - 模型只按**正文发生顺序**输出扁平的事实/动作数组，仅在明确属于主行动收益且可能受阻时可选标 `onAction?: boolean`（缺省默认 `false`）；
-  - 由确定性编译器 [compile-delta.ts](../../packages/core/src/narrator/pipeline/compile-delta.ts) 根据**领域因果规则自动生成事件分组与依赖**：
+  - 由确定性编译器 compile-delta.ts（旧路径 `packages/core/src/narrator/pipeline/compile-delta.ts`） 根据**领域因果规则自动生成事件分组与依赖**：
     - `npc.create` 自动成为同轮所有引用该 NPC 动作的前置；
     - `commerce.offer` 自动前置同对交易 `trade`；
     - `world.location` 抵达自动前置同地交易/交接；
@@ -141,7 +141,7 @@
 #### 2.3 给 `judge`（Full & Fast）同步瘦身
 
 1. **`judge` 拆分原生 Schema 与 Fallback（立刻砍掉 4,346 tok！）**：
-   - [judge.ts](../../packages/core/src/narrator/prompts/judge.ts#L193) 不再把 4,346 tok 的 `schemaDoc(JudgeDocSchema)` 硬塞进 `content`，对齐 `extract` 的双通道做法：原生 schema 端点只发精简指南，非原生端点才经 `schemaFallbackContent` 发送完整文档。
+   - judge.ts（旧路径 `packages/core/src/narrator/prompts/judge.ts#L193`） 不再把 4,346 tok 的 `schemaDoc(JudgeDocSchema)` 硬塞进 `content`，对齐 `extract` 的双通道做法：原生 schema 端点只发精简指南，非原生端点才经 `schemaFallbackContent` 发送完整文档。
 2. **`judge` 移除完整演出文案，统一走精简核验视图**：
    - Full Judge 同样改用精简版 `auxiliaryContext(..., "judge")`（保留全部在场人物的诉求/底线/秘密/体格/武装/物理安防，去掉 20 个无关路人演出卡与长篇文风说明）；
    - 将 `FAST_JUDGE_INPUT_TOKENS` 按窗口自适应（32K 维持 `3,500`，128K+ 放宽至 `5,500`），避免 3 个在场 NPC 的无害闲聊被踢回 Full Judge。

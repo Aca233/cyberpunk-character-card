@@ -21,7 +21,7 @@
 | 抽取       | 独立挑选最多 30 个实体候选，重选场景锚点，再生成结算前快照和领域协议                                   | 正文用到的引用可能在这里落选。部分章节靠匹配中文标题排除，改标题也会影响选材 |
 | 归档及查看 | 断点保存冻结消息，日志保存生成步骤和部分召回摘要，设置页另行重建提示                                   | 同一回合有多种表示，缺少贯通“命中、采用、实际送入哪条消息”的依据             |
 
-正文的静态前缀、独立前情、按步长移动的原文窗口、向量失败时的规则检索、提交前的证据核验和断点分段恢复都适合继续使用。`LoreSource` 是可选接口，当前浏览器主回合入口传入了世界书，未传 `deps.lore`。内置时间线、用户世界书与外部设定检索应分别统计。[准备](../../packages/core/src/narrator/pipeline/prepare-stage.ts) · [正文](../../packages/core/src/narrator/prompts/narrate.ts) · [辅助上下文](../../packages/core/src/narrator/prompts/auxiliary-context.ts) · [设定库](../../packages/core/src/narrator/lore.ts)
+正文的静态前缀、独立前情、按步长移动的原文窗口、向量失败时的规则检索、提交前的证据核验和断点分段恢复都适合继续使用。`LoreSource` 是可选接口，当前浏览器主回合入口传入了世界书，未传 `deps.lore`。内置时间线、用户世界书与外部设定检索应分别统计。[准备](../../packages/core/src/narrator/pipeline/prepare-stage.ts) · [正文](../../packages/core/src/narrator/prompts/narrate.ts) · [辅助上下文](../../packages/core/src/narrator/prompts/auxiliary-context.ts) · 设定库（旧路径 `packages/core/src/narrator/lore.ts`）
 
 ## 二、可复现的问题
 
@@ -159,12 +159,12 @@ flowchart TD
 4. **裁后回填。** 装入完整请求后先缩减创作参考、无关背景和重复详情。历史或前情边界变化时，把失去覆盖的来源放回候选，先补明确命中，再按剩余空间补独有信息。缩窗只向一个方向推进，回填限于剩余额度，已拒绝的同一版本材料不反复试装。复用已算出的分数与宏，新释放的来源至少能走本地检索。
 5. **冻结结果。** 保存最终消息、实际选中引用、额度、去重与裁剪原因。首次生成和恢复共用输出上限函数。同配置复用原来已验证的可行上限。连接变化时以冻结输入重算，遵从模型和预设上限，在允许的输出范围内适配。放不下时保留断点并给出缺口。
 
-大窗口优先用于更完整的场景和相关历史。跨过 240 轮的精确检索先在有效日志上按需查找，可按存档版本增量缓存。撤回、改写、纠错、导入后使相关缓存失效。普通摘要继续滚动，已更正文本另从有效编辑记录和补丁重建。若历史数据无法无歧义地还原，明确显示缺失。向量预热与正式检索共用文档切片及来源判断，索引始终可从存档重建。[设定库的命中截取](../../packages/core/src/narrator/lore.ts) · [向量缓存](../../packages/runtime/src/embedding-cache.ts)
+大窗口优先用于更完整的场景和相关历史。跨过 240 轮的精确检索先在有效日志上按需查找，可按存档版本增量缓存。撤回、改写、纠错、导入后使相关缓存失效。普通摘要继续滚动，已更正文本另从有效编辑记录和补丁重建。若历史数据无法无歧义地还原，明确显示缺失。向量预热与正式检索共用文档切片及来源判断，索引始终可从存档重建。设定库的命中截取（旧路径 `packages/core/src/narrator/lore.ts`） · [向量缓存](../../packages/runtime/src/embedding-cache.ts)
 
 ### 5. 把创作参考与配图从关键证据的预算里移开
 
 - 普通引号只表明可能有台词。确有新人物线索或未定型人物需要补充时，按身份和场所选择少量服饰、随身物与义体参考。已经在场人物的真实装备与能力始终来自状态。正文产生意外新角色时，抽取仍可根据定稿开放建卡字段。
-- 抽取把“允许创建人物或物件”和“需要展示多少配图候选”拆成两个决定。优先使用已有映射与小范围候选，人物可复用 `selectNpcPortraitId`，物品沿用目录内可用的通用图。保留人工选择与已登记图像。调整时一起核对 `portraitId`、必填 `art`、原生 schema、文字兜底和落盘校验，避免只删目录却要求模型猜 ID。[人物选图](../../packages/core/src/systems/npc/portraits.ts) · [人物语义字段](../../packages/core/src/narrator/semantic/society.ts) · [物品语义字段](../../packages/core/src/narrator/semantic/shared.ts)
+- 抽取把“允许创建人物或物件”和“需要展示多少配图候选”拆成两个决定。优先使用已有映射与小范围候选，人物可复用 `selectNpcPortraitId`，物品沿用目录内可用的通用图。保留人工选择与已登记图像。调整时一起核对 `portraitId`、必填 `art`、原生 schema、文字兜底和落盘校验，避免只删目录却要求模型猜 ID。[人物选图](../../packages/core/src/systems/npc/portraits.ts) · 人物语义字段（旧路径 `packages/core/src/narrator/semantic/society.ts`） · 物品语义字段（旧路径 `packages/core/src/narrator/semantic/shared.ts`）
 - 每次降级都比较前后完整请求的估算值。未节省空间的步骤移除或改为真正可切换的块。抽取优先保留定稿全文、原始授权、实体及账本依据。预留不足时停在已定稿阶段，手动继续同步时复用正文。
 
 ### 6. 让查看器回答“模型当时看见了什么”

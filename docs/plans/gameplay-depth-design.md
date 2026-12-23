@@ -9,8 +9,8 @@
 
 ### 解决什么痛点
 
-- [openings.ts](file:///c:/cyberpunk-character-card/packages/content/src/openings.ts) 目前只有 1 个 `sandbox-2077` 自由沙盘开局，新玩家前几轮容易缺少方向感；
-- 引擎 [game.ts](file:///c:/cyberpunk-character-card/packages/core/src/game.ts) 已原生支持 `openings[]`、`meta.opening`、`deadlines`、`jobs`、`gear`、`eddies`、`location`、`premise`，几乎零底层返工即可开启多剧本；
+- [openings.ts](../../packages/content/src/openings.ts) 目前只有 1 个 `sandbox-2077` 自由沙盘开局，新玩家前几轮容易缺少方向感；
+- 引擎 [game.ts](../../packages/core/src/game.ts) 已原生支持 `openings[]`、`meta.opening`、`deadlines`、`jobs`、`gear`、`eddies`、`location`、`premise`，几乎零底层返工即可开启多剧本；
 - 让创意工坊支持打包「剧本开局」，把长期内容产能交给玩家社区。
 
 ### 具体设计
@@ -32,8 +32,8 @@
 
 ### 解决什么痛点
 
-- 现有 `npc.following`（[npc/actions.ts](file:///c:/cyberpunk-character-card/packages/core/src/systems/npc/actions.ts)）已实现随行转场、占车位、防屏幕外暴毙；
-- 现有 `jobs`（[jobs/schema.ts](file:///c:/cyberpunk-character-card/packages/core/src/systems/jobs/schema.ts)）是一般单人委托；
+- 现有 `npc.following`（[npc/actions.ts](../../packages/core/src/systems/npc/actions.ts)）已实现随行转场、占车位、防屏幕外暴毙；
+- 现有 `jobs`（[jobs/schema.ts](../../packages/core/src/systems/jobs/schema.ts)）是一般单人委托；
 - 缺的是《赛博朋克》最具灵魂的**「筹备一票大的 → 拉随行搭档分工 → 按筹备成果进场 → 结算分赃与人情」**闭环。
 
 ### 具体设计

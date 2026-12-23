@@ -19,19 +19,19 @@
 ## 实施清单
 
 1. **Core 协议与本地打包补齐**
-   - [packages/core/src/schemas/workshop.ts](file:///c:/cyberpunk-character-card/packages/core/src/schemas/workshop.ts)：为 `namespaceWorkshopPack` 补上 `cyberware.variantGroup` 命名空间；新增 `WORKSHOP_PACK_MAX_BYTES`、`workshopPackSummary()` 及社区工坊 API 响应 schema。
-   - [apps/web/src/features/characters/creator.ts](file:///c:/cyberpunk-character-card/apps/web/src/features/characters/creator.ts)：`exportLocalWorkshopPack` 补全 v2 数据驱动义体字段透传。
+   - [packages/core/src/schemas/workshop.ts](../../packages/core/src/schemas/workshop.ts)：为 `namespaceWorkshopPack` 补上 `cyberware.variantGroup` 命名空间；新增 `WORKSHOP_PACK_MAX_BYTES`、`workshopPackSummary()` 及社区工坊 API 响应 schema。
+   - [apps/web/src/features/characters/creator.ts](../../apps/web/src/features/characters/creator.ts)：`exportLocalWorkshopPack` 补全 v2 数据驱动义体字段透传。
 2. **服务端接口、D1 迁移与本地开发中间件**
-   - [migrations/0001_workshop_hub.sql](file:///c:/cyberpunk-character-card/migrations/0001_workshop_hub.sql) 与 [wrangler.toml](file:///c:/cyberpunk-character-card/wrangler.toml)：声明 D1 表结构（`workshop_packs`、`workshop_rate_limits`）与 Pages 绑定说明。
-   - [functions/api/community-workshop/core.ts](file:///c:/cyberpunk-character-card/functions/api/community-workshop/core.ts)、[d1.ts](file:///c:/cyberpunk-character-card/functions/api/community-workshop/d1.ts)、[[[path]].ts](file:///c:/cyberpunk-character-card/functions/api/community-workshop/%5B%5Bpath%5D%5D.ts)：实现 `GET /packs`、`GET /packs/:id`、`POST /packs`、`PUT /packs/:id`、`DELETE /packs/:id`。
-   - [apps/web/vite.config.ts](file:///c:/cyberpunk-character-card/apps/web/vite.config.ts)：挂载 `/api/community-workshop` 开发中间件（持久化至 `.run/community-workshop.json`）。
+   - [migrations/0001_workshop_hub.sql](../../migrations/0001_workshop_hub.sql) 与 [wrangler.toml](../../wrangler.toml)：声明 D1 表结构（`workshop_packs`、`workshop_rate_limits`）与 Pages 绑定说明。
+   - [functions/api/community-workshop/core.ts](../../functions/api/community-workshop/core.ts)、[d1.ts](../../functions/api/community-workshop/d1.ts)、[工坊路由](../../functions/api/community-workshop/%5B%5Bpath%5D%5D.ts)：实现 `GET /packs`、`GET /packs/:id`、`POST /packs`、`PUT /packs/:id`、`DELETE /packs/:id`。
+   - [apps/web/vite.config.ts](../../apps/web/vite.config.ts)：挂载 `/api/community-workshop` 开发中间件（持久化至 `.run/community-workshop.json`）。
 3. **重新启用本地创意工坊入口**
-   - [packages/runtime/src/browser.ts](file:///c:/cyberpunk-character-card/packages/runtime/src/browser.ts)：恢复 `workshop: new WorkshopStore(docs)`。
-   - [apps/web/src/app.tsx](file:///c:/cyberpunk-character-card/apps/web/src/app.tsx)：恢复 `/workshop` 路由指向 `WorkshopScreen`。
-   - [apps/web/src/features/menu/MainMenu.tsx](file:///c:/cyberpunk-character-card/apps/web/src/features/menu/MainMenu.tsx)：解除「创意工坊」按钮禁用并提供已安装包计数与一键进入面板。
+   - [packages/runtime/src/browser.ts](../../packages/runtime/src/browser.ts)：恢复 `workshop: new WorkshopStore(docs)`。
+   - [apps/web/src/app.tsx](../../apps/web/src/app.tsx)：恢复 `/workshop` 路由指向 `WorkshopScreen`。
+   - [apps/web/src/features/menu/MainMenu.tsx](../../apps/web/src/features/menu/MainMenu.tsx)：解除「创意工坊」按钮禁用并提供已安装包计数与一键进入面板。
 4. **前端社区广场与上传/下载交互**
-   - [apps/web/src/api/communityWorkshop.ts](file:///c:/cyberpunk-character-card/apps/web/src/api/communityWorkshop.ts)：封装同源 `/api/community-workshop/*` 请求与本机管理密钥持久化。
-   - [apps/web/src/features/workshop/WorkshopScreen.tsx](file:///c:/cyberpunk-character-card/apps/web/src/features/workshop/WorkshopScreen.tsx) 与 [workshop.module.css](file:///c:/cyberpunk-character-card/apps/web/src/features/workshop/workshop.module.css)：
+   - [apps/web/src/api/communityWorkshop.ts](../../apps/web/src/api/communityWorkshop.ts)：封装同源 `/api/community-workshop/*` 请求与本机管理密钥持久化。
+   - [apps/web/src/features/workshop/WorkshopScreen.tsx](../../apps/web/src/features/workshop/WorkshopScreen.tsx) 与 [workshop.module.css](../../apps/web/src/features/workshop/workshop.module.css)：
      - 新增「社区广场」主视图（搜索、按条目类型筛选、按热门/最新/最近更新排序、查看详情条目、一键下载并安装/更新到本地）；
      - 为本地内容包新增「上传到社区 / 更新云端版本」流程、一次性管理密钥保存与复制弹窗、手动输入管理密钥下架/更新支持。
 
