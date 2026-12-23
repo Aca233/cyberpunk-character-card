@@ -1,14 +1,15 @@
 import type { Profile } from "../config";
 import { hashEmbeddingText } from "../embedding-cache";
-import { GeminiCacheBlockedError, isGeminiBlockedError } from "./gemini-errors";
-import { errorDetail } from "./http";
+import { GeminiCacheBlockedError } from "./gemini-errors";
+import { AbortedError, errorDetail, statusError, UpstreamError } from "./http";
 import { relayFetch } from "./relay";
+import { isBlockedResponse } from "./response-guard";
 
 /**
  * Gemini / Vertex AI 显式上下文缓存（Explicit Context Caching / cachedContents）管理器：
  * - 仅在 profile.promptCacheMode === "on" 且静态 system 超过最低门槛（~2400 字符）时启用；
  * - 按 (endpoint, model, 凭据指纹, hash(staticSystem)) 复用远端 cachedContents 资源，临期自动后台 PATCH 续期；
- * - 若上游不支持（如中转站 404/400 或未配置项目路径的 Vertex 快捷模式），记录负缓存并静默回退到常规 systemInstruction，
+ * - 仅对明确不支持缓存或低于缓存门槛的前缀记负缓存并使用常规 systemInstruction，
  *   安全拦截明确报错，不继续发送完整提示词生成。
  */
 
@@ -103,7 +104,7 @@ export async function resolveGeminiCachedContent(
 ): Promise<string | undefined> {
   if (profile.promptCacheMode !== "on" || !endpoint) return undefined;
   if (staticSystem.length < MIN_STATIC_SYSTEM_CHARS) return undefined;
-  if (signal?.aborted) return undefined;
+  if (signal?.aborted) throw new AbortedError();
 
   // 不同密钥或 OAuth token 的缓存权限可能不同；连负缓存与创建中的请求也必须隔离。
   // 指纹只留在内存键里，不把认证头或 query 密钥本身放进缓存键、日志或持久化数据。
@@ -131,7 +132,11 @@ export async function resolveGeminiCachedContent(
   }
 
   const inflight = inflightCreates.get(cacheKey);
-  if (inflight) return inflight;
+  if (inflight) {
+    const name = await inflight;
+    if (signal?.aborted) throw new AbortedError();
+    return name;
+  }
 
   const pending = (async (): Promise<string | undefined> => {
     try {
@@ -146,24 +151,51 @@ export async function resolveGeminiCachedContent(
         ...(signal ? { signal } : {}),
       });
       if (!res.ok) {
-        if (isGeminiBlockedError(await errorDetail(res))) throw new GeminiCacheBlockedError();
-        if (res.status === 400) {
-          // 最低 token 门槛等内容错误只适用于本前缀，不能连带禁用同模型的较大提示词。
+        const detail = await errorDetail(res);
+        if (signal?.aborted) throw new AbortedError();
+        if (isBlockedResponse(detail)) throw new GeminiCacheBlockedError();
+        const { message } = detail;
+        if (
+          detail.preGeneration &&
+          res.status === 400 &&
+          /(?:cache(?:d[ _-]*content)?|context caching).{0,120}(?:too (?:small|short)|minimum (?:token|size)|at least \d+ tokens)/i.test(
+            message,
+          )
+        ) {
           rejectedPrefixes.set(cacheKey, Date.now() + NEGATIVE_TTL_MS);
-        } else if (res.status === 403 || res.status === 404 || res.status === 501) {
-          unsupportedEndpoints.set(negKey, Date.now() + NEGATIVE_TTL_MS);
+          return undefined;
         }
-        return undefined;
+        if (
+          detail.preGeneration &&
+          [400, 404, 405, 501].includes(res.status) &&
+          /(?:cached[ _-]*contents?|context caching|explicit caching).{0,100}(?:not (?:supported|implemented|found|available)|unsupported)|(?:does not support|unsupported|unknown (?:method|path)).{0,80}(?:cached[ _-]*contents?|context caching|explicit caching)/i.test(
+            message,
+          )
+        ) {
+          unsupportedEndpoints.set(negKey, Date.now() + NEGATIVE_TTL_MS);
+          return undefined;
+        }
+        throw statusError("Gemini 上下文缓存", res.status, message);
       }
-      const raw = (await res.json().catch(() => undefined)) as { name?: unknown } | undefined;
-      if (isGeminiBlockedError(raw)) throw new GeminiCacheBlockedError();
-      if (!raw || typeof raw.name !== "string" || raw.name.trim() === "") return undefined;
+      const raw = (await res.json().catch(() => undefined)) as
+        | { name?: unknown; error?: unknown }
+        | undefined;
+      if (signal?.aborted) throw new AbortedError();
+      if (isBlockedResponse(raw)) throw new GeminiCacheBlockedError();
+      if (!raw || raw.error || typeof raw.name !== "string" || !raw.name.trim())
+        throw new UpstreamError("Gemini 缓存创建未返回有效资源名，本次未继续生成");
       const name = raw.name.trim();
       activeCaches.set(cacheKey, { name, expiresAt: Date.now() + ttlSeconds * 1_000 });
       return name;
     } catch (error) {
-      if (error instanceof GeminiCacheBlockedError) throw error;
-      return undefined;
+      if (
+        signal?.aborted ||
+        error instanceof AbortedError ||
+        (error instanceof Error && error.name === "AbortError")
+      )
+        throw new AbortedError();
+      if (error instanceof UpstreamError) throw error;
+      throw new UpstreamError("Gemini 缓存创建失败，无法确认上游是否已处理，本次未继续生成");
     } finally {
       inflightCreates.delete(cacheKey);
     }

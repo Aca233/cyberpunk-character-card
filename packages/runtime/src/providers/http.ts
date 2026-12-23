@@ -1,6 +1,7 @@
 /** 各家提供方共用的 HTTP 和 SSE 工具；报错文字给玩家看，统一用中文，调用方负责脱敏 */
 
 import { relayFetch } from "./relay";
+import { isBlockedResponse, preGenerationError } from "./response-guard";
 
 export class UpstreamError extends Error {
   constructor(
@@ -129,10 +130,17 @@ export async function get(
   );
 }
 
+/** 仅用于 HTTP 错误说明，不能用于扫描模型正文。 */
+function blockedErrorText(message: string): boolean {
+  return /\b(?:refusal|content[ _-]filter(?:ed)?|content[ _-]policy[ _-]violation|safety|prohibited_content|sensitive_words_detected|blocked)\b|安全拦截|内容过滤|拒答/i.test(
+    message,
+  );
+}
+
 /** 读出错误响应里的说明文字，兼容 {error: {message, code}}、{error: "..."} 及顶层 {message|detail|msg} */
 export async function errorDetail(
   res: Response,
-): Promise<{ message: string; code?: string; status?: string }> {
+): Promise<{ message: string; code?: string; status?: string; preGeneration?: boolean }> {
   const text = await res.text().catch(() => "");
   const trimmed = text.trim();
   if (!trimmed) return { message: "" };
@@ -165,6 +173,9 @@ export async function errorDetail(
     if (!message) {
       message = trimmed.slice(0, 300);
     }
+    // 各适配器先判终态，再判请求格式；同时检查最外层和嵌套错误，保留安全状态的优先权。
+    if (isBlockedResponse(json) || blockedErrorText(message))
+      return { message, code: "content_filter" };
     const rawStatus = nestedError?.status ?? json.status;
     const status = typeof rawStatus === "string" && rawStatus.trim() ? rawStatus.trim() : undefined;
     const rawCode = nestedError?.code ?? json.code ?? rawStatus;
@@ -174,9 +185,15 @@ export async function errorDetail(
         : typeof rawCode === "number"
           ? String(rawCode)
           : undefined;
-    return { message, ...(code ? { code } : {}), ...(status ? { status } : {}) };
+    return {
+      message,
+      ...(code ? { code } : {}),
+      ...(status ? { status } : {}),
+      preGeneration: preGenerationError(json),
+    };
   } catch {
-    return { message: trimmed.slice(0, 300) };
+    const message = trimmed.slice(0, 300);
+    return blockedErrorText(trimmed) ? { message, code: "content_filter" } : { message };
   }
 }
 

@@ -27,6 +27,29 @@ export type Resolved =
   | { readonly ok: true; readonly profile: Profile; readonly client: LlmClient }
   | { readonly ok: false; readonly error: string };
 
+export type TextConnection = Extract<Resolved, { ok: true }>;
+
+/** 请求开始前选定连接。未指定辅助角色才允许共用叙事连接，调用失败绝不换线。 */
+export async function resolveAuxiliary(
+  router: Pick<LlmRouter, "resolve">,
+  narrator?: TextConnection,
+): Promise<Resolved> {
+  const aux = await router.resolve("aux");
+  if (aux.ok || !aux.error.startsWith("还没有选辅助模型")) return aux;
+  return narrator ?? router.resolve("narrator");
+}
+
+/** 已公布的模型、上下文窗口、输出限制与实际出站必须来自同一连接。 */
+export function frozenTextClient(narrator?: TextConnection, aux?: TextConnection): LlmClient {
+  return {
+    stream(request, signal) {
+      const connection = request.purpose === "aux" ? aux : narrator;
+      if (!connection) throw new UpstreamError("当前阶段未启用该模型连接");
+      return streamWithWatchdog(connection.client, request, signal);
+    },
+  };
+}
+
 export type ResolvedEmbeddingTarget =
   | {
       readonly configured: false;

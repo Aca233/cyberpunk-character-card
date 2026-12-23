@@ -8,7 +8,7 @@ import {
   invalidateGeminiCachedContent,
   resolveGeminiCachedContent,
 } from "./gemini-cache";
-import { GEMINI_BLOCK_REASONS, isGeminiBlockedError } from "./gemini-errors";
+import { GeminiCacheBlockedError } from "./gemini-errors";
 import {
   AbortedError,
   errorDetail,
@@ -18,6 +18,8 @@ import {
   toAbortSignal,
   UpstreamError,
 } from "./http";
+import { checkTextFallback, hasUsableText, outputLimit } from "./model-limits";
+import { isBlockedResponse } from "./response-guard";
 import { messagesForSchema } from "./schema-messages";
 import { markLlmConnected } from "./stream-watchdog";
 
@@ -63,11 +65,6 @@ const VERTEX_SAFETY_CATEGORIES = [
 
 const TokenCount = z.number().int().min(0);
 const ChunkSchema = z.object({
-  promptFeedback: z
-    .object({
-      blockReason: z.string().optional(),
-    })
-    .optional(),
   candidates: z
     .array(
       z.object({
@@ -85,13 +82,6 @@ const ChunkSchema = z.object({
           })
           .optional(),
         finishReason: z.string().optional(),
-        safetyRatings: z
-          .array(
-            z.object({
-              blocked: z.boolean().optional(),
-            }),
-          )
-          .optional(),
       }),
     )
     .optional(),
@@ -482,7 +472,7 @@ export function geminiBody(
     }
   }
   if (contents.length === 0) throw new UpstreamError("Gemini 请求里没有对话内容");
-  const maxOutputTokens = request.maxOutputTokens ?? profile.maxOutputTokens;
+  const maxOutputTokens = outputLimit(profile, request);
   const temperature = request.temperature ?? profile.temperature;
   const topP = request.topP ?? profile.topP;
   const isGemini25 = /^(?:models\/)?gemini-2\.5(?:-|$)/i.test(profile.model);
@@ -613,86 +603,81 @@ export function geminiClient(
       const { staticSystem, canCacheSystem } = splitGeminiMessages(request);
       const headers = await headersFor(profile, apiKey, signal ?? undefined);
       // 未标记的半静态指令保留完整 systemInstruction；内置只读上下文已按明确来源留在 contents。
-      const cachedContent = canCacheSystem
-        ? await resolveGeminiCachedContent(
+      if (signal?.aborted) throw new AbortedError();
+      let cachedContent: string | undefined;
+      try {
+        if (canCacheSystem)
+          cachedContent = await resolveGeminiCachedContent(
             profile,
             cacheEndpointFor(profile, apiKey),
             headers,
             staticSystem,
-            signal ?? undefined,
-          )
-        : undefined;
-      let res = await post(
-        provider,
-        urlFor(profile, apiKey),
-        headers,
-        geminiBody(profile, request, cachedContent),
-        signal,
-      );
-      markLlmConnected(signal);
-      if (!res.ok) {
-        let detail = await errorDetail(res);
+            signal,
+          );
+      } catch (error) {
         if (signal?.aborted) throw new AbortedError();
-        // 安全错误优先于缓存失效；即使文案提及 cachedContent 也不能重发。
-        if (isGeminiBlockedError(detail)) {
+        if (!(error instanceof GeminiCacheBlockedError)) throw error;
+        yield { type: "blocked", reason: error.message };
+        return;
+      }
+      // 仅在上游明确未生成时协商一次。缓存失效和格式降级不能串联，每次都先检查终态。
+      let res: Response;
+      let includeNativeSchema = true;
+      for (let attempt = 0; ; attempt++) {
+        if (signal?.aborted) throw new AbortedError();
+        res = await post(
+          provider,
+          urlFor(profile, apiKey),
+          headers,
+          geminiBody(profile, request, cachedContent, includeNativeSchema),
+          signal,
+        );
+        markLlmConnected(signal);
+        if (res.ok) break;
+        const detail = await errorDetail(res);
+        if (signal?.aborted) throw new AbortedError();
+        if (isBlockedResponse(detail)) {
           yield { type: "blocked", reason: blockedMessage };
           return;
         }
-        if (cachedContent && isMissingCachedContent(res.status, detail.message)) {
-          invalidateGeminiCachedContent(cachedContent);
-          res = await post(
-            provider,
-            urlFor(profile, apiKey),
-            headers,
-            geminiBody(profile, request),
-            signal,
-          );
-          if (!res.ok) {
-            detail = await errorDetail(res);
-            if (signal?.aborted) throw new AbortedError();
+        if (attempt === 0 && detail.preGeneration) {
+          if (cachedContent && isMissingCachedContent(res.status, detail.message)) {
+            invalidateGeminiCachedContent(cachedContent);
+            cachedContent = undefined;
+            continue;
+          }
+          if (
+            res.status === 400 &&
+            hasNativeGeminiSchema(request) &&
+            isSchemaStateLimitError(detail.message) &&
+            checkTextFallback(profile, request)
+          ) {
+            includeNativeSchema = false;
+            // 文字契约可能改变缓存的 system 前缀，不能复用原生模式的缓存。
+            cachedContent = undefined;
+            continue;
           }
         }
-        // Google can reject a complex responseJsonSchema/responseSchema with
-        // "too many states for serving". Retry once without the native schema;
-        // the JSON MIME type, prompt fallback, and local Zod validation remain
-        // active, while unrelated 400s keep their original error behavior.
-        if (
-          !res.ok &&
-          res.status === 400 &&
-          hasNativeGeminiSchema(request) &&
-          isSchemaStateLimitError(detail.message)
-        ) {
-          res = await post(
-            provider,
-            urlFor(profile, apiKey),
-            headers,
-            geminiBody(profile, request, undefined, false),
-            signal,
-          );
-          if (!res.ok) {
-            detail = await errorDetail(res);
-            if (signal?.aborted) throw new AbortedError();
-          }
-        }
-        if (!res.ok) {
-          if (isGeminiBlockedError(detail)) {
-            yield { type: "blocked", reason: blockedMessage };
-            return;
-          }
-          throw statusError(provider, res.status, detail.message);
-        }
+        throw statusError(provider, res.status, detail.message);
       }
       if (!res.body) throw new UpstreamError(`${provider} 没有返回内容`, res.status, true);
       const contentType = res.headers.get("content-type")?.toLowerCase() ?? "";
       if (!contentType.includes("text/event-stream")) {
-        await res.body.cancel().catch(() => {});
+        if (contentType.includes("json")) {
+          const raw: unknown = await res.json().catch(() => undefined);
+          if (signal?.aborted) throw new AbortedError();
+          if (isBlockedResponse(raw)) {
+            yield { type: "blocked", reason: blockedMessage };
+            return;
+          }
+        } else await res.body.cancel().catch(() => {});
         throw new UpstreamError(`${provider} 没有返回流式数据，请检查 baseUrl`, res.status);
       }
 
       let finishReason = "";
       let upstreamFinishReason: string | undefined;
       let sawSentinel = false;
-      let visible = false;
+      let text = "";
       let hasThought = false;
       let tokens: z.infer<typeof ChunkSchema>["usageMetadata"];
       for await (const event of readSse(provider, res.body, signal)) {
@@ -706,16 +691,16 @@ export function geminiClient(
         } catch {
           throw new UpstreamError(`${provider} 返回了看不懂的数据`, undefined, true);
         }
+        if (isBlockedResponse(raw)) {
+          yield { type: "blocked", reason: blockedMessage };
+          return;
+        }
         const parsed = ChunkSchema.safeParse(raw);
         if (!parsed.success) {
           throw new UpstreamError(`${provider} 返回的数据格式不对`, undefined, true);
         }
         const chunk = parsed.data;
         if (chunk.error) {
-          if (isGeminiBlockedError(chunk.error)) {
-            yield { type: "blocked", reason: blockedMessage };
-            return;
-          }
           const code = chunk.error.code;
           if (code !== undefined && code >= 400 && code <= 599) {
             throw statusError(provider, code, chunk.error.message ?? "");
@@ -726,24 +711,12 @@ export function geminiClient(
             true,
           );
         }
-        const blocked = chunk.promptFeedback?.blockReason;
-        if (blocked && blocked !== "BLOCK_REASON_UNSPECIFIED") {
-          yield { type: "blocked", reason: blockedMessage };
-          return;
-        }
         // 用量是到目前为止的累计值：后面的块覆盖前面的，不相加
         if (chunk.usageMetadata) tokens = { ...tokens, ...chunk.usageMetadata };
         const candidate = chunk.candidates?.find((c) => (c.index ?? 0) === 0);
         if (!candidate) continue;
         const reason = candidate.finishReason;
         if (reason && reason.trim() !== "") upstreamFinishReason = reason;
-        if (
-          (reason && GEMINI_BLOCK_REASONS.has(reason)) ||
-          candidate.safetyRatings?.some((r) => r.blocked)
-        ) {
-          yield { type: "blocked", reason: blockedMessage };
-          return;
-        }
         // 先放出这一块的正文与思考，再看结束原因：截断时已写出的字留在界面上，但这一轮仍按出错处理
         for (const part of candidate.content?.parts ?? []) {
           if (!part.text) continue;
@@ -752,7 +725,7 @@ export function geminiClient(
             yield { type: "thought", text: part.text };
             continue;
           }
-          if (part.text.trim() !== "") visible = true;
+          text += part.text;
           yield { type: "text", text: part.text };
         }
         if (reason === "MAX_TOKENS") {
@@ -782,12 +755,12 @@ export function geminiClient(
             ...(cachedInputTokens !== undefined ? { cachedInputTokens } : {}),
           }
         : undefined;
-      if (!visible) {
+      if (!hasUsableText(text)) {
         throw new EmptyReplyError(provider, {
           finishReason,
-          maxOutputTokens: request.maxOutputTokens ?? profile.maxOutputTokens,
+          maxOutputTokens: outputLimit(profile, request),
           usage,
-          hasThought,
+          hasThought: hasThought || !!text.trim(),
           thinkingTokens: tokens?.thoughtsTokenCount,
         });
       }

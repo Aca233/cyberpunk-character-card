@@ -18,6 +18,8 @@ import {
   UpstreamError,
 } from "./http";
 import { supportsOpenAiStrictSchema } from "./json-schema";
+import { checkTextFallback, hasUsableText, outputLimit } from "./model-limits";
+import { isBlockedResponse } from "./response-guard";
 import { messagesForSchema } from "./schema-messages";
 import { markLlmConnected } from "./stream-watchdog";
 
@@ -27,15 +29,6 @@ const DEFAULT_BASE: Record<"openai" | "ollama", string> = {
   openai: "https://api.openai.com/v1",
   ollama: "http://127.0.0.1:11434/v1",
 };
-
-/** 上游把内容拦下时常见的错误码；遇到这些转成 blocked，不当成网络错误重试 */
-const BLOCK_CODES = new Set([
-  "content_filter",
-  "content_policy_violation",
-  "safety",
-  "sensitive_words_detected",
-  "refusal",
-]);
 
 /** 有的中转站在上游失败时仍回 200，把错误写成正文，例如 `[Upstream Error 500]: {...}` */
 const UPSTREAM_ERROR_TEXT = /^\s*\[Upstream Error (\d{3})\]\s*:?\s*/i;
@@ -78,18 +71,6 @@ function normalizeErrorField(value: unknown): string {
   if (typeof value === "string") return value.trim();
   if (typeof value === "number" || typeof value === "boolean") return String(value);
   return "";
-}
-
-function isBlockedErrorEnvelope(value: unknown): boolean {
-  if (!value || typeof value !== "object") return false;
-  const root = value as Record<string, unknown>;
-  const nested =
-    root.error && typeof root.error === "object"
-      ? (root.error as Record<string, unknown>)
-      : undefined;
-  return [root.code, root.type, root.status, nested?.code, nested?.type, nested?.status].some(
-    (code) => BLOCK_CODES.has(normalizeErrorField(code).toLowerCase()),
-  );
 }
 
 function hostOf(profile: Profile): string | undefined {
@@ -200,7 +181,7 @@ function jsonModeKey(profile: Profile): string {
 
 function isResponseFormatRejected(status: number, message: string): boolean {
   if (status !== 400 && status !== 422) return false;
-  return /response_format|json_schema|json_object|structured\s+output|grammar|unsupported.*format/i.test(
+  return /(?:response_format|json_schema|json_object|structured\s+output).{0,90}(?:unsupported|not supported|not (?:an? )?allowed|is not available)|(?:does not support|unsupported|unknown (?:parameter|field)|unrecognized (?:parameter|field)).{0,90}(?:response_format|json_schema|json_object|structured\s+output)/i.test(
     message,
   );
 }
@@ -247,7 +228,7 @@ export function openAiClient(profile: Profile, apiKey: string | undefined): LlmC
     async *stream(request: LlmRequest, signalLike?: AbortSignalLike): AsyncGenerator<LlmEvent> {
       const signal = toAbortSignal(signalLike);
       if (signal?.aborted) throw new AbortedError();
-      const maxTokens = request.maxOutputTokens ?? profile.maxOutputTokens;
+      const maxTokens = outputLimit(profile, request);
       const temperature = request.temperature ?? profile.temperature;
       const topP = request.topP ?? profile.topP;
       const reasoningEffort = modelReasoningEffort(profile, request);
@@ -353,7 +334,7 @@ export function openAiClient(profile: Profile, apiKey: string | undefined): LlmC
         currentMode = "json_object";
 
       let res: Response;
-      for (;;) {
+      for (let attempt = 0; ; attempt++) {
         const responseFormat = buildOpenAiResponseFormat(request, currentMode, strictSchema);
         const body = {
           ...baseBody,
@@ -365,14 +346,18 @@ export function openAiClient(profile: Profile, apiKey: string | undefined): LlmC
         if (res.ok) break;
         const detail = await errorDetail(res);
         if (signal?.aborted) throw new AbortedError();
-        const detailCode = normalizeErrorField(detail.code);
-        if (detailCode && BLOCK_CODES.has(detailCode.toLowerCase())) {
-          yield { type: "blocked", reason: detail.message || "上游拦截了这段内容" };
+        if (isBlockedResponse(detail)) {
+          yield { type: "blocked", reason: "上游拦截了这段内容" };
           return;
         }
-        // 仅当上游明确以 400/422 拒绝 response_format 参数（未执行生成）时自动降级并记忆：
-        // json_schema → json_object → none（不附带 response_format，靠系统提示与解析兜底）。
-        if (currentMode !== "none" && isResponseFormatRejected(res.status, detail.message)) {
+        // 只接受无内容、明确不支持格式参数的错误；一个请求至多协商一次。
+        if (
+          attempt === 0 &&
+          detail.preGeneration &&
+          currentMode !== "none" &&
+          isResponseFormatRejected(res.status, detail.message) &&
+          (currentMode !== "json_schema" || checkTextFallback(profile, request))
+        ) {
           const nextMode: OpenAiJsonMode = currentMode === "json_schema" ? "json_object" : "none";
           jsonModeFallback.set(modeKey, nextMode);
           currentMode = nextMode;
@@ -386,7 +371,7 @@ export function openAiClient(profile: Profile, apiKey: string | undefined): LlmC
         if (contentType.includes("json")) {
           const payload: unknown = await res.json().catch(() => undefined);
           if (signal?.aborted) throw new AbortedError();
-          if (isBlockedErrorEnvelope(payload)) {
+          if (isBlockedResponse(payload)) {
             yield { type: "blocked", reason: "上游拦截了这段内容" };
             return;
           }
@@ -403,7 +388,7 @@ export function openAiClient(profile: Profile, apiKey: string | undefined): LlmC
       let upstreamFinishReason: string | undefined;
       let sawSentinel = false;
       let usage: LlmUsage | undefined;
-      let visible = false;
+      let output = "";
       let hasThought = false;
       let thinkingTokens: number | undefined;
       // 只扣住仍可能是上游错误的前缀，正常短正文也及时交给上层保草稿。
@@ -421,14 +406,14 @@ export function openAiClient(profile: Profile, apiKey: string | undefined): LlmC
           } catch {
             throw new UpstreamError(`${provider} 返回了看不懂的数据`, undefined, true);
           }
+          if (isBlockedResponse(chunk)) {
+            yield { type: "blocked", reason: "上游拦截了这段内容" };
+            return;
+          }
           if (chunk.error) {
             const code =
               normalizeErrorField(chunk.error.code) || normalizeErrorField(chunk.error.type);
             const msg = normalizeErrorField(chunk.error.message);
-            if (code && BLOCK_CODES.has(code.toLowerCase())) {
-              yield { type: "blocked", reason: msg || "上游拦截了这段内容" };
-              return;
-            }
             const numericCode =
               typeof chunk.error.code === "number" && Number.isInteger(chunk.error.code)
                 ? chunk.error.code
@@ -445,18 +430,9 @@ export function openAiClient(profile: Profile, apiKey: string | undefined): LlmC
             );
           }
           for (const choice of chunk.choices ?? []) {
-            const refusal = choice.delta?.refusal;
-            if (typeof refusal === "string" && refusal.trim() !== "") {
-              yield { type: "blocked", reason: refusal.trim() };
-              return;
-            }
             if (choice.finish_reason) finishReason = choice.finish_reason;
             if (typeof choice.finish_reason === "string" && choice.finish_reason.trim() !== "") {
               upstreamFinishReason = choice.finish_reason;
-            }
-            if (finishReason === "content_filter" || finishReason === "refusal") {
-              yield { type: "blocked", reason: "上游在生成途中拦截了这段内容" };
-              return;
             }
             const thought =
               choice.delta?.reasoning_content ?? choice.delta?.reasoning ?? choice.delta?.thinking;
@@ -466,7 +442,7 @@ export function openAiClient(profile: Profile, apiKey: string | undefined): LlmC
             }
             const text = choice.delta?.content;
             if (text) {
-              if (text.trim() !== "") visible = true;
+              output += text;
               if (headState === "story") {
                 yield { type: "text", text };
               } else {
@@ -521,16 +497,13 @@ export function openAiClient(profile: Profile, apiKey: string | undefined): LlmC
         );
       }
       if (headState === "pending" && head !== "") yield { type: "text", text: head };
-      if (finishReason === "content_filter" || finishReason === "refusal") {
-        yield { type: "blocked", reason: "上游在生成途中拦截了这段内容" };
-        return;
-      }
-      if (!visible) {
+      if (signal?.aborted) throw new AbortedError();
+      if (!hasUsableText(output)) {
         throw new EmptyReplyError(provider, {
           finishReason,
           maxOutputTokens: maxTokens,
           usage,
-          hasThought,
+          hasThought: hasThought || !!output.trim(),
           thinkingTokens,
         });
       }
