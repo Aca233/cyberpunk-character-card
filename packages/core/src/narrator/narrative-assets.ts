@@ -1,4 +1,5 @@
 import { containerHolderTag, parseContainerHolder } from "../shared/containers";
+import { evidenceMatches } from "../shared/evidence";
 import { ITEM_ART_IDS } from "../shared/item-art";
 import { cyberwareCatalog } from "../systems/cyberware/apply";
 import {
@@ -145,11 +146,12 @@ function applyVehicles(d: NarrativeDraft) {
   }
   for (const { id, value, evidence } of d.creates("part")) {
     d.runSoft(`义体零件 ${id}`, evidence, () => {
-      requireState(cyberwareCatalog(d.data).get(value.model), `义体型号 ${value.model}`);
+      const model = d.resolve("cyberware", value.model);
+      requireState(cyberwareCatalog(d.data).get(model), `义体型号 ${value.model}`);
       const { holder, location } = custody(d, value.holder, value.location);
       d.edit("cyberware").parts[id] = {
         id,
-        model: value.model,
+        model,
         condition: value.condition ?? "intact",
         holder,
         location,
@@ -179,10 +181,29 @@ function carried(state: InventoryState) {
   return total;
 }
 
+function hasAbilityEvidence(d: NarrativeDraft, id: string, ability: string) {
+  const { narrative } = d;
+  if (!narrative || !evidenceMatches(narrative, ability)) return false;
+  // 分组后会合并同一物件的引文，不能借用另一条转交或余量更新的证据。
+  return d.changes.updates.some(
+    ({ target, set, evidence }) =>
+      target.kind === "item" &&
+      set &&
+      "ability" in set &&
+      set.ability === ability &&
+      d.resolve("item", target.id) === id &&
+      evidence?.some(
+        (quote) => evidenceMatches(narrative, quote) && evidenceMatches(quote, ability),
+      ),
+  );
+}
+
 function applyObjects(d: NarrativeDraft, inv: InventoryState, total: Map<string, number>) {
   const moved = new Map<string, number>();
   function transfer(id: string, ref: string, site?: string, isNew = false) {
     const obj = requireState(inv.objects[id], id);
+    if (obj.holder === "consumed" && ref !== "consumed")
+      throw new NarrativeChangeConflictError(`物件 ${id} 已消耗，不能作为同一件重新取得`);
     const { holder, location, placement } = custody(d, ref, site);
     const previous = isNew ? undefined : obj.holder;
     if (previous && previous !== holder) {
@@ -225,16 +246,7 @@ function applyObjects(d: NarrativeDraft, inv: InventoryState, total: Map<string,
       const definition = { id, kind: "misc", ...value.definition };
       if (definition.art && !ITEM_ART_IDS.some((art) => art === definition.art))
         definition.art = "notify.inventory";
-      // 未量化的物品保留名称与能力描述，后续可据正文补全。
-      const parsed = ItemDefSchema.safeParse(definition);
-      const { category, weaponType, clothingSlot, ...simple } = definition;
-      const item = parsed.success
-        ? parsed.data
-        : {
-            ...simple,
-            kind: "misc",
-            ability: [definition.kind, definition.ability].filter(Boolean).join(" · "),
-          };
+      const item = ItemDefSchema.parse(definition);
       inv.objects[id] = WorldObjectSchema.parse({
         definition: item,
         origin,
@@ -253,6 +265,14 @@ function applyObjects(d: NarrativeDraft, inv: InventoryState, total: Map<string,
   )) {
     d.runSoft(`独立物品更新 ${id}`, evidence, () => {
       const obj = requireState(inv.objects[id], `独立物品 ${id}`);
+      if (
+        set.ability &&
+        set.ability !== obj.definition.ability &&
+        !hasAbilityEvidence(d, id, set.ability)
+      )
+        throw new NarrativeChangeConflictError(
+          `物品「${obj.definition.name}」能力变更缺少包含新能力的定稿引文`,
+        );
       obj.changedAt = d.time;
       obj.lastChange = evidence[0]?.slice(0, 240) ?? "正文";
       if (set.holder) transfer(id, set.holder, set.location);

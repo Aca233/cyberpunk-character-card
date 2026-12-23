@@ -10,6 +10,7 @@ import {
   turnNarrativeFingerprint,
 } from "../checkpoint";
 import { NarrativeChangeConflictError } from "../narrative-draft";
+import { EquipmentReferenceConflict } from "../narrative-equipment";
 import { extractSpeech } from "../speech";
 import type { ExtractStageContext } from "./extract-context";
 import {
@@ -17,6 +18,7 @@ import {
   correctionPath,
   manualCorrectionDomain,
   manualCorrectionRequest,
+  manualEquipmentCorrection,
   mergeManualCorrection,
   mergeMissingContextResolution,
 } from "./extract-correction";
@@ -123,28 +125,35 @@ export async function runExtractAndSettleStage(
     const failure = error instanceof Error ? error.message : String(error);
     if (saved || preparedData.ooc || !(error instanceof NarrativeChangeConflictError))
       return stop(failure);
-    const path = correctionPath(shape, failure);
-    // 只有玩家从失败断点继续，才允许针对实际遗漏补账；首次失败不自动再发。
+    // 装备冲突和遗漏补账只在手动继续时开放，授权来自本次重演，不解析断点中的错误文本。
     const domain = previous?.settlementFailure ? manualCorrectionDomain(failure) : undefined;
-    if ((!path && !domain) || !b.claimExtractCorrection()) return stop(failure);
-    const candidate = await requestExtractShape(
-      ctx,
-      speech,
-      domain
-        ? manualCorrectionRequest(shape, domain, failure)
-        : {
-            kind: "heal",
-            failure: `${failure}。仅可修正 narrativeChanges.${path?.join(".")}，其他字段、顺序、证据均须保持不变。`,
-            shape,
-          },
-    );
+    let corrected: ExtractShape | undefined;
+    if (error instanceof EquipmentReferenceConflict) {
+      if (!previous?.settlementFailure) return stop(failure);
+      corrected = await manualEquipmentCorrection(ctx, shape, error, speech.narrative);
+      if (!corrected) return stop(failure);
+    } else {
+      const path = correctionPath(shape, failure);
+      if ((!path && !domain) || !b.claimExtractCorrection()) return stop(failure);
+      const candidate = await requestExtractShape(
+        ctx,
+        speech,
+        domain
+          ? manualCorrectionRequest(shape, domain, failure)
+          : {
+              kind: "heal",
+              failure: `${failure}。仅可修正 narrativeChanges.${path?.join(".")}，其他字段、顺序、证据均须保持不变。`,
+              shape,
+            },
+      );
+      corrected = path
+        ? correctedExtract(shape, candidate, path)
+        : domain
+          ? mergeManualCorrection(shape, candidate, domain, speech.narrative)
+          : undefined;
+      if (!corrected) return stop(`校正未解决指定事项或改动了其他事项，未采用。${failure}`);
+    }
     b.checkAborted();
-    const corrected = path
-      ? correctedExtract(shape, candidate, path)
-      : domain
-        ? mergeManualCorrection(shape, candidate, domain, speech.narrative)
-        : undefined;
-    if (!corrected) return stop(`校正未解决指定事项或改动了其他事项，未采用。${failure}`);
     b.notes.push(domain ? `手动继续，按诊断补账：${failure}` : `已按诊断校正引用：${failure}`);
     try {
       return settleAttempt(corrected);
@@ -156,7 +165,12 @@ export async function runExtractAndSettleStage(
         retryError instanceof NarrativeChangeConflictError
           ? manualCorrectionDomain(nextFailure)
           : undefined;
-      if (nextDomain && nextDomain !== domain) shape = corrected;
+      const nextEquipment =
+        retryError instanceof EquipmentReferenceConflict &&
+        (!(error instanceof EquipmentReferenceConflict) ||
+          error.kind !== retryError.kind ||
+          error.ref !== retryError.ref);
+      if ((nextDomain && nextDomain !== domain) || (!domain && nextEquipment)) shape = corrected;
       return stop(nextFailure);
     }
   }

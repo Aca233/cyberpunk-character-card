@@ -1,93 +1,161 @@
 import { stateOf } from "../../domains";
 import type { WorldState } from "../../kernel/world";
-import { cyberwareCatalog, SLOT_LABELS } from "../../systems/cyberware";
-import { RARITY_LABELS, type Rarity } from "../../systems/economy";
+import { type CyberwareDef, cyberwareCatalog, SLOT_LABELS } from "../../systems/cyberware";
 import {
   CLOTHING_SLOT_LABELS,
+  CLOTHING_STYLE_LABELS,
   InventoryStateSchema,
   ITEM_KIND_LABELS,
   type ItemDef,
   itemCatalog,
-  summarizeAbility,
+  PROTECTION_LEVEL_LABELS,
   WEAPON_CATEGORY_LABELS,
   WEAPON_TYPE_LABELS,
 } from "../../systems/inventory";
-import { NpcStateSchema } from "../../systems/npc";
-
-/** 同一世界状态下两阶段看到相同候选；只轮换参考，不替人物随机配装。 */
-function rank(seed: string, id: string): number {
-  let value = 2166136261;
-  for (const char of `${seed}:${id}`) {
-    value = Math.imul(value ^ char.charCodeAt(0), 16777619);
-  }
-  return value >>> 0;
-}
-
-/** 顶级件单列，避免“少用”把普通人的候选全换成昂贵军用植入物。 */
-function budget(rarity: Rarity | undefined): string {
-  if (rarity === "legendary") return "顶级";
-  if (rarity === "rare" || rarity === "epic") return "专业";
-  return "基础";
-}
+import { equipmentMentions } from "../equipment-names";
 
 interface Candidate {
   readonly id: string;
   readonly name: string;
-  readonly group: string;
-  readonly variant: string;
-  readonly line: string;
+  readonly use: string;
+  readonly category?: ItemDef["category"];
 }
 
-/** 每个用途/预算桶保留一个代表，同桶内先考虑近期少用的型号。完整目录仍供抽取核对。 */
-function representatives(
-  candidates: readonly Candidate[],
-  counts: ReadonlyMap<string, number>,
-  seed: string,
-): Candidate[] {
-  const buckets = new Map<string, Candidate>();
-  for (const candidate of candidates) {
-    const key = `${candidate.group}:${candidate.variant}`;
-    const previous = buckets.get(key);
-    const used = counts.get(candidate.id) ?? 0;
-    const previousUsed = previous ? (counts.get(previous.id) ?? 0) : 0;
-    if (
-      !previous ||
-      used < previousUsed ||
-      (used === previousUsed && rank(seed, candidate.id) < rank(seed, previous.id))
-    ) {
-      buckets.set(key, candidate);
-    }
-  }
-  return [...buckets.values()];
-}
-
-function groupedLines(candidates: readonly Candidate[]): string {
-  const groups = new Map<string, string[]>();
-  for (const candidate of candidates) {
-    const lines = groups.get(candidate.group) ?? [];
-    lines.push(candidate.line);
-    groups.set(candidate.group, lines);
-  }
-  return [...groups].map(([group, lines]) => `${group}\n${lines.join("\n")}`).join("\n");
-}
-
-const STAPLE_CHROME_IDS = [
-  "kiroshi-mk1",
-  "biomonitor",
-  "syn-lungs",
-  "clutch-padding",
-  "prosthetic-arms",
-  "prosthetic-legs",
-  "subdermal-armor",
-  "smart-link",
-  "self-ice",
-  "grounding-plating",
-  "fireproof-coating",
-  "biotech-sigma",
-  "fuyutsuki-deck",
+/** 只列常规职业用品；同一稀有度也可能有帮派制服、特殊器械，不能从全表补位。 */
+const JOBS = [
+  {
+    role: /保安|安保|门卫|警卫|守卫|保镖|巡警|警员|保全|哨兵/,
+    outfit: "security-uniform",
+    carry: "holo-phone",
+  },
+  { role: /医生|护士|医护|急救员/, outfit: "turtleneck-knit", carry: "med-kit" },
+  { role: /技师|修理|维修|机工|工人|工程师/, outfit: "techie-coverall", carry: "tool-kit" },
+  {
+    role: /摊主|摊贩|商贩|店员|店主|酒保|调酒师|服务员|厨师|咖啡师/,
+    outfit: "work-apron",
+    carry: "holo-phone",
+  },
+  { role: /黑客|潜网者|网络行者/, outfit: "netrunner-suit", carry: "holo-phone" },
+  {
+    role: /公司职员|公司员工|白领|经理|前台|接待员|文员/,
+    outfit: "corpo-suit",
+    carry: "holo-phone",
+  },
 ] as const;
 
-/** 新人物的装备创作与建卡共用真实目录的用途参考，不改动任何人物或物件状态。 */
+function defaults(text: string) {
+  const job = JOBS.find(({ role }) => role.test(text));
+  const guard = job?.outfit === "security-uniform";
+  const heavy = /重装|重火力|重型作战/.test(text);
+  const weapons: string[] = [];
+  if (/狙击手|狙击枪/.test(text)) weapons.push("grad");
+  else if (/霰弹枪|散弹枪/.test(text)) weapons.push("carnage");
+  else if (/重机枪/.test(text)) weapons.push("mk31-hmg");
+  else if (/轻机枪/.test(text)) weapons.push("defender");
+  else if (heavy) weapons.push("copperhead");
+  else if (guard || /配枪|持枪|佩枪|持械|武装人员/.test(text)) weapons.push("unity");
+  const clothes: string[] = [job?.outfit ?? "street-jacket"];
+  if (heavy) clothes.push("tactical-helmet");
+  const chrome = ["kiroshi-mk1", "biomonitor"];
+  if (heavy) chrome.push("subdermal-armor");
+  if (job?.outfit === "netrunner-suit") chrome.push("fuyutsuki-deck");
+  return { clothes, belongings: [job?.carry ?? "holo-phone"], weapons, chrome };
+}
+
+function belongingUse(item: ItemDef): string {
+  if (item.kind !== "misc") return ITEM_KIND_LABELS[item.kind];
+  if (item.id === "holo-phone") return "通信";
+  if (item.id === "tool-kit") return "维修";
+  if (item.id === "med-kit") return "急救";
+  if (item.carryBonus) return "携行";
+  if (item.hazards?.length) return "防护";
+  if (item.stealthTags?.length) return "隐匿";
+  if (item.braindanceDevice) return "超梦设备";
+  if (item.chipDevice) return "芯片设备";
+  return ITEM_KIND_LABELS[item.kind];
+}
+
+function chromeUse(part: CyberwareDef): string {
+  if (part.slot === "os" && part.deckTraits) return "网络接入仓";
+  if (part.accelerator) return "神经加速";
+  if (part.smartLink) return "智能联锁";
+  if (part.armor) return "护甲";
+  if (part.defenses?.includes("ice")) return "防入侵";
+  if (part.defenses?.includes("thermal")) return "隔热";
+  if (part.defenses?.includes("surge")) return "抗电击";
+  return SLOT_LABELS[part.slot];
+}
+
+/** 点名时优先按目录核名；未点名的类别只给职业常备项，缺项宁空不补。 */
+function selectEquipment(
+  world: WorldState,
+  data: Readonly<Record<string, unknown>>,
+  situation: string,
+) {
+  const objects = InventoryStateSchema.parse(stateOf(world, "inventory") ?? {}).objects;
+  const weapons: Candidate[] = [];
+  const clothes: Candidate[] = [];
+  const belongings: Candidate[] = [];
+  const chrome: Candidate[] = [];
+  const items = data.items === undefined ? [] : itemCatalog(data).values();
+  for (const item of items) {
+    if (item.iconic || item.chipContentId || objects[item.id] || item.id.startsWith("wpn:"))
+      continue;
+    const { id, name } = item;
+    if (item.kind === "weapon") {
+      const group = item.category ? WEAPON_CATEGORY_LABELS[item.category] : "武器";
+      const type = item.weaponType ? WEAPON_TYPE_LABELS[item.weaponType] : "近战";
+      weapons.push({ id, name, category: item.category, use: `${type}${group}` });
+    } else if (item.kind === "clothing" && item.clothingSlot) {
+      const group = CLOTHING_SLOT_LABELS[item.clothingSlot];
+      const use = item.protection
+        ? PROTECTION_LEVEL_LABELS[item.protection.level]
+        : item.clothingStyle
+          ? CLOTHING_STYLE_LABELS[item.clothingStyle]
+          : group;
+      clothes.push({ id, name, use });
+    } else if (item.kind !== "mod" && item.kind !== "clothing") {
+      belongings.push({
+        id,
+        name,
+        use: belongingUse(item),
+      });
+    }
+  }
+  for (const part of cyberwareCatalog(data).values()) {
+    if (part.iconic) continue;
+    const { id, name } = part;
+    chrome.push({ id, name, use: chromeUse(part) });
+  }
+
+  // 否定重装需求、日常动词和枪类的子串不能把保安升级成特种兵。
+  const text = situation
+    .replace(
+      /(?:非|不是|不要|没有|并非|不需要|不带)(?:重装|重火力|重型作战|狙击步枪|狙击枪|重机枪|轻机枪|霰弹枪)/gu,
+      "",
+    )
+    .replaceAll("狙击步枪", "狙击枪");
+  const unarmed =
+    /手无寸铁|徒手|空手|未武装|无枪|(?:没有|没|不|未)(?:携带|带|佩|配|拿|持)?(?:手?枪|武器)/.test(
+      text,
+    );
+  const unchromed = /纯肉体|没装义体|未装义体|无义体|没有义体/.test(text);
+  const named = equipmentMentions(text, [...clothes, ...belongings, ...weapons], chrome);
+  const basic = defaults(text);
+  const pick = (pool: readonly Candidate[], preferred: readonly string[], limit: number) => {
+    const picks = named.filter((entry) => pool.includes(entry));
+    if (picks.length) return picks.slice(0, limit);
+    return preferred.flatMap((id) => pool.filter((entry) => entry.id === id));
+  };
+  return [
+    ["服装", pick(clothes, basic.clothes, 4)],
+    ["随身物", pick(belongings, basic.belongings, 3)],
+    ["武器", unarmed ? [] : pick(weapons, basic.weapons, 2)],
+    ["义体", unchromed ? [] : pick(chrome, basic.chrome, 5)],
+  ] as const;
+}
+
+/** includeIds 只控制呈现；正文保留目录原名，方便按定稿回查同一型号。 */
 export function npcEquipmentReference(
   world: WorldState,
   data: Readonly<Record<string, unknown>> | undefined,
@@ -95,175 +163,17 @@ export function npcEquipmentReference(
   situation = "",
 ): string | undefined {
   if (!data) return undefined;
-  const npcs = Object.values(NpcStateSchema.parse(stateOf(world, "npc") ?? {}).npcs);
-  // 未见过的原作人物不是模型最近的配装选择，不能拿内容包的默认配置惩罚常见型号。
-  const customMet = npcs.filter((npc) => npc.met && !npc.canon);
-  const recent = [...customMet]
-    .sort((a, b) => (b.lastSeenAt ?? -1) - (a.lastSeenAt ?? -1))
-    .slice(0, 16);
-  const objects = InventoryStateSchema.parse(stateOf(world, "inventory") ?? {}).objects;
-  const gearCounts = new Map<string, number>();
-  const chromeCounts = new Map<string, number>();
-  for (const npc of recent) {
-    const models = (npc.body?.gear ?? []).map((id) => objects[id]?.weaponState?.baseId ?? id);
-    for (const id of new Set(models)) gearCounts.set(id, (gearCounts.get(id) ?? 0) + 1);
-    for (const id of new Set(npc.body?.cyberware ?? [])) {
-      chromeCounts.set(id, (chromeCounts.get(id) ?? 0) + 1);
-    }
+  const lines: string[] = [];
+  for (const [group, picks] of selectEquipment(world, data, situation)) {
+    if (!picks.length) continue;
+    const labels = picks.map(({ id, name, use }) =>
+      includeIds ? `${id}=${name}` : `${name}（${use}）`,
+    );
+    lines.push(`${group}：${labels.join("、")}`);
   }
-
-  const chromeCatalog = cyberwareCatalog(data);
-  const itemsCatalog: ReadonlyMap<string, ItemDef> =
-    data.items !== undefined ? itemCatalog(data) : new Map<string, ItemDef>();
-
-  // 抽取使用精简建卡原则和常见型号索引。
-  if (includeIds) {
-    const staples = STAPLE_CHROME_IDS.flatMap((id) => {
-      const def = chromeCatalog.get(id);
-      return def ? [`${def.id} ${def.name}`] : [];
-    });
-    const repeatedItems = [...gearCounts.entries()]
-      .filter(([, n]) => n >= 2)
-      .sort((a, b) => b[1] - a[1])
-      .slice(0, 5)
-      .map(([id, n]) => `${itemsCatalog.get(id)?.name ?? id}（${n} 人）`);
-    const repeatedChrome = [...chromeCounts.entries()]
-      .filter(([, n]) => n >= 2)
-      .sort((a, b) => b[1] - a[1])
-      .slice(0, 5)
-      .map(([id, n]) => `${chromeCatalog.get(id)?.name ?? id}（${n} 人）`);
-    const repeats = [...repeatedItems, ...repeatedChrome];
-    return [
-      "【新人物装备选型提示】",
-      "新建或首次定型时按身份、财力和定稿选配 body.gear 和 body.cyberware。复用已有型号，服装与 outfit 一致。已有定型人物沿用实际配置。",
-      ...(staples.length > 0 ? [`常见基础/安防义体速查：${staples.join("、")}`] : []),
-      ...(repeats.length > 0
-        ? [`近期自创人物重复较多型号：${repeats.join("、")}（用途与财力相当时优先错开其他型号）。`]
-        : []),
-    ].join("\n");
-  }
-
-  const weapons: Candidate[] = [];
-  const clothes: Candidate[] = [];
-  const belongings: Candidate[] = [];
-  for (const item of itemsCatalog.values()) {
-    if (item.iconic || objects[item.id] || item.id.startsWith("wpn:")) continue;
-    if (item.kind === "weapon") {
-      const type = item.weaponType ? WEAPON_TYPE_LABELS[item.weaponType] : "近战";
-      const note = summarizeAbility(item.ability, 24) || "常规武器";
-      weapons.push({
-        id: item.id,
-        name: item.name,
-        group: item.category ? WEAPON_CATEGORY_LABELS[item.category] : "其他武器",
-        variant: `${type}:${budget(item.rarity)}`,
-        line: `- ${item.name}（${type}/${budget(item.rarity)}）：${note}`,
-      });
-    } else if (item.kind === "clothing" && item.clothingSlot) {
-      const note = summarizeAbility(item.ability, 24) || "常规穿着";
-      const tierRole = item.protection ? "armored" : "casual";
-      clothes.push({
-        id: item.id,
-        name: item.name,
-        group: CLOTHING_SLOT_LABELS[item.clothingSlot],
-        variant: `${tierRole}:${budget(item.rarity)}`,
-        line: `- ${item.name}（${budget(item.rarity)}）：${note}`,
-      });
-    } else if (
-      (item.kind === "healing" ||
-        item.kind === "grenade" ||
-        item.kind === "consumable" ||
-        item.kind === "misc") &&
-      !item.chipContentId
-    ) {
-      const subRole =
-        item.kind !== "misc"
-          ? item.kind
-          : item.carryBonus
-            ? "carry"
-            : (item.hazards?.length ?? 0) > 0 || (item.stealthTags?.length ?? 0) > 0
-              ? "tactical"
-              : item.braindanceDevice || item.chipDevice
-                ? "device"
-                : "daily";
-      const note = summarizeAbility(item.ability, 24) || "常见随身物件";
-      belongings.push({
-        id: item.id,
-        name: item.name,
-        group: ITEM_KIND_LABELS[item.kind],
-        variant: `${subRole}:${budget(item.rarity)}`,
-        line: `- ${item.name}：${note}`,
-      });
-    }
-  }
-  const chrome: Candidate[] = [];
-  for (const part of chromeCatalog.values()) {
-    if (part.iconic) continue;
-    const family =
-      part.slot !== "os"
-        ? ""
-        : part.deckTraits !== undefined
-          ? "接入仓"
-          : part.accelerator
-            ? "斯安威斯坦"
-            : "其他操作系统";
-    const note = summarizeAbility(part.ability, 24) || "常规义体";
-    chrome.push({
-      id: part.id,
-      name: part.name,
-      group: SLOT_LABELS[part.slot],
-      variant: `${family}:${budget(part.rarity)}`,
-      line: `- ${part.name}（${RARITY_LABELS[part.rarity]}）：${note}`,
-    });
-  }
-  if (
-    weapons.length === 0 &&
-    clothes.length === 0 &&
-    belongings.length === 0 &&
-    chrome.length === 0
-  )
-    return undefined;
-
-  // 按每新增 5 名自创人物才轮换一次分桶代表，避免每轮因游戏分钟变化导致整段参考无谓抖动。
-  const seed = `batch:${Math.floor(customMet.length / 5)}`;
-  const specialist = /医生|技师|黑客|保安|公司|诊所|安保/.test(situation);
-  const score = (entry: Candidate) =>
-    Number(situation.includes(entry.name)) * 10 +
-    Number(situation.includes(entry.group)) * 4 +
-    Number(entry.variant.includes(specialist ? "专业" : "基础")) * 2 +
-    Number(STAPLE_CHROME_IDS.some((id) => entry.id === id));
-  const pick = (items: Candidate[], counts: ReadonlyMap<string, number>, limit: number) =>
-    representatives(items, counts, seed)
-      .sort((a, b) => score(b) - score(a) || rank(seed, a.id) - rank(seed, b.id))
-      .slice(0, limit);
-  const clothingPicks = pick(clothes, gearCounts, 4);
-  const belongingPicks = pick(belongings, gearCounts, 3);
-  const weaponPicks = /持械|保安|守卫|佣兵|枪|刀|帮派/.test(situation)
-    ? pick(weapons, gearCounts, 2)
-    : [];
-  const chromePicks = pick(chrome, chromeCounts, 5);
-  const repeated = (candidates: readonly Candidate[], counts: ReadonlyMap<string, number>) =>
-    candidates
-      .filter((candidate) => (counts.get(candidate.id) ?? 0) >= 2)
-      .sort((a, b) => (counts.get(b.id) ?? 0) - (counts.get(a.id) ?? 0))
-      .slice(0, 5)
-      .map((candidate) => `${candidate.name}（${counts.get(candidate.id)} 人）`);
-  const repeats = [...repeated(weapons, gearCounts), ...repeated(chrome, chromeCounts)];
-  const lead = [
-    "【新人物装备创作参考】",
-    "仅在首次引入重要新人物或尚未定型的旧识时供选型参考；建卡时尽量把贴合身份的衣着、日常/工作随身物和常见义体落实到字段，不要只写外貌后把身体留白。夜之城人物通常有 1–3 件符合职业与财力的常见植入物，纯肉身等明确例外可空；普通人不统一配枪或重装。正文自然呈现、不逐件报清单，也不改写已定型人物的配置。",
-  ];
-  return [
-    ...lead,
-    ...(repeats.length > 0
-      ? [
-          `近期已见自创人物中重复的型号：${repeats.join("、")}。用途与财力相当时可考虑其他型号；常见装备仍可合理重复。`,
-        ]
-      : []),
-    ...(clothingPicks.length > 0 ? [`常见服装参考\n${groupedLines(clothingPicks)}`] : []),
-    ...(belongingPicks.length > 0
-      ? [`随身物品参考（药剂、工具、日常物件）\n${groupedLines(belongingPicks)}`]
-      : []),
-    ...(weaponPicks.length > 0 ? [`武器参考\n${groupedLines(weaponPicks)}`] : []),
-    ...(chromePicks.length > 0 ? [`义体参考\n${groupedLines(chromePicks)}`] : []),
-  ].join("\n");
+  if (!lines.length) return undefined;
+  const lead = includeIds
+    ? "【新人物装备选型提示】按定稿核对并复用型号 ID，简称或外观差异不另建型号。候选不代表持有或安装。"
+    : "【新人物装备创作参考】仅供按身份、财力选用，已有型号照旧，不必配齐。";
+  return [lead, ...lines].join("\n");
 }

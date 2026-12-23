@@ -168,6 +168,21 @@ const CashBucketSchema = z
   })
   .describe("玩家现金收支与余额；无变化省略");
 
+function loadoutRefs(label: string, limit: number) {
+  return z
+    .array(id)
+    .max(limit)
+    .optional()
+    .describe(
+      `${label}：仅填目录或该人物已有的 id；磨损、旧化只写 look/outfit。仅定稿明确功能改装时写「模板id|定制名（定稿改装原文）」，模板须为已有目录型号，定制名与改装原文均须见于定稿。禁止无模板自编装备。不明或未发生变化时省略，确需同步但无法确认时报 unresolved(missing_context)；仅明确清空时写 []。`,
+    );
+}
+
+const npcLoadout = {
+  gear: loadoutRefs("随身武器、衣物和物品", 12),
+  cyberware: loadoutRefs("已装义体", 14),
+};
+
 const PeopleBucketSchema = z
   .strictObject({
     presence: z
@@ -256,20 +271,7 @@ const PeopleBucketSchema = z
             .describe("1–3 句符合该人物口吻的示范台词（可摘录本轮原话）"),
           want: text.max(220).optional().describe("当下最迫切的诉求、利益或图谋"),
           limit: text.max(220).optional().describe("触及即翻脸的底线或逆鳞"),
-          gear: z
-            .array(id)
-            .max(12)
-            .optional()
-            .describe(
-              "随身武器/衣物/物品数组：常规件一律填【物品目录】或候选中的真实 id（磨损/旧化留在 look/outfit，不要自建）；基于官方型号的独特魔改写「基础id|定制名（特性说明）」；仅目录无对应型号的剧情独有物才写「简短名称（用途）」",
-            ),
-          cyberware: z
-            .array(id)
-            .max(14)
-            .optional()
-            .describe(
-              "已装义体数组：常规植入体一律填【义体目录】或候选中的真实 id；基于官方型号的独特魔改写「基础id|定制名（特性与弱点）」；仅目录无对应型号的民用特种义体才写「简短名称（特性与弱点）」",
-            ),
+          ...npcLoadout,
           evidence,
         }),
       )
@@ -310,20 +312,7 @@ const PeopleBucketSchema = z
             .max(220)
             .optional()
             .describe("一碰就翻脸的底线或逆鳞，重要/有实质互动人物尽量补全"),
-          gear: z
-            .array(id)
-            .max(12)
-            .optional()
-            .describe(
-              "随身武器/衣物/物品数组：常规件一律填【物品目录】或候选中的真实 id（贴合身份财力，磨损旧化留在 look/outfit 不自建）；基于官方型号的独特魔改写「基础id|定制名（特性说明）」；仅目录确无对应型号的独有物才写「简短名称（用途）」",
-            ),
-          cyberware: z
-            .array(id)
-            .max(14)
-            .optional()
-            .describe(
-              "已装义体数组：常规植入体一律填【义体目录】或候选中的真实 id（贴合职业财力）；基于官方型号的独特魔改写「基础id|定制名（特性与弱点）」；仅目录确无对应型号的民用特种义体才写「简短名称（特性与弱点）」，纯肉身才留空",
-            ),
+          ...npcLoadout,
           faction: id
             .optional()
             .describe("所属势力 id（对照【夜之城基础目录】势力表填写，独立无势力写 none）"),
@@ -476,6 +465,27 @@ const BodyBucketSchema = z
   })
   .describe("伤势、神经症状、赛博精神病、休整用药与玩家义体状态；无变化省略");
 
+const newItemsDoc =
+  "仅限定稿明确新增、有原名引文的独立 misc 剧情道具。量产物品沿用目录 id，已有实物转手用 itemUpdates.holder；未知装备或义体不得冒充道具，确需同步时报 unresolved(missing_context)。";
+const PlotItemSchema = z.strictObject({
+  localId,
+  definition: z.strictObject({
+    name: text.describe("定稿中的道具原名，逐字照录"),
+    kind: z.literal("misc"),
+    ability: text
+      .optional()
+      .describe("逐字摘录实物特征、用途或线索，并附对应 evidence；没有则省略"),
+    art: id.optional().describe("对照【物品配图目录】选择图标 id，无合适图填 notify.inventory"),
+    price: count.optional().describe("定稿明确的估值或成交价（欧元）"),
+    charges: count.positive().optional().describe("定稿明确的可用次数"),
+  }),
+  origin: text.max(240).optional().describe("物品来历（从谁处获得、何处搜得或制作来源）"),
+  holder,
+  location: location.optional().describe("物件当前所在地点 id"),
+  remaining: count.optional().describe("当前剩余次数/用量"),
+  evidence: evidence.unwrap().min(1).describe("至少一条包含道具原名的定稿原句"),
+});
+
 const ItemsBucketSchema = z
   .strictObject({
     holdings: z
@@ -511,48 +521,14 @@ const ItemsBucketSchema = z
           location: location.optional(),
           remaining: count.optional(),
           remainingDelta: amount.optional(),
-          ability: text.optional(),
+          ability: text
+            .optional()
+            .describe("仅逐字摘录定稿明确改变的实物特征或用途，附对应 evidence"),
           evidence,
         }),
       )
       .optional(),
-    newItems: z
-      .array(
-        z.strictObject({
-          localId,
-          definition: z.strictObject({
-            name: text.describe("物品完整名称"),
-            kind: itemDef.kind
-              .optional()
-              .describe(
-                "物品大类（weapon / clothing / healing / grenade / misc 等），务必按实物填写",
-              ),
-            ability: text
-              .optional()
-              .describe("具体外观特征、用途、特殊效果或线索内容（务必据正文写实，不要留空）"),
-            art: id
-              .optional()
-              .describe("对照【物品配图目录】挑选贴合外观的图标 id，无合适图填 notify.inventory"),
-            price: count.optional().describe("参考估值或成交价（欧元，正文有提及或可估算时填写）"),
-            clothingSlot: ClothingSlotSchema.optional().describe(
-              "服装穿戴槽位（kind=clothing 时填）",
-            ),
-            charges: count.positive().optional().describe("可用次数/弹药/剂数（消耗品时填）"),
-            healPercent: count.min(1).max(100).optional().describe("治疗百分比（医疗品时填）"),
-            category: itemDef.category,
-            weaponType: itemDef.weaponType,
-          }),
-          origin: text.max(240).optional().describe("物品来历（从谁处获得、何处搜得或制作来源）"),
-          holder,
-          location: location.optional().describe("物件当前所在地点 id"),
-          remaining: count.optional().describe("当前剩余次数/用量"),
-          evidence,
-        }),
-      )
-      .optional()
-      .describe(
-        "本轮新增的独立/特殊剧情物品（常规量产物品直接用 items.holdings 填【物品目录】id，不要重复新建；确为独立特殊物件时填实 kind、ability、art、origin 与 holder）",
-      ),
+    newItems: z.array(PlotItemSchema).optional().describe(newItemsDoc),
     placements: z
       .array(
         z.strictObject({
@@ -1068,8 +1044,27 @@ const common = {
     .describe("正文提及但因未发生或仅提议而未记账的事项简短说明，可省略"),
 };
 
+// 仅本地解码放宽误报的目录物品，交给 bindExistingEquipment 按原型号转绑；
+// 不把这些字段开放给 scopedExtractWire，也不在解码时丢失类别或伪装成 misc。
+const ReportedItemSchema = PlotItemSchema.extend({
+  definition: PlotItemSchema.shape.definition.extend({
+    kind: itemDef.kind.optional().describe("新建剧情道具只填 misc"),
+    clothingSlot: ClothingSlotSchema.optional(),
+    healPercent: count.min(1).max(100).optional(),
+    category: itemDef.category,
+    weaponType: itemDef.weaponType,
+  }),
+  evidence,
+});
+
 /** 完整本地校验器。非约束端主动报告的意外变化同样须通过校验，不能按路由丢字段。 */
-export const ExtractWireDocSchema = z.strictObject({ ...buckets.shape, ...common });
+export const ExtractWireDocSchema = z.strictObject({
+  ...buckets.shape,
+  items: ItemsBucketSchema.extend({
+    newItems: z.array(ReportedItemSchema).optional().describe(newItemsDoc),
+  }).optional(),
+  ...common,
+});
 export type ExtractWireDoc = z.infer<typeof ExtractWireDocSchema>;
 
 /** OpenAI strict 等需要全字段 required+nullable 端点的封闭 Wire 契约 */

@@ -24,6 +24,7 @@ import type { WorldClockState } from "../systems/world/schema";
 import { applyAssets } from "./narrative-assets";
 import { verifySettlement } from "./narrative-coverage";
 import { NarrativeChangeConflictError, NarrativeDraft, requireState } from "./narrative-draft";
+import { bindExistingEquipment } from "./narrative-equipment";
 import { verifyDeaths, verifyFactEvidence } from "./narrative-evidence";
 import { applyNetspace } from "./narrative-netspace";
 import {
@@ -368,6 +369,7 @@ export function applyNarrativeChangeSet(
     d.notes.push(`未建模细节（未入账）：${entry.reason}`);
   }
   bindEntities(d);
+  bindExistingEquipment(d);
   d.groupUpdates();
   const departedFrom = d.original("world").location;
   const isFlashback = flashback(d, !!options.sceneEnd);

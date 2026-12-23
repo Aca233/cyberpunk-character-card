@@ -5,7 +5,7 @@ import type { WorldState } from "../../kernel/world";
 import { ArcsStateSchema } from "../../systems/arcs/schema";
 import { BraindanceStateSchema } from "../../systems/braindance/schema";
 import { CombatStateSchema } from "../../systems/combat";
-import { cyberwareCatalog, ripperdocList } from "../../systems/cyberware";
+import { type CyberwareDef, cyberwareCatalog, ripperdocList } from "../../systems/cyberware";
 import { brokenChromeIds, CyberwareStateSchema } from "../../systems/cyberware/schema";
 import { FactionsStateSchema } from "../../systems/factions/schema";
 import { quickhackCatalog } from "../../systems/hacking";
@@ -15,6 +15,7 @@ import { HeatStateSchema } from "../../systems/heat/schema";
 import { HumanityStateSchema } from "../../systems/humanity/schema";
 import {
   InventoryStateSchema,
+  type ItemDef,
   itemCatalog,
   shopList,
   withMerchants,
@@ -52,6 +53,7 @@ import {
   withSavedPlaces,
 } from "../../systems/world";
 import { catalogNameAliases, foldEntityAlias } from "../entity-aliases";
+import { equipmentAliases, equipmentMentions } from "../equipment-names";
 import { merchantContext } from "../merchant-context";
 import { sceneMemoryContext } from "../scene-memory";
 import { turnContext } from "../turn-context";
@@ -85,6 +87,23 @@ function mentionPriority(
   return aliases.some(has) ? 1 : Number.POSITIVE_INFINITY;
 }
 
+/** 同型号可有多个装配者或库存来源；合并为一条短事实，不挤占其他身份信息。 */
+function equipmentSources() {
+  const sources = new Map<string, Set<string>>();
+  return {
+    add(id: string, source: string) {
+      const ids = sources.get(id) ?? new Set<string>();
+      ids.add(source);
+      sources.set(id, ids);
+    },
+    describe(id: string) {
+      const ids = sources.get(id);
+      if (!ids) return undefined;
+      return [...ids].sort().slice(0, 3).join("、") + (ids.size > 3 ? "等" : "");
+    },
+  };
+}
+
 /**
  * 只输出身份及持有/位置事实，不输出能力文案。优先级为本轮点名、同行/在场、
  * 本场见过、玩家持有/已装、相关现货；无关目录不参与填充，任意目录顺序不影响结果。
@@ -105,7 +124,9 @@ export function auxiliaryEntityCandidates(
   const currentItems = new Set(Object.keys(view.inventory.details));
   const currentChrome = new Set(view.cyberware.map((part) => part.id));
   const npcGear = new Set<string>();
-  const npcChrome = new Set<string>();
+  const npcChrome = equipmentSources();
+  const privateItems = new Map<ItemDef, string>();
+  const privateChrome = new Map<CyberwareDef, string>();
   const factsByItem = new Map<string, string[]>();
   const candidates = new Map<string, AuxiliaryEntityCandidate>();
   const add = (
@@ -115,11 +136,9 @@ export function auxiliaryEntityCandidates(
     relevance = Number.POSITIVE_INFINITY,
     facts: readonly string[] = [],
     aliases: readonly string[] = catalogNameAliases(name),
+    mention = mentionPriority(query, id, name, aliases),
   ) => {
-    const priority =
-      kind === "npc" && referencedNpcs.has(id)
-        ? 0
-        : Math.min(relevance, mentionPriority(query, id, name, aliases));
+    const priority = kind === "npc" && referencedNpcs.has(id) ? 0 : Math.min(relevance, mention);
     if (!Number.isFinite(priority)) return;
     const key = `${kind}:${id}`;
     const prior = candidates.get(key);
@@ -164,7 +183,10 @@ export function auxiliaryEntityCandidates(
       npcGear.add(id);
       factsByItem.set(id, [...(factsByItem.get(id) ?? []), `人物 ${npc.id} 持有`]);
     }
-    for (const id of npc.body?.cyberware ?? []) npcChrome.add(id);
+    for (const id of npc.body?.cyberware ?? []) npcChrome.add(id, npc.id);
+    // 卡内私有定义不在全局表里。只在涉及本人时展示，不能拿去给另一人配装。
+    for (const def of npc.body?.itemDefs ?? []) privateItems.set(def, npc.id);
+    for (const def of npc.body?.cyberwareDefs ?? []) privateChrome.set(def, npc.id);
   }
   const everyday = NpcCardSchema.array().safeParse(data.everydayPeople);
   const life = EverydayLifeSchema.safeParse(data.everydayLife);
@@ -183,8 +205,8 @@ export function auxiliaryEntityCandidates(
         npcNamesOf(card).filter((name) => name !== card.name),
       );
     }
-  const stockItems = new Set<string>();
-  const stockChrome = new Set<string>();
+  const stockItems = equipmentSources();
+  const stockChrome = equipmentSources();
   for (const shop of shopList(withMerchants(data, inventory.merchants))) {
     const relevant =
       shop.location === clock.location ||
@@ -197,7 +219,7 @@ export function auxiliaryEntityCandidates(
     for (const id of stock
       ? Object.keys(stock).filter((id) => (stock[id] ?? 0) > 0)
       : shop.shelf.filter((id) => (shop.initialStock?.[id] ?? 1) > 0))
-      stockItems.add(id);
+      stockItems.add(id, shop.id);
   }
   for (const doc of ripperdocList(data, chrome)) {
     const relevant =
@@ -210,7 +232,7 @@ export function auxiliaryEntityCandidates(
     for (const id of stock
       ? Object.keys(stock).filter((id) => (stock[id] ?? 0) > 0)
       : doc.shelf.filter((id) => (doc.initialStock?.[id] ?? 1) > 0))
-      stockChrome.add(id);
+      stockChrome.add(id, doc.id);
   }
   const combat = CombatStateSchema.parse(stateOf(world, "combat"));
   for (const foe of combat.active?.foes ?? [])
@@ -225,11 +247,39 @@ export function auxiliaryEntityCandidates(
         factsByItem.set(id, [...(factsByItem.get(id) ?? []), `现场遗留，原持有人 ${loot.from}`]);
       }
     }
+  const parts = cyberwareCatalog(data);
+  // 在同一次检索中让全名覆盖短别名。未命中的装备只能按持有、已装、库存等事实补充。
+  const mentioned = new Set(
+    equipmentMentions(
+      text,
+      [...items.values(), ...privateItems.keys()],
+      [...parts.values(), ...privateChrome.keys()],
+    ),
+  );
+  const addEquipment = (
+    kind: "item" | "cyberware",
+    model: ItemDef | CyberwareDef,
+    relevance: number,
+    facts: readonly string[],
+  ) => {
+    const { id, name } = model;
+    const named = mentioned.has(model);
+    if (!named && !Number.isFinite(relevance)) return;
+    const mention = named
+      ? Math.min(1, mentionPriority(query, id, name, []))
+      : Number.POSITIVE_INFINITY;
+    add(kind, id, name, relevance, facts, equipmentAliases(kind, model), mention);
+  };
+  for (const [def, owner] of privateItems) addEquipment("item", def, 6, [`${owner} 专属随身物`]);
+  for (const [def, owner] of privateChrome)
+    addEquipment("cyberware", def, 6, [`${owner} 专属义体`]);
   for (const item of items.values()) {
     const object = inventory.objects[item.id];
     const held = currentItems.has(item.id);
     const facts = [...(factsByItem.get(item.id) ?? [])];
     if (held) facts.push("玩家持有");
+    const shops = stockItems.describe(item.id);
+    if (shops) facts.push(`商店库存 ${shops}`);
     if (object) {
       facts.push(`持有人 ${object.holder}`, `来源 ${object.origin}`);
       if (object.location) facts.push(`位置 ${object.location}`);
@@ -238,28 +288,27 @@ export function auxiliaryEntityCandidates(
       const mods = Object.values(object.weaponState?.mods ?? {}).filter(Boolean);
       if (mods.length) facts.push(`配件 ${mods.join("、")}`);
     }
-    add(
+    addEquipment(
       "item",
-      item.id,
-      item.name,
-      held ? 5 : npcGear.has(item.id) ? 6 : stockItems.has(item.id) ? 8 : Number.POSITIVE_INFINITY,
+      item,
+      held ? 5 : npcGear.has(item.id) ? 6 : shops ? 8 : Number.POSITIVE_INFINITY,
       facts,
     );
   }
-  for (const part of cyberwareCatalog(data).values())
-    add(
+  for (const part of parts.values()) {
+    const installed = currentChrome.has(part.id);
+    const wearers = npcChrome.describe(part.id);
+    const clinics = stockChrome.describe(part.id);
+    const facts = installed ? ["玩家已装"] : [];
+    if (wearers) facts.push(`人物 ${wearers} 已装`);
+    if (clinics) facts.push(`诊所库存 ${clinics}`);
+    addEquipment(
       "cyberware",
-      part.id,
-      part.name,
-      currentChrome.has(part.id)
-        ? 5
-        : npcChrome.has(part.id)
-          ? 6
-          : stockChrome.has(part.id)
-            ? 8
-            : Number.POSITIVE_INFINITY,
-      currentChrome.has(part.id) ? ["玩家已装"] : [],
+      part,
+      installed ? 5 : wearers ? 6 : clinics ? 8 : Number.POSITIVE_INFINITY,
+      facts,
     );
+  }
   for (const hack of quickhackCatalog(data).values()) add("quickhack", hack.id, hack.name);
   for (const place of locationCatalog(withSavedPlaces(data, world)).values()) {
     add("place", place.id, place.name, place.id === clock.location ? 5 : Number.POSITIVE_INFINITY);
@@ -306,16 +355,26 @@ function identityFacts(npc: NpcCard): string | undefined {
 }
 
 /** 连续同类共用类别与相同 NPC 门禁；保留优先顺序、每个事实值与非姓名子串别名。 */
-function entityRows(candidates: readonly AuxiliaryEntityCandidate[]): string {
+function entityRows(candidates: readonly AuxiliaryEntityCandidate[], query: string): string {
   let prior = "";
   return candidates
     .flatMap((candidate, index) => {
-      const aliases = candidate.aliases.filter((alias) => !candidate.name.includes(alias));
+      const aliases = candidate.aliases.filter(
+        (alias) =>
+          !candidate.name.includes(alias) &&
+          ((candidate.kind !== "item" && candidate.kind !== "cyberware") ||
+            query.includes(foldEntityAlias(alias))),
+      );
       const shared = candidate.kind === "npc" ? candidate.facts.slice(1).join("；") : "";
       const label = `${candidate.kind}${shared ? `（${shared}）` : ""}`;
       const newGroup = index === 0 || label !== prior;
       prior = label;
-      const facts = candidate.kind === "npc" ? candidate.facts.slice(0, 1) : [];
+      const facts =
+        candidate.kind === "npc"
+          ? candidate.facts.slice(0, 1)
+          : candidate.kind === "item" || candidate.kind === "cyberware"
+            ? candidate.facts.filter((fact) => !fact.startsWith("来源 "))
+            : [];
       return [
         ...(newGroup ? [`${label}:`] : []),
         `${candidate.id}=${candidate.name}${aliases.length ? `（${aliases.join("/")}）` : ""}${facts.length ? `；${facts.join("；")}` : ""}`,
@@ -760,7 +819,7 @@ function npcFacts(
 
 /**
  * extract 用原始相关账本替代叙事/UI 状态长文，保留进行中事实、引用旧记录、已结算操作、锚点与报价。
- * 替换：旁白全人物列表/固定街坊演出卡 → 本轮 ≤30 身份及相关人物核验字段。
+ * 替换：旁白全人物列表/固定街坊演出卡 → 本轮点名对象、最多 30 项补充及相关人物核验字段。
  * 省略：表演长相/口吻/样本/生平、非相关人物、物件能力展开；narrate 仍走原 situation。
  */
 export function auxiliaryContext(
@@ -834,7 +893,7 @@ export function auxiliaryContext(
       npcMentionText: text,
     }),
     `【本轮已有实体候选（明确引用及最多 ${AUXILIARY_ENTITY_LIMIT} 项补充）】\n仅身份索引；未列≠不存在，不证明持有/在场/知情/成交。\n${
-      entityRows(candidates) || "（没有相关候选）"
+      entityRows(candidates, query) || "（没有相关候选）"
     }`,
     ...(people.length
       ? [

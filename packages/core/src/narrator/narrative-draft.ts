@@ -17,11 +17,14 @@ import {
   resolvePersonRef,
 } from "../shared/entity-ref";
 import { normalizeEvidenceText } from "../shared/evidence";
+import { cyberwareCatalog } from "../systems/cyberware/apply";
 import { factionCatalog } from "../systems/factions/apply";
+import { itemCatalog, withWorldObjects } from "../systems/inventory/apply";
 import { NO_FACTION, NO_FACTION_LABEL, NpcCardSchema } from "../systems/npc/schema";
 import { createPlace, locationForTravel } from "../systems/world/places";
 import { locationCatalog } from "../systems/world/schema";
 import { turnNarrativeFingerprint } from "./checkpoint";
+import { equipmentMatches } from "./equipment-names";
 import type { NarrativeChangeSet, NarrativeChangeTarget } from "./narrative-schema";
 
 export class NarrativeChangeConflictError extends Error {
@@ -137,6 +140,11 @@ export class NarrativeDraft {
     return candidates;
   }
 
+  get itemModels() {
+    const data = this.data.items ? this.data : { ...this.data, items: [] };
+    return itemCatalog(withWorldObjects(data, this.original("inventory").objects));
+  }
+
   resolve(kind: string, ref: string): string {
     if (ref.startsWith("new:")) {
       const found = requireState(this.references.get(ref.slice(4)), ref);
@@ -145,6 +153,13 @@ export class NarrativeDraft {
       return found.id;
     }
     if (kind === "npc") return this.resolvePersonId(ref, { label: "人物" });
+    if (kind === "item" || kind === "cyberware") {
+      const models = kind === "item" ? this.itemModels : cyberwareCatalog(this.data);
+      const hits = equipmentMatches<{ id: string; name: string }>(kind, ref, models);
+      if (hits.length > 1)
+        throw new NarrativeChangeConflictError(`装备「${ref}」对应多个型号，需指定 id`);
+      return hits[0]?.id ?? ref;
+    }
     return ref;
   }
 

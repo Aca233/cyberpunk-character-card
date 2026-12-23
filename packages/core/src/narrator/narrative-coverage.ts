@@ -2,6 +2,7 @@ import type { ActionRecord } from "../kernel/turnlog";
 import { evidenceMatches, normalizeEvidenceText } from "../shared/evidence";
 import { itemCatalog } from "../systems/inventory/apply";
 import type { InventoryState } from "../systems/inventory/schema";
+import { equipmentAliases } from "./equipment-names";
 import { NarrativeChangeConflictError, type NarrativeDraft } from "./narrative-draft";
 import { resultClauses } from "./narrative-evidence";
 
@@ -162,7 +163,13 @@ function verifyItems(d: NarrativeDraft, clauses: string[], ledger: string[], ui:
   const hints = ledger.filter((line) =>
     /(?:物品|随身|背包|玩家|^)(?:[:：])?\s*(?:新增|增加|获得|得到|收下|入手|\+)/u.test(line),
   );
-  if (!results.length && !hints.length && !ui.items.length) return;
+  // 除了查漏，也反向核对明确否定的交付；取完整句，避免抽取截掉「没拿走」。
+  const denied = (d.narrative ?? "")
+    .split(/[。！？；\n]/u)
+    .filter((sentence) =>
+      /(?:没(?:有|能)?|并未|未曾|拒绝)(?:拿走|带走|收下|接过|买下|拿到|领取|取走)/u.test(sentence),
+    );
+  if (!results.length && !hints.length && !ui.items.length && !denied.length) return;
   const before = carried(d.original("inventory"));
   const inventory = d.current("inventory");
   const added = [...carried(inventory)]
@@ -173,7 +180,7 @@ function verifyItems(d: NarrativeDraft, clauses: string[], ledger: string[], ui:
     const name = inventory.objects[id]?.definition.name ?? catalog?.get(id)?.name;
     const text = normalizeEvidenceText(line);
     if (name?.endsWith("水") && /瓶水|瓶装水|矿泉水/u.test(line)) return true;
-    const aliases = [id, name, ...(name?.split(/[「」·\s]/u) ?? [])];
+    const aliases = [id, ...(name ? equipmentAliases("item", { id, name }) : [])];
     return aliases.some(
       (value) =>
         value &&
@@ -181,6 +188,10 @@ function verifyItems(d: NarrativeDraft, clauses: string[], ledger: string[], ui:
         text.includes(normalizeEvidenceText(value)),
     );
   };
+  for (const id of added) {
+    if (denied.some((line) => matches(id, line)) && !results.some((line) => matches(id, line)))
+      throw new NarrativeChangeConflictError(`定稿否定取得物品 ${id}，不能仅凭提及增加库存`);
+  }
   for (const id of ui.items) {
     if (added.includes(id) && !results.some((line) => more.test(line) && matches(id, line)))
       throw new NarrativeChangeConflictError(`物品 ${id} 已在界面结算，不能重复获得`);
