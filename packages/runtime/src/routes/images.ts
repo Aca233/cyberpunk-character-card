@@ -7,6 +7,7 @@ import {
   IMAGE_PROMPT_MAX_LENGTH,
   ImagePromptRequestSchema,
   ImageStyleConfigSchema,
+  type LlmClient,
 } from "@cp/core";
 import { Hono } from "hono";
 import { z } from "zod";
@@ -133,7 +134,7 @@ export function imageRoutes(
         400,
       );
     }
-    const auxResolved = parsed.data.useAux ? await llm.resolve("aux") : null;
+    const auxResolved = parsed.data.useAux ? await llm.resolve("aux", "imagePrompt") : null;
     const imageResolved = await images.resolve(parsed.data.profileName);
     const capabilities = imageResolved.ok
       ? imageProtocolCapabilities(imageResolved.protocol)
@@ -144,13 +145,17 @@ export function imageRoutes(
     };
     const redact = await config.redactor();
     try {
-      const result = await draftImagePrompt(auxResolved?.ok ? llm : null, parsed.data.request, {
-        useAux: parsed.data.useAux && Boolean(auxResolved?.ok),
-        ...(parsed.data.style ? { style: parsed.data.style } : {}),
-        negativePromptMode:
-          capabilities && !capabilities.negativePrompt ? "in-prompt" : "independent",
-        signal: c.req.raw.signal,
-      });
+      const result = await draftImagePrompt(
+        auxResolved?.ok ? auxResolved.client : null,
+        parsed.data.request,
+        {
+          useAux: parsed.data.useAux && Boolean(auxResolved?.ok),
+          ...(parsed.data.style ? { style: parsed.data.style } : {}),
+          negativePromptMode:
+            capabilities && !capabilities.negativePrompt ? "in-prompt" : "independent",
+          signal: c.req.raw.signal,
+        },
+      );
       if (parsed.data.useAux && auxResolved && !auxResolved.ok && !result.fallbackReason) {
         return c.json({
           ...result,
@@ -299,12 +304,14 @@ export function imageRoutes(
     const redact = await config.redactor();
     const signal = c.req.raw.signal;
 
-    // 解析识图模型：若前端显式指定 purpose 则按指定；否则优先 aux，aux 未就绪时回退 narrator
+    // 解析识图模型：若前端显式指定 purpose 则按指定；否则优先 aux，仅 aux 未指定才可共用 narrator
     const tryOrder: readonly ("aux" | "narrator")[] = parsed.data.purpose
       ? [parsed.data.purpose]
       : ["aux", "narrator"];
+    const run = await llm.freeze();
     let chosen:
       | {
+          readonly client: LlmClient;
           readonly purpose: "aux" | "narrator";
           readonly profileName: string;
           readonly model: string;
@@ -312,12 +319,18 @@ export function imageRoutes(
       | undefined;
     let firstError = "";
     for (const purpose of tryOrder) {
-      const resolved = await llm.resolve(purpose);
+      const resolved = await run.resolve(purpose, "vision");
       if (resolved.ok) {
-        chosen = { purpose, profileName: resolved.profile.name, model: resolved.profile.model };
+        chosen = {
+          client: resolved.client,
+          purpose,
+          profileName: resolved.profile.name,
+          model: resolved.profile.model,
+        };
         break;
       }
       if (!firstError) firstError = resolved.error;
+      if (!resolved.error.startsWith("还没有选辅助模型")) break;
     }
     if (!chosen) {
       return c.json({ error: redact(firstError || "请先在设置页配置支持识图的模型") }, 400);
@@ -351,7 +364,7 @@ export function imageRoutes(
 
     try {
       const result = await describeAppearanceFromImage(
-        llm,
+        chosen.client,
         {
           image: { mimeType: validated.mimeType, data: base64 },
           pronoun: parsed.data.pronoun,

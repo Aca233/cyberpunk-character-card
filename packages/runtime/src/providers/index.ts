@@ -6,7 +6,7 @@ import type {
   LlmRequest,
   Reranker,
 } from "@cp/core";
-import type { ConfigService, Profile } from "../config";
+import type { ConfigService, ConfigState, Profile } from "../config";
 import type { EmbeddingCacheStore } from "../embedding-cache";
 import { anthropicClient } from "./anthropic";
 import {
@@ -21,8 +21,15 @@ import { UpstreamError } from "./http";
 import { openAiClient } from "./openai";
 import { createReranker, isRerankProviderType, rerankUrl } from "./rerank";
 import { streamWithWatchdog } from "./stream-watchdog";
+import { TaskClient } from "./task-client";
+import { requestTask, type TaskRequest, type TextTask } from "./task-plan";
+import { type AttemptSink, TaskJournal } from "./task-stats";
 import { vertexClient } from "./vertex";
 
+export { requestTask, type TaskPlan, type TaskRequest, type TextTask } from "./task-plan";
+export { type AttemptSink, type TaskAttempt, TaskJournal } from "./task-stats";
+
+const frozenRoutes = new WeakMap<TextConnection, LlmRouter>();
 export type Resolved =
   | { readonly ok: true; readonly profile: Profile; readonly client: LlmClient }
   | { readonly ok: false; readonly error: string };
@@ -34,9 +41,12 @@ export async function resolveAuxiliary(
   router: Pick<LlmRouter, "resolve">,
   narrator?: TextConnection,
 ): Promise<Resolved> {
-  const aux = await router.resolve("aux");
+  const selected =
+    (narrator && frozenRoutes.get(narrator)) ??
+    (router instanceof LlmRouter ? await router.freeze() : router);
+  const aux = await selected.resolve("aux");
   if (aux.ok || !aux.error.startsWith("还没有选辅助模型")) return aux;
-  return narrator ?? router.resolve("narrator");
+  return narrator ?? selected.resolve("narrator");
 }
 
 /** 已公布的模型、上下文窗口、输出限制与实际出站必须来自同一连接。 */
@@ -45,6 +55,7 @@ export function frozenTextClient(narrator?: TextConnection, aux?: TextConnection
     stream(request, signal) {
       const connection = request.purpose === "aux" ? aux : narrator;
       if (!connection) throw new UpstreamError("当前阶段未启用该模型连接");
+      if (connection.client instanceof TaskClient) return connection.client.stream(request, signal);
       return streamWithWatchdog(connection.client, request, signal);
     },
   };
@@ -98,10 +109,38 @@ export class LlmRouter implements LlmClient {
   constructor(
     private readonly config: ConfigService,
     private readonly pick: Partial<Record<LlmRequest["purpose"], string>> = {},
+    readonly journal = new TaskJournal(),
   ) {}
 
-  async resolve(purpose: LlmRequest["purpose"]): Promise<Resolved> {
-    const state = await this.config.load();
+  #state?: ConfigState;
+  readonly #keys = new Map<string, string | undefined>();
+  private keyFor(profile: Profile): string | undefined {
+    return this.#state ? this.#keys.get(profile.name) : this.config.keyFor(profile);
+  }
+
+  /** 每轮一次；新轮从根路由重新读取。快照只活在连接层，不进入 plan 或游戏状态。 */
+  async freeze(sink?: AttemptSink): Promise<LlmRouter> {
+    if (this.#state && !sink) return this;
+    const journal = sink
+      ? new TaskJournal((row) => {
+          this.journal.record(row);
+          sink(row);
+        })
+      : this.journal;
+    const router = new LlmRouter(this.config, { ...this.pick }, journal);
+    const state = this.#state ?? structuredClone(await this.config.load());
+    router.#state = state;
+    if (state.status === "ok")
+      for (const profile of state.config.profiles) {
+        Object.freeze(profile);
+        router.#keys.set(profile.name, this.keyFor(profile));
+      }
+    return router;
+  }
+
+  async resolve(purpose: LlmRequest["purpose"], task?: TextTask): Promise<Resolved> {
+    if (!this.#state) return (await this.freeze()).resolve(purpose, task);
+    const state = this.#state;
     if (state.status !== "ok")
       return { ok: false, error: `模型配置还不能用：${state.errors.join("；")}` };
     const name = this.pick[purpose] ?? state.config[purpose];
@@ -116,43 +155,35 @@ export class LlmRouter implements LlmClient {
     const modelOverride = !this.pick[purpose]
       ? state.config.roleModels?.[purpose]?.trim()
       : undefined;
-    const profile: Profile = modelOverride ? { ...rawProfile, model: modelOverride } : rawProfile;
-    const key = this.config.keyFor(profile);
+    const profile: Profile = Object.freeze({
+      ...rawProfile,
+      model: modelOverride ?? rawProfile.model,
+    });
+    const key = this.keyFor(profile);
+    const connect = (client: LlmClient): TextConnection => {
+      const connection = Object.freeze({
+        ok: true as const,
+        profile,
+        client: new TaskClient(client, profile, purpose, this.journal, task),
+      });
+      frozenRoutes.set(connection, this);
+      return connection;
+    };
+    if (!key && ["openai", "gemini", "vertex", "anthropic"].includes(profile.type))
+      return {
+        ok: false,
+        error: `${role}方案「${profile.name}」没有密钥：到设置页的「模型方案」里粘贴密钥并保存`,
+      };
     switch (profile.type) {
       case "openai":
-        if (!key) {
-          return {
-            ok: false,
-            error: `${role}方案「${profile.name}」没有密钥：到设置页的「模型方案」里粘贴密钥并保存`,
-          };
-        }
-        return { ok: true, profile, client: openAiClient(profile, key) };
       case "ollama":
-        return { ok: true, profile, client: openAiClient(profile, key) };
+        return connect(openAiClient(profile, key));
       case "gemini":
-        if (!key) {
-          return {
-            ok: false,
-            error: `${role}方案「${profile.name}」没有密钥：到设置页的「模型方案」里粘贴密钥并保存`,
-          };
-        }
-        return { ok: true, profile, client: geminiClient(profile, key) };
+        return connect(geminiClient(profile, key as string));
       case "vertex":
-        if (!key) {
-          return {
-            ok: false,
-            error: `${role}方案「${profile.name}」没有密钥：到设置页的「模型方案」里粘贴密钥并保存`,
-          };
-        }
-        return { ok: true, profile, client: vertexClient(profile, key) };
+        return connect(vertexClient(profile, key as string));
       case "anthropic":
-        if (!key) {
-          return {
-            ok: false,
-            error: `${role}方案「${profile.name}」没有密钥：到设置页的「模型方案」里粘贴密钥并保存`,
-          };
-        }
-        return { ok: true, profile, client: anthropicClient(profile, key) };
+        return connect(anthropicClient(profile, key as string));
       case "sdwebui":
       case "comfyui":
       case "novelai":
@@ -169,7 +200,7 @@ export class LlmRouter implements LlmClient {
    * 2. 未配置独立方案时，回退检查 aux / narrator 方案里可选填写的 embeddingModel
    */
   async resolveEmbeddingTarget(): Promise<ResolvedEmbeddingTarget> {
-    const state = await this.config.load();
+    const state = this.#state ?? (await this.config.load());
     if (state.status !== "ok") return { configured: false, ok: false, error: null };
 
     const validate = (
@@ -185,7 +216,7 @@ export class LlmRouter implements LlmClient {
           error: `向量方案「${profile.name}」（${profile.type}）不支持向量嵌入，请改用 OpenAI 兼容、Ollama 或 Gemini 连接`,
         };
       }
-      const key = this.config.keyFor(profile);
+      const key = this.keyFor(profile);
       if ((profile.type === "openai" || profile.type === "gemini") && !key) {
         return {
           configured: true,
@@ -256,6 +287,7 @@ export class LlmRouter implements LlmClient {
     onWarn?: (message: string) => void,
     options?: { readonly saveId?: string; readonly cache?: EmbeddingCacheStore | undefined },
   ): Promise<Embedder | undefined> {
+    if (!this.#state) return (await this.freeze()).resolveEmbedder(onWarn, options);
     const target = await this.resolveEmbeddingTarget();
     if (!target.configured) return undefined;
     if (!target.ok) {
@@ -264,9 +296,11 @@ export class LlmRouter implements LlmClient {
     }
     const base = createEmbedder(
       target.profile,
-      this.config.keyFor(target.profile),
+      this.keyFor(target.profile),
       target.model,
       onWarn,
+      this.journal,
+      target.source,
     );
     if (!base) return undefined;
     if (options?.saveId && options.cache) {
@@ -277,7 +311,7 @@ export class LlmRouter implements LlmClient {
 
   /** 解析独立语义重排模型（config.reranker） */
   async resolveRerankerTarget(): Promise<ResolvedRerankerTarget> {
-    const state = await this.config.load();
+    const state = this.#state ?? (await this.config.load());
     if (state.status !== "ok" || !state.config.reranker) {
       return { configured: false, ok: false, error: null };
     }
@@ -304,7 +338,7 @@ export class LlmRouter implements LlmClient {
         error: `重排方案「${profile.name}」还没有填写模型名`,
       };
     }
-    const key = this.config.keyFor(profile);
+    const key = this.keyFor(profile);
     if (profile.type === "openai" && !key) {
       return {
         configured: true,
@@ -324,18 +358,55 @@ export class LlmRouter implements LlmClient {
 
   /** 为二阶段旧记忆精排解析可选的 reranker 客户端 */
   async resolveReranker(onWarn?: (message: string) => void): Promise<Reranker | undefined> {
+    if (!this.#state) return (await this.freeze()).resolveReranker(onWarn);
     const target = await this.resolveRerankerTarget();
     if (!target.configured) return undefined;
     if (!target.ok) {
       onWarn?.(`${target.error}，本轮跳过二阶段重排`);
       return undefined;
     }
-    return createReranker(target.profile, this.config.keyFor(target.profile), target.model, onWarn);
+    return createReranker(
+      target.profile,
+      this.keyFor(target.profile),
+      target.model,
+      onWarn,
+      this.journal,
+    );
   }
 
-  async *stream(request: LlmRequest, signal?: AbortSignalLike): AsyncGenerator<LlmEvent> {
+  stream(request: TaskRequest, signal?: AbortSignalLike): AsyncIterable<LlmEvent> {
+    return this.execute(structuredClone(request), signal);
+  }
+  private async *execute(request: TaskRequest, signal?: AbortSignalLike): AsyncGenerator<LlmEvent> {
     const resolved = await this.resolve(request.purpose);
-    if (!resolved.ok) throw new UpstreamError(resolved.error);
-    yield* streamWithWatchdog(resolved.client, request, signal);
+    if (!resolved.ok) {
+      const now = Date.now();
+      this.journal.record(
+        Object.freeze({
+          plan: Object.freeze({
+            task: requestTask(request),
+            actor: request.purpose,
+            profileRef: "",
+            model: "",
+            capability: Object.freeze({ provider: null, contextWindow: null }),
+            wireMode: "pending",
+            inputBudget: null,
+            outputCap: null,
+            allowedTransitions: Object.freeze([]),
+            attemptLimit: 0,
+          }),
+          attempt: 1,
+          wireMode: "pending",
+          sent: false,
+          estimatedInputTokens: null,
+          startedAt: now,
+          firstTextMs: null,
+          endedAt: now,
+          outcome: "unavailable",
+        }),
+      );
+      throw new UpstreamError(resolved.error);
+    }
+    yield* resolved.client.stream(request, signal);
   }
 }

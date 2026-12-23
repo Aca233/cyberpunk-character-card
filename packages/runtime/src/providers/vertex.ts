@@ -5,6 +5,7 @@ import { geminiClient } from "./gemini";
 import type { GeminiCacheEndpoint } from "./gemini-cache";
 import { UpstreamError } from "./http";
 import { relayFetch } from "./relay";
+import { attemptFor } from "./task-stats";
 
 /**
  * GCP Vertex AI 直连。两种认证都支持：
@@ -123,35 +124,46 @@ async function vertexAccessToken(
   }
   const pending = (async (): Promise<CachedToken> => {
     const assertion = await signServiceAccountJwt(sa);
-    const res = await relayFetch(sa.token_uri ?? DEFAULT_TOKEN_URI, {
-      method: "POST",
-      headers: { "content-type": "application/x-www-form-urlencoded" },
-      body: new URLSearchParams({
-        grant_type: "urn:ietf:params:oauth:grant-type:jwt-bearer",
-        assertion,
-      }),
-      signal: signal ?? null,
-    });
-    if (!res.ok) {
-      const text = await res.text().catch(() => "");
-      throw new UpstreamError(
-        `服务账号换 token 失败（HTTP ${res.status}）：${text.slice(0, 300)}`,
-        res.status,
-      );
-    }
-    let raw: unknown;
+    const attempt = attemptFor(signal)?.child("auth", "POST");
     try {
-      raw = await res.json();
-    } catch {
-      throw new UpstreamError("token 接口返回的不是合法 JSON", res.status);
+      const res = await relayFetch(
+        sa.token_uri ?? DEFAULT_TOKEN_URI,
+        {
+          method: "POST",
+          headers: { "content-type": "application/x-www-form-urlencoded" },
+          body: new URLSearchParams({
+            grant_type: "urn:ietf:params:oauth:grant-type:jwt-bearer",
+            assertion,
+          }),
+          signal: signal ?? null,
+        },
+        attempt,
+      );
+      if (!res.ok) {
+        const text = await res.text().catch(() => "");
+        throw new UpstreamError(
+          `服务账号换 token 失败（HTTP ${res.status}）：${text.slice(0, 300)}`,
+          res.status,
+        );
+      }
+      let raw: unknown;
+      try {
+        raw = await res.json();
+      } catch {
+        throw new UpstreamError("token 接口返回的不是合法 JSON", res.status);
+      }
+      const parsed = TokenResponseSchema.safeParse(raw);
+      if (!parsed.success) {
+        throw new UpstreamError("token 接口返回里没有 access_token", res.status);
+      }
+      const expiresAt =
+        Date.now() + (parsed.data.expires_in ?? TOKEN_LIFETIME_S) * 1000 - TOKEN_REFRESH_MARGIN_MS;
+      attempt?.finish("complete");
+      return { token: parsed.data.access_token, expiresAt };
+    } catch (error) {
+      attempt?.fail(error, signal);
+      throw error;
     }
-    const parsed = TokenResponseSchema.safeParse(raw);
-    if (!parsed.success) {
-      throw new UpstreamError("token 接口返回里没有 access_token", res.status);
-    }
-    const expiresAt =
-      Date.now() + (parsed.data.expires_in ?? TOKEN_LIFETIME_S) * 1000 - TOKEN_REFRESH_MARGIN_MS;
-    return { token: parsed.data.access_token, expiresAt };
   })();
   tokenCache.set(
     sa.client_email,

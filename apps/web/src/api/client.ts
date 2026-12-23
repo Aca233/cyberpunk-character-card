@@ -779,6 +779,14 @@ export interface CityEventView {
 export type TurnBody = Pick<TurnRequest, "requestId" | "baseVersion" | "input" | "regenerateFrom">;
 
 export interface RuntimeDiagnosticsReport {
+  readonly attempts: readonly {
+    readonly task: string;
+    readonly actor: string;
+    readonly sent: boolean;
+    readonly outcome: string;
+    readonly estimatedInputTokens: number | null;
+    readonly usage?: { readonly inputTokens?: number; readonly outputTokens?: number };
+  }[];
   readonly schemaVersion: string;
   readonly generatedAt: string;
   readonly health: {

@@ -1,6 +1,8 @@
 import type { AbortSignalLike, LlmClient, LlmEvent, LlmRequest } from "@cp/core";
 import { AbortedError, UpstreamError } from "./http";
 
+import type { TextExecution } from "./task-plan";
+
 export interface LlmTimeoutBudget {
   readonly connectMs: number;
   readonly firstEventMs: number;
@@ -54,9 +56,11 @@ export async function* streamWithWatchdog(
   request: LlmRequest,
   callerSignal?: AbortSignalLike,
   budget: LlmTimeoutBudget = llmTimeoutBudget(request),
+  execution?: TextExecution,
 ): AsyncGenerator<LlmEvent> {
   if (callerSignal?.aborted) throw new AbortedError();
   const controller = new AbortController();
+  execution?.bind(controller.signal);
   let phaseTimer: ReturnType<typeof setTimeout> | undefined;
   let totalTimer: ReturnType<typeof setTimeout> | undefined;
   let timeout: LlmTimeoutError | undefined;

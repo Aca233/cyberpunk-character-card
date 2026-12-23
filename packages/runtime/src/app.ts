@@ -19,7 +19,7 @@ import {
 } from "./ports";
 import type { PresetStore } from "./presets";
 import { ImageRouter, imageProtocolCapabilities } from "./providers/image";
-import { LlmRouter } from "./providers/index";
+import { LlmRouter, resolveAuxiliary } from "./providers/index";
 import { cryptoRng } from "./random";
 import { characterRoutes } from "./routes/characters";
 import { imageRoutes, saveImageRoutes } from "./routes/images";
@@ -118,12 +118,14 @@ export function createApp(deps: AppDeps): Hono {
   app.notFound((c) => c.json({ error: `没有这个接口：${c.req.method} ${c.req.path}` }, 404));
   app.get("/api/health", async (c) => {
     const state = await deps.config.load();
+    const models = await llm.freeze();
+    const story = models.resolve("narrator");
     const [narrator, aux, image, embedding, reranker] = await Promise.all([
-      llm.resolve("narrator"),
-      llm.resolve("aux"),
+      story,
+      story.then((narrator) => resolveAuxiliary(models, narrator.ok ? narrator : undefined)),
       imageRouter.resolve(),
-      llm.resolveEmbeddingTarget(),
-      llm.resolveRerankerTarget(),
+      models.resolveEmbeddingTarget(),
+      models.resolveRerankerTarget(),
     ]);
     const redact = await deps.config.redactor();
     return c.json({
@@ -155,6 +157,8 @@ export function createApp(deps: AppDeps): Hono {
   });
   app.get("/api/diagnostics", async (c) => {
     const state = await deps.config.load();
+    const models = await llm.freeze();
+    const story = models.resolve("narrator");
     const [
       narrator,
       aux,
@@ -168,11 +172,11 @@ export function createApp(deps: AppDeps): Hono {
       charactersResult,
       savesResult,
     ] = await Promise.all([
-      llm.resolve("narrator"),
-      llm.resolve("aux"),
+      story,
+      story.then((narrator) => resolveAuxiliary(models, narrator.ok ? narrator : undefined)),
       imageRouter.resolve(),
-      llm.resolveEmbeddingTarget(),
-      llm.resolveRerankerTarget(),
+      models.resolveEmbeddingTarget(),
+      models.resolveRerankerTarget(),
       deps.presets ? deps.presets.active().catch(() => undefined) : Promise.resolve(undefined),
       deps.presets ? deps.presets.list().catch(() => []) : Promise.resolve([]),
       deps.worldbooks ? deps.worldbooks.list().catch(() => []) : Promise.resolve([]),
@@ -284,6 +288,41 @@ export function createApp(deps: AppDeps): Hono {
 
     return c.json({
       schemaVersion: "cp-diagnostic-v2",
+      // 仅保留当前标签页最近的匿名计量，不含配置名、地址、密钥、输入、输出或存档标识。
+      attempts: [...llm.journal.snapshot(), ...imageRouter.journal.snapshot()]
+        .sort((a, b) => a.endedAt - b.endedAt)
+        .slice(-256)
+        .map(
+          ({
+            plan,
+            attempt,
+            sent,
+            wireMode,
+            estimatedInputTokens,
+            usage,
+            firstTextMs,
+            startedAt,
+            endedAt,
+            outcome,
+            termination,
+            httpStatus,
+          }) => ({
+            task: plan.task,
+            actor: plan.actor,
+            attempt,
+            sent,
+            wireMode,
+            inputBudget: plan.inputBudget,
+            outputCap: plan.outputCap,
+            estimatedInputTokens,
+            usage,
+            firstTextMs,
+            durationMs: Math.max(0, endedAt - startedAt),
+            outcome,
+            termination,
+            httpStatus,
+          }),
+        ),
       generatedAt: clock.now().toISOString(),
       health: {
         config: state.status,

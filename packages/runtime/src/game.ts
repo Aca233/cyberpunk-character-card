@@ -1002,12 +1002,19 @@ export class GameService {
           };
         }
         // 已结算断点只在本地重演；不因玩家移除了模型连接而丢失提交机会。
-        const narrator = storedCheckpoint?.extracted
-          ? undefined
-          : await this.deps.llm.resolve("narrator");
+        const models = storedCheckpoint?.extracted ? undefined : await this.deps.llm.freeze();
+        const narrator = await models?.resolve("narrator");
         if (narrator && !narrator.ok) {
           const redact = await this.deps.config.redactor();
           return { status: 503, body: { error: redact(narrator.error) } };
+        }
+        const aux =
+          models && request.input.mode !== "ooc"
+            ? await resolveAuxiliary(models, narrator)
+            : undefined;
+        if (aux && !aux.ok) {
+          const redact = await this.deps.config.redactor();
+          return { status: 503, body: { error: redact(aux.error) } };
         }
         // 先以旧断点为条件认领，保留决定重演随机数的逻辑 turnId。
         const checkpoint = storedCheckpoint && {
@@ -1025,7 +1032,9 @@ export class GameService {
         );
         void this.execute(
           run,
+          models,
           narrator,
+          aux,
           baseline,
           history,
           runtime.data,
@@ -1779,7 +1788,9 @@ export class GameService {
   /** 叙事模型没配好时直接告诉玩家，不换别的服务商 */
   private async execute(
     run: TurnRun,
+    models: LlmRouter | undefined,
     resolved: TextConnection | undefined,
+    aux: TextConnection | undefined,
     world: WorldState,
     records: readonly LogRecord[],
     data: Readonly<Record<string, unknown>>,
@@ -1845,14 +1856,6 @@ export class GameService {
     };
     run.restoredStage = checkpoint?.stage;
     try {
-      const aux =
-        !resolved || plan.input.mode === "ooc"
-          ? undefined
-          : await resolveAuxiliary(this.deps.llm, resolved);
-      if (aux && !aux.ok) {
-        hub.push(run, { type: "error", message: redact(aux.error), retryable: false });
-        return;
-      }
       const narratorModel = resolved?.profile.model;
       const auxModel = aux?.profile.model;
       const stageModel = (stage: TurnStage, label: string): string | undefined => {
@@ -1876,15 +1879,16 @@ export class GameService {
         trace.snapshot({ ...step, ...(model ? { model } : {}) });
       };
       for (const step of checkpoint?.generationSteps ?? []) snapshot(step);
-      const [embedder, reranker] = !resolved
-        ? [undefined, undefined]
-        : await Promise.all([
-            this.deps.llm.resolveEmbedder((msg) => this.deps.log(msg), {
-              saveId: run.saveId,
-              cache: this.deps.embeddingCache,
-            }),
-            this.deps.llm.resolveReranker((msg) => this.deps.log(msg)),
-          ]);
+      const [embedder, reranker] =
+        !models || plan.input.mode === "ooc"
+          ? [undefined, undefined]
+          : await Promise.all([
+              models.resolveEmbedder((msg) => this.deps.log(msg), {
+                saveId: run.saveId,
+                cache: this.deps.embeddingCache,
+              }),
+              models.resolveReranker((msg) => this.deps.log(msg)),
+            ]);
       const [preset, worldbooks] = await Promise.all([
         this.deps.presets?.active(),
         this.deps.worldbooks?.active(),

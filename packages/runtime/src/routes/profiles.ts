@@ -253,7 +253,7 @@ export function profileRoutes(config: ConfigService): Hono {
         });
       }
     }
-    const resolved = await new LlmRouter(config, { narrator: name }).resolve("narrator");
+    const resolved = await new LlmRouter(config, { narrator: name }).resolve("narrator", "probe");
     if (!resolved.ok) return c.json({ ok: false, error: redact(resolved.error) });
     const started = Date.now();
     let reply = "";

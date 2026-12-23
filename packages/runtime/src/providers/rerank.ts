@@ -1,7 +1,10 @@
 import type { AbortSignalLike, Reranker, RerankOptions, RerankResult } from "@cp/core";
+import { estimateTokens } from "@cp/core";
 import type { Profile, ProviderType } from "../config";
 import { AbortedError, errorDetail, statusError, toAbortSignal, UpstreamError } from "./http";
 import { relayFetch } from "./relay";
+import { isBlockedResponse } from "./response-guard";
+import { independentAttempt, TaskJournal } from "./task-stats";
 
 /**
  * 语义重排（Reranker）客户端：
@@ -52,7 +55,10 @@ async function rerankStrict(
   model: string,
   query: string,
   documents: readonly string[],
-  options?: RerankOptions & { readonly timeoutMs?: number | undefined },
+  options: RerankOptions & {
+    readonly timeoutMs?: number | undefined;
+    readonly journal: TaskJournal;
+  },
 ): Promise<readonly RerankResult[]> {
   if (documents.length === 0 || query.trim() === "") return [];
   if (!isRerankProviderType(profile.type)) {
@@ -72,7 +78,18 @@ async function rerankStrict(
       ? Math.max(1, Math.min(documents.length, Math.floor(options.topN)))
       : documents.length;
 
+  const attempt = independentAttempt(
+    profile,
+    model,
+    "rerank",
+    "rerank",
+    documents.reduce((sum, t) => sum + estimateTokens(t), estimateTokens(query)),
+    options.journal,
+    "reranker",
+  );
+  attempt.bind(signal);
   try {
+    if (signal.aborted) throw new AbortedError();
     const res = await relayFetch(url, {
       method: "POST",
       headers: {
@@ -90,10 +107,17 @@ async function rerankStrict(
       signal,
     });
     if (!res.ok) {
-      const detail = (await errorDetail(res)).message;
+      const error = await errorDetail(res);
+      attempt.blocked = isBlockedResponse(error);
+      const detail = error.message;
       throw statusError("重排接口", res.status, detail);
     }
     const json = (await res.json()) as RerankResponse;
+    attempt.readUsage(json);
+    if (isBlockedResponse(json)) {
+      attempt.blocked = true;
+      throw new UpstreamError("重排请求被上游拦截");
+    }
     const rows = Array.isArray(json.results)
       ? json.results
       : Array.isArray(json.data)
@@ -122,8 +146,10 @@ async function rerankStrict(
       out.push({ index: idx, score: rawScore });
     }
     if (out.length === 0) throw new UpstreamError("重排接口未返回有效的相关度结果");
+    attempt.finish("complete");
     return out;
   } catch (error) {
+    attempt.fail(error, signal);
     if (callerSignal?.aborted) throw new AbortedError();
     if (error instanceof UpstreamError) throw error;
     if (error instanceof Error && error.name === "TimeoutError") {
@@ -139,6 +165,7 @@ export function createReranker(
   apiKey: string | undefined,
   model: string,
   onWarn?: (message: string) => void,
+  journal = new TaskJournal(),
 ): Reranker | undefined {
   const cleanModel = model.trim();
   const url = rerankUrl(profile);
@@ -161,6 +188,7 @@ export function createReranker(
       try {
         const res = await rerankStrict(profile, apiKey, cleanModel, query, documents, {
           ...options,
+          journal,
           timeoutMs: RERANK_TURN_TIMEOUT_MS,
         });
         rerankCooldownUntil.delete(cooldownKey);
@@ -183,6 +211,7 @@ export async function probeReranker(
   apiKey: string | undefined,
   model: string,
   signal?: AbortSignalLike,
+  journal = new TaskJournal(),
 ): Promise<{ readonly topScore: number; readonly count: number; readonly model: string }> {
   const cleanModel = model.trim();
   const url = rerankUrl(profile);
@@ -196,7 +225,7 @@ export async function probeReranker(
       "义体医生维克多在诊所地下室给玩家校准岐路司义眼。",
       "今晚海伍德街头下起了酸雨，霓虹招牌忽明忽暗。",
     ],
-    { topN: 2, signal, timeoutMs: RERANK_PROBE_TIMEOUT_MS },
+    { topN: 2, signal, journal, timeoutMs: RERANK_PROBE_TIMEOUT_MS },
   );
   const topScore = ranked.reduce((best, r) => Math.max(best, r.score), 0);
   return { topScore, count: ranked.length, model: cleanModel };

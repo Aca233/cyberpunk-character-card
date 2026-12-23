@@ -1,11 +1,14 @@
 import type { AbortSignalLike, Embedder, EmbedOptions, EmbedTask } from "@cp/core";
+import { estimateTokens } from "@cp/core";
 import type { Profile, ProviderType } from "../config";
 import { AbortedError, errorDetail, statusError, toAbortSignal, UpstreamError } from "./http";
 import { relayFetch } from "./relay";
+import { isBlockedResponse } from "./response-guard";
+import { attemptFor, independentAttempt, TaskJournal } from "./task-stats";
 
 /**
  * 多提供方向量嵌入客户端：
- * - OpenAI 兼容 / Ollama：POST {base}/embeddings（自动分批，遇单批条数限制时自适应降批）
+ * - OpenAI 兼容 / Ollama：POST {base}/embeddings（固定分批；400 不重发）
  * - Gemini 原生：POST {base}/models/{model}:batchEmbedContents（支持 RETRIEVAL_QUERY / RETRIEVAL_DOCUMENT）
  * 常规回合调用失败或超时时降级为空数组并回调警告，不阻断回合；
  * 连接测试（probeEmbedding）会直接抛出明确错误并返回向量维度。
@@ -28,28 +31,6 @@ const EMBEDDING_BATCH_SIZE = 16;
 const EMBEDDING_CONCURRENCY = 3;
 
 const embedCooldownUntil = new Map<string, number>();
-
-/** 识别上游 HTTP 400 明确提示“单批输入条数超限”的报错文案 */
-const BATCH_LIMIT_HINT_RE =
-  /最多|上限|分批|batch|too many|exceed|max(?:imum)?\s*(?:batch|inputs?|items?|texts?|requests?)|input[s]?\s*(?:size|count|length|limit)|array\s*(?:length|size)/i;
-
-const BATCH_LIMIT_NUMBER_PATTERNS: readonly RegExp[] = [
-  /最多\s*(?:支持|允许|包含|处理)?\s*(\d+)\s*(?:条|个|项)?/,
-  /不超过\s*(\d+)\s*(?:条|个|项)?/,
-  /(?:max(?:imum)?\s*(?:batch\s*size|inputs?|items?|texts?|requests?)?|up\s+to|at\s+most|limit\s*(?:is|of|:)?)\s*(\d+)/i,
-];
-
-function extractBatchLimit(message: string, currentSize: number): number | undefined {
-  if (currentSize <= 1 || !BATCH_LIMIT_HINT_RE.test(message)) return undefined;
-  for (const pattern of BATCH_LIMIT_NUMBER_PATTERNS) {
-    const match = pattern.exec(message);
-    const parsed = match?.[1] ? Number(match[1]) : Number.NaN;
-    if (Number.isInteger(parsed) && parsed >= 1 && parsed < currentSize) {
-      return parsed;
-    }
-  }
-  return Math.max(1, Math.floor(currentSize / 2));
-}
 
 export type EmbeddingProviderType = "openai" | "ollama" | "gemini";
 
@@ -150,10 +131,19 @@ async function embedOpenAiBatch(
     signal,
   });
   if (!res.ok) {
-    const detail = (await errorDetail(res)).message;
+    const error = await errorDetail(res);
+    const attempt = attemptFor(signal);
+    if (attempt) attempt.blocked = isBlockedResponse(error);
+    const detail = error.message;
     throw statusError("向量接口", res.status, detail);
   }
   const json = (await res.json()) as OpenAiEmbeddingResponse;
+  const attempt = attemptFor(signal);
+  attempt?.readUsage(json);
+  if (isBlockedResponse(json)) {
+    if (attempt) attempt.blocked = true;
+    throw new UpstreamError("向量请求被上游拦截");
+  }
   if (!Array.isArray(json.data) || json.data.length !== texts.length) {
     throw new UpstreamError("向量接口返回条目数与输入不匹配");
   }
@@ -193,10 +183,19 @@ async function embedGeminiBatch(
     signal,
   });
   if (!res.ok) {
-    const detail = (await errorDetail(res)).message;
+    const error = await errorDetail(res);
+    const attempt = attemptFor(signal);
+    if (attempt) attempt.blocked = isBlockedResponse(error);
+    const detail = error.message;
     throw statusError("Gemini 向量接口", res.status, detail);
   }
   const json = (await res.json()) as GeminiBatchEmbedResponse;
+  const attempt = attemptFor(signal);
+  attempt?.readUsage(json);
+  if (isBlockedResponse(json)) {
+    if (attempt) attempt.blocked = true;
+    throw new UpstreamError("向量请求被上游拦截");
+  }
   if (!Array.isArray(json.embeddings) || json.embeddings.length !== texts.length) {
     throw new UpstreamError("Gemini 向量接口返回条目数与输入不匹配");
   }
@@ -216,6 +215,8 @@ async function embedStrict(
     readonly signal?: AbortSignalLike | undefined;
     readonly task?: EmbedTask | undefined;
     readonly timeoutMs?: number | undefined;
+    readonly journal: TaskJournal;
+    readonly actor: "embedding" | "narrator" | "aux";
   },
 ): Promise<readonly (readonly number[])[]> {
   if (texts.length === 0) return [];
@@ -233,14 +234,28 @@ async function embedStrict(
   const callerSignal = toAbortSignal(options.signal);
   const timeoutMs = options.timeoutMs ?? EMBEDDING_TURN_TIMEOUT_MS;
   const runChunk = async (chunk: readonly string[]): Promise<readonly (readonly number[])[]> => {
-    if (callerSignal?.aborted) throw new AbortedError();
     const timeoutSignal = AbortSignal.timeout(timeoutMs);
     const signal = callerSignal ? AbortSignal.any([callerSignal, timeoutSignal]) : timeoutSignal;
+    const attempt = independentAttempt(
+      profile,
+      model,
+      "embedding",
+      options.task ?? "embedding",
+      chunk.reduce((sum, t) => sum + estimateTokens(t), 0),
+      options.journal,
+      options.actor,
+    );
+    attempt.bind(signal);
     try {
-      return profile.type === "gemini"
-        ? await embedGeminiBatch(url, model, apiKey as string, chunk, options.task, signal)
-        : await embedOpenAiBatch(url, model, apiKey, chunk, signal);
+      if (signal.aborted) throw new AbortedError();
+      const result =
+        profile.type === "gemini"
+          ? await embedGeminiBatch(url, model, apiKey as string, chunk, options.task, signal)
+          : await embedOpenAiBatch(url, model, apiKey, chunk, signal);
+      attempt.finish("complete");
+      return result;
     } catch (error) {
+      attempt.fail(error, signal);
       if (callerSignal?.aborted) throw new AbortedError();
       if (error instanceof UpstreamError) throw error;
       if (error instanceof Error && error.name === "TimeoutError") {
@@ -250,23 +265,8 @@ async function embedStrict(
     }
   };
 
-  let batchSize = EMBEDDING_BATCH_SIZE;
-  let firstVectors: readonly (readonly number[])[] | undefined;
-  while (firstVectors === undefined) {
-    const chunk = texts.slice(0, batchSize);
-    try {
-      firstVectors = await runChunk(chunk);
-    } catch (error) {
-      if (error instanceof UpstreamError && error.status === 400 && chunk.length > 1) {
-        const nextLimit = extractBatchLimit(error.message, chunk.length);
-        if (nextLimit !== undefined && nextLimit < chunk.length) {
-          batchSize = nextLimit;
-          continue;
-        }
-      }
-      throw error;
-    }
-  }
+  const batchSize = EMBEDDING_BATCH_SIZE;
+  const firstVectors = await runChunk(texts.slice(0, batchSize));
 
   if (texts.length <= batchSize) return firstVectors;
 
@@ -276,15 +276,21 @@ async function embedStrict(
   }
   const restResults: (readonly (readonly number[])[])[] = new Array(restChunks.length);
   let cursor = 0;
+  let failed = false;
   const workers = Array.from(
     { length: Math.min(EMBEDDING_CONCURRENCY, restChunks.length) },
     async () => {
-      while (cursor < restChunks.length) {
+      while (!failed && cursor < restChunks.length) {
         const idx = cursor;
         cursor += 1;
         const chunk = restChunks[idx];
         if (!chunk) break;
-        restResults[idx] = await runChunk(chunk);
+        try {
+          restResults[idx] = await runChunk(chunk);
+        } catch (error) {
+          failed = true;
+          throw error;
+        }
       }
     },
   );
@@ -303,6 +309,8 @@ export function createEmbedder(
   apiKey: string | undefined,
   model: string,
   onWarn?: (message: string) => void,
+  journal = new TaskJournal(),
+  actor: "embedding" | "narrator" | "aux" = "embedding",
 ): Embedder | undefined {
   const cleanModel = model.trim();
   if (!cleanModel || !isEmbeddingProviderType(profile.type)) return undefined;
@@ -324,6 +332,8 @@ export function createEmbedder(
       try {
         const res = await embedStrict(profile, apiKey, cleanModel, texts, {
           ...opts,
+          journal,
+          actor,
           timeoutMs: EMBEDDING_TURN_TIMEOUT_MS,
         });
         embedCooldownUntil.delete(cooldownKey);
@@ -346,12 +356,15 @@ export async function probeEmbedding(
   apiKey: string | undefined,
   model: string,
   signal?: AbortSignalLike,
+  journal = new TaskJournal(),
 ): Promise<{ readonly dimensions: number; readonly model: string }> {
   const cleanModel = model.trim();
   embedCooldownUntil.delete(embeddingModelKey(profile, cleanModel));
   const vectors = await embedStrict(profile, apiKey, cleanModel, ["夜之城连接测试"], {
     signal,
     task: "query",
+    journal,
+    actor: "embedding",
     timeoutMs: EMBEDDING_PROBE_TIMEOUT_MS,
   });
   const first = vectors[0];

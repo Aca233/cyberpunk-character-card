@@ -193,6 +193,28 @@ function buildMarkdownSummary(params: {
     lines.push(
       `- 辅助模型：${report.health.aux.ready ? `\`${report.health.aux.model}\`` : `未就绪（${report.health.aux.error ?? "未知"}）`}`,
     );
+    if (report.attempts.length) {
+      lines.push(
+        "- 本页最近的模型及配套请求（跨存档，最多 256 次；估算与上游实报分列，— 表示未报告）：",
+      );
+      const groups = new Map<string, (typeof report.attempts)[number][]>();
+      for (const row of report.attempts) {
+        const key = `${row.task} / ${row.actor}`;
+        const group = groups.get(key) ?? [];
+        group.push(row);
+        groups.set(key, group);
+      }
+      for (const [label, rows] of groups) {
+        const sent = rows.filter((r) => r.sent);
+        const total = (values: readonly (number | null | undefined)[]) =>
+          values.length && values.every((n): n is number => typeof n === "number")
+            ? values.reduce((a, b) => a + b, 0)
+            : "—";
+        lines.push(
+          `  - ${label}：外发 ${sent.length}，未发 ${rows.length - sent.length}，成功 ${sent.filter((r) => r.outcome === "complete").length}；估算输入 ${total(sent.map((r) => r.estimatedInputTokens))}，实报输入/输出 ${total(sent.map((r) => r.usage?.inputTokens))}/${total(sent.map((r) => r.usage?.outputTokens))}`,
+        );
+      }
+    }
     if (report.health.image.ready) {
       lines.push(
         `- 文生图模型：\`${report.health.image.model}\`${report.health.image.protocol ? `（${report.health.image.protocol}）` : ""}`,

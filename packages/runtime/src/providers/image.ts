@@ -1,3 +1,4 @@
+import { estimateTokens } from "@cp/core";
 import type { ConfigService, ImageProtocol, Profile } from "../config";
 import { AbortedError, errorDetail, get, post, statusError, UpstreamError } from "./http";
 import {
@@ -8,6 +9,9 @@ import {
 } from "./image-bytes";
 import { imageGenerationQueue } from "./image-queue";
 import { relayFetch } from "./relay";
+import { isBlockedResponse } from "./response-guard";
+import { checkBudget } from "./task-plan";
+import { attemptFor, independentAttempt, TaskJournal } from "./task-stats";
 import { vertexAuthHeaders, vertexModelUrl } from "./vertex";
 
 export type AspectRatio = "1:1" | "3:4" | "4:3" | "16:9" | "9:16";
@@ -164,6 +168,15 @@ async function fetchUrlAsDataUrl(
   }
 }
 
+function checkImageResponse(signal: AbortSignal | undefined, json: unknown): void {
+  const attempt = attemptFor(signal);
+  attempt?.readUsage(json);
+  if (isBlockedResponse(json) || isBlockedResponse(asRecord(json)?.data)) {
+    if (attempt) attempt.blocked = true;
+    throw new UpstreamError("上游拦截了本次生图请求，已停止处理");
+  }
+}
+
 async function postJson(
   provider: string,
   url: string,
@@ -176,6 +189,7 @@ async function postJson(
   const res = await post(provider, url, { accept: "application/json", ...headers }, body, signal);
   if (!res.ok) {
     const detail = await errorDetail(res);
+    checkImageResponse(signal, detail);
     return {
       ok: false,
       status: res.status,
@@ -183,11 +197,14 @@ async function postJson(
       ...(detail.code ? { code: detail.code } : {}),
     };
   }
+  let json: unknown;
   try {
-    return { ok: true, json: await res.json() };
+    json = await res.json();
   } catch {
     throw new UpstreamError(`${provider} 返回的不是合法 JSON`);
   }
+  checkImageResponse(signal, json);
+  return { ok: true, json };
 }
 
 function dimensionsFor(ratio: AspectRatio = "1:1"): { width: number; height: number } {
@@ -412,6 +429,7 @@ async function generateOpenAiChat(
         content: prompt,
       },
     ],
+    ...(profile.maxOutputTokens ? { max_tokens: profile.maxOutputTokens } : {}),
     stream: false,
   };
   const res = await postJson(provider, `${base}/chat/completions`, headers, body, signal);
@@ -529,6 +547,7 @@ async function generateGeminiNative(
       },
     ],
     generationConfig: {
+      ...(profile.maxOutputTokens ? { maxOutputTokens: profile.maxOutputTokens } : {}),
       responseModalities: ["TEXT", "IMAGE"],
       ...(request.aspectRatio ? { imageConfig: { aspectRatio: request.aspectRatio } } : {}),
     },
@@ -826,9 +845,14 @@ async function generateComfyUi(
       headers,
       signal,
     );
-    if (!histRes.ok) continue;
+    if (!histRes.ok) {
+      checkImageResponse(signal, await errorDetail(histRes));
+      continue;
+    }
     const histJson = asRecord(await histRes.json().catch(() => null));
+    checkImageResponse(signal, histJson);
     const entry = asRecord(histJson?.[promptId]);
+    checkImageResponse(signal, entry);
     if (!entry) continue;
 
     const statusObj = asRecord(entry.status);
@@ -923,11 +947,13 @@ async function generateWaveSpeed(
     const res = await get(provider, resultUrl, headers, signal);
     if (!res.ok) {
       // 限流或临时 5xx 继续轮询，其余错误直接报
-      if (res.status === 429 || res.status >= 500) continue;
       const detail = await errorDetail(res);
+      checkImageResponse(signal, detail);
+      if (res.status === 429 || res.status >= 500) continue;
       throw statusError(provider, res.status, detail.message);
     }
     const json = asRecord(await res.json().catch(() => null));
+    checkImageResponse(signal, json);
     data = asRecord(json?.data) ?? data;
   }
 }
@@ -1199,12 +1225,32 @@ export function generateImageWithProfile(
   apiKey: string | undefined,
   request: ImageGenerateRequest,
   signal?: AbortSignal,
+  journal = new TaskJournal(),
 ): Promise<ImageGenerateResult> {
   const snapshot = Object.freeze({ ...profile });
   const original = Object.freeze({ ...request });
   const protocol = resolveImageProtocol(snapshot);
   const capabilities = imageProtocolCapabilities(protocol);
+  const text = protocol === "gemini-native" || protocol === "openai-chat";
+  const outputCap = text
+    ? (snapshot.maxOutputTokens ?? Math.min(16384, Math.floor(snapshot.contextWindow / 4)))
+    : null;
+  const estimate =
+    estimateTokens(original.prompt) +
+    estimateTokens(original.negativePrompt ?? "") +
+    (text ? 264 : 0);
+  const attempt = independentAttempt(
+    snapshot,
+    snapshot.model,
+    "image",
+    protocol,
+    estimate,
+    journal,
+    "image",
+    outputCap,
+  );
   if (original.negativePrompt?.trim() && !capabilities.negativePrompt) {
+    attempt.finish("failed");
     return Promise.reject(
       new UpstreamError(
         "当前模型不支持独立负面提示词；请重新提炼提示词，或将排除要求写入正向提示词并清空负面提示词后再生成。",
@@ -1223,91 +1269,112 @@ export function generateImageWithProfile(
       }
     : {};
   const prepared = Object.freeze({ ...original, ...sampling });
-  return imageGenerationQueue.run(
-    () =>
-      withImageDeadline(async (requestSignal) => {
-        const warnings: string[] = [];
-        if (original.aspectRatio && !capabilities.aspectRatio && !capabilities.size) {
-          warnings.push(
-            "当前对话生图协议没有独立画幅参数，本次未向提示词追加隐藏的比例要求；实际尺寸以返回图片为准。",
-          );
-        }
-        if (original.size && !capabilities.size)
-          warnings.push("当前协议不发送 size 参数，实际尺寸以返回图片为准。");
-        if (protocol === "comfyui" && snapshot.comfyWorkflow?.trim()) {
-          warnings.push(
-            "本次使用自定义 ComfyUI 工作流；记录的提示词和采样参数为占位符输入，工作流内部固定值以该工作流为准。",
-          );
-        }
-        if (
-          !capabilities.sampling &&
-          (original.steps !== undefined ||
-            original.cfgScale !== undefined ||
-            original.seed !== undefined)
-        ) {
-          warnings.push("当前协议不发送步数、CFG 或种子参数。");
-        }
-        let sentSize: string | undefined;
-        if (protocol === "openai-images")
-          sentSize = openAiSizeFor(snapshot.model, original.aspectRatio, original.size);
-        else if (protocol === "novelai") {
-          const size = novelAiDimensionsFor(prepared);
-          sentSize = `${size.width}x${size.height}`;
-        } else if (capabilities.size) {
-          const size = dimensionsForRequest(prepared);
-          sentSize = `${size.width}x${size.height}`;
-        }
-        const raw = await requestImageWithProfile(snapshot, apiKey, prepared, requestSignal);
-        if (requestSignal.aborted) throw new AbortedError();
-        const validated = await validateImageDataUrl(raw.dataUrl, requestSignal);
-        const ratio = original.aspectRatio?.split(":").map(Number);
-        const matchesSentSize =
-          sentSize !== undefined && sentSize === `${validated.width}x${validated.height}`;
-        if (!matchesSentSize && ratio?.[0] && ratio[1]) {
-          const expected = ratio[0] / ratio[1];
-          if (Math.abs(validated.width / validated.height / expected - 1) > 0.01) {
+  return imageGenerationQueue
+    .run(
+      () =>
+        withImageDeadline(async (requestSignal) => {
+          attempt.bind(requestSignal);
+          checkBudget(attempt.plan, estimate);
+          const warnings: string[] = [];
+          if (original.aspectRatio && !capabilities.aspectRatio && !capabilities.size) {
             warnings.push(
-              `请求画幅为 ${original.aspectRatio}，实际返回 ${validated.width}×${validated.height}；已保留原图，未自动裁切或拉伸。`,
+              "当前对话生图协议没有独立画幅参数，本次未向提示词追加隐藏的比例要求；实际尺寸以返回图片为准。",
             );
           }
-        }
-        if (
-          original.size &&
-          original.size !== "auto" &&
-          original.size !== `${validated.width}x${validated.height}`
-        ) {
-          warnings.push(
-            `请求尺寸为 ${original.size}，实际返回 ${validated.width}×${validated.height}。`,
+          if (original.size && !capabilities.size)
+            warnings.push("当前协议不发送 size 参数，实际尺寸以返回图片为准。");
+          if (protocol === "comfyui" && snapshot.comfyWorkflow?.trim()) {
+            warnings.push(
+              "本次使用自定义 ComfyUI 工作流；记录的提示词和采样参数为占位符输入，工作流内部固定值以该工作流为准。",
+            );
+          }
+          if (
+            !capabilities.sampling &&
+            (original.steps !== undefined ||
+              original.cfgScale !== undefined ||
+              original.seed !== undefined)
+          ) {
+            warnings.push("当前协议不发送步数、CFG 或种子参数。");
+          }
+          let sentSize: string | undefined;
+          if (protocol === "openai-images")
+            sentSize = openAiSizeFor(snapshot.model, original.aspectRatio, original.size);
+          else if (protocol === "novelai") {
+            const size = novelAiDimensionsFor(prepared);
+            sentSize = `${size.width}x${size.height}`;
+          } else if (capabilities.size) {
+            const size = dimensionsForRequest(prepared);
+            sentSize = `${size.width}x${size.height}`;
+          }
+          const raw = await requestImageWithProfile(
+            outputCap === null ? snapshot : { ...snapshot, maxOutputTokens: outputCap },
+            apiKey,
+            prepared,
+            requestSignal,
           );
-        }
-        const metadata: ImageGenerationMetadata = {
-          profileName: snapshot.name,
-          model: snapshot.model,
-          protocol,
-          requestedPrompt: original.prompt,
-          sentPrompt: capabilities.sampling ? prepared.prompt.trim() : prepared.prompt,
-          ...(original.aspectRatio ? { requestedAspectRatio: original.aspectRatio } : {}),
-          ...(original.size ? { requestedSize: original.size } : {}),
-          ...(sentSize ? { sentSize } : {}),
-          ...(original.negativePrompt !== undefined
-            ? { negativePrompt: original.negativePrompt }
-            : {}),
-          ...sampling,
-          ...(raw.actualSeed !== undefined ? { seed: raw.actualSeed } : {}),
-          ...(warnings.length ? { warnings } : {}),
-        };
-        return {
-          ...validated,
-          ...(raw.revisedPrompt ? { revisedPrompt: raw.revisedPrompt } : {}),
-          metadata,
-        };
-      }, signal),
-    signal,
-  );
+          if (requestSignal.aborted) throw new AbortedError();
+          const validated = await validateImageDataUrl(raw.dataUrl, requestSignal);
+          const ratio = original.aspectRatio?.split(":").map(Number);
+          const matchesSentSize =
+            sentSize !== undefined && sentSize === `${validated.width}x${validated.height}`;
+          if (!matchesSentSize && ratio?.[0] && ratio[1]) {
+            const expected = ratio[0] / ratio[1];
+            if (Math.abs(validated.width / validated.height / expected - 1) > 0.01) {
+              warnings.push(
+                `请求画幅为 ${original.aspectRatio}，实际返回 ${validated.width}×${validated.height}；已保留原图，未自动裁切或拉伸。`,
+              );
+            }
+          }
+          if (
+            original.size &&
+            original.size !== "auto" &&
+            original.size !== `${validated.width}x${validated.height}`
+          ) {
+            warnings.push(
+              `请求尺寸为 ${original.size}，实际返回 ${validated.width}×${validated.height}。`,
+            );
+          }
+          const metadata: ImageGenerationMetadata = {
+            profileName: snapshot.name,
+            model: snapshot.model,
+            protocol,
+            requestedPrompt: original.prompt,
+            sentPrompt: capabilities.sampling ? prepared.prompt.trim() : prepared.prompt,
+            ...(original.aspectRatio ? { requestedAspectRatio: original.aspectRatio } : {}),
+            ...(original.size ? { requestedSize: original.size } : {}),
+            ...(sentSize ? { sentSize } : {}),
+            ...(original.negativePrompt !== undefined
+              ? { negativePrompt: original.negativePrompt }
+              : {}),
+            ...sampling,
+            ...(raw.actualSeed !== undefined ? { seed: raw.actualSeed } : {}),
+            ...(warnings.length ? { warnings } : {}),
+          };
+          return {
+            ...validated,
+            ...(raw.revisedPrompt ? { revisedPrompt: raw.revisedPrompt } : {}),
+            metadata,
+          };
+        }, signal),
+      signal,
+    )
+    .then(
+      (result) => {
+        attempt.finish("complete");
+        return result;
+      },
+      (error) => {
+        attempt.fail(error, signal);
+        throw error;
+      },
+    );
 }
 
 export class ImageRouter {
-  constructor(private readonly config: ConfigService) {}
+  constructor(
+    private readonly config: ConfigService,
+    readonly journal = new TaskJournal(),
+  ) {}
 
   async resolve(profileNameOverride?: string): Promise<ImageResolved> {
     const state = await this.config.load();
@@ -1329,7 +1396,10 @@ export class ImageRouter {
       !profileNameOverride || profileNameOverride === state.config.image
         ? state.config.roleModels?.image?.trim()
         : undefined;
-    const profile: Profile = modelOverride ? { ...rawProfile, model: modelOverride } : rawProfile;
+    const profile: Profile = Object.freeze({
+      ...rawProfile,
+      model: modelOverride ?? rawProfile.model,
+    });
     if (profile.type === "anthropic") {
       return {
         ok: false,
@@ -1364,7 +1434,12 @@ export class ImageRouter {
     const snapshot = { ...request };
     const resolved = await this.resolve(profileNameOverride);
     if (!resolved.ok) throw new UpstreamError(resolved.error);
-    if (signal?.aborted) throw new AbortedError();
-    return generateImageWithProfile(resolved.profile, resolved.apiKey, snapshot, signal);
+    return generateImageWithProfile(
+      resolved.profile,
+      resolved.apiKey,
+      snapshot,
+      signal,
+      this.journal,
+    );
   }
 }

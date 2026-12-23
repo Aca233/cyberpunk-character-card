@@ -22,6 +22,7 @@ import { checkTextFallback, hasUsableText, outputLimit } from "./model-limits";
 import { isBlockedResponse } from "./response-guard";
 import { messagesForSchema } from "./schema-messages";
 import { markLlmConnected } from "./stream-watchdog";
+import { executionFor } from "./task-plan";
 
 /** Gemini 原生文本流；不自动重试或续写，避免额外调用。 */
 const DEFAULT_BASE = "https://generativelanguage.googleapis.com/v1beta";
@@ -601,6 +602,7 @@ export function geminiClient(
       if (issue) throw new UpstreamError(issue);
       // 缓存只包含实际发送的 system 前缀，历史注入仍随 contents 发送。
       const { staticSystem, canCacheSystem } = splitGeminiMessages(request);
+      executionFor(signal)?.preview(geminiBody(profile, request));
       const headers = await headersFor(profile, apiKey, signal ?? undefined);
       // 未标记的半静态指令保留完整 systemInstruction；内置只读上下文已按明确来源留在 contents。
       if (signal?.aborted) throw new AbortedError();

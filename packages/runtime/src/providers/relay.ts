@@ -4,6 +4,8 @@
  * 本机和内网地址不会转发（转发层本来就拒绝），仍需上游自己放行 CORS。
  */
 
+import { type Attempt, attemptFor } from "./task-stats";
+
 const RELAY_PATH = "/api/proxy";
 const RELAY_TARGET_HEADER = "x-relay-target";
 const RELAY_ERROR_HEADER = "x-relay-error";
@@ -57,7 +59,31 @@ function viaRelay(url: string, init: RequestInit): Promise<Response> {
   return fetch(RELAY_PATH, { ...init, headers, credentials: "omit" });
 }
 
-export async function relayFetch(url: string, init: RequestInit = {}): Promise<Response> {
+/** 每次实际 fetch 单独计数。缓存与鉴权显式传子账，绝不读取认证体。 */
+export async function relayFetch(
+  url: string,
+  init: RequestInit = {},
+  explicit?: Attempt,
+): Promise<Response> {
+  const parent = attemptFor(init.signal);
+  const read = !explicit && parent?.plan.task === "image" && init.method === "GET";
+  const attempt = explicit ?? (read ? parent.child("image-read", "GET") : parent);
+  if (!attempt) return sendOnce(url, init);
+  try {
+    init.signal?.throwIfAborted();
+    if (attempt.sent) throw new Error("拒绝重复发送同一模型尝试");
+    attempt.sent = true;
+    const result = await sendOnce(url, init);
+    attempt.status = result.status;
+    if (read) attempt.finish(result.ok ? "complete" : "failed");
+    return result;
+  } catch (error) {
+    if (read) attempt.fail(error, init.signal);
+    throw error;
+  }
+}
+
+async function sendOnce(url: string, init: RequestInit): Promise<Response> {
   let target: URL;
   try {
     target = new URL(url);

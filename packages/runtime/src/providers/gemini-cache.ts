@@ -1,9 +1,11 @@
+import { estimateTokens } from "@cp/core";
 import type { Profile } from "../config";
 import { hashEmbeddingText } from "../embedding-cache";
 import { GeminiCacheBlockedError } from "./gemini-errors";
 import { AbortedError, errorDetail, statusError, UpstreamError } from "./http";
 import { relayFetch } from "./relay";
 import { isBlockedResponse } from "./response-guard";
+import { type Attempt, attemptFor } from "./task-stats";
 
 /**
  * Gemini / Vertex AI 显式上下文缓存（Explicit Context Caching / cachedContents）管理器：
@@ -69,9 +71,11 @@ async function renewInBackground(
   entry: CacheEntry,
   headers: Record<string, string>,
   ttlSeconds: number,
+  parent?: Attempt,
 ): Promise<void> {
   if (entry.renewing) return;
   entry.renewing = true;
+  const attempt = parent?.child("cache", "PATCH");
   try {
     const res = await relayFetch(
       patchUrlFor(endpoint.collectionUrl, entry.name, endpoint.apiKeyQuery),
@@ -80,13 +84,16 @@ async function renewInBackground(
         headers: { "content-type": "application/json", ...headers },
         body: JSON.stringify({ ttl: `${ttlSeconds}s` }),
       },
+      attempt,
     );
+    attempt?.finish(res.ok ? "complete" : "failed");
     if (res.ok) {
       entry.expiresAt = Date.now() + ttlSeconds * 1_000;
     }
   } catch {
     // 后台续期失败忽略；临近过期时下次会自然重建
   } finally {
+    attempt?.finish("failed");
     entry.renewing = false;
   }
 }
@@ -139,17 +146,22 @@ export async function resolveGeminiCachedContent(
   }
 
   const pending = (async (): Promise<string | undefined> => {
+    const attempt = attemptFor(signal)?.child("cache", "POST", estimateTokens(staticSystem));
     try {
-      const res = await relayFetch(appendQuery(endpoint.collectionUrl, endpoint.apiKeyQuery), {
-        method: "POST",
-        headers: { "content-type": "application/json", ...headers },
-        body: JSON.stringify({
-          model: endpoint.resourceModel,
-          systemInstruction: { parts: [{ text: staticSystem }] },
-          ttl: `${ttlSeconds}s`,
-        }),
-        ...(signal ? { signal } : {}),
-      });
+      const res = await relayFetch(
+        appendQuery(endpoint.collectionUrl, endpoint.apiKeyQuery),
+        {
+          method: "POST",
+          headers: { "content-type": "application/json", ...headers },
+          body: JSON.stringify({
+            model: endpoint.resourceModel,
+            systemInstruction: { parts: [{ text: staticSystem }] },
+            ttl: `${ttlSeconds}s`,
+          }),
+          ...(signal ? { signal } : {}),
+        },
+        attempt,
+      );
       if (!res.ok) {
         const detail = await errorDetail(res);
         if (signal?.aborted) throw new AbortedError();
@@ -163,6 +175,7 @@ export async function resolveGeminiCachedContent(
           )
         ) {
           rejectedPrefixes.set(cacheKey, Date.now() + NEGATIVE_TTL_MS);
+          attempt?.finish("negotiated");
           return undefined;
         }
         if (
@@ -173,6 +186,7 @@ export async function resolveGeminiCachedContent(
           )
         ) {
           unsupportedEndpoints.set(negKey, Date.now() + NEGATIVE_TTL_MS);
+          attempt?.finish("negotiated");
           return undefined;
         }
         throw statusError("Gemini 上下文缓存", res.status, message);
@@ -181,13 +195,16 @@ export async function resolveGeminiCachedContent(
         | { name?: unknown; error?: unknown }
         | undefined;
       if (signal?.aborted) throw new AbortedError();
+      attempt?.readUsage(raw);
       if (isBlockedResponse(raw)) throw new GeminiCacheBlockedError();
       if (!raw || raw.error || typeof raw.name !== "string" || !raw.name.trim())
         throw new UpstreamError("Gemini 缓存创建未返回有效资源名，本次未继续生成");
       const name = raw.name.trim();
       activeCaches.set(cacheKey, { name, expiresAt: Date.now() + ttlSeconds * 1_000 });
+      attempt?.finish("complete");
       return name;
     } catch (error) {
+      attempt?.fail(error, signal);
       if (
         signal?.aborted ||
         error instanceof AbortedError ||

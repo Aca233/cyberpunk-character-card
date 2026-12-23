@@ -3,6 +3,11 @@
 import { relayFetch } from "./relay";
 import { isBlockedResponse, preGenerationError } from "./response-guard";
 
+import { executionFor } from "./task-plan";
+import { type Attempt, attemptFor } from "./task-stats";
+
+const responseAttempts = new WeakMap<Response, Attempt>();
+
 export class UpstreamError extends Error {
   constructor(
     message: string,
@@ -100,16 +105,22 @@ export async function post(
   body: unknown,
   signal?: AbortSignal,
 ): Promise<Response> {
-  return send(
+  const serialized = JSON.stringify(body);
+  if (signal?.aborted) throw new AbortedError();
+  if (signal) executionFor(signal)?.prepare(body, signal);
+  const res = await send(
     provider,
     url,
     {
       method: "POST",
       headers: { "content-type": "application/json", accept: "text/event-stream", ...headers },
-      body: JSON.stringify(body),
+      body: serialized,
     },
     signal,
   );
+  const attempt = attemptFor(signal);
+  if (attempt && !res.ok) responseAttempts.set(res, attempt);
+  return res;
 }
 
 /** 发 GET 请求；网络失败和停止都转成上面两种错误 */
@@ -154,6 +165,8 @@ export async function errorDetail(
       code?: unknown;
       status?: unknown;
     };
+    const attempt = responseAttempts.get(res);
+    attempt?.readUsage(json);
     const nestedError = typeof json.error === "object" && json.error !== null ? json.error : null;
     const candidates = [
       typeof json.error === "string" ? json.error : undefined,
@@ -185,11 +198,13 @@ export async function errorDetail(
         : typeof rawCode === "number"
           ? String(rawCode)
           : undefined;
+    const preGeneration = preGenerationError(json);
+    if (attempt) attempt.preGeneration = preGeneration;
     return {
       message,
       ...(code ? { code } : {}),
       ...(status ? { status } : {}),
-      preGeneration: preGenerationError(json),
+      preGeneration,
     };
   } catch {
     const message = trimmed.slice(0, 300);
@@ -237,6 +252,16 @@ export async function* readSse(
       data.length > 0
         ? { data: data.join("\n"), ...(event ? { event } : {}), ...(id ? { id } : {}) }
         : undefined;
+    if (out && /"usage(?:Metadata)?"\s*:/.test(out.data)) {
+      const attempt = attemptFor(signal);
+      if (attempt) {
+        try {
+          attempt.readUsage(JSON.parse(out.data));
+        } catch {
+          /* 协议错误交给适配器处理 */
+        }
+      }
+    }
     event = undefined;
     data = [];
     return out;
