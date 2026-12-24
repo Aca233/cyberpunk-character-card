@@ -120,5 +120,18 @@
 - **清理前端死组件与旧 v2 创角/自建表单**：
   - 删除零引用的 `NeuralLoadBar`（`CyberDoll.tsx`）；
   - 用 `boardRigSummary`（`creator.ts`）取代 `boardLoadProfile`，创角与 NPC 装备面板全面展示真实 `BodyRig` 供电与隐患摘要，并清理残留的「核心主位 / 扩展与外观 / 三段神经承载」旧文案；
-  - `CustomCyberwareForm.tsx` 移除旧「稀有度 + 神经承载 0–18 滑块」，改为 `工业规格（民用/商用/军用）+ 供电消耗（0/1/2/3）+ 挂点容积`；
+  - `CustomCyberwareForm.tsx` 移除旧「稀有度 + 神经承载 0–18 滑块」，改为 `挂载解剖部位 + 工业规格（民用/商用/军用）+ 供电消耗（0/1/2/3）+ 挂点容积`；
+  - 彻底移除旧静态人像 `CyberBodySilhouette` 与创角/NPC 面板中的旧两排分类条（「主干与核心部件 / 外围与功能模块」与 `0/4 · 0/3 · 0/5 · 0/4` 扩展区格数上限），统一替换为交互式 **`BodyRigMiniTree` 迷你挂点树** + **9 大 `BodyRig` 解剖部位导航**（`大脑中枢 / 义眼 / 耳颌面容 / 脊柱中枢 / 躯干脏器 / 上肢与手掌 / 骨盆枢纽 / 下肢与足底 / FBC 底盘`）+ 工业规格筛选；
   - 删除已被取代的旧草案 `docs/plans/cyberware-v3-simplification.md`。
+
+## 七、真·挂点改装台与精确节点持久化（已完成）
+
+- **精确解剖节点与挂点开局持久化（`packages/core`）**：
+  - `StartCyberwareSchema`（`board.ts`）与 `BoardStartSchema`（`save.ts`）新增精确 `nodeId` / `mountId`（及 `cyberwareMounts`），`normalizeBoard` 切换为在实时 `BodyRig` 解剖树上按「机架 → 锚点 → 派生父件 → 普通件 → 子挂点改件」顺序统一校验物理约束；
+  - `buildRigFromInstalled`（`anatomy/sync.ts`）、`boardStart`（`character.ts`）、`game.ts`（开局指令父件先于子件排序）与 `install()`（`apply.ts`）全面支持左右独立装配（如左眼热成像 + 右眼原生、左臂大猩猩手臂 + 热能改件、右臂保留原生或装工程臂）以及在动态派生节点（`extra_arm_l/r`、`tail`）上的精确挂载并完整保留进新存档。
+- **角色卡 & NPC 真·挂点改装台（`CyberDoll.tsx` / `CreatorSteps.tsx` / `CharacterCreator.tsx` / `NpcGearPanel.tsx`）**：
+  - 左侧 `BodyRigMiniTree` 升级为精确单节点选择（`left_arm`、`right_arm`、`left_eye`、`right_eye`、`extra_arm_l`、`tail` 等独立可选，并标示 `+N口` 派生子挂点与祖先链路高亮）；
+  - 右侧顶部常驻「选中节点实时挂点槽位树」：直观展示该节点所有真实 `MountPoint`（独占/表层/模块舱容积条/手术与快拆标签），已装父件下直接缩进长出动态派生子挂点（`↳ 前臂内置武器舱 0/2`、`↳ 臂武元素/功能改件口 0/1`）与派生新部位跳转按钮（`↳ 派生新部位：左副臂 →`），结构缺锚点隐患提供一键跳转补装；
+  - 右侧底部货架严格按当前选中 `(nodeId, mountId)` 过滤并实时调用 `previewInstallOnRig` 三色预演（未装机械臂前绝不显示子挂点改件，支持单侧独立装配与一键 `双侧同装` 快捷按钮，卸除父件自动联动卸除子挂点/派生部位组件）。
+- **义体医生诊所挂点优先视图（`Ripperdoc.tsx`）**：
+  - 在诊所内点选任意解剖部位时，货架上方直接呈现「实时节点与挂点槽位条」（如 `左上肢 | 右上肢` 切页 + 全部基础/派生 `↳` 挂点及容积与已装件读数），点击任意挂点立即精确过滤该挂点可装货源。

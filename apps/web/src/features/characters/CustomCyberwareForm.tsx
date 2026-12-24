@@ -18,18 +18,6 @@ import { GearArtPicker } from "./GearArtPicker";
 
 type CategoryId = cyberwareRules.CyberwareCategoryId;
 
-const CORE_CATEGORIES: readonly CategoryId[] = [
-  "chassis",
-  "cyberdeck",
-  "spineDrive",
-  "optics",
-  "arms",
-  "legDrive",
-  "skinArmor",
-];
-
-const EXTENSION_CATEGORIES: readonly CategoryId[] = cyberwareRules.EXTENSION_ZONE_IDS;
-
 const GRADE_OPTIONS: readonly {
   readonly grade: cyberwareRules.CyberwareGrade;
   readonly label: string;
@@ -215,14 +203,6 @@ export function CustomCyberwareForm({
     }
   };
 
-  const applyIntimatePreset = () => {
-    setCategory("lifestyle");
-    setPowerDraw(0);
-    setVolumeCost(0.5);
-    setArchetypeId("intimate_rebuild");
-    setOrganGroup("intimateCore");
-  };
-
   const handleCategoryChange = (next: CategoryId) => {
     setCategory(next);
     if (!editing) {
@@ -314,10 +294,7 @@ export function CustomCyberwareForm({
           {editing ? "编辑自创义体" : "新建自创义体"} ·{" "}
           {cyberwareRules.CYBERWARE_CATEGORY_LABELS[category]}
         </strong>
-        <div style={{ display: "flex", gap: 6 }}>
-          <ActionButton onClick={applyIntimatePreset}>私密 / 感官预设</ActionButton>
-          <ActionButton onClick={onCancel}>返回货架</ActionButton>
-        </div>
+        <ActionButton onClick={onCancel}>返回货架</ActionButton>
       </div>
 
       {/* AI 灵感起草（挂点编译器 + 物理守恒 Clamp 护栏） */}
@@ -363,27 +340,34 @@ export function CustomCyberwareForm({
         </label>
 
         <label className={styles.field}>
-          <span>归属定位</span>
+          <span>挂载解剖部位</span>
           <FrameBox className={styles.compactBox}>
             <select
               value={category}
-              aria-label="选择义体归属定位"
+              aria-label="选择义体挂载解剖部位"
               onChange={(e) => handleCategoryChange(e.target.value as CategoryId)}
             >
-              <optgroup label="主干与核心部件">
-                {CORE_CATEGORIES.map((id) => (
-                  <option key={id} value={id}>
-                    {cyberwareRules.CYBERWARE_CATEGORY_LABELS[id]}
-                  </option>
-                ))}
+              <optgroup label="大脑与神经中枢">
+                <option value="cyberdeck">大脑中枢 · 网络接入仓</option>
+                <option value="neural">大脑中枢 · 脑机与神经芯片</option>
               </optgroup>
-              <optgroup label="外围与功能模块">
-                {EXTENSION_CATEGORIES.map((id) => (
-                  <option key={id} value={id}>
-                    {cyberwareRules.CYBERWARE_CATEGORY_LABELS[id]}
-                    {id === "lifestyle" ? "（无源）" : ""}
-                  </option>
-                ))}
+              <optgroup label="视觉与面容">
+                <option value="optics">义眼 · 光学义眼</option>
+                <option value="sensory">耳颌面容 · 听嗅声纹感官</option>
+              </optgroup>
+              <optgroup label="脊柱与躯干">
+                <option value="spineDrive">脊柱中枢 · 脊柱主驱（斯安威斯坦/狂暴）</option>
+                <option value="torso">躯干脏器 · 骨骼与胸腹器官</option>
+                <option value="skinArmor">躯干表皮 · 皮下与表皮护甲</option>
+              </optgroup>
+              <optgroup label="四肢与端接">
+                <option value="arms">上肢与手掌 · 手臂义肢与武装</option>
+                <option value="extremities">上肢与下肢 · 手掌与足底改件</option>
+                <option value="legDrive">下肢与足底 · 腿部驱动</option>
+              </optgroup>
+              <optgroup label="全身底盘与外观生活">
+                <option value="chassis">FBC 底盘 · 全身机械机架</option>
+                <option value="lifestyle">外观与生活（无源 0 功耗）</option>
               </optgroup>
             </select>
           </FrameBox>

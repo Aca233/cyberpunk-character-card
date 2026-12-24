@@ -2936,3 +2936,386 @@
   white-space: nowrap;
   font-size: var(--fs-micro);
 }
+
+/* ———— 真·挂点改装台（选中节点挂点槽位树 + 派生子挂点 + 容积进度条） ———— */
+
+.mpNodePanel {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 10px 12px;
+  border: 1px solid rgb(94 246 255 / 26%);
+  background: rgb(9 15 24 / 86%);
+}
+
+.mpNodeHead {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px 10px;
+}
+
+.mpNodeTitleGroup {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+}
+
+.mpNodeTitle {
+  color: var(--cp-text);
+  font-size: 0.92rem;
+  font-weight: 700;
+  letter-spacing: 0.04em;
+}
+
+.mpTissuePill {
+  padding: 1px 6px;
+  border: 1px solid rgb(148 168 188 / 36%);
+  background: rgb(18 22 32 / 86%);
+  color: var(--cp-text-dim);
+  font-size: 11px;
+}
+
+.mpTissuePill[data-chrome] {
+  border-color: rgb(94 246 255 / 46%);
+  background: rgb(10 28 36 / 90%);
+  color: var(--cp-cyan);
+}
+
+.mpNodeMeta {
+  color: var(--cp-text-faint);
+  font-size: 11.5px;
+}
+
+.mpHeadActions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+}
+
+.mpTwinSwitch {
+  display: inline-flex;
+  margin: 0;
+  padding: 0;
+  border: 1px solid rgb(94 246 255 / 28%);
+  background: rgb(10 14 22 / 90%);
+}
+
+.mpTwinBtn {
+  padding: 2px 8px;
+  border: 0;
+  background: transparent;
+  color: var(--cp-text-dim);
+  font: inherit;
+  font-size: 11.5px;
+  cursor: var(--cp-cursor-hand);
+}
+
+.mpTwinBtn:hover {
+  color: var(--cp-text);
+}
+
+.mpTwinBtn[aria-pressed="true"] {
+  background: rgb(252 238 10 / 16%);
+  color: var(--cp-yellow);
+  font-weight: 600;
+}
+
+.mpAllMountsBtn {
+  padding: 2px 8px;
+  border: 1px solid rgb(148 168 188 / 32%);
+  background: rgb(14 18 28 / 90%);
+  color: var(--cp-text-dim);
+  font: inherit;
+  font-size: 11.5px;
+  cursor: var(--cp-cursor-hand);
+}
+
+.mpAllMountsBtn[aria-pressed="true"] {
+  border-color: var(--cp-cyan);
+  background: rgb(10 30 38 / 92%);
+  color: var(--cp-cyan);
+}
+
+.mpHazardBar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px 10px;
+  padding: 6px 9px;
+  border: 1px solid rgb(255 42 85 / 46%);
+  background: rgb(38 12 20 / 88%);
+}
+
+.mpHazardText {
+  color: #ff8ca2;
+  font-size: 12px;
+  line-height: 1.4;
+}
+
+.mpHazardJump {
+  padding: 2px 8px;
+  border: 1px solid var(--cp-yellow);
+  background: rgb(252 238 10 / 12%);
+  color: var(--cp-yellow);
+  font: inherit;
+  font-size: 11.5px;
+  font-weight: 600;
+  cursor: var(--cp-cursor-hand);
+  white-space: nowrap;
+}
+
+.mpHazardJump:hover {
+  background: rgb(252 238 10 / 24%);
+}
+
+.mpSlotGrid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(210px, 1fr));
+  align-items: start;
+  gap: 6px;
+}
+
+.mpSlotCard {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  padding: 6px 8px;
+  border: 1px solid rgb(148 168 188 / 24%);
+  border-left: 2px solid rgb(148 168 188 / 40%);
+  background: rgb(13 17 26 / 86%);
+  transition:
+    border-color 120ms ease,
+    background-color 120ms ease;
+}
+
+.mpSlotCard[data-filled="true"] {
+  border-color: rgb(94 246 255 / 32%);
+  border-left-color: var(--cp-cyan);
+  background: rgb(10 21 30 / 90%);
+}
+
+.mpSlotCard[data-child="true"] {
+  border-style: dashed;
+  border-color: rgb(94 246 255 / 42%);
+  border-left-style: solid;
+  border-left-color: var(--cp-cyan);
+  background: rgb(8 24 32 / 92%);
+}
+
+.mpSlotCard[data-selected="true"] {
+  border-color: var(--cp-yellow);
+  border-left-color: var(--cp-yellow);
+  background: rgb(28 25 14 / 94%);
+}
+
+.mpSlotHead {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  width: 100%;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  text-align: left;
+  cursor: var(--cp-cursor-hand);
+}
+
+.mpSlotTitleWrap {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 4px 6px;
+  min-width: 0;
+}
+
+.mpChildArrow {
+  color: var(--cp-cyan);
+  font-family: var(--font-mono);
+  font-weight: 700;
+}
+
+.mpSlotName {
+  color: var(--cp-text);
+  font-size: 12px;
+  font-weight: 700;
+}
+
+.mpSlotCard[data-selected="true"] .mpSlotName {
+  color: var(--cp-yellow);
+}
+
+.mpSlotKind {
+  color: var(--cp-text-faint);
+  font-size: 10.5px;
+}
+
+.mpSlotCap {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  flex-shrink: 0;
+  color: var(--cp-text-dim);
+  font-family: var(--font-mono);
+  font-size: 10.5px;
+}
+
+.mpVolTrack {
+  position: relative;
+  display: inline-block;
+  width: 34px;
+  height: 6px;
+  background: rgb(255 255 255 / 12%);
+  overflow: hidden;
+}
+
+.mpVolFill {
+  display: block;
+  height: 100%;
+  background: var(--cp-cyan);
+}
+
+.mpVolFill[data-full="true"] {
+  background: var(--cp-yellow);
+}
+
+.mpMountedList {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+}
+
+.mpMountedBlock {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.mpMountedRow {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 3px 6px;
+  border: 1px solid rgb(94 246 255 / 24%);
+  background: rgb(7 13 20 / 88%);
+}
+
+.mpMountedName {
+  flex: 1;
+  min-width: 0;
+  color: var(--cp-cyan);
+  font-size: 11.5px;
+  font-weight: 600;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.mpMountedMeta {
+  flex-shrink: 0;
+  color: var(--cp-text-dim);
+  font-family: var(--font-mono);
+  font-size: 10.5px;
+}
+
+.mpChildGroup {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  margin-left: 10px;
+  padding-left: 8px;
+  border-left: 1px solid rgb(94 246 255 / 35%);
+}
+
+.mpSpawnNodesRow {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+  margin-left: 10px;
+}
+
+.mpSpawnNodeBtn {
+  padding: 2px 7px;
+  border: 1px solid rgb(252 238 10 / 48%);
+  background: rgb(252 238 10 / 10%);
+  color: var(--cp-yellow);
+  font: inherit;
+  font-size: 11px;
+  font-weight: 600;
+  cursor: var(--cp-cursor-hand);
+}
+
+.mpSpawnNodeBtn:hover {
+  background: rgb(252 238 10 / 22%);
+}
+
+.mpSlotEmptyBtn {
+  padding: 3px 6px;
+  border: 1px dashed rgb(148 168 188 / 22%);
+  background: transparent;
+  color: var(--cp-text-faint);
+  font: inherit;
+  font-size: 11px;
+  text-align: left;
+  cursor: var(--cp-cursor-hand);
+}
+
+.mpSlotEmptyBtn:hover {
+  border-color: rgb(94 246 255 / 45%);
+  color: var(--cp-cyan);
+}
+
+.mpTargetMountChip {
+  padding: 0 5px;
+  border: 1px solid rgb(94 246 255 / 34%);
+  background: rgb(10 26 36 / 84%);
+  color: var(--cp-cyan);
+  font-size: 10.5px;
+}
+
+.mpFeatureTags {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+  margin-top: 3px;
+}
+
+.mpFeatureTag {
+  padding: 0 5px;
+  border: 1px solid rgb(148 168 188 / 32%);
+  background: rgb(16 20 30 / 85%);
+  color: var(--cp-text-dim);
+  font-size: 10.5px;
+}
+
+.mpFeatureTag[data-tone="cyan"] {
+  border-color: rgb(94 246 255 / 42%);
+  background: rgb(10 28 38 / 88%);
+  color: var(--cp-cyan);
+}
+
+.mpFeatureTag[data-tone="yellow"] {
+  border-color: rgb(252 238 10 / 42%);
+  background: rgb(32 28 12 / 88%);
+  color: var(--cp-yellow);
+}
+
+.mpFeatureTag[data-tone="ok"] {
+  border-color: rgb(88 232 162 / 42%);
+  background: rgb(12 32 24 / 88%);
+  color: var(--cp-success);
+}
+
+.mpCardWarn {
+  margin: 4px 0 0;
+  color: var(--cp-yellow);
+  font-size: 11px;
+  line-height: 1.35;
+}

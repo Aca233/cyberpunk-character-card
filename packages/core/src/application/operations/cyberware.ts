@@ -224,7 +224,16 @@ export const cyberwareOperations = defineOperationModule<
       return applyBoost(draft, command.id, catalog, ctx.now, brokenChromeIds(draft));
     }
     return command.type === "cyberware.install"
-      ? install(draft, command.id, catalog, ctx.now, undefined, command.armSide)
+      ? install(
+          draft,
+          command.id,
+          catalog,
+          ctx.now,
+          undefined,
+          command.armSide,
+          command.nodeId,
+          command.mountId,
+        )
       : command.type === "cyberware"
         ? applyCyberware(draft, command, ctx)
         : applyWorkshop(draft, command, ctx);

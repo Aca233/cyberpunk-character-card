@@ -3056,3 +3056,282 @@
     height: clamp(180px, 32dvh, 280px);
   }
 }
+
+/* ———— 创角与 NPC 共用：BodyRig 迷你纵向解剖树（取代旧静态 CyberBodySilhouette） ———— */
+
+.miniTreePane {
+  position: relative;
+  isolation: isolate;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 10px 9px;
+  --box-fill: var(--cp-surface-strong);
+  --box-line: var(--cp-red-dim);
+  background: rgb(11 9 16 / 92%);
+}
+
+.miniTreePane > :not(:first-child) {
+  position: relative;
+  z-index: 1;
+}
+
+.miniTreeHead {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 6px;
+  padding-bottom: 6px;
+  border-bottom: 1px solid var(--cp-line-faint);
+}
+
+.miniTreeKicker {
+  font-family: var(--font-mono);
+  font-size: 10px;
+  font-weight: 700;
+  letter-spacing: 0.1em;
+  color: var(--cp-red);
+}
+
+.miniTreeChassis {
+  font-size: 11px;
+  font-weight: 700;
+  color: var(--cp-cyan);
+}
+
+.miniTreeBody {
+  display: flex;
+  flex-direction: column;
+}
+
+.miniRoot,
+.miniChildren {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+}
+
+.miniChildren {
+  position: relative;
+  margin-top: 3px;
+  padding-left: 13px;
+}
+
+.miniBranch {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+}
+
+.miniBranch:not([data-depth="0"])::before {
+  content: "";
+  position: absolute;
+  left: -8px;
+  top: -3px;
+  bottom: -3px;
+  width: 1.25px;
+  background: rgb(94 246 255 / 26%);
+}
+
+.miniBranch:not([data-depth="0"])[data-last="true"]::before {
+  bottom: auto;
+  height: 17px;
+}
+
+.miniBranch:not([data-depth="0"])::after {
+  content: "";
+  position: absolute;
+  left: -8px;
+  top: 14px;
+  width: 8px;
+  height: 1.25px;
+  background: rgb(94 246 255 / 28%);
+}
+
+.miniBranch[data-on-path="true"]:not([data-depth="0"])::before,
+.miniBranch[data-on-path="true"]:not([data-depth="0"])::after {
+  background: rgb(252 238 10 / 82%);
+}
+
+.miniNodeBtn {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  width: 100%;
+  padding: 4px 6px;
+  border: 1px solid rgb(148 168 188 / 18%);
+  border-left: 2px solid rgb(148 168 188 / 34%);
+  background: rgb(14 14 22 / 78%);
+  color: var(--cp-text);
+  font-family: var(--font-ui);
+  text-align: left;
+  cursor: var(--cp-cursor-hand);
+  clip-path: polygon(0 0, 100% 0, 100% calc(100% - 5px), calc(100% - 5px) 100%, 0 100%);
+  transition:
+    border-color 120ms ease,
+    background-color 120ms ease;
+}
+
+.miniNodeBtn[data-chrome="true"] {
+  border-color: rgb(94 246 255 / 28%);
+  border-left-color: var(--cp-cyan);
+  background: rgb(11 20 28 / 86%);
+}
+
+.miniNodeBtn[data-hazard="true"] {
+  border-color: rgb(255 42 85 / 50%);
+  border-left-color: var(--cp-danger);
+  background: rgb(32 11 19 / 88%);
+}
+
+.miniNodeBtn:hover {
+  border-color: rgb(94 246 255 / 65%);
+}
+
+.miniNodeBtn[data-selected="true"] {
+  border-color: var(--cp-yellow);
+  border-left-color: var(--cp-yellow);
+  background: rgb(26 24 14 / 94%);
+}
+
+.miniGlyph {
+  flex: none;
+  display: grid;
+  place-items: center;
+  width: 18px;
+  height: 18px;
+}
+
+.miniGlyphMask {
+  width: 13px;
+  height: 13px;
+  background: rgb(156 174 192 / 55%);
+  mask-size: contain;
+  mask-position: center;
+  mask-repeat: no-repeat;
+  -webkit-mask-size: contain;
+  -webkit-mask-position: center;
+  -webkit-mask-repeat: no-repeat;
+}
+
+.miniNodeBtn[data-chrome="true"] .miniGlyphMask {
+  background: var(--cp-cyan);
+}
+
+.miniNodeBtn[data-hazard="true"] .miniGlyphMask {
+  background: #ff6b86;
+}
+
+.miniNodeBtn[data-selected="true"] .miniGlyphMask {
+  background: var(--cp-yellow);
+}
+
+.miniText {
+  display: flex;
+  flex-direction: column;
+  flex: 1;
+  min-width: 0;
+  gap: 1px;
+}
+
+.miniTop {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  min-width: 0;
+}
+
+.miniName {
+  font-size: 11.5px;
+  font-weight: 700;
+  color: var(--cp-text);
+  white-space: nowrap;
+}
+
+.miniNodeBtn[data-selected="true"] .miniName {
+  color: var(--cp-yellow);
+}
+
+.miniWarn {
+  font-size: 10px;
+  color: #ff6b86;
+  font-weight: 700;
+}
+
+.miniSpawnTag {
+  padding: 0 3px;
+  border: 1px solid rgb(94 246 255 / 45%);
+  background: rgb(11 32 42 / 90%);
+  color: var(--cp-cyan);
+  font-family: var(--font-mono);
+  font-size: 9px;
+  line-height: 1.3;
+  white-space: nowrap;
+}
+
+.miniCount {
+  margin-left: auto;
+  font-family: var(--font-mono);
+  font-size: 10px;
+  color: var(--cp-text-faint);
+  font-variant-numeric: tabular-nums;
+}
+
+.miniNodeBtn[data-chrome="true"] .miniCount {
+  color: var(--cp-cyan);
+}
+
+.miniSub {
+  font-size: 10.5px;
+  color: var(--cp-text-faint);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.miniNodeBtn[data-chrome="true"] .miniSub {
+  color: rgb(186 238 245);
+}
+
+.miniFbcBtn {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  width: 100%;
+  padding: 6px 8px;
+  margin-top: 2px;
+  border: 1px solid rgb(148 168 188 / 24%);
+  background: rgb(14 14 22 / 84%);
+  color: var(--cp-text-dim);
+  font-family: var(--font-ui);
+  font-size: 11px;
+  cursor: var(--cp-cursor-hand);
+}
+
+.miniFbcVal {
+  color: var(--cp-text);
+  font-size: 11px;
+}
+
+.miniFbcBtn[data-chrome="true"] {
+  border-color: rgb(94 246 255 / 42%);
+  color: var(--cp-cyan);
+}
+
+.miniFbcBtn[data-chrome="true"] .miniFbcVal {
+  color: var(--cp-cyan);
+}
+
+.miniFbcBtn[data-selected="true"] {
+  border-color: var(--cp-yellow);
+  background: rgb(26 24 14 / 94%);
+  color: var(--cp-yellow);
+}
+
+.miniFbcBtn[data-selected="true"] .miniFbcVal {
+  color: var(--cp-yellow);
+}

@@ -581,7 +581,10 @@ export function Ripperdoc({
       const { replaces: replaceName, locked: effectiveLock } = item;
       const { allowedNodes, installedNodes, fullyInstalled, chosenNodeId } = mountPlanFor(item);
       const alreadyOnChosenNode = installedNodes.includes(chosenNodeId);
-      const targetMountLabel = rig.nodes[chosenNodeId]?.mounts[item.mountId]?.label ?? item.mountId;
+      const targetMountLabel =
+        rig.nodes[chosenNodeId]?.mounts[item.mountId]?.label ??
+        Object.values(rig.nodes).find((n) => n.mounts[item.mountId])?.mounts[item.mountId]?.label ??
+        item.mountId;
       const rigPreview = !targetCompanion
         ? cyberwareRules.previewInstallOnRig(
             rig,
@@ -1411,6 +1414,135 @@ export function Ripperdoc({
 
             <div className={`${rip.clinicSplit} ${quotes.stack}`}>
               <div className={rip.leftCol}>
+                {catFilter === "all" &&
+                  !targetCompanion &&
+                  regionFilter !== "all" &&
+                  regionFilter !== "fbc" &&
+                  (() => {
+                    const regDef = ANATOMY_REGIONS.find((r) => r.id === regionFilter);
+                    const regionNodes = (regDef?.nodeIds ?? [])
+                      .map((nid) => rig.nodes[nid])
+                      .filter((n): n is cyberwareRules.BodyNode => Boolean(n));
+                    const clinicNode =
+                      regionNodes.find((n) => n.id === (mountFilter?.nodeId ?? selectedNodeId)) ??
+                      regionNodes[0];
+                    if (!clinicNode) return null;
+                    const mounts = Object.values(clinicNode.mounts);
+                    const nodeHazards = telemetry.hazards.filter((h) => h.nodeId === clinicNode.id);
+                    return (
+                      <section
+                        className={rip.mountStrip}
+                        aria-label={`${clinicNode.label}实时挂点槽位`}
+                      >
+                        <div className={rip.mountStripHead}>
+                          <div className={rip.mountNodeTabs}>
+                            {regionNodes.length > 1 ? (
+                              regionNodes.map((n) => {
+                                const active = n.id === clinicNode.id;
+                                const nHazard = telemetry.hazards.some((h) => h.nodeId === n.id);
+                                return (
+                                  <button
+                                    key={n.id}
+                                    type="button"
+                                    className={rip.mountNodeTab}
+                                    aria-pressed={active}
+                                    onClick={() => {
+                                      setSelectedNodeId(n.id);
+                                      setMountFilter((prev) =>
+                                        prev && n.mounts[prev.mountId]
+                                          ? { nodeId: n.id, mountId: prev.mountId }
+                                          : null,
+                                      );
+                                    }}
+                                  >
+                                    <span>{n.label}</span>
+                                    {nHazard && <span className={rip.nodeWarnDot}>⚠</span>}
+                                  </button>
+                                );
+                              })
+                            ) : (
+                              <strong className={rip.mountNodeTitle}>{clinicNode.label}</strong>
+                            )}
+                            <span className={rip.mountTissueTag}>
+                              {cyberwareRules.TISSUE_STATE_LABELS[clinicNode.tissueState]}
+                            </span>
+                          </div>
+                          {mountFilter && (
+                            <button
+                              type="button"
+                              className={rip.mountResetBtn}
+                              onClick={() => setMountFilter(null)}
+                            >
+                              看本部位全部挂点
+                            </button>
+                          )}
+                        </div>
+                        {nodeHazards.length > 0 && (
+                          <div className={rip.mountHazardLine}>
+                            ⚠ {nodeHazards.map((h) => h.title).join("；")}
+                          </div>
+                        )}
+                        <div className={rip.mountPillRow}>
+                          {mounts.map((m) => {
+                            const active =
+                              mountFilter?.nodeId === clinicNode.id &&
+                              mountFilter?.mountId === m.id;
+                            const usedVol = cyberwareRules.usedMountVolume(rig, m);
+                            const isBay = m.kind === "bay" || m.kind === "aux";
+                            const firstInst = m.installedItemIds[0]
+                              ? rig.items[m.installedItemIds[0]]
+                              : undefined;
+                            const firstName = firstInst
+                              ? (rigModels.get(firstInst.modelId)?.name ??
+                                cyberwareRules.archetypeOf(firstInst.archetypeId)?.name ??
+                                firstInst.modelId)
+                              : null;
+                            const isChild = Boolean(m.spawnedByItemId);
+                            return (
+                              <button
+                                key={m.id}
+                                type="button"
+                                className={rip.mountPill}
+                                data-child={isChild ? "true" : undefined}
+                                data-filled={m.installedItemIds.length > 0 ? "true" : undefined}
+                                aria-pressed={active}
+                                onClick={() => {
+                                  setSelectedNodeId(clinicNode.id);
+                                  setMountFilter(
+                                    active ? null : { nodeId: clinicNode.id, mountId: m.id },
+                                  );
+                                }}
+                              >
+                                <span className={rip.mountPillTop}>
+                                  <span>
+                                    {isChild ? "↳ " : ""}
+                                    {m.label}
+                                  </span>
+                                  <span className={rip.mountPillCap}>
+                                    {isBay
+                                      ? `${usedVol}/${m.capacity}`
+                                      : m.installedItemIds.length > 0
+                                        ? "1/1"
+                                        : "0/1"}
+                                  </span>
+                                </span>
+                                <span className={rip.mountPillSub}>
+                                  {firstName
+                                    ? m.installedItemIds.length > 1
+                                      ? `${firstName} +${m.installedItemIds.length - 1}`
+                                      : firstName
+                                    : m.operation === "modular"
+                                      ? "空 · 快拆"
+                                      : "空 · 手术"}
+                                </span>
+                              </button>
+                            );
+                          })}
+                        </div>
+                      </section>
+                    );
+                  })()}
+
                 {mountFilter && (
                   <div className={rip.debtBanner} role="status">
                     <CellFrame />

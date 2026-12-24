@@ -237,12 +237,29 @@ export function rebalancePower(rig: BodyRig): void {
   }
 }
 
+const MOUNT_LABEL_FALLBACK: Readonly<Record<string, string>> = {
+  weapon_mod: "臂武元素/功能改件口",
+  forearm_weapon_bay: "前臂内置武器舱",
+  calf_holster_bay: "小腿内置暗格",
+  sole_mod: "足底快拆接驳口",
+  intimate_mod: "盆底快拆感官模组口",
+  arm_frame: "手臂主架",
+  leg_frame: "下肢主架",
+  shoulder_anchor: "肩胛承力锚点",
+  pelvic_skeleton: "骨盆承重骨架",
+  chassis_frame: "全身机架底盘",
+};
+
 /** 毫秒级本地三色术前预演（绿合规 / 黄强装隐患 / 红物理硬墙） */
 export function previewInstallOnRig(
   rig: BodyRig,
   spec: InstallSpec,
   models?: ReadonlyMap<string, ModelLookup>,
 ): InstallPreview {
+  const currentOnlinePower = Object.values(rig.items).reduce(
+    (sum: number, item: InstalledItem) => sum + (item.online ? item.powerDraw : 0),
+    0,
+  );
   const archetype = archetypeOf(spec.archetypeId);
   if (!archetype) {
     return {
@@ -257,12 +274,48 @@ export function previewInstallOnRig(
       affectedChildren: [],
       addedHazards: [],
       willStartOffline: false,
-      nextOnlinePower: 0,
+      nextOnlinePower: currentOnlinePower,
       nextMaxPower: rig.maxPower,
       reason: `未知义体原型 ${spec.archetypeId}`,
     };
   }
   const mountId = spec.mountId ?? archetype.mountId;
+  const mountDisplay = MOUNT_LABEL_FALLBACK[mountId] ?? mountId;
+
+  // FBC 全身机架换壳专项术前预演（模拟 convertRigToFbc，准确展示新供电上限与换壳保留/退回情况）
+  if (archetype.fbcChassis && archetype.fbcChassis !== "human") {
+    const sim = JSON.parse(JSON.stringify(rig)) as BodyRig;
+    const converted = convertRigToFbc(
+      sim,
+      archetype.fbcChassis as Exclude<ChassisType, "human">,
+      new Set(),
+      0,
+    );
+    const nextOnlinePower = Object.values(sim.items).reduce(
+      (sum: number, item: InstalledItem) => sum + (item.online ? item.powerDraw : 0),
+      0,
+    );
+    return {
+      light: converted.returnedToStock.length > 0 ? "yellow" : "green",
+      canInstall: true,
+      nodeId: "torso",
+      mountId: "chassis_frame",
+      surgeryTier: archetype.surgeryTier,
+      healDays: archetype.healDays,
+      osseointegrationUpgrade: false,
+      blockers: [],
+      affectedChildren: [],
+      addedHazards: [],
+      willStartOffline: false,
+      nextOnlinePower,
+      nextMaxPower: sim.maxPower,
+      reason:
+        converted.returnedToStock.length > 0
+          ? `全身换壳手术：供电上限升至 ${sim.maxPower}，保留 ${converted.retained.length} 件兼容模块，${converted.returnedToStock.length} 件不兼容旧件将无菌拆下留包`
+          : `全身换壳手术：供电上限升至 ${sim.maxPower}，四肢与躯干升级为快拆接口`,
+    };
+  }
+
   const node = rig.nodes[spec.nodeId];
   if (!node) {
     return {
@@ -277,7 +330,7 @@ export function previewInstallOnRig(
       affectedChildren: [],
       addedHazards: [],
       willStartOffline: false,
-      nextOnlinePower: 0,
+      nextOnlinePower: currentOnlinePower,
       nextMaxPower: rig.maxPower,
       reason: `目标解剖节点 ${spec.nodeId} 不存在`,
     };
@@ -295,7 +348,7 @@ export function previewInstallOnRig(
       affectedChildren: [],
       addedHazards: [],
       willStartOffline: false,
-      nextOnlinePower: 0,
+      nextOnlinePower: currentOnlinePower,
       nextMaxPower: rig.maxPower,
       reason: `${archetype.name}不能安装在「${node.label}」`,
     };
@@ -313,7 +366,7 @@ export function previewInstallOnRig(
       affectedChildren: [],
       addedHazards: [],
       willStartOffline: false,
-      nextOnlinePower: 0,
+      nextOnlinePower: currentOnlinePower,
       nextMaxPower: rig.maxPower,
       reason: `「${node.label}」已截肢缺损，须先安装整肢主架后才能加装此组件`,
     };
@@ -331,7 +384,7 @@ export function previewInstallOnRig(
       affectedChildren: [],
       addedHazards: [],
       willStartOffline: false,
-      nextOnlinePower: 0,
+      nextOnlinePower: currentOnlinePower,
       nextMaxPower: rig.maxPower,
       reason: `当前已是全身义体机架（FBC），无法安装纯血肉增强件「${archetype.name}」`,
     };
@@ -350,9 +403,9 @@ export function previewInstallOnRig(
       affectedChildren: [],
       addedHazards: [],
       willStartOffline: false,
-      nextOnlinePower: 0,
+      nextOnlinePower: currentOnlinePower,
       nextMaxPower: rig.maxPower,
-      reason: `「${node.label}」当前没有「${mountId}」挂点（需先完成对应整肢/基座改造派生）`,
+      reason: `「${node.label}」当前没有「${mountDisplay}」挂点（须先完成对应机械主架/基座改造派生）`,
     };
   }
 
@@ -401,7 +454,7 @@ export function previewInstallOnRig(
       affectedChildren,
       addedHazards: [],
       willStartOffline: false,
-      nextOnlinePower: 0,
+      nextOnlinePower: currentOnlinePower,
       nextMaxPower: rig.maxPower,
       reason:
         mount.kind === "exclusive" || mount.kind === "layer"
@@ -425,7 +478,7 @@ export function previewInstallOnRig(
       affectedChildren,
       addedHazards: [],
       willStartOffline: false,
-      nextOnlinePower: 0,
+      nextOnlinePower: currentOnlinePower,
       nextMaxPower: rig.maxPower,
       reason: installed.reason,
     };

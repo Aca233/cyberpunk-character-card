@@ -17,7 +17,12 @@ import { Asset } from "../../ui/Asset";
 import { Button } from "../../ui/Button";
 import { CellFrame, FrameBox } from "../../ui/FrameBox";
 import { itemArtOf } from "../story/art";
-import { CyberItemCell, type CyberSlot } from "../story/CyberDoll";
+import {
+  CyberItemCell,
+  type CyberSlot,
+  defaultCategoryForRegion,
+  regionForNode,
+} from "../story/CyberDoll";
 import { vehicleArtOf } from "../story/vehicle-art";
 import { CustomCyberwareForm } from "./CustomCyberwareForm";
 import { CustomEquipmentSetForm } from "./CustomEquipmentSetForm";
@@ -75,10 +80,11 @@ type FlawPickerProps = Omit<PickerProps, "card" | "change"> &
 type LoadoutPickerProps = Omit<PickerProps, "change"> & Partial<Pick<PickerProps, "change">>;
 type CyberwareShelfProps = Omit<PickerProps, "change"> &
   Partial<Pick<PickerProps, "change">> & {
-    readonly category: cyberwareRules.CyberwareCategoryId;
-    readonly armTarget?: cyberwareRules.ArmSide;
-    readonly onArmTargetChange?: (side: cyberwareRules.ArmSide) => void;
-    readonly onCategoryChange?: (category: cyberwareRules.CyberwareCategoryId) => void;
+    readonly nodeId: string;
+    readonly rig: cyberwareRules.BodyRig;
+    readonly telemetry: ReturnType<typeof cyberwareRules.rigTelemetrySummary>;
+    readonly models: ReadonlyMap<string, cyberwareRules.ModelLookup>;
+    readonly onSelectNode?: (nodeId: string) => void;
     /** 可选总装入件数上限（用于 NPC 人物卡上限校验） */
     readonly maxCount?: number;
   };
@@ -1829,7 +1835,7 @@ export function LoadoutPicker({
   );
 }
 
-// ———— 义体货架：按统一直觉分区自由装配 + 支持本地自创义体 ————
+// ———— 义体真·挂点改装台（选中解剖节点 → 展开实时挂点槽位树与派生子挂点 → 筛选该挂点精确适配义体） ————
 
 type CyberEditorState =
   | null
@@ -1838,29 +1844,148 @@ type CyberEditorState =
 
 type KindFilter = "all" | "custom";
 
+const TWIN_NODES: Readonly<Record<string, readonly [string, string]>> = {
+  left_eye: ["left_eye", "right_eye"],
+  right_eye: ["left_eye", "right_eye"],
+  left_arm: ["left_arm", "right_arm"],
+  right_arm: ["left_arm", "right_arm"],
+  left_leg: ["left_leg", "right_leg"],
+  right_leg: ["left_leg", "right_leg"],
+  extra_arm_l: ["extra_arm_l", "extra_arm_r"],
+  extra_arm_r: ["extra_arm_l", "extra_arm_r"],
+};
+
+const MOUNT_KIND_LABELS: Readonly<Record<cyberwareRules.MountKind, string>> = {
+  exclusive: "独占",
+  layer: "表层",
+  bay: "模块舱",
+  aux: "附着位",
+};
+
+const AUX_DEFAULT_NODES = new Set(["torso", "face_sense", "pelvis"]);
+
+function collectRigDescendants(
+  rig: cyberwareRules.BodyRig,
+  seedInstanceIds: Iterable<string>,
+): Set<string> {
+  const drop = new Set<string>(seedInstanceIds);
+  let grew = true;
+  while (grew) {
+    grew = false;
+    for (const node of Object.values(rig.nodes)) {
+      if (node.spawnedByItemId && drop.has(node.spawnedByItemId)) {
+        for (const inst of Object.values(rig.items)) {
+          if (inst.nodeId === node.id && !drop.has(inst.instanceId)) {
+            drop.add(inst.instanceId);
+            grew = true;
+          }
+        }
+      }
+      for (const mount of Object.values(node.mounts)) {
+        if (mount.spawnedByItemId && drop.has(mount.spawnedByItemId)) {
+          for (const id of mount.installedItemIds) {
+            if (!drop.has(id)) {
+              drop.add(id);
+              grew = true;
+            }
+          }
+        }
+      }
+    }
+  }
+  return drop;
+}
+
+function removeRigInstancesFromBoard(
+  list: readonly StartCyberware[],
+  seedInstanceIds: readonly string[],
+  rig: cyberwareRules.BodyRig,
+): StartCyberware[] {
+  if (seedInstanceIds.length === 0) return [...list];
+  const dropSet = collectRigDescendants(rig, seedInstanceIds);
+  const droppedList = [...dropSet]
+    .map((id) => rig.items[id])
+    .filter((x): x is cyberwareRules.InstalledItem => Boolean(x));
+  const out: StartCyberware[] = [];
+  for (const entry of list) {
+    if (entry.nodeId) {
+      const hit = droppedList.some(
+        (inst) =>
+          inst.modelId === entry.id &&
+          inst.nodeId === entry.nodeId &&
+          (!entry.mountId || inst.mountId === entry.mountId),
+      );
+      if (!hit) out.push(entry);
+      continue;
+    }
+    // 兼容旧版无 nodeId 的双侧/隐式条目：若仅拆除了其中一侧，则将保留侧转为精确挂点条目
+    const allInsts = Object.values(rig.items).filter((inst) => inst.modelId === entry.id);
+    if (allInsts.length === 0) {
+      out.push(entry);
+      continue;
+    }
+    const surviving = allInsts.filter((inst) => !dropSet.has(inst.instanceId));
+    if (surviving.length === allInsts.length) {
+      out.push(entry);
+      continue;
+    }
+    for (const keep of surviving) {
+      const side: cyberwareRules.ArmSide | undefined =
+        keep.nodeId === "left_arm" ? "left" : keep.nodeId === "right_arm" ? "right" : undefined;
+      out.push({
+        ...entry,
+        nodeId: keep.nodeId,
+        mountId: keep.mountId,
+        ...(side ? { armSide: side } : {}),
+      });
+    }
+  }
+  return out;
+}
+
+function armSideForNode(nodeId: string): cyberwareRules.ArmSide | undefined {
+  if (nodeId === "left_arm") return "left";
+  if (nodeId === "right_arm") return "right";
+  return undefined;
+}
+
 export function CyberwareShelf({
   card,
   board,
   data,
   commit,
-  category,
-  armTarget = "both",
-  onArmTargetChange,
-  onCategoryChange,
+  nodeId,
+  rig,
+  telemetry,
+  models,
+  onSelectNode,
   maxCount,
 }: CyberwareShelfProps) {
   type Offer = BoardData["cyberware"][number];
+  const isFbcView = nodeId === "fbc";
+  const activeNode = isFbcView
+    ? null
+    : (rig.nodes[nodeId] ?? rig.nodes.head_brain ?? Object.values(rig.nodes)[0] ?? null);
+  const effectiveNodeId = isFbcView ? "fbc" : (activeNode?.id ?? "head_brain");
+  const defaultCategory: cyberwareRules.CyberwareCategoryId = isFbcView
+    ? "chassis"
+    : defaultCategoryForRegion(regionForNode(effectiveNodeId));
+
+  const [mountSel, setMountSel] = useState<{
+    readonly nodeId: string;
+    readonly mountId: string | "all";
+  }>({ nodeId: effectiveNodeId, mountId: "all" });
   const [shelfState, setShelfState] = useState<{
-    readonly category: cyberwareRules.CyberwareCategoryId;
+    readonly nodeId: string;
     readonly grade: cyberwareRules.CyberwareGrade | null;
     readonly kind: KindFilter;
     readonly query: string;
-  }>({ category, grade: null, kind: "all", query: "" });
+  }>({ nodeId: effectiveNodeId, grade: null, kind: "all", query: "" });
   const [editor, setEditor] = useState<{
-    readonly category: cyberwareRules.CyberwareCategoryId;
+    readonly nodeId: string;
     readonly state: CyberEditorState;
   }>({
-    category,
+    nodeId: effectiveNodeId,
     state: null,
   });
   const [customScope, setCustomScope] = useState<"section" | "all">("all");
@@ -1869,112 +1994,119 @@ export function CyberwareShelf({
     Readonly<Record<string, cyberwareRules.ElementVariantKey>>
   >({});
 
-  const grade = shelfState.category === category ? shelfState.grade : null;
-  const kind = shelfState.category === category ? shelfState.kind : "all";
-  const query = shelfState.category === category ? shelfState.query : "";
-  const activeEditor = editor.category === category ? editor.state : null;
+  const rawSelectedMountId = mountSel.nodeId === effectiveNodeId ? mountSel.mountId : "all";
+  const selectedMountId =
+    rawSelectedMountId !== "all" && activeNode && !activeNode.mounts[rawSelectedMountId]
+      ? "all"
+      : rawSelectedMountId;
+  const grade = shelfState.nodeId === effectiveNodeId ? shelfState.grade : null;
+  const kind = shelfState.nodeId === effectiveNodeId ? shelfState.kind : "all";
+  const query = shelfState.nodeId === effectiveNodeId ? shelfState.query : "";
+  const activeEditor = editor.nodeId === effectiveNodeId ? editor.state : null;
+
+  const setSelectedMount = (nextMount: string | "all") =>
+    setMountSel({ nodeId: effectiveNodeId, mountId: nextMount });
   const setGrade = (next: cyberwareRules.CyberwareGrade | null) =>
-    setShelfState({ category, grade: next, kind, query });
+    setShelfState({ nodeId: effectiveNodeId, grade: next, kind, query });
   const setKind = (next: KindFilter) => {
     setEditorNotice(null);
-    setShelfState({ category, grade, kind: next, query });
+    setShelfState({ nodeId: effectiveNodeId, grade, kind: next, query });
   };
-  const setQuery = (next: string) => setShelfState({ category, grade, kind, query: next });
+  const setQuery = (next: string) =>
+    setShelfState({ nodeId: effectiveNodeId, grade, kind, query: next });
   const setActiveEditor = (next: CyberEditorState) => {
     setEditorNotice(null);
-    setEditor({ category, state: next });
+    setEditor({ nodeId: effectiveNodeId, state: next });
+  };
+  const jumpToNodeMount = (targetNodeId: string, targetMountId: string | "all" = "all") => {
+    setMountSel({ nodeId: targetNodeId, mountId: targetMountId });
+    setEditorNotice(null);
+    onSelectNode?.(targetNodeId);
   };
 
   const offerMap = new Map(data.cyberware.map((o) => [o.id, o]));
-  const slotOf = (c: Board["cyberware"][number]) =>
-    (offerMap.get(c.id)?.slot ?? c.slot) as CyberSlot | undefined;
+  const inherentActiveIds = new Set(
+    inherentCyberware(card, data)
+      .filter((i) => !i.replaced)
+      .map((i) => i.id),
+  );
 
-  const probeOfOffer = (o: Offer, side?: cyberwareRules.ArmSide): cyberwareRules.LoadProbe => ({
+  const defOfOffer = (o: Offer): cyberwareRules.CyberwareDef => ({
     id: o.id,
     name: o.name,
-    slot: o.slot as CyberSlot,
-    humanityCost: o.humanityCost,
+    slot: o.slot as cyberwareRules.CyberwareSlot,
+    rarity: "common",
+    iconic: Boolean(o.iconic),
+    accelerator: Boolean(o.accelerator),
+    armor: Boolean(o.armor),
+    price: 0,
+    ability: o.ability ?? "",
+    humanityCost: o.humanityCost ?? 0,
     ...(o.category ? { category: o.category } : {}),
-    ...(side ? { armSide: side } : {}),
-    ...(o.defaultArmSide ? { defaultArmSide: o.defaultArmSide } : {}),
-    ...(o.capacityBonus !== undefined ? { capacityBonus: o.capacityBonus } : {}),
-    ...(o.safeLineBonus !== undefined ? { safeLineBonus: o.safeLineBonus } : {}),
-    ...(o.chassisProfile ? { chassisProfile: o.chassisProfile } : {}),
-    ...(o.armor ? { armor: true } : {}),
-    ...(o.accelerator ? { accelerator: true } : {}),
-    ...(o.deckProfile ? { deckProfile: o.deckProfile } : {}),
-    ...(o.deckTraits ? { deckTraits: o.deckTraits } : {}),
+    ...(o.grade ? { grade: o.grade } : {}),
+    ...(o.archetypeId ? { archetypeId: o.archetypeId } : {}),
+    ...(o.powerDraw !== undefined ? { powerDraw: o.powerDraw } : {}),
+    ...(o.volumeCost !== undefined ? { volumeCost: o.volumeCost } : {}),
     ...(o.exclusiveGroup ? { exclusiveGroup: o.exclusiveGroup } : {}),
+    ...(o.deckProfile ? { deckProfile: o.deckProfile } : {}),
+    ...(o.defaultArmSide ? { defaultArmSide: o.defaultArmSide } : {}),
   });
+
+  const archInfoOfOffer = (o: Offer) => {
+    const def = defOfOffer(o);
+    const archId = cyberwareRules.resolveArchetypeId(def);
+    const arch = cyberwareRules.archetypeOf(archId);
+    return { def, archId, arch };
+  };
 
   const categoryOfOffer = (o: Offer): cyberwareRules.CyberwareCategoryId =>
-    o.category ?? cyberwareRules.cyberwareCategoryOf(probeOfOffer(o));
-
-  const chosenProbes: cyberwareRules.LoadProbe[] = board.cyberware.flatMap((c) => {
-    const def = offerMap.get(c.id);
-    const resolvedSlot = slotOf(c);
-    if (!resolvedSlot) return [];
-    return [
-      {
-        id: c.id,
-        name: c.name,
-        slot: resolvedSlot,
-        humanityCost: def?.humanityCost ?? c.humanityCost,
-        ...(def?.category || c.category ? { category: def?.category ?? c.category } : {}),
-        ...(c.armSide ? { armSide: c.armSide } : {}),
-        ...(def?.defaultArmSide || c.defaultArmSide
-          ? { defaultArmSide: def?.defaultArmSide ?? c.defaultArmSide }
-          : {}),
-        ...(def?.capacityBonus !== undefined || c.capacityBonus !== undefined
-          ? { capacityBonus: def?.capacityBonus ?? c.capacityBonus }
-          : {}),
-        ...(def?.safeLineBonus !== undefined || c.safeLineBonus !== undefined
-          ? { safeLineBonus: def?.safeLineBonus ?? c.safeLineBonus }
-          : {}),
-        ...(def?.chassisProfile || c.chassisProfile
-          ? { chassisProfile: def?.chassisProfile ?? c.chassisProfile }
-          : {}),
-        ...(def?.armor || c.armor ? { armor: true } : {}),
-        ...(def?.accelerator || c.accelerator ? { accelerator: true } : {}),
-        ...(def?.deckProfile || c.deckProfile
-          ? { deckProfile: def?.deckProfile ?? c.deckProfile }
-          : {}),
-        ...(def?.deckTraits ? { deckTraits: def.deckTraits } : {}),
-        ...(def?.exclusiveGroup || c.exclusiveGroup
-          ? { exclusiveGroup: def?.exclusiveGroup ?? c.exclusiveGroup }
-          : {}),
-      },
-    ];
-  });
-
-  const inherentActiveProbes: cyberwareRules.LoadProbe[] = inherentCyberware(card, data)
-    .filter((i) => !i.replaced)
-    .flatMap((i) => {
-      const def = offerMap.get(i.id);
-      return [
-        {
-          id: i.id,
-          name: i.name,
-          slot: i.slot as CyberSlot,
-          humanityCost: i.humanityCost,
-          ...(def?.category ? { category: def.category } : {}),
-          ...(def?.defaultArmSide ? { defaultArmSide: def.defaultArmSide } : {}),
-          ...(def?.capacityBonus !== undefined ? { capacityBonus: def.capacityBonus } : {}),
-          ...(def?.safeLineBonus !== undefined ? { safeLineBonus: def.safeLineBonus } : {}),
-          ...(def?.chassisProfile ? { chassisProfile: def.chassisProfile } : {}),
-          ...(def?.armor ? { armor: true } : {}),
-          ...(def?.accelerator ? { accelerator: true } : {}),
-          ...(def?.deckProfile ? { deckProfile: def.deckProfile } : {}),
-          ...(def?.deckTraits ? { deckTraits: def.deckTraits } : {}),
-          ...(def?.exclusiveGroup ? { exclusiveGroup: def.exclusiveGroup } : {}),
-        },
-      ];
+    o.category ??
+    cyberwareRules.cyberwareCategoryOf({
+      id: o.id,
+      name: o.name,
+      slot: o.slot as CyberSlot,
+      ...(o.exclusiveGroup ? { exclusiveGroup: o.exclusiveGroup } : {}),
+      ...(o.armor ? { armor: true } : {}),
+      ...(o.accelerator ? { accelerator: true } : {}),
+      ...(o.deckProfile ? { deckProfile: o.deckProfile } : {}),
     });
 
-  const allActiveProbes: cyberwareRules.LoadProbe[] = [...chosenProbes, ...inherentActiveProbes];
-  const armSidesMap = cyberwareRules.resolveArmSides(chosenProbes);
+  const gradeOfOffer = (o: Offer): cyberwareRules.CyberwareGrade =>
+    o.grade ??
+    (o.iconic || o.rarity === "legendary" || o.rarity === "epic"
+      ? "military"
+      : o.rarity === "rare" || o.rarity === "uncommon"
+        ? "commercial"
+        : "civilian");
 
-  const options = data.cyberware.filter((o) => categoryOfOffer(o) === category);
+  const isFbcOffer = (o: Offer): boolean => {
+    const { arch } = archInfoOfOffer(o);
+    return Boolean(arch?.fbcChassis) || categoryOfOffer(o) === "chassis";
+  };
+
+  // 按当前选中解剖节点与具体挂点（只允许已存在的真实挂点，子挂点必须由父件动态派生后才开放）筛选可装货架
+  const offerFitsCurrentSlot = (o: Offer): boolean => {
+    if (isFbcView) return isFbcOffer(o);
+    if (!activeNode) return false;
+    if (isFbcOffer(o)) return false;
+    const { arch } = archInfoOfOffer(o);
+    if (!arch) return false;
+    const isWildcard = arch.allowedNodes.includes("*");
+    const nodeAllowed = arch.allowedNodes.includes(activeNode.id) || isWildcard;
+    if (!nodeAllowed) return false;
+    const targetMount = activeNode.mounts[arch.mountId];
+    if (!targetMount) return false;
+    if (selectedMountId !== "all") {
+      return arch.mountId === selectedMountId;
+    }
+    // 全部挂点视图下，微创通用件仅在躯干/面容/骨盆默认展示，避免淹没四肢/义眼主架；点任意节点的「微创附着位」即可展开全部微创件
+    if (isWildcard && !AUX_DEFAULT_NODES.has(activeNode.id)) {
+      return false;
+    }
+    return true;
+  };
+
+  const options = data.cyberware.filter(offerFitsCurrentSlot);
   const allCustomOptions = data.cyberware.filter((o) => o.custom || isWorkshopEntry(o.packId));
   const sectionCustomCount = options.filter((o) => o.custom || isWorkshopEntry(o.packId)).length;
   const sourceOptions =
@@ -1983,13 +2115,7 @@ export function CyberwareShelf({
         ? allCustomOptions
         : options.filter((o) => o.custom || isWorkshopEntry(o.packId))
       : options;
-  const gradeOfOffer = (o: Offer): cyberwareRules.CyberwareGrade =>
-    o.grade ??
-    (o.iconic || o.rarity === "legendary" || o.rarity === "epic"
-      ? "military"
-      : o.rarity === "rare" || o.rarity === "uncommon"
-        ? "commercial"
-        : "civilian");
+
   const grades = cyberwareRules.CYBERWARE_GRADES.filter((g) =>
     sourceOptions.some((o) => gradeOfOffer(o) === g),
   );
@@ -2003,83 +2129,42 @@ export function CyberwareShelf({
     return hay.includes(normalizedQuery);
   });
 
-  /** 将同款手臂武器元素变体按 variantGroup + variantKey 收拢为 1 张主卡（常规/热能/电磁/化学卡内切换） */
   const displayEntries = cyberwareRules.foldCyberwareVariants(filteredOffers, {
     disabled: normalizedQuery.length > 0,
     chosen: variantChoice,
-    isPreferred: (offer) => board.cyberware.some((c) => c.id === offer.id),
+    isPreferred: (offer) =>
+      Object.values(rig.items).some(
+        (inst) => inst.modelId === offer.id && (isFbcView ? true : inst.nodeId === effectiveNodeId),
+      ),
   });
 
-  const mountedInCategory = board.cyberware.filter((c) => {
-    const def = offerMap.get(c.id);
-    const resolvedSlot = slotOf(c);
-    if (!resolvedSlot) return false;
-    return (
-      cyberwareRules.cyberwareCategoryOf({
-        id: c.id,
-        name: c.name,
-        slot: resolvedSlot,
-        ...(def?.category || c.category ? { category: def?.category ?? c.category } : {}),
-        ...(def?.armor || c.armor ? { armor: true } : {}),
-        ...(def?.accelerator || c.accelerator ? { accelerator: true } : {}),
-        ...(def?.deckProfile || c.deckProfile
-          ? { deckProfile: def?.deckProfile ?? c.deckProfile }
-          : {}),
-        ...(def?.deckTraits ? { deckTraits: def.deckTraits } : {}),
-        ...(def?.exclusiveGroup || c.exclusiveGroup
-          ? { exclusiveGroup: def?.exclusiveGroup ?? c.exclusiveGroup }
-          : {}),
-      }) === category
-    );
-  });
-
-  const inherentInCategory = inherentCyberware(card, data).filter((i) => {
-    const def = offerMap.get(i.id);
-    return (
-      cyberwareRules.cyberwareCategoryOf({
-        id: i.id,
-        name: i.name,
-        slot: i.slot as CyberSlot,
-        ...(def?.category ? { category: def.category } : {}),
-        ...(def?.armor ? { armor: true } : {}),
-        ...(def?.accelerator ? { accelerator: true } : {}),
-        ...(def?.deckProfile ? { deckProfile: def.deckProfile } : {}),
-        ...(def?.deckTraits ? { deckTraits: def.deckTraits } : {}),
-        ...(def?.exclusiveGroup ? { exclusiveGroup: def.exclusiveGroup } : {}),
-      }) === category
-    );
-  });
-
-  const isOn = (o: Offer) => board.cyberware.some((p) => p.id === o.id);
-
-  /** 评估把 o（以可选 side）装入后的三道校验（自动换下互斥旧件后校验承载与空间） */
-  const evaluateInstall = (o: Offer, side?: cyberwareRules.ArmSide) => {
-    const probe = probeOfOffer(o, side);
-    const conflict = cyberwareRules.cyberwareConflicts(probe, chosenProbes);
-    const replaceIds = !conflict.ok ? conflict.blockers.map((b) => b.id) : [];
-    const check = cyberwareRules.checkCyberwareInstall(probe, allActiveProbes, {
-      ignoreIds: [o.id, ...replaceIds],
-    });
-    return {
-      conflict,
-      replaceIds,
-      replaceNames: !conflict.ok ? conflict.blockers.map((b) => b.name) : [],
-      check,
-    };
-  };
-
-  const toStartEntry = (o: Offer, side?: cyberwareRules.ArmSide): StartCyberware => {
-    const probe = probeOfOffer(o, side);
-    const group = cyberwareRules.cyberwareExclusiveGroup(probe);
+  const toStartEntry = (o: Offer, targetNodeId: string, targetMountId: string): StartCyberware => {
     const cat = categoryOfOffer(o);
+    const group = cyberwareRules.cyberwareExclusiveGroup({
+      id: o.id,
+      name: o.name,
+      slot: o.slot as CyberSlot,
+      category: cat,
+      ...(o.exclusiveGroup ? { exclusiveGroup: o.exclusiveGroup } : {}),
+      ...(o.armor ? { armor: true } : {}),
+      ...(o.accelerator ? { accelerator: true } : {}),
+      ...(o.deckProfile ? { deckProfile: o.deckProfile } : {}),
+    });
     const parsedRarity = economyRules.RaritySchema.safeParse(o.rarity);
+    const side = group === "armMount" ? armSideForNode(targetNodeId) : undefined;
     return {
       id: o.id,
       name: o.name,
       humanityCost: cat === "lifestyle" ? 0 : o.humanityCost,
       slot: o.slot as CyberSlot,
       category: cat,
+      nodeId: targetNodeId,
+      mountId: targetMountId,
       ...(parsedRarity.success ? { rarity: parsedRarity.data } : {}),
+      ...(o.archetypeId ? { archetypeId: o.archetypeId } : {}),
+      ...(o.grade ? { grade: o.grade } : {}),
+      ...(o.powerDraw !== undefined ? { powerDraw: o.powerDraw } : {}),
+      ...(o.volumeCost !== undefined ? { volumeCost: o.volumeCost } : {}),
       ...(o.custom ? { custom: true } : {}),
       ...(o.packId ? { packId: o.packId } : {}),
       ...(o.worldSpawn !== undefined ? { worldSpawn: o.worldSpawn } : {}),
@@ -2088,34 +2173,161 @@ export function CyberwareShelf({
       ...(o.custom && o.accelerator ? { accelerator: true } : {}),
       ...(o.custom && o.deckProfile ? { deckProfile: o.deckProfile } : {}),
       ...(group ? { exclusiveGroup: group } : {}),
-      ...(side && group === "armMount" ? { armSide: side } : {}),
+      ...(side ? { armSide: side } : {}),
     };
   };
 
-  const equipOffer = (o: Offer, side?: cyberwareRules.ArmSide) => {
-    const effectiveSide = categoryOfOffer(o) === "arms" ? (side ?? armTarget) : undefined;
-    const currentlyOn = board.cyberware.find((c) => c.id === o.id);
-    if (currentlyOn && (!effectiveSide || armSidesMap.get(o.id) === effectiveSide)) {
-      commit({ ...board, cyberware: board.cyberware.filter((c) => c.id !== o.id) });
+  const unmountInstance = (inst: cyberwareRules.InstalledItem) => {
+    const dropSet = collectRigDescendants(rig, [inst.instanceId]);
+    const extraChildren = [...dropSet].filter((id) => id !== inst.instanceId);
+    const nextList = removeRigInstancesFromBoard(board.cyberware, [inst.instanceId], rig);
+    commit({ ...board, cyberware: nextList });
+    const instName = models.get(inst.modelId)?.name ?? inst.modelId;
+    if (extraChildren.length > 0) {
+      setEditorNotice(
+        `已卸下「${instName}」，并同步卸除其派生挂点/部位上的 ${extraChildren.length} 件子组件`,
+      );
+    } else {
       setEditorNotice(null);
+    }
+  };
+
+  const equipFbc = (o: Offer) => {
+    const existing = Object.values(rig.items).find(
+      (i) => i.nodeId === "torso" && i.mountId === "chassis_frame",
+    );
+    if (existing && existing.modelId === o.id) {
+      unmountInstance(existing);
       return;
     }
-    const { replaceIds, check } = evaluateInstall(o, effectiveSide);
-    if (!check.ok) {
-      setEditorNotice(check.reason);
-      return;
-    }
-    const replaceSet = new Set([o.id, ...replaceIds]);
-    const nextList = [
-      ...board.cyberware.filter((c) => !replaceSet.has(c.id)),
-      toStartEntry(o, effectiveSide),
-    ];
+    const baseList = existing
+      ? removeRigInstancesFromBoard(board.cyberware, [existing.instanceId], rig)
+      : [...board.cyberware];
+    // 切换 FBC 机架时顺带清掉 FBC 不可装的纯血肉增强件，避免保存校验冲突
+    const kept = baseList.filter((entry) => {
+      const offer = offerMap.get(entry.id);
+      const archId = offer ? archInfoOfOffer(offer).archId : entry.archetypeId;
+      const arch = archId ? cyberwareRules.archetypeOf(archId) : undefined;
+      return arch?.carrierScope !== "organic_only";
+    });
+    const nextList = [...kept, toStartEntry(o, "torso", "chassis_frame")];
     if (maxCount !== undefined && nextList.length > maxCount) {
       setEditorNotice(`最多可装配 ${maxCount} 件义体，请先卸下其他义体再装入。`);
       return;
     }
     commit({ ...board, cyberware: nextList });
-    setEditorNotice(null);
+    const droppedOrganic = baseList.length - kept.length;
+    setEditorNotice(
+      droppedOrganic > 0
+        ? `已换装「${o.name}」全身机架，已自动卸下 ${droppedOrganic} 件纯血肉限定组件`
+        : `已换装「${o.name}」全身机架，基础供电与快拆挂点已同步升级`,
+    );
+  };
+
+  const equipOnNodes = (o: Offer, targetNodeIds: readonly string[]) => {
+    if (isFbcOffer(o)) {
+      equipFbc(o);
+      return;
+    }
+    const { archId, arch } = archInfoOfOffer(o);
+    if (!arch) return;
+
+    // 单节点点击已装同款 → 卸下该节点实例
+    if (targetNodeIds.length === 1) {
+      const onlyNode = targetNodeIds[0];
+      if (!onlyNode) return;
+      const existingOnNode = Object.values(rig.items).find(
+        (inst) => inst.modelId === o.id && inst.nodeId === onlyNode,
+      );
+      if (existingOnNode && !inherentActiveIds.has(o.id)) {
+        unmountInstance(existingOnNode);
+        return;
+      }
+      if (
+        existingOnNode &&
+        board.cyberware.some((c) => c.id === o.id && (!c.nodeId || c.nodeId === onlyNode))
+      ) {
+        unmountInstance(existingOnNode);
+        return;
+      }
+    }
+
+    const blockerIdsToRemove: string[] = [];
+    const additions: StartCyberware[] = [];
+    for (const targetNodeId of targetNodeIds) {
+      const targetNode = rig.nodes[targetNodeId];
+      if (!targetNode) continue;
+      const mount = targetNode.mounts[arch.mountId];
+      if (!mount) {
+        setEditorNotice(`「${targetNode.label}」暂无「${arch.mountId}」挂点，须先装对应父架派生`);
+        return;
+      }
+      // 跳过已装有同款的目标侧（双侧同装时只补另一侧）
+      if (
+        Object.values(rig.items).some(
+          (inst) => inst.modelId === o.id && inst.nodeId === targetNodeId,
+        )
+      ) {
+        continue;
+      }
+      const preview = cyberwareRules.previewInstallOnRig(
+        rig,
+        {
+          modelId: o.id,
+          archetypeId: archId,
+          nodeId: targetNodeId,
+          mountId: arch.mountId,
+          volumeCost: o.volumeCost,
+          powerDraw: o.powerDraw,
+        },
+        models,
+      );
+      if (preview.light === "red") {
+        const replaceable =
+          preview.blockers.length > 0 &&
+          (mount.kind === "exclusive" ||
+            mount.kind === "layer" ||
+            Boolean(arch.replacesNodes?.length));
+        if (!replaceable) {
+          setEditorNotice(preview.reason);
+          return;
+        }
+        for (const b of preview.blockers) {
+          blockerIdsToRemove.push(b.instanceId);
+        }
+      }
+      additions.push(toStartEntry(o, targetNodeId, arch.mountId));
+    }
+
+    if (additions.length === 0) return;
+    const baseList = removeRigInstancesFromBoard(board.cyberware, blockerIdsToRemove, rig);
+    const nextList = [...baseList, ...additions];
+    if (maxCount !== undefined && nextList.length > maxCount) {
+      setEditorNotice(`最多可装配 ${maxCount} 件义体，请先卸下其他义体再装入。`);
+      return;
+    }
+    commit({ ...board, cyberware: nextList });
+
+    const targetLabels = additions.map((a) => rig.nodes[a.nodeId ?? ""]?.label ?? a.nodeId ?? "");
+    if (arch.spawnsNodes?.length) {
+      setEditorNotice(
+        `已装入「${targetLabels.join(" / ")}」，动态派生新部位：${arch.spawnsNodes.map((n) => n.label).join("、")}（可在左侧挂点树选中改装）`,
+      );
+    } else if (arch.spawnsMounts?.length) {
+      setEditorNotice(
+        `已装入「${targetLabels.join(" / ")}」，动态派生子挂点：${arch.spawnsMounts.map((m) => m.label).join("、")}`,
+      );
+    } else if (blockerIdsToRemove.length > 0) {
+      const replacedNames = blockerIdsToRemove
+        .map((id) => {
+          const item = rig.items[id];
+          return item ? (models.get(item.modelId)?.name ?? item.modelId) : id;
+        })
+        .join("、");
+      setEditorNotice(`已装入「${targetLabels.join(" / ")}」，并替换原有 ${replacedNames}`);
+    } else {
+      setEditorNotice(null);
+    }
   };
 
   const toEditableStartChrome = (o: Offer): StartCyberware => {
@@ -2128,6 +2340,10 @@ export function CyberwareShelf({
       rarity: parsedRarity.success ? parsedRarity.data : "rare",
       humanityCost: o.humanityCost,
       ability: o.ability,
+      ...(o.archetypeId ? { archetypeId: o.archetypeId } : {}),
+      ...(o.grade ? { grade: o.grade } : {}),
+      ...(o.powerDraw !== undefined ? { powerDraw: o.powerDraw } : {}),
+      ...(o.volumeCost !== undefined ? { volumeCost: o.volumeCost } : {}),
       ...(o.armor ? { armor: true } : {}),
       ...(o.accelerator ? { accelerator: true } : {}),
       ...(o.deckProfile ? { deckProfile: o.deckProfile } : {}),
@@ -2140,88 +2356,112 @@ export function CyberwareShelf({
 
   const handleCustomSave = (saved: StartCyberware, options: { readonly equip: boolean }) => {
     const savedSlot = (saved.slot ?? "frontalCortex") as CyberSlot;
-    const savedCat =
-      saved.category ??
-      cyberwareRules.cyberwareCategoryOf({
-        id: saved.id,
-        name: saved.name,
-        slot: savedSlot,
-        ...(saved.armor ? { armor: true } : {}),
-        ...(saved.accelerator ? { accelerator: true } : {}),
-        ...(saved.deckProfile ? { deckProfile: saved.deckProfile } : {}),
-        ...(saved.exclusiveGroup ? { exclusiveGroup: saved.exclusiveGroup } : {}),
-      });
-    const exists = board.cyberware.some((c) => c.id === saved.id);
-    const savedProbe: cyberwareRules.LoadProbe = {
+    const savedDef: cyberwareRules.CyberwareDef = {
       id: saved.id,
       name: saved.name,
       slot: savedSlot,
-      category: savedCat,
+      rarity: saved.rarity ?? "rare",
+      iconic: false,
+      accelerator: Boolean(saved.accelerator),
+      armor: Boolean(saved.armor),
+      price: 0,
+      ability: saved.ability ?? "",
       humanityCost: saved.humanityCost,
-      ...(saved.armSide ? { armSide: saved.armSide } : {}),
-      ...(saved.armor ? { armor: true } : {}),
-      ...(saved.accelerator ? { accelerator: true } : {}),
-      ...(saved.deckProfile ? { deckProfile: saved.deckProfile } : {}),
+      ...(saved.category ? { category: saved.category } : {}),
+      ...(saved.grade ? { grade: saved.grade } : {}),
+      ...(saved.archetypeId ? { archetypeId: saved.archetypeId } : {}),
+      ...(saved.powerDraw !== undefined ? { powerDraw: saved.powerDraw } : {}),
+      ...(saved.volumeCost !== undefined ? { volumeCost: saved.volumeCost } : {}),
       ...(saved.exclusiveGroup ? { exclusiveGroup: saved.exclusiveGroup } : {}),
+      ...(saved.deckProfile ? { deckProfile: saved.deckProfile } : {}),
+    };
+    const archId = cyberwareRules.resolveArchetypeId(savedDef);
+    const arch = cyberwareRules.archetypeOf(archId);
+    const targetNodeId = arch?.fbcChassis
+      ? "torso"
+      : !isFbcView &&
+          activeNode &&
+          arch &&
+          (arch.allowedNodes.includes("*") || arch.allowedNodes.includes(activeNode.id)) &&
+          activeNode.mounts[arch.mountId]
+        ? activeNode.id
+        : (cyberwareRules.resolveDefaultNodes(savedDef)[0] ?? "torso");
+    const targetMountId = arch?.fbcChassis ? "chassis_frame" : (arch?.mountId ?? "aux");
+    const mountedSaved: StartCyberware = {
+      ...saved,
+      archetypeId: archId,
+      nodeId: targetNodeId,
+      mountId: targetMountId,
     };
 
     let notice: string | null = null;
-    if (activeEditor?.mode === "edit" && exists) {
-      const conflict = cyberwareRules.cyberwareConflicts(
-        savedProbe,
-        chosenProbes.filter((p) => p.id !== saved.id),
-      );
-      const replaceIds = !conflict.ok ? conflict.blockers.map((b) => b.id) : [];
-      const check = cyberwareRules.checkCyberwareInstall(savedProbe, allActiveProbes, {
-        ignoreIds: [saved.id, ...replaceIds],
+    if (activeEditor?.mode === "edit") {
+      commit({
+        ...board,
+        cyberware: board.cyberware.map((c) =>
+          c.id === saved.id
+            ? {
+                ...mountedSaved,
+                nodeId: c.nodeId ?? targetNodeId,
+                mountId: c.mountId ?? targetMountId,
+              }
+            : c,
+        ),
       });
-      if (check.ok) {
-        const drop = new Set(replaceIds);
-        commit({
-          ...board,
-          cyberware: board.cyberware
-            .filter((c) => !drop.has(c.id))
-            .map((c) => (c.id === saved.id ? saved : c)),
-        });
-        if (replaceIds.length > 0 && !conflict.ok) {
-          notice = `已更新「${saved.name}」，并换下 ${conflict.blockers.map((b) => b.name).join("、")}`;
-        }
-      } else {
-        commit({
-          ...board,
-          cyberware: board.cyberware.filter((c) => c.id !== saved.id),
-        });
-        notice = `已更新「${saved.name}」，但因「${check.reason}」暂已卸下`;
-      }
+      notice = `已更新自创义体「${saved.name}」`;
     } else if (options.equip) {
-      const conflict = cyberwareRules.cyberwareConflicts(
-        savedProbe,
-        chosenProbes.filter((p) => p.id !== saved.id),
-      );
-      const replaceIds = !conflict.ok ? conflict.blockers.map((b) => b.id) : [];
-      const check = cyberwareRules.checkCyberwareInstall(savedProbe, allActiveProbes, {
-        ignoreIds: [saved.id, ...replaceIds],
-      });
-      if (check.ok) {
-        const drop = new Set([saved.id, ...replaceIds]);
-        commit({
-          ...board,
-          cyberware: [...board.cyberware.filter((c) => !drop.has(c.id)), saved],
-        });
-        if (replaceIds.length > 0 && !conflict.ok) {
-          notice = `已保存并装上「${saved.name}」，同时换下 ${conflict.blockers.map((b) => b.name).join("、")}`;
+      const targetNode = rig.nodes[targetNodeId];
+      const targetMount = targetNode?.mounts[targetMountId];
+      if (arch?.fbcChassis) {
+        const existingFbc = Object.values(rig.items).find(
+          (i) => i.nodeId === "torso" && i.mountId === "chassis_frame",
+        );
+        const baseList = existingFbc
+          ? removeRigInstancesFromBoard(board.cyberware, [existingFbc.instanceId], rig)
+          : [...board.cyberware];
+        commit({ ...board, cyberware: [...baseList, mountedSaved] });
+        notice = `已保存并换装全身机架「${saved.name}」`;
+      } else if (targetNode && targetMount) {
+        const preview = cyberwareRules.previewInstallOnRig(
+          rig,
+          {
+            modelId: saved.id,
+            archetypeId: archId,
+            nodeId: targetNodeId,
+            mountId: targetMountId,
+            volumeCost: saved.volumeCost,
+            powerDraw: saved.powerDraw,
+          },
+          models,
+        );
+        if (
+          preview.canInstall ||
+          (preview.blockers.length > 0 &&
+            (targetMount.kind === "exclusive" || targetMount.kind === "layer"))
+        ) {
+          const baseList = removeRigInstancesFromBoard(
+            board.cyberware,
+            preview.blockers.map((b) => b.instanceId),
+            rig,
+          );
+          commit({ ...board, cyberware: [...baseList, mountedSaved] });
+          notice = `已保存并装入「${targetNode.label} · ${targetMount.label}」`;
+        } else {
+          notice = `已存入自创库，但当前挂点未能直接装入：${preview.reason}`;
         }
       } else {
-        notice = `已存入自创库，但未能直接装上：${check.reason}`;
+        notice = `已存入自创库，请先装对应父架后再装配到该挂点`;
       }
     } else {
-      notice = `已将「${saved.name}」存入自创义体库（${cyberwareRules.CYBERWARE_CATEGORY_LABELS[savedCat]}）`;
+      notice = `已将「${saved.name}」存入自创义体库`;
     }
 
-    if (savedCat !== category) {
-      onCategoryChange?.(savedCat);
-    }
     setActiveEditor(null);
+    if (arch?.fbcChassis) {
+      jumpToNodeMount("fbc", "all");
+    } else if (targetNodeId !== effectiveNodeId) {
+      jumpToNodeMount(targetNodeId, "all");
+    }
     setEditorNotice(notice);
   };
 
@@ -2230,8 +2470,8 @@ export function CyberwareShelf({
       <div className={`${styles.pickerBody} ${styles.cyberShelfBody}`}>
         <div className={styles.cyberEditorScroll}>
           <CustomCyberwareForm
-            key={activeEditor.mode === "edit" ? activeEditor.item.id : `new-${category}`}
-            category={category}
+            key={activeEditor.mode === "edit" ? activeEditor.item.id : `new-${effectiveNodeId}`}
+            category={defaultCategory}
             {...(activeEditor.mode === "edit" ? { initial: activeEditor.item } : {})}
             onCancel={() => setActiveEditor(null)}
             onAccept={handleCustomSave}
@@ -2241,8 +2481,283 @@ export function CyberwareShelf({
     );
   }
 
+  // ———— 当前节点的实时挂点槽位树数据 ————
+  const twinPair = activeNode ? TWIN_NODES[activeNode.id] : undefined;
+  const twinNodeId =
+    twinPair && activeNode ? (twinPair[0] === activeNode.id ? twinPair[1] : twinPair[0]) : null;
+  const twinExists = Boolean(twinNodeId && rig.nodes[twinNodeId]);
+  const nodeHazards = activeNode ? telemetry.hazards.filter((h) => h.nodeId === activeNode.id) : [];
+  const allNodeMounts = activeNode ? Object.values(activeNode.mounts) : [];
+  const baseMounts = allNodeMounts.filter((m) => !m.spawnedByItemId);
+  const childMountsByParent = new Map<string, cyberwareRules.MountPoint[]>();
+  for (const m of allNodeMounts) {
+    if (!m.spawnedByItemId) continue;
+    const list = childMountsByParent.get(m.spawnedByItemId) ?? [];
+    list.push(m);
+    childMountsByParent.set(m.spawnedByItemId, list);
+  }
+  const childNodesByParent = new Map<string, cyberwareRules.BodyNode[]>();
+  for (const n of Object.values(rig.nodes)) {
+    if (!n.spawnedByItemId) continue;
+    const list = childNodesByParent.get(n.spawnedByItemId) ?? [];
+    list.push(n);
+    childNodesByParent.set(n.spawnedByItemId, list);
+  }
+  const mountedFbcItem = Object.values(rig.items).find(
+    (i) => i.nodeId === "torso" && i.mountId === "chassis_frame",
+  );
+  const selectedMountObj =
+    activeNode && selectedMountId !== "all" ? activeNode.mounts[selectedMountId] : null;
+
+  const isBoardOwnedInstance = (inst: cyberwareRules.InstalledItem): boolean =>
+    board.cyberware.some((c) => c.id === inst.modelId && (!c.nodeId || c.nodeId === inst.nodeId));
+
+  const renderMountSlot = (mount: cyberwareRules.MountPoint, isChild: boolean) => {
+    const items = mount.installedItemIds
+      .map((id) => rig.items[id])
+      .filter((x): x is cyberwareRules.InstalledItem => Boolean(x));
+    const usedVol = cyberwareRules.usedMountVolume(rig, mount);
+    const isBay = mount.kind === "bay" || mount.kind === "aux";
+    const fillPct = isBay
+      ? Math.min(100, Math.round((usedVol / Math.max(0.1, mount.capacity)) * 100))
+      : 0;
+    const selected = selectedMountId === mount.id;
+    const isFull =
+      mount.kind === "exclusive" || mount.kind === "layer"
+        ? items.length > 0
+        : usedVol >= mount.capacity;
+    return (
+      <div
+        key={mount.id}
+        className={styles.mpSlotCard}
+        data-selected={selected ? "true" : undefined}
+        data-child={isChild ? "true" : undefined}
+        data-filled={items.length > 0 ? "true" : undefined}
+      >
+        <button
+          type="button"
+          className={styles.mpSlotHead}
+          aria-pressed={selected}
+          onClick={() => setSelectedMount(selected ? "all" : mount.id)}
+        >
+          <span className={styles.mpSlotTitleWrap}>
+            {isChild && <span className={styles.mpChildArrow}>↳</span>}
+            <strong className={styles.mpSlotName}>{mount.label}</strong>
+            <span className={styles.mpSlotKind}>
+              {MOUNT_KIND_LABELS[mount.kind]} · {mount.operation === "modular" ? "快拆" : "手术"}
+            </span>
+          </span>
+          <span className={styles.mpSlotCap}>
+            {isBay ? (
+              <>
+                <span className={styles.mpVolTrack} aria-hidden>
+                  <span
+                    className={styles.mpVolFill}
+                    data-full={isFull ? "true" : undefined}
+                    style={{ width: `${fillPct}%` }}
+                  />
+                </span>
+                <span className="num">
+                  {usedVol}/{mount.capacity}
+                </span>
+              </>
+            ) : (
+              <span>{items.length > 0 ? "已占 1/1" : "空闲 0/1"}</span>
+            )}
+          </span>
+        </button>
+
+        {items.length > 0 ? (
+          <div className={styles.mpMountedList}>
+            {items.map((inst) => {
+              const name =
+                models.get(inst.modelId)?.name ??
+                cyberwareRules.archetypeOf(inst.archetypeId)?.name ??
+                inst.modelId;
+              const removable = isBoardOwnedInstance(inst);
+              const spawnedMounts = childMountsByParent.get(inst.instanceId) ?? [];
+              const spawnedNodes = childNodesByParent.get(inst.instanceId) ?? [];
+              return (
+                <div key={inst.instanceId} className={styles.mpMountedBlock}>
+                  <div className={styles.mpMountedRow}>
+                    <span className={styles.mpMountedName}>{name}</span>
+                    <span className={styles.mpMountedMeta}>
+                      {inst.powerDraw > 0 ? `⚡${inst.powerDraw}` : "无源"}
+                      {!inst.online && inst.powerDraw > 0 ? " · 休眠" : ""}
+                      {!removable && inherentActiveIds.has(inst.modelId) ? " · 标配" : ""}
+                    </span>
+                    {removable && (
+                      <button
+                        type="button"
+                        className={styles.equippedChipDel}
+                        title={`从当前挂点卸下 ${name}`}
+                        aria-label={`卸下 ${name}`}
+                        onClick={() => unmountInstance(inst)}
+                      >
+                        ×
+                      </button>
+                    )}
+                  </div>
+                  {spawnedMounts.length > 0 && (
+                    <div className={styles.mpChildGroup}>
+                      {spawnedMounts.map((cm) => renderMountSlot(cm, true))}
+                    </div>
+                  )}
+                  {spawnedNodes.length > 0 && (
+                    <div className={styles.mpSpawnNodesRow}>
+                      {spawnedNodes.map((sn) => (
+                        <button
+                          key={sn.id}
+                          type="button"
+                          className={styles.mpSpawnNodeBtn}
+                          onClick={() => jumpToNodeMount(sn.id, "all")}
+                        >
+                          ↳ 派生新部位：{sn.label} →
+                        </button>
+                      ))}
+                    </div>
+                  )}
+                </div>
+              );
+            })}
+          </div>
+        ) : (
+          <button
+            type="button"
+            className={styles.mpSlotEmptyBtn}
+            onClick={() => setSelectedMount(mount.id)}
+          >
+            {selected ? "当前已锁定此挂点 · 从下方选装适配义体" : "空挂点 · 点击仅看此挂点可装义体"}
+          </button>
+        )}
+      </div>
+    );
+  };
+
   return (
     <div className={`${styles.pickerBody} ${styles.cyberShelfBody}`}>
+      {/* ———— 上半区：选中解剖节点的实时挂点槽位树 ———— */}
+      {isFbcView ? (
+        <section className={styles.mpNodePanel} aria-label="全身义体机架底盘">
+          <div className={styles.mpNodeHead}>
+            <div className={styles.mpNodeTitleGroup}>
+              <strong className={styles.mpNodeTitle}>FBC 全身义体机架底盘</strong>
+              <span
+                className={styles.mpTissuePill}
+                data-chrome={rig.chassisType !== "human" || undefined}
+              >
+                {cyberwareRules.CHASSIS_TYPE_LABELS[rig.chassisType]}
+              </span>
+            </div>
+            <span className={styles.mpNodeMeta}>
+              换装后供电基线跃升至 12+，四肢与躯干升级为快拆接口（无法保留纯血肉限定组件）
+            </span>
+          </div>
+          {mountedFbcItem && (
+            <div className={styles.mpMountedRow}>
+              <span className={styles.mpMountedName}>
+                当前机架：{models.get(mountedFbcItem.modelId)?.name ?? mountedFbcItem.modelId}
+              </span>
+              <button
+                type="button"
+                className={styles.equippedClearZone}
+                onClick={() => unmountInstance(mountedFbcItem)}
+              >
+                切回原生肉身
+              </button>
+            </div>
+          )}
+        </section>
+      ) : (
+        activeNode && (
+          <section className={styles.mpNodePanel} aria-label={`${activeNode.label}挂点槽位树`}>
+            <div className={styles.mpNodeHead}>
+              <div className={styles.mpNodeTitleGroup}>
+                <strong className={styles.mpNodeTitle}>{activeNode.label}</strong>
+                <span
+                  className={styles.mpTissuePill}
+                  data-chrome={activeNode.tissueState !== "organic" || undefined}
+                >
+                  {cyberwareRules.TISSUE_STATE_LABELS[activeNode.tissueState]}
+                </span>
+                <span className={styles.mpNodeMeta}>
+                  {allNodeMounts.length} 个挂点
+                  {allNodeMounts.some((m) => Boolean(m.spawnedByItemId))
+                    ? `（含 ${allNodeMounts.filter((m) => Boolean(m.spawnedByItemId)).length} 个派生子挂点）`
+                    : ""}
+                </span>
+              </div>
+
+              <div className={styles.mpHeadActions}>
+                {twinPair && twinExists && (
+                  <fieldset className={styles.mpTwinSwitch} aria-label="左右对侧快速切换">
+                    {twinPair.map((tid) => {
+                      const tnode = rig.nodes[tid];
+                      if (!tnode) return null;
+                      return (
+                        <button
+                          key={tid}
+                          type="button"
+                          className={styles.mpTwinBtn}
+                          aria-pressed={tid === activeNode.id}
+                          onClick={() => jumpToNodeMount(tid, "all")}
+                        >
+                          {tnode.label}
+                        </button>
+                      );
+                    })}
+                  </fieldset>
+                )}
+                <button
+                  type="button"
+                  className={styles.mpAllMountsBtn}
+                  aria-pressed={selectedMountId === "all"}
+                  onClick={() => setSelectedMount("all")}
+                >
+                  全部挂点
+                </button>
+              </div>
+            </div>
+
+            {nodeHazards.length > 0 && (
+              <div className={styles.mpHazardBar}>
+                <span className={styles.mpHazardText}>
+                  ⚠ {nodeHazards.map((h) => h.title).join("；")}
+                </span>
+                {(activeNode.id === "left_arm" ||
+                  activeNode.id === "right_arm" ||
+                  activeNode.id === "extra_arm_l" ||
+                  activeNode.id === "extra_arm_r") &&
+                  nodeHazards.some((h) => h.kind === "structural") && (
+                    <button
+                      type="button"
+                      className={styles.mpHazardJump}
+                      onClick={() => jumpToNodeMount("torso", "shoulder_anchor")}
+                    >
+                      去装肩胛锚点 →
+                    </button>
+                  )}
+                {(activeNode.id === "left_leg" || activeNode.id === "right_leg") &&
+                  nodeHazards.some((h) => h.kind === "structural") && (
+                    <button
+                      type="button"
+                      className={styles.mpHazardJump}
+                      onClick={() => jumpToNodeMount("pelvis", "pelvic_skeleton")}
+                    >
+                      去装骨盆锚点 →
+                    </button>
+                  )}
+              </div>
+            )}
+
+            <div className={styles.mpSlotGrid}>
+              {baseMounts.map((mount) => renderMountSlot(mount, false))}
+            </div>
+          </section>
+        )
+      )}
+
+      {/* ———— 下半区：当前挂点精确适配货架 ———— */}
       <div className={styles.slotTools}>
         <FrameBox className={styles.searchBox}>
           <input
@@ -2251,7 +2766,11 @@ export function CyberwareShelf({
             placeholder={
               kind === "custom" && customScope === "all"
                 ? "搜索全部自创/工坊义体…"
-                : `搜索「${cyberwareRules.CYBERWARE_CATEGORY_LABELS[category]}」…`
+                : isFbcView
+                  ? "搜索全身义体（FBC）机架…"
+                  : selectedMountObj
+                    ? `搜索「${activeNode?.label} · ${selectedMountObj.label}」适配义体…`
+                    : `搜索「${activeNode?.label ?? "当前节点"}」现有挂点可装义体…`
             }
             aria-label="搜索义体"
             onChange={(e) => setQuery(e.target.value)}
@@ -2262,97 +2781,14 @@ export function CyberwareShelf({
         </Button>
       </div>
 
-      {category === "arms" && (
-        <fieldset className={styles.armSideBar} aria-label="默认手臂装配侧别">
-          <span className={styles.equippedLabel}>装配侧别</span>
-          {(["left", "right", "both"] as const).map((side) => (
-            <Button
-              key={side}
-              small
-              pressed={armTarget === side}
-              onClick={() => onArmTargetChange?.(side)}
-            >
-              {cyberwareRules.ARM_SIDE_LABELS[side]}
-              {side === "both" ? " (100%)" : " (60%)"}
-            </Button>
-          ))}
-        </fieldset>
-      )}
-
       {editorNotice && <p className={styles.editorNotice}>{editorNotice}</p>}
-
-      {mountedInCategory.length > 0 && (
-        <section className={styles.equippedStrip} aria-label="该分区已装自选义体">
-          <div className={styles.equippedHead}>
-            <span className={styles.equippedLabel}>已装 ({mountedInCategory.length})</span>
-            {mountedInCategory.length > 1 && (
-              <button
-                type="button"
-                className={styles.equippedClearZone}
-                onClick={() => {
-                  const zoneIds = new Set(mountedInCategory.map((item) => item.id));
-                  commit({
-                    ...board,
-                    cyberware: board.cyberware.filter((c) => !zoneIds.has(c.id)),
-                  });
-                }}
-              >
-                卸除本区
-              </button>
-            )}
-          </div>
-          <div className={styles.equippedChips}>
-            {mountedInCategory.map((item) => {
-              const side =
-                category === "arms"
-                  ? (armSidesMap.get(item.id) ??
-                    cyberwareRules.defaultArmSideFor(offerMap.get(item.id) ?? item))
-                  : null;
-              return (
-                <span key={item.id} className={styles.equippedChip}>
-                  <span>
-                    {item.name}
-                    {side ? ` · ${cyberwareRules.ARM_SIDE_LABELS[side]}` : ""}
-                  </span>
-                  {side && side !== "both" && (
-                    <button
-                      type="button"
-                      className={styles.equippedSyncBtn}
-                      title={`将${item.name}改为左右双臂同款（按 100% 承载计，会替换另一侧已装义体）`}
-                      aria-label={`将${item.name}改为双臂同款`}
-                      onClick={() => {
-                        const def = offerMap.get(item.id);
-                        if (def) equipOffer(def, "both");
-                      }}
-                    >
-                      改为双臂
-                    </button>
-                  )}
-                  <button
-                    type="button"
-                    className={styles.equippedChipDel}
-                    title={`卸下 ${item.name}`}
-                    aria-label={`卸下 ${item.name}`}
-                    onClick={() =>
-                      commit({
-                        ...board,
-                        cyberware: board.cyberware.filter((c) => c.id !== item.id),
-                      })
-                    }
-                  >
-                    ×
-                  </button>
-                </span>
-              );
-            })}
-          </div>
-        </section>
-      )}
 
       <div className={styles.shelfHead}>
         <fieldset className={styles.shelfFilter} aria-label="按来源筛选">
           <Button small pressed={kind === "all"} onClick={() => setKind("all")}>
-            全部 ({options.length})
+            {selectedMountObj
+              ? `${selectedMountObj.label} (${options.length})`
+              : `适配本节点 (${options.length})`}
           </Button>
           <Button small pressed={kind === "custom"} onClick={() => setKind("custom")}>
             自创/工坊 ({allCustomOptions.length})
@@ -2368,7 +2804,7 @@ export function CyberwareShelf({
               pressed={customScope === "section"}
               onClick={() => setCustomScope("section")}
             >
-              仅当前分区 ({sectionCustomCount})
+              仅当前挂点 ({sectionCustomCount})
             </Button>
           </fieldset>
         )}
@@ -2386,85 +2822,127 @@ export function CyberwareShelf({
         )}
       </div>
 
-      {inherentInCategory.length > 0 && (
-        <p className={styles.note}>
-          自带标配：
-          {inherentInCategory
-            .map(
-              (i) => `${i.name}（${i.source}${i.replaced ? "，已被同类主件顶替" : "，免费预装"}）`,
-            )
-            .join("、")}
-        </p>
-      )}
-
       {displayEntries.length === 0 ? (
         <div className={styles.emptyShelfNote}>
           <p className={styles.note}>
             {kind === "custom"
               ? customScope === "section" && allCustomOptions.length > 0
-                ? `「${cyberwareRules.CYBERWARE_CATEGORY_LABELS[category]}」暂无自创义体，可切换查看「全部分区」或新建。`
+                ? "当前挂点暂无自创义体，可切换查看「全部分区」或新建。"
                 : "还没有自创或工坊义体，点上方「＋ 自创义体」即可创建。"
-              : "当前筛选下没有可用义体。"}
+              : selectedMountObj
+                ? `「${activeNode?.label} · ${selectedMountObj.label}」暂无匹配的适配型号。`
+                : "当前解剖节点的现有挂点下没有匹配型号（部分改件须先装对应机械主架派生子挂点）。"}
           </p>
         </div>
       ) : (
         <div className={styles.cyberListScroll}>
           <ul className={styles.cyberGrid}>
             {displayEntries.map(({ active: o, groupId, variants }) => {
-              const isArmOffer = categoryOfOffer(o) === "arms";
-              const on = isOn(o);
-              const currentSide = on ? armSidesMap.get(o.id) : undefined;
-              const targetSide = isArmOffer ? armTarget : undefined;
-              const { replaceNames, check } = evaluateInstall(o, targetSide);
-              const blocked = !on && !check.ok;
-              const blockedLabel = !check.ok
-                ? check.kind === "zoneFull"
-                  ? "本区空间已满"
-                  : "冲突"
-                : null;
-              const powerDraw = o.powerDraw ?? 0;
-              const volumeCost = o.volumeCost ?? 1;
+              const { archId, arch } = archInfoOfOffer(o);
+              const fbcOffer = isFbcOffer(o);
+              const targetNodeId = fbcOffer ? "torso" : effectiveNodeId;
+              const targetMountId = fbcOffer ? "chassis_frame" : (arch?.mountId ?? "aux");
+              const targetMount = !fbcOffer && activeNode ? activeNode.mounts[targetMountId] : null;
+              const mountedOnThisNode = Object.values(rig.items).some(
+                (inst) =>
+                  inst.modelId === o.id &&
+                  (fbcOffer ? inst.mountId === "chassis_frame" : inst.nodeId === effectiveNodeId),
+              );
+              const preview =
+                !fbcOffer && activeNode && arch && targetMount
+                  ? cyberwareRules.previewInstallOnRig(
+                      rig,
+                      {
+                        modelId: o.id,
+                        archetypeId: archId,
+                        nodeId: activeNode.id,
+                        mountId: targetMountId,
+                        volumeCost: o.volumeCost,
+                        powerDraw: o.powerDraw,
+                      },
+                      models,
+                    )
+                  : null;
+              const replaceable =
+                Boolean(preview && preview.light === "red" && preview.blockers.length > 0) &&
+                Boolean(
+                  targetMount &&
+                    (targetMount.kind === "exclusive" ||
+                      targetMount.kind === "layer" ||
+                      arch?.replacesNodes?.length),
+                );
+              const blocked =
+                !mountedOnThisNode &&
+                !fbcOffer &&
+                Boolean(preview && preview.light === "red" && !replaceable);
+              const yellowWarn =
+                !mountedOnThisNode && preview && preview.light === "yellow"
+                  ? (preview.addedHazards[0]?.title ??
+                    (preview.willStartOffline ? "供电超限，装入后将待机休眠" : null))
+                  : null;
+              const replaceName =
+                replaceable && preview?.blockers[0]
+                  ? (models.get(preview.blockers[0].modelId)?.name ?? preview.blockers[0].modelId)
+                  : null;
+              const canTwinEquip =
+                !fbcOffer &&
+                !blocked &&
+                Boolean(twinNodeId && twinExists && arch) &&
+                Boolean(
+                  arch &&
+                    twinNodeId &&
+                    (arch.allowedNodes.includes("*") || arch.allowedNodes.includes(twinNodeId)) &&
+                    rig.nodes[twinNodeId]?.mounts[targetMountId],
+                ) &&
+                !Object.values(rig.items).some(
+                  (inst) => inst.modelId === o.id && inst.nodeId === twinNodeId,
+                );
+
+              const powerDraw = o.powerDraw ?? arch?.defaultPower ?? 0;
+              const volumeCost = o.volumeCost ?? arch?.defaultVolume ?? 1;
               const gradeLabel =
                 o.gradeLabel ??
                 (o.grade ? cyberwareRules.CYBERWARE_GRADE_LABELS[o.grade] : null) ??
                 (o.rarity ? RARITY_LABELS[o.rarity] : null);
               const editable = Boolean(o.custom && (!o.packId || o.packId === "local"));
 
-              const actionLabel = on
-                ? currentSide
-                  ? `已装 · ${cyberwareRules.ARM_SIDE_LABELS[currentSide]}`
-                  : "已装"
-                : blockedLabel
-                  ? blockedLabel
-                  : replaceNames.length > 0
-                    ? `替换 ${replaceNames[0]}`
-                    : isArmOffer
-                      ? `装${cyberwareRules.ARM_SIDE_LABELS[armTarget]}`
-                      : "装上";
+              const actionLabel = mountedOnThisNode
+                ? fbcOffer
+                  ? "已装机架"
+                  : "已装此位"
+                : blocked
+                  ? preview?.blockers.length
+                    ? "容积已满"
+                    : "不可装"
+                  : replaceName
+                    ? `替换 ${replaceName}`
+                    : yellowWarn
+                      ? "⚠ 强装"
+                      : "装入挂点";
 
               return (
                 <li key={groupId ?? o.id}>
                   <div
                     className={styles.cyberCard}
                     data-rarity={o.rarity}
-                    data-on={on || undefined}
+                    data-on={mountedOnThisNode || undefined}
                     data-disabled={blocked || undefined}
                   >
                     <CellFrame />
                     <button
                       type="button"
                       className={styles.cyberCardMain}
-                      aria-pressed={on}
+                      aria-pressed={mountedOnThisNode}
                       disabled={blocked}
-                      title={blocked && !check.ok ? check.reason : undefined}
-                      onClick={() => equipOffer(o, targetSide)}
+                      title={blocked && preview ? preview.reason : (yellowWarn ?? undefined)}
+                      onClick={() => equipOnNodes(o, [targetNodeId])}
                     >
                       <div className={styles.cyberTileTop}>
                         <CyberItemCell
                           id={o.id}
                           name={o.name}
                           slot={o.slot as CyberSlot}
-                          on={on}
+                          on={mountedOnThisNode}
                           rarity={o.rarity}
                           size={42}
                         />
@@ -2487,16 +2965,19 @@ export function CyberwareShelf({
                               {editable && <span className={styles.moduleBadge}>自创</span>}
                               <span
                                 className={styles.moduleBadge}
-                                data-tone={on ? "active" : undefined}
+                                data-tone={
+                                  mountedOnThisNode ? "active" : yellowWarn ? "warn" : undefined
+                                }
                               >
                                 {actionLabel}
                               </span>
                             </span>
                           </div>
                           <div className={styles.cyberTileMeta}>
-                            {kind === "custom" && customScope === "all" && (
-                              <span className={styles.metaChip}>
-                                {cyberwareRules.CYBERWARE_CATEGORY_LABELS[categoryOfOffer(o)]}
+                            {targetMount && (
+                              <span className={styles.mpTargetMountChip}>
+                                {targetMount.spawnedByItemId ? "↳ " : ""}
+                                {targetMount.label}
                               </span>
                             )}
                             {gradeLabel && (
@@ -2508,15 +2989,45 @@ export function CyberwareShelf({
                               {powerDraw > 0 ? `⚡${powerDraw}` : "无源"} · 容积 {volumeCost}
                             </span>
                           </div>
+                          {(arch?.spawnsMounts?.length ||
+                            arch?.spawnsNodes?.length ||
+                            arch?.providesAnchor ||
+                            arch?.powerBonus) && (
+                            <div className={styles.mpFeatureTags}>
+                              {arch?.spawnsMounts?.length ? (
+                                <span className={styles.mpFeatureTag} data-tone="cyan">
+                                  派生 {arch.spawnsMounts.map((m) => m.label).join(" / ")}
+                                </span>
+                              ) : null}
+                              {arch?.spawnsNodes?.length ? (
+                                <span className={styles.mpFeatureTag} data-tone="yellow">
+                                  派生新部位：{arch.spawnsNodes.map((n) => n.label).join("、")}
+                                </span>
+                              ) : null}
+                              {arch?.providesAnchor ? (
+                                <span className={styles.mpFeatureTag} data-tone="ok">
+                                  承重锚点
+                                </span>
+                              ) : null}
+                              {arch?.powerBonus ? (
+                                <span className={styles.mpFeatureTag} data-tone="ok">
+                                  供电上限 +{arch.powerBonus}
+                                </span>
+                              ) : null}
+                            </div>
+                          )}
                         </div>
                       </div>
                       <p className={styles.cyberTileAbility}>{o.ability}</p>
+                      {yellowWarn && <p className={styles.mpCardWarn}>⚠ {yellowWarn}</p>}
                     </button>
 
                     {groupId && variants && (
                       <fieldset className={styles.variantBar} aria-label="元素变体切换">
                         {variants.map((v) => {
-                          const vMounted = board.cyberware.some((c) => c.id === v.item.id);
+                          const vMounted = Object.values(rig.items).some(
+                            (inst) => inst.modelId === v.item.id && inst.nodeId === effectiveNodeId,
+                          );
                           return (
                             <button
                               key={v.key}
@@ -2538,35 +3049,52 @@ export function CyberwareShelf({
                       </fieldset>
                     )}
 
-                    {editable && (
+                    {(canTwinEquip || editable) && (
                       <div className={styles.pickCardFoot}>
-                        <button
-                          type="button"
-                          className={styles.pickCardAct}
-                          aria-label={`编辑自创义体 ${o.name}`}
-                          onClick={() =>
-                            setActiveEditor({ mode: "edit", item: toEditableStartChrome(o) })
-                          }
-                        >
-                          编辑
-                        </button>
-                        <span className={styles.pickCardSep} aria-hidden />
-                        <button
-                          type="button"
-                          className={`${styles.pickCardAct} ${styles.pickCardDanger}`}
-                          aria-label={`删除自创义体 ${o.name}`}
-                          onClick={() => {
-                            removeLocalCustomCyberware(o.id);
-                            if (on) {
-                              commit({
-                                ...board,
-                                cyberware: board.cyberware.filter((c) => c.id !== o.id),
-                              });
-                            }
-                          }}
-                        >
-                          删除
-                        </button>
+                        {canTwinEquip && twinNodeId && (
+                          <button
+                            type="button"
+                            className={styles.pickCardAct}
+                            onClick={() => equipOnNodes(o, [targetNodeId, twinNodeId])}
+                          >
+                            ⚡ 双侧同装（{rig.nodes[targetNodeId]?.label} +{" "}
+                            {rig.nodes[twinNodeId]?.label}）
+                          </button>
+                        )}
+                        {canTwinEquip && editable && (
+                          <span className={styles.pickCardSep} aria-hidden />
+                        )}
+                        {editable && (
+                          <>
+                            <button
+                              type="button"
+                              className={styles.pickCardAct}
+                              aria-label={`编辑自创义体 ${o.name}`}
+                              onClick={() =>
+                                setActiveEditor({ mode: "edit", item: toEditableStartChrome(o) })
+                              }
+                            >
+                              编辑
+                            </button>
+                            <span className={styles.pickCardSep} aria-hidden />
+                            <button
+                              type="button"
+                              className={`${styles.pickCardAct} ${styles.pickCardDanger}`}
+                              aria-label={`删除自创义体 ${o.name}`}
+                              onClick={() => {
+                                removeLocalCustomCyberware(o.id);
+                                if (board.cyberware.some((c) => c.id === o.id)) {
+                                  commit({
+                                    ...board,
+                                    cyberware: board.cyberware.filter((c) => c.id !== o.id),
+                                  });
+                                }
+                              }}
+                            >
+                              删除
+                            </button>
+                          </>
+                        )}
                       </div>
                     )}
                   </div>

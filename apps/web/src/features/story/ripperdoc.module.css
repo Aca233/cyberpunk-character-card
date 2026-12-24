@@ -1330,3 +1330,164 @@
   color: #ff7a92;
   font-weight: 700;
 }
+
+/* 诊所选中解剖部位时的实时节点与挂点槽位条 */
+.mountStrip {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 8px 10px;
+  border: 1px solid rgb(94 246 255 / 26%);
+  background: rgb(9 15 24 / 86%);
+}
+
+.mountStripHead {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+}
+
+.mountNodeTabs {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+}
+
+.mountNodeTab {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 2px 9px;
+  border: 1px solid rgb(148 168 188 / 30%);
+  background: rgb(14 18 28 / 90%);
+  color: var(--cp-text-dim);
+  font: inherit;
+  font-size: 12px;
+  cursor: var(--cp-cursor-hand);
+}
+
+.mountNodeTab[aria-pressed="true"] {
+  border-color: var(--cp-yellow);
+  background: rgb(252 238 10 / 14%);
+  color: var(--cp-yellow);
+  font-weight: 700;
+}
+
+.mountNodeTitle {
+  color: var(--cp-text);
+  font-size: 12.5px;
+  font-weight: 700;
+}
+
+.mountTissueTag {
+  padding: 1px 6px;
+  border: 1px solid rgb(94 246 255 / 32%);
+  background: rgb(10 26 36 / 84%);
+  color: var(--cp-cyan);
+  font-size: 10.5px;
+}
+
+.mountResetBtn {
+  padding: 2px 8px;
+  border: 1px solid rgb(94 246 255 / 36%);
+  background: rgb(10 26 36 / 88%);
+  color: var(--cp-cyan);
+  font: inherit;
+  font-size: 11px;
+  cursor: var(--cp-cursor-hand);
+}
+
+.mountHazardLine {
+  color: #ff8ca2;
+  font-size: 11.5px;
+  line-height: 1.35;
+}
+
+.mountPillRow {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.mountPill {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 128px;
+  max-width: 210px;
+  padding: 5px 8px;
+  border: 1px solid rgb(148 168 188 / 26%);
+  border-left: 2px solid rgb(148 168 188 / 45%);
+  background: rgb(14 18 28 / 88%);
+  color: var(--cp-text);
+  font: inherit;
+  text-align: left;
+  cursor: var(--cp-cursor-hand);
+}
+
+.mountPill[data-filled="true"] {
+  border-color: rgb(94 246 255 / 34%);
+  border-left-color: var(--cp-cyan);
+  background: rgb(10 22 32 / 90%);
+}
+
+.mountPill[data-child="true"] {
+  border-style: dashed;
+  border-color: rgb(94 246 255 / 45%);
+  border-left-style: solid;
+  border-left-color: var(--cp-cyan);
+}
+
+.mountPill[aria-pressed="true"] {
+  border-color: var(--cp-yellow);
+  border-left-color: var(--cp-yellow);
+  background: rgb(28 24 12 / 94%);
+}
+
+.mountPillTop {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  font-size: 11.5px;
+  font-weight: 700;
+}
+
+.mountPill[aria-pressed="true"] .mountPillTop {
+  color: var(--cp-yellow);
+}
+
+.mountPillCap {
+  font-family: var(--font-mono);
+  font-size: 10px;
+  color: var(--cp-text-dim);
+}
+
+.mountPillSub {
+  font-size: 10.5px;
+  color: var(--cp-text-faint);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.mountPill[data-filled="true"] .mountPillSub {
+  color: var(--cp-cyan);
+}
+
+@media (max-width: 640px) {
+  .mountPillRow {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 5px;
+  }
+
+  .mountPill {
+    min-width: 0;
+    max-width: none;
+    padding: 4px 6px;
+  }
+}

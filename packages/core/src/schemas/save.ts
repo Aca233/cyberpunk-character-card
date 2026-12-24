@@ -14,11 +14,21 @@ import { WorkshopPackSchema } from "./workshop";
 export const SaveCharacterSchema = SetCharacterSchema.omit({ type: true });
 export type SaveCharacter = z.infer<typeof SaveCharacterSchema>;
 
-/** 建档时从角色主板带进来的：开局义体 id、开局行装定制和模块/自定义带出的人物卡 */
+/** 建档时精确解剖节点/挂点上的开局义体挂载记录 */
+export const StartCyberwareMountSchema = z.object({
+  id: z.string().min(1).max(60),
+  nodeId: z.string().min(1).max(64),
+  mountId: z.string().min(1).max(64).optional(),
+});
+export type StartCyberwareMount = z.infer<typeof StartCyberwareMountSchema>;
+
+/** 建档时从角色主板带进来的：开局义体 id、精确挂点记录、开局行装定制和模块/自定义带出的人物卡 */
 export const BoardStartSchema = z.object({
   cyberware: z.array(z.string().min(1)).default([]),
   /** 手臂义体的左右侧别记录（key 为义体 id，value 为 left/right/both） */
   cyberwareSides: z.record(z.string(), ArmSideSchema).optional(),
+  /** 挂点制精确开局挂载记录（优先按精确 nodeId/mountId 装入，支持左右独立/双侧同款/子挂点改件） */
+  cyberwareMounts: z.array(StartCyberwareMountSchema).max(START_CYBERWARE_MAX).optional(),
   /** 自定义/本地义体的自包含快照：不依赖官方义体目录也能正常装入新档与投影显示 */
   customCyberware: z.array(StartCyberwareSchema).max(START_CYBERWARE_MAX).default([]),
   /** 出身模块 id：按它给开局住所；旧存档没有 */

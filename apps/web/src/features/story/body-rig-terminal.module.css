@@ -1393,13 +1393,19 @@
   background: rgb(255 42 85 / 72%);
 }
 
-/* 节点主卡片：单行紧凑排布，让 11 个全身解剖部位在一屏内一览无余 */
+/* 节点主卡片：整行全宽可点击按钮，让 11 个全身解剖部位在一屏内任意位置点选即切 */
 .vNodeCard {
   display: flex;
   flex-direction: column;
+  width: 100%;
+  padding: 0;
   border: 1px solid rgb(148 168 188 / 20%);
   border-left: 2.5px solid rgb(148 168 188 / 36%);
   background: rgb(14 14 21 / 82%);
+  color: inherit;
+  font-family: var(--font-ui);
+  text-align: left;
+  cursor: var(--cp-cursor-hand);
   clip-path: polygon(0 0, 100% 0, 100% calc(100% - 6px), calc(100% - 6px) 100%, 0 100%);
   transition:
     border-color 140ms ease,
@@ -1453,6 +1459,7 @@
   display: flex;
   align-items: center;
   gap: 7px;
+  width: 100%;
   padding: 4px 8px;
   min-height: 31px;
 }
@@ -1566,6 +1573,9 @@
   font-size: 10px;
   font-weight: 700;
   white-space: nowrap;
+  color: var(--cp-text-faint);
+  border: 1px solid rgb(148 168 188 / 24%);
+  background: rgb(14 16 24 / 72%);
 }
 
 .vAlertPill[data-tone="bad"] {

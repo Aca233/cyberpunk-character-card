@@ -248,6 +248,13 @@ function nodeStateOf(
   return "organic";
 }
 
+const ARMOR_TIER_LABELS: Readonly<Record<string, string>> = {
+  none: "无护甲",
+  subdermal: "皮下护甲",
+  skin: "表皮主甲",
+  frame: "机架装甲",
+};
+
 /** 树状图同级子节点按人体从头到脚、先左后右的自然解剖顺序排布 */
 const ANATOMY_CHILD_ORDER: Readonly<Record<string, number>> = {
   left_eye: 1,
@@ -599,7 +606,8 @@ export function BodyRigTerminal({
         data-on-path={onActivePath ? "true" : undefined}
         data-bad={hasCritical ? "true" : undefined}
       >
-        <div
+        <button
+          type="button"
           className={styles.vNodeCard}
           data-root={depth === 0 ? "true" : undefined}
           data-state={state}
@@ -607,16 +615,14 @@ export function BodyRigTerminal({
           data-ancestor={!selected && onActivePath ? "true" : undefined}
           data-compact={isCompactOrganic ? "true" : undefined}
           data-hazard={nodeHazards.length > 0 ? (hasCritical ? "critical" : "warn") : undefined}
+          aria-pressed={selected}
+          aria-label={`${node.label}，已装 ${items.length} 件，共 ${mountsTotal} 挂点`}
+          onMouseEnter={() => setHoveredNodeId(node.id)}
+          onMouseLeave={() => setHoveredNodeId(null)}
+          onClick={() => selectNode(node.id)}
         >
-          <div className={styles.vNodeRow}>
-            <button
-              type="button"
-              className={styles.vNodeHead}
-              aria-label={`${node.label}，已装 ${items.length} 件，共 ${mountsTotal} 挂点`}
-              onMouseEnter={() => setHoveredNodeId(node.id)}
-              onMouseLeave={() => setHoveredNodeId(null)}
-              onClick={() => selectNode(node.id)}
-            >
+          <span className={styles.vNodeRow}>
+            <span className={styles.vNodeHead}>
               <span className={styles.vNodeGlyphBox} aria-hidden>
                 <span
                   className={styles.vNodeGlyph}
@@ -629,10 +635,10 @@ export function BodyRigTerminal({
               <span className={styles.vNodeName}>{spec.short}</span>
               {depth === 0 && <span className={styles.rootTag}>ROOT</span>}
               {isCompactOrganic && <span className={styles.vOrganicHint}>原生</span>}
-            </button>
+            </span>
 
             {topItems.length > 0 && (
-              <div className={styles.vItemStrip}>
+              <span className={styles.vItemStrip}>
                 {topItems.map((entry) => {
                   const name = entry.info?.name ?? entry.arch?.name ?? entry.inst.modelId;
                   const damaged =
@@ -645,14 +651,10 @@ export function BodyRigTerminal({
                     0,
                   );
                   return (
-                    <button
+                    <span
                       key={entry.inst.instanceId}
-                      type="button"
                       className={styles.vItemChip}
                       data-status={damaged ? "bad" : !entry.inst.online ? "offline" : "online"}
-                      onMouseEnter={() => setHoveredNodeId(node.id)}
-                      onMouseLeave={() => setHoveredNodeId(null)}
-                      onClick={() => selectNode(node.id)}
                     >
                       <CyberItemCell
                         id={entry.inst.modelId}
@@ -684,20 +686,13 @@ export function BodyRigTerminal({
                             : `+${spawnedMounts.length}口`}
                         </span>
                       )}
-                    </button>
+                    </span>
                   );
                 })}
-              </div>
+              </span>
             )}
 
-            <button
-              type="button"
-              className={styles.vNodeRight}
-              aria-label={`查看 ${node.label} 详情`}
-              onMouseEnter={() => setHoveredNodeId(node.id)}
-              onMouseLeave={() => setHoveredNodeId(null)}
-              onClick={() => selectNode(node.id)}
-            >
+            <span className={styles.vNodeRight}>
               {sum?.cascadeDisabled && (
                 <span className={styles.vAlertPill} data-tone="bad">
                   断连
@@ -708,17 +703,26 @@ export function BodyRigTerminal({
                   ⚠ {nodeHazards[0]?.kind === "structural" ? "缺锚点" : `${nodeHazards.length}隐患`}
                 </span>
               )}
-              {layer === "thermal" && sum && sum.thermalState !== "normal" && (
+              {layer === "thermal" && sum && (
                 <span
                   className={styles.vAlertPill}
-                  data-tone={sum.thermalState === "warm" ? "warn" : "bad"}
+                  data-tone={
+                    sum.thermalState === "normal"
+                      ? "cyan"
+                      : sum.thermalState === "warm"
+                        ? "warn"
+                        : "bad"
+                  }
                 >
-                  {cyberwareRules.THERMAL_STATE_LABELS[sum.thermalState]}
+                  热区:{cyberwareRules.THERMAL_STATE_LABELS[sum.thermalState]}
                 </span>
               )}
-              {layer === "armor" && sum && sum.armorTier !== "none" && (
-                <span className={styles.vAlertPill} data-tone="cyan">
-                  护甲:{sum.armorTier}
+              {layer === "armor" && sum && (
+                <span
+                  className={styles.vAlertPill}
+                  data-tone={sum.armorTier !== "none" ? "cyan" : undefined}
+                >
+                  {ARMOR_TIER_LABELS[sum.armorTier] ?? sum.armorTier}
                 </span>
               )}
               <span
@@ -727,9 +731,9 @@ export function BodyRigTerminal({
               >
                 {items.length}/{mountsTotal}
               </span>
-            </button>
-          </div>
-        </div>
+            </span>
+          </span>
+        </button>
 
         {children.length > 0 && (
           <ul className={styles.vChildren}>
@@ -1463,7 +1467,10 @@ export function BodyRigTerminal({
                         热区:{cyberwareRules.THERMAL_STATE_LABELS[activeSummary.thermalState]}
                       </span>
                       {activeSummary.armorTier !== "none" && (
-                        <span>护甲:{activeSummary.armorTier}</span>
+                        <span>
+                          护甲:
+                          {ARMOR_TIER_LABELS[activeSummary.armorTier] ?? activeSummary.armorTier}
+                        </span>
                       )}
                     </div>
                   )}

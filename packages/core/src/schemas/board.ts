@@ -1,6 +1,14 @@
 import { z } from "zod";
+import { createHumanBodyRig } from "../systems/cyberware/anatomy/blueprint";
 import {
-  type ArmSide,
+  convertRigToFbc,
+  installOnRig,
+  previewInstallOnRig,
+} from "../systems/cyberware/anatomy/engine";
+import type { ChassisType } from "../systems/cyberware/anatomy/schema";
+import { resolveArchetypeId, resolveDefaultNodes } from "../systems/cyberware/anatomy/sync";
+import { archetypeOf } from "../systems/cyberware/catalog";
+import {
   ArmSideSchema,
   ChassisProfileSchema,
   type CyberwareCategoryId,
@@ -8,7 +16,6 @@ import {
   type CyberwareDef,
   CyberwareDefenseSchema,
   CyberwareSlotSchema,
-  checkCyberwareInstall,
   cyberwareCategoryOf,
   cyberwareExclusiveGroup,
   ExclusiveGroupSchema,
@@ -316,6 +323,10 @@ export const StartCyberwareSchema = z.object({
   /** 手臂义体装配侧别（left / right / both） */
   armSide: ArmSideSchema.optional(),
   defaultArmSide: ArmSideSchema.optional(),
+  /** 挂点制精确解剖节点 ID（如 left_arm / right_arm / left_eye / extra_arm_l / tail） */
+  nodeId: z.string().trim().min(1).max(64).optional(),
+  /** 挂点制精确挂点 ID（如 arm_frame / weapon_mod / optic_core / organ_bay） */
+  mountId: z.string().trim().min(1).max(64).optional(),
   capacityBonus: z.number().int().min(1).max(40).optional(),
   safeLineBonus: z.number().int().min(1).max(30).optional(),
   chassisProfile: ChassisProfileSchema.optional(),
@@ -553,10 +564,11 @@ export function boardIssues(board: Board): string[] {
       seen.add(m.id);
     }
   }
-  const ids = new Set<string>();
+  const seenChrome = new Set<string>();
   for (const c of board.cyberware) {
-    if (ids.has(c.id)) issues.push(`开局义体「${c.name}」选了不止一次`);
-    ids.add(c.id);
+    const key = c.nodeId ? `${c.id}@${c.nodeId}:${c.mountId ?? ""}` : c.id;
+    if (seenChrome.has(key)) issues.push(`开局义体「${c.name}」在同一挂点选了不止一次`);
+    seenChrome.add(key);
   }
   const known = new Set<string>();
   for (const a of board.acquaintances) {
@@ -578,17 +590,16 @@ export function normalizeBoard(
   tables: BoardTables,
 ): { readonly ok: true; readonly board: Board } | { readonly ok: false; readonly error: string } {
   const catalog = tables.cyberware;
-  const placed: (CyberwareDef & { readonly armSide?: ArmSide | undefined })[] = [];
-  const cyberware: StartCyberware[] = [];
+  const normalizedPairs: { readonly def: CyberwareDef; readonly entry: StartCyberware }[] = [];
   for (const item of board.cyberware) {
     const def = catalog.find((c) => c.id === item.id);
     if (!def) {
-      // 创意工坊/自定义义体自包含快照兜底：按物理互斥、分区空间与神经承载硬顶校验
+      // 创意工坊/自定义义体自包含快照兜底：随后按实时 BodyRig 物理挂点树统一校验
       if (item.custom && item.slot) {
         const rarity: Rarity = item.rarity ?? "rare";
         const isLifestyle = item.category === "lifestyle";
         const humanityCost = isLifestyle ? 0 : item.humanityCost;
-        const probe: CyberwareDef & { readonly armSide?: ArmSide | undefined } = {
+        const probe: CyberwareDef = {
           id: item.id,
           name: item.name,
           slot: item.slot,
@@ -608,7 +619,6 @@ export function normalizeBoard(
           ...(item.deckProfile ? { deckProfile: item.deckProfile, deckTraits: [] } : {}),
           ...(item.exclusiveGroup ? { exclusiveGroup: item.exclusiveGroup } : {}),
           ...(item.category ? { category: item.category } : {}),
-          ...(item.armSide ? { armSide: item.armSide } : {}),
           ...(item.defaultArmSide ? { defaultArmSide: item.defaultArmSide } : {}),
           ...(item.capacityBonus !== undefined ? { capacityBonus: item.capacityBonus } : {}),
           ...(item.safeLineBonus !== undefined ? { safeLineBonus: item.safeLineBonus } : {}),
@@ -617,12 +627,10 @@ export function normalizeBoard(
           ...(item.carryBonus !== undefined ? { carryBonus: item.carryBonus } : {}),
           ...(item.defenses ? { defenses: item.defenses } : {}),
         };
-        const check = checkCyberwareInstall(probe, placed);
-        if (!check.ok) {
-          return { ok: false, error: check.reason };
-        }
-        placed.push(probe);
-        cyberware.push({ ...item, rarity, humanityCost });
+        normalizedPairs.push({
+          def: probe,
+          entry: { ...item, rarity, humanityCost },
+        });
         continue;
       }
       return { ok: false, error: `义体表里没有 ${item.id}` };
@@ -630,55 +638,144 @@ export function normalizeBoard(
     if (def.iconic || !START_CYBERWARE_RARITIES.has(def.rarity)) {
       return { ok: false, error: `${def.name}不能在创建时装，进剧情后找义体医生` };
     }
-    const probe = item.armSide ? { ...def, armSide: item.armSide } : def;
-    const check = checkCyberwareInstall(probe, placed);
-    if (!check.ok) {
-      return { ok: false, error: check.reason };
-    }
     const group = cyberwareExclusiveGroup(def);
     const category: CyberwareCategoryId = cyberwareCategoryOf(def);
     const worldSpawn = item.worldSpawn ?? def.worldSpawn;
-    placed.push(probe);
-    cyberware.push({
-      id: def.id,
-      name: def.name,
-      humanityCost: def.humanityCost,
-      slot: def.slot,
-      rarity: def.rarity,
-      category,
-      ...(def.ability ? { ability: def.ability } : {}),
-      ...(def.armor ? { armor: true } : {}),
-      ...(def.accelerator ? { accelerator: true } : {}),
-      ...(def.activeDrive ? { activeDrive: def.activeDrive } : {}),
-      ...(def.archetypeId ? { archetypeId: def.archetypeId } : {}),
-      ...(def.grade ? { grade: def.grade } : {}),
-      ...(def.powerDraw !== undefined ? { powerDraw: def.powerDraw } : {}),
-      ...(def.volumeCost !== undefined ? { volumeCost: def.volumeCost } : {}),
-      ...(def.visibility ? { visibility: def.visibility } : {}),
-      ...(def.deckProfile ? { deckProfile: def.deckProfile } : {}),
-      ...(group ? { exclusiveGroup: group } : {}),
-      ...(def.defaultArmSide ? { defaultArmSide: def.defaultArmSide } : {}),
-      ...(def.capacityBonus !== undefined ? { capacityBonus: def.capacityBonus } : {}),
-      ...(def.safeLineBonus !== undefined ? { safeLineBonus: def.safeLineBonus } : {}),
-      ...(def.chassisProfile ? { chassisProfile: def.chassisProfile } : {}),
-      ...(def.smartLink ? { smartLink: true } : {}),
-      ...(def.carryBonus !== undefined ? { carryBonus: def.carryBonus } : {}),
-      ...(def.defenses ? { defenses: def.defenses } : {}),
-      ...(item.art || def.art ? { art: item.art ?? def.art } : {}),
-      ...(item.customImage || def.customImage
-        ? { customImage: item.customImage ?? def.customImage }
-        : {}),
-      ...(item.armSide && group === "armMount" ? { armSide: item.armSide } : {}),
-      ...(worldSpawn !== undefined ? { worldSpawn } : {}),
-      ...(item.custom
-        ? {
-            custom: true,
-            ...(item.packId ? { packId: item.packId } : {}),
-          }
-        : {}),
+    normalizedPairs.push({
+      def,
+      entry: {
+        id: def.id,
+        name: def.name,
+        humanityCost: def.humanityCost,
+        slot: def.slot,
+        rarity: def.rarity,
+        category,
+        ...(def.ability ? { ability: def.ability } : {}),
+        ...(def.armor ? { armor: true } : {}),
+        ...(def.accelerator ? { accelerator: true } : {}),
+        ...(def.activeDrive ? { activeDrive: def.activeDrive } : {}),
+        ...(def.archetypeId ? { archetypeId: def.archetypeId } : {}),
+        ...(def.grade ? { grade: def.grade } : {}),
+        ...(def.powerDraw !== undefined ? { powerDraw: def.powerDraw } : {}),
+        ...(def.volumeCost !== undefined ? { volumeCost: def.volumeCost } : {}),
+        ...(def.visibility ? { visibility: def.visibility } : {}),
+        ...(def.deckProfile ? { deckProfile: def.deckProfile } : {}),
+        ...(group ? { exclusiveGroup: group } : {}),
+        ...(def.defaultArmSide ? { defaultArmSide: def.defaultArmSide } : {}),
+        ...(def.capacityBonus !== undefined ? { capacityBonus: def.capacityBonus } : {}),
+        ...(def.safeLineBonus !== undefined ? { safeLineBonus: def.safeLineBonus } : {}),
+        ...(def.chassisProfile ? { chassisProfile: def.chassisProfile } : {}),
+        ...(def.smartLink ? { smartLink: true } : {}),
+        ...(def.carryBonus !== undefined ? { carryBonus: def.carryBonus } : {}),
+        ...(def.defenses ? { defenses: def.defenses } : {}),
+        ...(item.art || def.art ? { art: item.art ?? def.art } : {}),
+        ...(item.customImage || def.customImage
+          ? { customImage: item.customImage ?? def.customImage }
+          : {}),
+        ...(item.armSide && group === "armMount" ? { armSide: item.armSide } : {}),
+        ...(item.nodeId ? { nodeId: item.nodeId } : {}),
+        ...(item.mountId ? { mountId: item.mountId } : {}),
+        ...(worldSpawn !== undefined ? { worldSpawn } : {}),
+        ...(item.custom
+          ? {
+              custom: true,
+              ...(item.packId ? { packId: item.packId } : {}),
+            }
+          : {}),
+      },
     });
   }
-  return { ok: true, board: { ...board, cyberware } };
+
+  // 在实时 BodyRig 解剖挂点树上按「机架 → 锚点 → 派生父件 → 普通件 → 子挂点改件」顺序校验全部物理约束
+  const rig = createHumanBodyRig();
+  const modelLookup = new Map(normalizedPairs.map((p) => [p.def.id, p.def]));
+  const rankOf = (def: CyberwareDef) => {
+    const arch = archetypeOf(resolveArchetypeId(def));
+    if (!arch) return 5;
+    if (arch.fbcChassis) return 0;
+    if (arch.providesAnchor) return 1;
+    if (arch.spawnsMounts?.length || arch.spawnsNodes?.length) return 2;
+    if (
+      arch.mountId === "weapon_mod" ||
+      arch.mountId === "forearm_weapon_bay" ||
+      arch.mountId === "calf_holster_bay"
+    ) {
+      return 4;
+    }
+    return 3;
+  };
+  const ordered = [...normalizedPairs].sort((a, b) => rankOf(a.def) - rankOf(b.def));
+  let hasFbc = false;
+  for (const { def, entry } of ordered) {
+    const archId = resolveArchetypeId(def);
+    const arch = archetypeOf(archId);
+    if (!arch) continue;
+    if (arch.fbcChassis && arch.fbcChassis !== "human") {
+      if (hasFbc) {
+        return { ok: false, error: `全身义体机架只能装配一副（与 ${def.name} 冲突）` };
+      }
+      hasFbc = true;
+      convertRigToFbc(rig, arch.fbcChassis as Exclude<ChassisType, "human">, new Set(), 0);
+      const torso = rig.nodes.torso;
+      const mount = torso?.mounts.chassis_frame;
+      if (torso && mount) {
+        const instId = `inst:${def.id}:1`;
+        rig.items[instId] = {
+          instanceId: instId,
+          modelId: def.id,
+          archetypeId: archId,
+          nodeId: "torso",
+          mountId: "chassis_frame",
+          provenance: "factory",
+          firmware: "stock",
+          volumeCost: 1,
+          powerDraw: 0,
+          online: true,
+          integrity: "intact",
+          installedAt: 0,
+          defects: [],
+        };
+        mount.installedItemIds = [instId];
+      }
+      continue;
+    }
+    const targetNodes = entry.nodeId ? [entry.nodeId] : resolveDefaultNodes(def, entry.armSide);
+    const mountId = entry.mountId ?? arch.mountId;
+    for (const nodeId of targetNodes) {
+      const preview = previewInstallOnRig(
+        rig,
+        {
+          modelId: def.id,
+          archetypeId: archId,
+          nodeId,
+          mountId,
+          volumeCost: def.volumeCost,
+          powerDraw: def.powerDraw,
+        },
+        modelLookup,
+      );
+      if (!preview.canInstall) {
+        return { ok: false, error: preview.reason };
+      }
+      const res = installOnRig(
+        rig,
+        {
+          modelId: def.id,
+          archetypeId: archId,
+          nodeId,
+          mountId,
+          volumeCost: def.volumeCost,
+          powerDraw: def.powerDraw,
+        },
+        0,
+      );
+      if (!res.ok) {
+        return { ok: false, error: res.reason };
+      }
+    }
+  }
+
+  return { ok: true, board: { ...board, cyberware: normalizedPairs.map((p) => p.entry) } };
 }
 
 /** 流通自建义体的黑市参考价（义体表参考价按稀有度区间的常见档位） */

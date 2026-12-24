@@ -349,6 +349,9 @@ export function inherentCyberware(
 }
 
 export interface BoardRigSummary {
+  readonly rig: cyberwareRules.BodyRig;
+  readonly telemetry: ReturnType<typeof cyberwareRules.rigTelemetrySummary>;
+  readonly models: ReadonlyMap<string, cyberwareRules.ModelLookup>;
   readonly chassisLabel: string;
   readonly hasFbc: boolean;
   readonly onlineDraw: number;
@@ -359,8 +362,6 @@ export interface BoardRigSummary {
   readonly tone: "ok" | "warn" | "bad";
   readonly label: string;
   readonly summary: string;
-  readonly zoneCounts: Readonly<Record<cyberwareRules.ExtensionZoneId, number>>;
-  readonly zoneLimits: Readonly<Record<cyberwareRules.ExtensionZoneId, number | null>>;
 }
 
 /** 汇总角色当前已装配义体（含未被顶替的出身标配）的 BodyRig 挂点供电与物理隐患摘要 */
@@ -376,15 +377,9 @@ export function boardRigSummary(
     readonly id: string;
     readonly slot: cyberwareRules.CyberwareSlot;
     readonly armSide?: cyberwareRules.ArmSide | undefined;
+    readonly nodeId?: string | undefined;
+    readonly mountId?: string | undefined;
   }> = [];
-  const zoneCounts: Record<cyberwareRules.ExtensionZoneId, number> = {
-    neural: 0,
-    sensory: 0,
-    torso: 0,
-    extremities: 0,
-    lifestyle: 0,
-  };
-  let fbcProfile: boolean | cyberwareRules.ChassisProfile | null = null;
   let fullBorgName: string | null = null;
 
   const register = (entry: {
@@ -392,6 +387,8 @@ export function boardRigSummary(
     name: string;
     slot: cyberwareRules.CyberwareSlot;
     armSide?: cyberwareRules.ArmSide | undefined;
+    nodeId?: string | undefined;
+    mountId?: string | undefined;
     def?: BoardData["cyberware"][number] | undefined;
     raw?: {
       category?: cyberwareRules.CyberwareCategoryId | undefined;
@@ -408,7 +405,6 @@ export function boardRigSummary(
     const def = entry.def;
     const category = def?.category ?? entry.raw?.category;
     const exclusiveGroup = def?.exclusiveGroup ?? entry.raw?.exclusiveGroup;
-    const chassisProfile = def?.chassisProfile ?? entry.raw?.chassisProfile;
     const probe: cyberwareRules.ExclusiveProbe = {
       id: entry.id,
       name: entry.name,
@@ -417,11 +413,8 @@ export function boardRigSummary(
       ...(exclusiveGroup ? { exclusiveGroup } : {}),
       ...(entry.armSide ? { armSide: entry.armSide } : {}),
     };
-    const zone = cyberwareRules.cyberwareExtensionZone(probe);
-    if (zone) zoneCounts[zone] += 1;
     if (cyberwareRules.cyberwareExclusiveGroup(probe) === "fullBorg") {
       fullBorgName = entry.name;
-      fbcProfile = chassisProfile ?? true;
     }
     const cwDef: cyberwareRules.CyberwareDef = {
       id: entry.id,
@@ -464,6 +457,8 @@ export function boardRigSummary(
       id: entry.id,
       slot: entry.slot,
       ...(entry.armSide ? { armSide: entry.armSide } : {}),
+      ...(entry.nodeId ? { nodeId: entry.nodeId } : {}),
+      ...(entry.mountId ? { mountId: entry.mountId } : {}),
     });
   };
 
@@ -471,7 +466,16 @@ export function boardRigSummary(
     const def = defOf(c.id);
     const slot = (def?.slot ?? c.slot) as cyberwareRules.CyberwareSlot | undefined;
     if (!slot) continue;
-    register({ id: c.id, name: c.name, slot, armSide: c.armSide, def, raw: c });
+    register({
+      id: c.id,
+      name: c.name,
+      slot,
+      armSide: c.armSide,
+      nodeId: c.nodeId,
+      mountId: c.mountId,
+      def,
+      raw: c,
+    });
   }
   for (const item of inherentCyberware(card, data)) {
     if (item.replaced) continue;
@@ -510,15 +514,10 @@ export function boardRigSummary(
           ? `供电已满（${onlineDraw}/${maxPower}），${offlineCount} 件义体开局将待机休眠，可随时切换配电方案或加装储能电池。`
           : `供电充裕（${onlineDraw}/${maxPower}），各解剖挂点力学与供电运行平稳。`;
 
-  const zoneLimits: Record<cyberwareRules.ExtensionZoneId, number | null> = {
-    neural: cyberwareRules.extensionZoneLimit("neural", fbcProfile),
-    sensory: cyberwareRules.extensionZoneLimit("sensory", fbcProfile),
-    torso: cyberwareRules.extensionZoneLimit("torso", fbcProfile),
-    extremities: cyberwareRules.extensionZoneLimit("extremities", fbcProfile),
-    lifestyle: null,
-  };
-
   return {
+    rig,
+    telemetry,
+    models,
     chassisLabel,
     hasFbc,
     onlineDraw,
@@ -529,8 +528,6 @@ export function boardRigSummary(
     tone,
     label,
     summary,
-    zoneCounts,
-    zoneLimits,
   };
 }
 

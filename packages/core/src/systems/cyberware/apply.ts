@@ -5,10 +5,16 @@ import {
   convertRigToFbc,
   installOnRig,
   previewInstallOnRig,
+  rebalancePower,
   removeFromRig,
 } from "./anatomy/engine";
 import type { ChassisType } from "./anatomy/schema";
-import { ensureBodyRig, resolveArchetypeId, resolveDefaultNodes } from "./anatomy/sync";
+import {
+  ensureBodyRig,
+  projectInstalledFromRig,
+  resolveArchetypeId,
+  resolveDefaultNodes,
+} from "./anatomy/sync";
 import { stopBehaviorChip } from "./behavior";
 import { archetypeOf } from "./catalog/archetypes";
 import { quoteCyberware } from "./quote";
@@ -175,7 +181,7 @@ export interface Purchase {
   readonly armSide?: ArmSide | undefined;
 }
 
-/** 装上一件义体；受物理互斥、分区空间上限与神经承载硬顶三道校验约束。 */
+/** 装上一件义体；支持精确解剖节点/挂点装配（开局建档/重放）与传统兼容路径。 */
 export function install(
   draft: Draft<CyberwareState>,
   id: string,
@@ -183,9 +189,109 @@ export function install(
   now: number,
   purchase?: Purchase,
   explicitArmSide?: ArmSide,
+  explicitNodeId?: string,
+  explicitMountId?: string,
 ): ApplyOutcome {
   const def = catalog.get(id);
   if (!def) return { ok: false, reason: `义体表里没有 ${id}` };
+
+  // 挂点制精确节点开局装配路径（支持左右独立/双侧同款/衍生节点与子挂点改件）
+  if (explicitNodeId && !purchase) {
+    if (!draft.rig) draft.rig = ensureBodyRig(draft, catalog);
+    const rig = draft.rig;
+    const archId = resolveArchetypeId(def);
+    const arch = archetypeOf(archId);
+    const emit: Command[] = [];
+    if (arch?.fbcChassis && arch.fbcChassis !== "human") {
+      convertRigToFbc(rig, arch.fbcChassis as Exclude<ChassisType, "human">, new Set(), 0);
+      const torso = rig.nodes.torso;
+      const chassisMount = torso?.mounts.chassis_frame;
+      if (torso && chassisMount) {
+        const instId = `inst:${def.id}:${now}`;
+        rig.items[instId] = {
+          instanceId: instId,
+          modelId: def.id,
+          archetypeId: archId,
+          nodeId: "torso",
+          mountId: "chassis_frame",
+          provenance: "factory",
+          firmware: "stock",
+          volumeCost: 1,
+          powerDraw: 0,
+          online: true,
+          integrity: "intact",
+          installedAt: now,
+          defects: [],
+        };
+        chassisMount.installedItemIds = [instId];
+      }
+    } else if (arch) {
+      const mountId = explicitMountId ?? arch.mountId;
+      const preview = previewInstallOnRig(
+        rig,
+        {
+          modelId: def.id,
+          archetypeId: archId,
+          nodeId: explicitNodeId,
+          mountId,
+          volumeCost: def.volumeCost,
+          powerDraw: def.powerDraw,
+        },
+        catalog,
+      );
+      const res = installOnRig(
+        rig,
+        {
+          modelId: def.id,
+          archetypeId: archId,
+          nodeId: explicitNodeId,
+          mountId,
+          volumeCost: def.volumeCost,
+          powerDraw: def.powerDraw,
+          ...(preview.blockers.length > 0
+            ? { replaceInstanceIds: preview.blockers.map((b) => b.instanceId) }
+            : {}),
+        },
+        0,
+      );
+      if (!res.ok) return { ok: false, reason: res.reason };
+    }
+    rebalancePower(rig);
+    draft.installed = projectInstalledFromRig(rig, catalog);
+    const key = `body:${id}:${explicitNodeId}:${now}`;
+    draft.parts[key] = {
+      id: key,
+      model: id,
+      holder: "installed",
+      location: null,
+      condition: "intact",
+      source: "初始已安装义体",
+      at: now,
+    };
+    const nodeLabel = rig.nodes[explicitNodeId]?.label ?? explicitNodeId;
+    if (def.slot === "arms" || def.slot === "legs") {
+      const side: ArmSide | undefined =
+        explicitNodeId === "left_arm"
+          ? "left"
+          : explicitNodeId === "right_arm"
+            ? "right"
+            : undefined;
+      emit.push({
+        type: "health.limb",
+        action: "fit",
+        slot: def.slot,
+        ...(side ? { armSide: side } : {}),
+        name: def.name,
+      });
+    }
+    return {
+      ok: true,
+      notes: [`${nodeLabel}装上${def.name}`],
+      emit,
+      signals: ["cyberware.changed"],
+    };
+  }
+
   const targetGroup = cyberwareExclusiveGroup(def);
   const armSide =
     targetGroup === "armMount"

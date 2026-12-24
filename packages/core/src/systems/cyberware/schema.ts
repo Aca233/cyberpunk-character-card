@@ -1002,6 +1002,8 @@ export const InstallCyberwareSchema = z.object({
   type: z.literal("cyberware.install"),
   id: z.string().min(1),
   armSide: ArmSideSchema.optional(),
+  nodeId: z.string().min(1).max(64).optional(),
+  mountId: z.string().min(1).max(64).optional(),
 });
 
 /** 只能由代码发出：标记或清除已安装义体的损坏状态 */

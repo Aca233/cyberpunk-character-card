@@ -258,7 +258,7 @@ export function acquaintanceSeed(a: Acquaintance): StartAcquaintance {
   };
 }
 
-/** 建档时从主板带进存档的东西：开局义体、自定义义体快照、手臂侧别、开局行装定制、模块带出的人物和原作人物旧识 */
+/** 建档时从主板带进存档的东西：开局义体、精确挂点分布、自定义义体快照、手臂侧别、开局行装定制、模块带出的人物和原作人物旧识 */
 export function boardStart(card: CharacterCard): BoardStart | undefined {
   if (!card.board) return undefined;
   const people = boardPeople(card.board);
@@ -267,9 +267,21 @@ export function boardStart(card: CharacterCard): BoardStart | undefined {
     c.armSide ? ([[c.id, c.armSide]] as const) : [],
   );
   const cyberwareSides = armSideEntries.length > 0 ? Object.fromEntries(armSideEntries) : undefined;
+  const cyberwareMounts = card.board.cyberware.flatMap((c) =>
+    c.nodeId
+      ? [
+          {
+            id: c.id,
+            nodeId: c.nodeId,
+            ...(c.mountId ? { mountId: c.mountId } : {}),
+          },
+        ]
+      : [],
+  );
   return {
-    cyberware: card.board.cyberware.map((c) => c.id),
+    cyberware: [...new Set(card.board.cyberware.map((c) => c.id))],
     ...(cyberwareSides ? { cyberwareSides } : {}),
+    ...(cyberwareMounts.length > 0 ? { cyberwareMounts } : {}),
     customCyberware,
     ...(card.board.origin ? { origin: card.board.origin.id } : {}),
     ...(card.board.kit ? { kit: card.board.kit } : {}),

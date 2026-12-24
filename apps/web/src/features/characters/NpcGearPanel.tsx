@@ -1,7 +1,6 @@
 import {
   type Board,
   type CharacterCard,
-  cyberwareRules,
   economyRules,
   npcRules,
   type StartCyberware,
@@ -11,27 +10,12 @@ import type { BoardData } from "../../api/client";
 import { ActionButton } from "../../ui/ActionButton";
 import { cssUrl } from "../../ui/Asset";
 import { CellFrame } from "../../ui/FrameBox";
-import {
-  type BodyFocusKey,
-  BodyRigPowerBar,
-  CyberBodySilhouette,
-  type CyberSlot,
-} from "../story/CyberDoll";
+import { BodyRigMiniTree, BodyRigPowerBar, type CyberSlot } from "../story/CyberDoll";
 import { CyberwareShelf, LoadoutPicker } from "./CreatorSteps";
 import { boardRigSummary, emptyBoard } from "./creator";
 import wb from "./workbench.module.css";
 
 const { NPC_CHROME_MAX, NPC_GEAR_MAX } = npcRules;
-
-const CORE_CYBER_CATEGORIES = [
-  "chassis",
-  "cyberdeck",
-  "spineDrive",
-  "optics",
-  "arms",
-  "legDrive",
-  "skinArmor",
-] as const;
 
 export type NpcLoadoutTab = "topology" | "weapons" | "items";
 
@@ -47,8 +31,8 @@ export interface NpcGearPanelProps {
 
 /**
  * NPC 装备与义体装配面板：
- * 直接复用角色创建 Step 03 的同一套组件（BodyRigPowerBar / CyberBodySilhouette / CyberwareShelf / LoadoutPicker），
- * 保持完全一致的人体剪影、部位分区、三段承载、不朽/传说全量目录与武器/物品大图预览交互。
+ * 直接复用角色创建 Step 03 的同一套 BodyRig 组件（BodyRigPowerBar / BodyRigMiniTree / CyberwareShelf / LoadoutPicker），
+ * 保持完全一致的挂点解剖树、供电/隐患预演与全量目录交互。
  */
 export function NpcGearPanel({
   data,
@@ -65,12 +49,16 @@ export function NpcGearPanel({
     setInnerSubTab(next);
     onSubTabChange?.(next);
   };
-  const [activeCategory, setActiveCategory] =
-    useState<cyberwareRules.CyberwareCategoryId>("optics");
-  const [armTarget, setArmTarget] = useState<cyberwareRules.ArmSide>("both");
-  const [hoveredBodyFocus, setHoveredBodyFocus] = useState<BodyFocusKey | null>(null);
-  // 保留编辑会话中的手臂侧别选择，避免切回后再装同款时丢失左右侧别
-  const [armSides, setArmSides] = useState<Readonly<Record<string, cyberwareRules.ArmSide>>>({});
+  const [activeNodeId, setActiveNodeId] = useState<string>("left_eye");
+  // 保留编辑会话中的精确节点/挂点分布，使 NPC 改装台同样支持左右独立与子挂点实时交互
+  const [sessionMounts, setSessionMounts] = useState<
+    Readonly<
+      Record<
+        string,
+        ReadonlyArray<{ readonly nodeId: string; readonly mountId?: string | undefined }>
+      >
+    >
+  >({});
 
   // NPC 可选全量义体（包含传说与不朽以及本地自创/工坊），直接喂给角色创建同一套货架组件
   const npcData = useMemo<BoardData>(() => {
@@ -94,37 +82,51 @@ export function NpcGearPanel({
 
   const syntheticBoard = useMemo<Board>(() => {
     const base = emptyBoard();
-    const mappedChrome: StartCyberware[] = cyberware.map((id) => {
+    const mappedChrome: StartCyberware[] = cyberware.flatMap((id) => {
       const def = offerMap.get(id);
-      if (!def) {
-        return {
-          id,
-          name: npcData.names?.[id] ?? id,
-          humanityCost: 0,
-        };
+      const baseEntry: StartCyberware = !def
+        ? {
+            id,
+            name: npcData.names?.[id] ?? id,
+            humanityCost: 0,
+          }
+        : (() => {
+            const parsedRarity = def.rarity
+              ? economyRules.RaritySchema.safeParse(def.rarity)
+              : null;
+            return {
+              id: def.id,
+              name: def.name,
+              humanityCost: def.category === "lifestyle" ? 0 : def.humanityCost,
+              slot: def.slot as CyberSlot,
+              ...(def.category ? { category: def.category } : {}),
+              ...(parsedRarity?.success ? { rarity: parsedRarity.data } : {}),
+              ...(def.archetypeId ? { archetypeId: def.archetypeId } : {}),
+              ...(def.grade ? { grade: def.grade } : {}),
+              ...(def.powerDraw !== undefined ? { powerDraw: def.powerDraw } : {}),
+              ...(def.volumeCost !== undefined ? { volumeCost: def.volumeCost } : {}),
+              ...(def.custom ? { custom: true } : {}),
+              ...(def.packId ? { packId: def.packId } : {}),
+              ...(def.ability ? { ability: def.ability } : {}),
+              ...(def.armor ? { armor: true } : {}),
+              ...(def.accelerator ? { accelerator: true } : {}),
+              ...(def.deckProfile ? { deckProfile: def.deckProfile } : {}),
+              ...(def.exclusiveGroup ? { exclusiveGroup: def.exclusiveGroup } : {}),
+              ...(def.defaultArmSide ? { defaultArmSide: def.defaultArmSide } : {}),
+              ...(def.capacityBonus !== undefined ? { capacityBonus: def.capacityBonus } : {}),
+              ...(def.safeLineBonus !== undefined ? { safeLineBonus: def.safeLineBonus } : {}),
+              ...(def.chassisProfile ? { chassisProfile: def.chassisProfile } : {}),
+            };
+          })();
+      const mounts = sessionMounts[id];
+      if (mounts && mounts.length > 0) {
+        return mounts.map((m) => ({
+          ...baseEntry,
+          nodeId: m.nodeId,
+          ...(m.mountId ? { mountId: m.mountId } : {}),
+        }));
       }
-      const parsedRarity = def.rarity ? economyRules.RaritySchema.safeParse(def.rarity) : null;
-      const side = armSides[id];
-      return {
-        id: def.id,
-        name: def.name,
-        humanityCost: def.category === "lifestyle" ? 0 : def.humanityCost,
-        slot: def.slot as CyberSlot,
-        ...(def.category ? { category: def.category } : {}),
-        ...(parsedRarity?.success ? { rarity: parsedRarity.data } : {}),
-        ...(def.custom ? { custom: true } : {}),
-        ...(def.packId ? { packId: def.packId } : {}),
-        ...(def.ability ? { ability: def.ability } : {}),
-        ...(def.armor ? { armor: true } : {}),
-        ...(def.accelerator ? { accelerator: true } : {}),
-        ...(def.deckProfile ? { deckProfile: def.deckProfile } : {}),
-        ...(def.exclusiveGroup ? { exclusiveGroup: def.exclusiveGroup } : {}),
-        ...(def.defaultArmSide ? { defaultArmSide: def.defaultArmSide } : {}),
-        ...(def.capacityBonus !== undefined ? { capacityBonus: def.capacityBonus } : {}),
-        ...(def.safeLineBonus !== undefined ? { safeLineBonus: def.safeLineBonus } : {}),
-        ...(def.chassisProfile ? { chassisProfile: def.chassisProfile } : {}),
-        ...(side ? { armSide: side } : {}),
-      };
+      return [baseEntry];
     });
 
     const weapons: string[] = [];
@@ -146,7 +148,7 @@ export function NpcGearPanel({
         items,
       },
     };
-  }, [cyberware, gear, offerMap, weaponIdSet, npcData.names, armSides]);
+  }, [cyberware, gear, offerMap, weaponIdSet, npcData.names, sessionMounts]);
 
   const syntheticCard = useMemo<CharacterCard>(
     () => ({
@@ -167,88 +169,23 @@ export function NpcGearPanel({
 
   const rigInfo = useMemo(() => boardRigSummary(syntheticCard, npcData), [syntheticCard, npcData]);
 
-  const mountedByCore = useMemo(() => {
-    const allProbes: cyberwareRules.ExclusiveProbe[] = [];
-    for (const c of syntheticBoard.cyberware) {
-      const def = offerMap.get(c.id);
-      const slot = (def?.slot ?? c.slot) as CyberSlot | undefined;
-      if (!slot) continue;
-      allProbes.push({
-        id: c.id,
-        name: c.name,
-        slot,
-        ...(def?.category || c.category ? { category: def?.category ?? c.category } : {}),
-        ...(c.armSide ? { armSide: c.armSide } : {}),
-        ...(def?.defaultArmSide || c.defaultArmSide
-          ? { defaultArmSide: def?.defaultArmSide ?? c.defaultArmSide }
-          : {}),
-        ...(def?.armor || c.armor ? { armor: true } : {}),
-        ...(def?.accelerator || c.accelerator ? { accelerator: true } : {}),
-        ...(def?.deckProfile || c.deckProfile
-          ? { deckProfile: def?.deckProfile ?? c.deckProfile }
-          : {}),
-        ...(def?.deckTraits ? { deckTraits: def.deckTraits } : {}),
-        ...(def?.exclusiveGroup || c.exclusiveGroup
-          ? { exclusiveGroup: def?.exclusiveGroup ?? c.exclusiveGroup }
-          : {}),
-      });
-    }
-    const resolvedArms = cyberwareRules.resolveArmSides(allProbes);
-    const out: Record<cyberwareRules.CoreSlotId, string | null> = {
-      chassis: null,
-      cyberdeck: null,
-      spineDrive: null,
-      optics: null,
-      leftArm: null,
-      rightArm: null,
-      legDrive: null,
-      skinArmor: null,
-    };
-    for (const p of allProbes) {
-      const cat = cyberwareRules.cyberwareCategoryOf(p);
-      if (cat === "chassis") out.chassis = p.name;
-      else if (cat === "cyberdeck") out.cyberdeck = p.name;
-      else if (cat === "spineDrive") out.spineDrive = p.name;
-      else if (cat === "optics") out.optics = p.name;
-      else if (cat === "legDrive") out.legDrive = p.name;
-      else if (cat === "skinArmor") out.skinArmor = p.name;
-      else if (cat === "arms") {
-        const side = resolvedArms.get(p.id) ?? cyberwareRules.defaultArmSideFor(p);
-        if (side === "both") {
-          out.leftArm = p.name;
-          out.rightArm = `${p.name}（同款）`;
-        } else if (side === "left") {
-          out.leftArm = p.name;
-        } else {
-          out.rightArm = p.name;
-        }
-      }
-    }
-    return out;
-  }, [syntheticBoard.cyberware, offerMap]);
-
-  const silhouetteFocus: BodyFocusKey =
-    hoveredBodyFocus ??
-    (activeCategory === "arms"
-      ? armTarget === "left"
-        ? "leftArm"
-        : armTarget === "right"
-          ? "rightArm"
-          : "arms"
-      : activeCategory);
-
   const handleCommit = (nextBoard: Board) => {
-    const nextSides: Record<string, cyberwareRules.ArmSide> = {};
+    const nextMounts: Record<
+      string,
+      Array<{ readonly nodeId: string; readonly mountId?: string | undefined }>
+    > = {};
     const nextChromeIds: string[] = [];
     for (const c of nextBoard.cyberware) {
       if (!nextChromeIds.includes(c.id)) {
         nextChromeIds.push(c.id);
       }
-      if (c.armSide) {
-        nextSides[c.id] = c.armSide;
+      if (c.nodeId) {
+        const list = nextMounts[c.id] ?? [];
+        list.push({ nodeId: c.nodeId, ...(c.mountId ? { mountId: c.mountId } : {}) });
+        nextMounts[c.id] = list;
       }
     }
-    setArmSides(nextSides);
+    setSessionMounts(nextMounts);
     const clampedChrome = nextChromeIds.slice(0, NPC_CHROME_MAX);
     if (
       clampedChrome.length !== cyberware.length ||
@@ -337,23 +274,13 @@ export function NpcGearPanel({
       {subTab === "topology" && (
         <div className={wb.v2ChromeStack}>
           <BodyRigPowerBar
-            installed={syntheticBoard.cyberware.flatMap((c) =>
-              c.slot
-                ? [
-                    {
-                      id: c.id,
-                      slot: c.slot as CyberSlot,
-                      ...(c.armSide ? { armSide: c.armSide } : {}),
-                    },
-                  ]
-                : [],
-            )}
-            offers={data.cyberware}
+            rig={rigInfo.rig}
+            telemetry={rigInfo.telemetry}
             extra={
               cyberware.length > 0 ? (
                 <ActionButton
                   onClick={() => {
-                    setArmSides({});
+                    setSessionMounts({});
                     onChangeCyberware([]);
                   }}
                 >
@@ -364,82 +291,28 @@ export function NpcGearPanel({
           />
           <div className={wb.chromeWorkspace}>
             <div className={wb.chromeLeft}>
-              <CyberBodySilhouette
-                focus={silhouetteFocus}
-                chassisLabel={rigInfo.chassisLabel}
-                hasFbc={rigInfo.hasFbc}
-                installedCount={cyberware.length}
-                tone={rigInfo.tone}
+              <BodyRigMiniTree
+                rig={rigInfo.rig}
+                telemetry={rigInfo.telemetry}
+                models={rigInfo.models}
+                activeNodeId={activeNodeId}
+                onSelectNode={setActiveNodeId}
               />
             </div>
 
             <div className={wb.chromeRight}>
               <div className={wb.shelfPanel}>
                 <CellFrame />
-                <nav className={wb.catNav} aria-label="义体分类切换">
-                  <div className={wb.catGroup}>
-                    <span className={wb.catGroupLabel}>主干与核心部件</span>
-                    <div className={wb.catRow}>
-                      {CORE_CYBER_CATEGORIES.map((cat) => {
-                        const mounted =
-                          cat === "arms"
-                            ? Boolean(mountedByCore.leftArm || mountedByCore.rightArm)
-                            : Boolean(mountedByCore[cat]);
-                        return (
-                          <button
-                            key={cat}
-                            type="button"
-                            className={wb.catTab}
-                            data-filled={mounted || undefined}
-                            aria-pressed={activeCategory === cat}
-                            onMouseEnter={() => setHoveredBodyFocus(cat)}
-                            onMouseLeave={() => setHoveredBodyFocus(null)}
-                            onClick={() => setActiveCategory(cat)}
-                          >
-                            <span>{cyberwareRules.CYBERWARE_CATEGORY_LABELS[cat]}</span>
-                            {mounted && <i className={wb.catDot} aria-hidden />}
-                          </button>
-                        );
-                      })}
-                    </div>
-                  </div>
-                  <div className={wb.catGroup}>
-                    <span className={wb.catGroupLabel}>外围与功能模块</span>
-                    <div className={wb.catRow}>
-                      {cyberwareRules.EXTENSION_ZONE_IDS.map((zone) => {
-                        const count = rigInfo.zoneCounts[zone];
-                        const limit = rigInfo.zoneLimits[zone];
-                        return (
-                          <button
-                            key={zone}
-                            type="button"
-                            className={wb.catTab}
-                            data-filled={count > 0 || undefined}
-                            aria-pressed={activeCategory === zone}
-                            onMouseEnter={() => setHoveredBodyFocus(zone)}
-                            onMouseLeave={() => setHoveredBodyFocus(null)}
-                            onClick={() => setActiveCategory(zone)}
-                          >
-                            <span>{cyberwareRules.EXTENSION_ZONE_LABELS[zone]}</span>
-                            <span className={wb.catCount}>
-                              {limit === null ? count : `${count}/${limit}`}
-                            </span>
-                          </button>
-                        );
-                      })}
-                    </div>
-                  </div>
-                </nav>
-
                 <CyberwareShelf
                   card={syntheticCard}
                   board={syntheticBoard}
                   data={npcData}
                   commit={handleCommit}
-                  category={activeCategory}
-                  armTarget={armTarget}
-                  onArmTargetChange={setArmTarget}
-                  onCategoryChange={setActiveCategory}
+                  nodeId={activeNodeId}
+                  rig={rigInfo.rig}
+                  telemetry={rigInfo.telemetry}
+                  models={rigInfo.models}
+                  onSelectNode={setActiveNodeId}
                   maxCount={NPC_CHROME_MAX}
                 />
               </div>

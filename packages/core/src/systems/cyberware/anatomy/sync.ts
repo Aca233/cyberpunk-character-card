@@ -154,6 +154,8 @@ export function buildRigFromInstalled(
   installed: readonly {
     readonly id: string;
     readonly armSide?: ArmSide | undefined;
+    readonly nodeId?: string | undefined;
+    readonly mountId?: string | undefined;
     readonly installedAt?: number | undefined;
     readonly broken?: boolean | undefined;
   }[],
@@ -232,12 +234,17 @@ export function buildRigFromInstalled(
       continue;
     }
 
-    const nodes = resolveDefaultNodes(def, entry.armSide);
+    const nodes = entry.nodeId ? [entry.nodeId] : resolveDefaultNodes(def, entry.armSide);
+    const preferredMount = entry.mountId ?? arch.mountId;
     for (const nodeId of nodes) {
       const node = rig.nodes[nodeId];
       if (!node) continue;
       // 若指定挂点不存在（例如在未装机械臂时挂改件），兜底退到 aux
-      const mountId = node.mounts[arch.mountId] ? arch.mountId : "aux";
+      const mountId = node.mounts[preferredMount]
+        ? preferredMount
+        : node.mounts[arch.mountId]
+          ? arch.mountId
+          : "aux";
       const res = installOnRig(
         rig,
         {

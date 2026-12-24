@@ -28,6 +28,7 @@ import type { bulletinsView } from "./systems/city";
 import type { combatView } from "./systems/combat";
 import {
   type ArmSide,
+  archetypeOf,
   type bodyRigView,
   type CyberwareDef,
   CyberwareStateSchema,
@@ -35,6 +36,7 @@ import {
   type cyberwarePartsView,
   type cyberwareView,
   type Ripperdoc,
+  resolveArchetypeId,
   type ripperdocDebtsView,
   ripperdocList,
   type ripperdocView,
@@ -514,14 +516,53 @@ export function newGameWorld(
   const rawKit = opening && (loadouts.length > 0 ? mergeKits(loadouts) : opening);
   const adjustedKit = rawKit && applyBoardKit(rawKit, meta.board?.kit, effectiveContent);
   const validCyberware = effectiveCyberware ? new Set(effectiveCyberware.map((c) => c.id)) : null;
-  // 主板的义体在开局行装之后装：先根据部位上限筛掉会被顶掉的自带件
+  const catalogById = new Map((effectiveCyberware ?? []).map((c) => [c.id, c]));
+  const boardMounts = (meta.board?.cyberwareMounts ?? []).filter(
+    (m) => !validCyberware || validCyberware.has(m.id),
+  );
+  const mountedIds = new Set(boardMounts.map((m) => m.id));
+  // 主板的义体在开局行装之后装：先根据物理挂点筛掉会被顶掉的自带件
   const boardCyberware = (meta.board?.cyberware ?? []).filter(
     (id) =>
-      !(adjustedKit?.cyberware ?? []).includes(id) && (!validCyberware || validCyberware.has(id)),
+      !mountedIds.has(id) &&
+      !(adjustedKit?.cyberware ?? []).includes(id) &&
+      (!validCyberware || validCyberware.has(id)),
   );
   const boardSides = meta.board?.cyberwareSides;
+  const allBoardChromeIds = [...new Set([...boardMounts.map((m) => m.id), ...boardCyberware])];
   const kit =
-    adjustedKit && resolveStartKit(adjustedKit, boardCyberware, boardSides, effectiveCyberware);
+    adjustedKit && resolveStartKit(adjustedKit, allBoardChromeIds, boardSides, effectiveCyberware);
+  // 按「机架 → 承重锚点 → 派生父件 → 普通件 → 子挂点改件」排序，保证父挂点/衍生节点先于子改件落位
+  const installRank = (id: string) => {
+    const def = catalogById.get(id);
+    if (!def) return 5;
+    const arch = archetypeOf(resolveArchetypeId(def));
+    if (!arch) return 5;
+    if (arch.fbcChassis) return 0;
+    if (arch.providesAnchor) return 1;
+    if (arch.spawnsMounts?.length || arch.spawnsNodes?.length) return 2;
+    if (
+      arch.mountId === "weapon_mod" ||
+      arch.mountId === "forearm_weapon_bay" ||
+      arch.mountId === "calf_holster_bay"
+    ) {
+      return 4;
+    }
+    return 3;
+  };
+  const boardChromeCommands = [
+    ...boardMounts.map((m) => ({
+      type: "cyberware.install" as const,
+      id: m.id,
+      nodeId: m.nodeId,
+      ...(m.mountId ? { mountId: m.mountId } : {}),
+    })),
+    ...boardCyberware.map((id) => ({
+      type: "cyberware.install" as const,
+      id,
+      ...(boardSides?.[id] ? { armSide: boardSides[id] } : {}),
+    })),
+  ].sort((a, b) => installRank(a.id) - installRank(b.id));
   const boardPeople = (meta.board?.people ?? []).filter(
     (p) => p.id !== replacedNpcId && !cast.some((c) => c.id === p.id || c.name === p.name),
   );
@@ -575,11 +616,7 @@ export function newGameWorld(
       source: "opening" as const,
     })),
     ...(opening && kit ? openingCommands(opening, meta.startTime, kit) : []),
-    ...boardCyberware.map((id) => ({
-      type: "cyberware.install",
-      id,
-      ...(boardSides?.[id] ? { armSide: boardSides[id] } : {}),
-    })),
+    ...boardChromeCommands,
     ...homeSeed(content, meta.board?.origin),
     ...factionSeed(content, meta.board?.origin),
     // 开局地点“在地图上选择”（用户定的，2026-10-30）：沿用 world 的解析登记原作地点，不写 time，不推进时间
