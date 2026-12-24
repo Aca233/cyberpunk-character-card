@@ -15,18 +15,18 @@ export function memoryRecords(world: WorldState, records: readonly LogRecord[]):
   if (hit?.length === records.length) return hit.result;
   const corrections = MemoryStateSchema.parse(stateOf(world, "memory") ?? {}).corrections;
   const { voided, reality, flashback } = storyTimeline(records);
-  const corrected = new Set<number>();
+  const readable = new Set<number>();
   const filtered = records.filter((record) => {
     if (voided.has(record.seq)) return false;
     // 后台记录永远晚于所属回合；按 sourceSeq 过滤，不误伤同场稍后的新记录。
     if (record.kind === "background" && record.sourceSeq !== undefined)
-      return !corrected.has(record.sourceSeq);
+      return readable.has(record.sourceSeq);
     if (record.kind !== "turn") return true;
     if (!reality.has(record.seq) && !flashback.has(record.seq)) return false;
     const correction = record.scene === undefined ? undefined : corrections[String(record.scene)];
-    if (!correction || record.seq > correction.through) return true;
-    corrected.add(record.seq);
-    return false;
+    if (correction && record.seq <= correction.through) return false;
+    readable.add(record.seq);
+    return true;
   });
   let map = byRecords;
   if (!map) {

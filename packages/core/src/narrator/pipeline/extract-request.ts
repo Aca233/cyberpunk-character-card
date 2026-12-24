@@ -79,7 +79,12 @@ export function lookupMissingContext(ctx: ExtractStageContext, shape: ExtractSha
 
 export type ExtractRetryContext =
   | { readonly kind: "lookup"; readonly context: string; readonly shape: ExtractShape }
-  | { readonly kind: "heal"; readonly failure: string; readonly shape: ExtractShape };
+  | {
+      readonly kind: "heal";
+      readonly incremental?: boolean;
+      readonly failure: string;
+      readonly shape: ExtractShape;
+    };
 
 function pendingError(reason: string) {
   return new NarratorStageError("extract", `已保留正文，状态待同步。${reason}`, true, "narrated");
@@ -104,6 +109,13 @@ function checkUncovered(
       throw pendingError("未覆盖事件缺少有效的变化域或定稿原句。");
     if (
       sources &&
+      !delta?.narrativeChanges.unresolved.some(
+        (pending) =>
+          pending.kind === "missing_context" &&
+          pending.target?.kind === "uncovered" &&
+          pending.target.id === domain &&
+          row.evidence?.every((quote) => pending.evidence?.includes(quote)),
+      ) &&
       !row.evidence.every((quote) =>
         sources.some(
           (source) =>
@@ -135,7 +147,8 @@ export async function requestExtractShape(
   const missing = prior ? pendingItems(prior) : [];
   checkUncovered(missing, speech.narrative);
   const reopen = missing.map(pendingDomain).filter((domain) => domain !== undefined);
-  if (correction) {
+  const incremental = retry?.kind === "heal" && retry.incremental;
+  if (correction && !incremental) {
     for (const { domain } of changeSources(correction.shape.narrativeChanges)) reopen.push(domain);
   }
   deps.onStage?.({
@@ -168,7 +181,7 @@ export async function requestExtractShape(
       ledger: ctx.ledger,
       reopen,
       lookup: lookupQuery(missing),
-      lookupOnly: retry?.kind === "lookup" && reopen.length === missing.length,
+      lookupOnly: (retry?.kind === "lookup" || !!incremental) && reopen.length === missing.length,
     },
   );
   const supplement: LlmRequest["messages"][number][] = [];
@@ -187,7 +200,9 @@ export async function requestExtractShape(
   } else if (correction) {
     supplement.push({
       role: "user",
-      content: `【同步诊断】${correction.failure}\n以同一份正文和结算前快照按分桶格式校正原变化，保留其他已确认事项。若原文确有不可调和矛盾，将其放入 unresolved(hard_conflict)。\n原变化如下：\n${JSON.stringify(correction.shape)}`,
+      content: incremental
+        ? `【增量核销】${correction.failure}\n只提交指定缺项，未涉及的字段省略或置空。已有账目只读：${JSON.stringify(correction.shape.narrativeChanges.updates.filter((row) => row.target.kind === "holding" || row.target.kind === "economy"))}`
+        : `【同步诊断】${correction.failure}\n以同一份正文和结算前快照按分桶格式校正原变化，保留其他已确认事项。若原文确有不可调和矛盾，将其放入 unresolved(hard_conflict)。\n原变化如下：\n${JSON.stringify(correction.shape)}`,
     });
   }
   let request: LlmRequest = {

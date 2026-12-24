@@ -8,6 +8,7 @@ import {
 import {
   applyDomainEvents,
   applyExpandedPreset,
+  applyPlayerAction,
   applyWorldbookDepth,
   buildExtractPrompt,
   buildNarratorPrompt,
@@ -18,6 +19,7 @@ import {
   LogRecordSchema,
   MIN_SCORE,
   memoryPool,
+  memoryRules,
   type NarratorDeps,
   newGameWorld,
   npcRules,
@@ -179,11 +181,13 @@ async function prepare(
   world = world0,
   options: Partial<NarratorDeps> = {},
   lookup?: PlannerLookup,
+  inspectPlanner?: (request: LlmRequest) => void,
 ) {
   let plannerCalls = 0;
   const deps: NarratorDeps = {
     llm: {
       async *stream(request) {
+        inspectPlanner?.(request);
         if (++plannerCalls !== 1) throw new Error("准备阶段重复调用 Planner");
         yield { type: "text", text: plannerReply(request, text, lookup) };
         yield { type: "done", finishReason: "stop" };
@@ -636,6 +640,294 @@ async function ellipticalTradeCheck() {
   );
 }
 
+/** 同一份长档覆盖冷层、近期原文、异步来源和角色视角；只用固定回复和本地打分。 */
+async function mixedHistoryChecks() {
+  const records: LogRecord[] = Array.from({ length: 300 }, (_, seq) =>
+    turn(seq, seq >= 280 ? "雨".repeat(780) : "雨还没停。", { scene: seq }),
+  );
+  const proposal = "店员问：按早先的抵扣约定办理吗？";
+  records[0] = turn(0, `${"雨".repeat(480)}寄存单 DR-981，预收押金。`);
+  records[299] = turn(299, proposal, { scene: 299 });
+  const obsolete = "旧保险柜 VOID-17";
+  records[91] = turn(91, obsolete, { scene: 91 });
+  records[92] = turn(92, "保险柜编号已改为 SAFE-812。", { scene: 92, replaces: 91 });
+  records[293] = turn(293, "撤回的地址 UNDO-21", { scene: 293 });
+  records.push(LogRecordSchema.parse({ kind: "void", seq: 300, at, target: 293, reason: "undo" }));
+  records[294] = turn(294, "未定稿 DRAFT-33", { draft: true, scene: 294 });
+  records[295] = turn(295, "未结算 FAIL-37", { unsettled: "待修复", scene: 295 });
+  records[296] = turn(296, "场外假设 OOC-81", { ooc: true, scene: 296 });
+  const old = "错误代号 STALE-193，见面地点是码头。";
+  records[90] = turn(90, old, { scene: 90 });
+  const corrected = "更正：碰头的地点是车站。";
+  const promise: MemoryAnchor = {
+    ...factAnchor("return-key", "答应归还钥匙。", [], 8),
+    kind: "promise",
+    at: world0.time - 50,
+    resolution: {
+      scene: 180,
+      at: world0.time - 10,
+      outcome: "cancelled",
+      text: "对方已撤销要求。",
+      evidence: { source: "narrative", quote: "不用还了。" },
+    },
+  };
+  records[8] = turn(8, promise.text, { scene: 8 });
+  records[180] = turn(180, "对方撤销要求：不用还了。", { scene: 180 });
+  const npcState = stateOf<npcRules.NpcState>(world0, "npc");
+  const sample = Object.values(npcState.npcs).find((n) => n.alive);
+  if (!sample) throw new Error("同名夹具缺少人物");
+  const first = "twin-east";
+  const second = "twin-west";
+  const secret = "私聊密码 ICE-773，旁人没有收到。";
+  const relay = "对方只转告了接头地点：书店。";
+  const twin = (id: string, text: string): npcRules.Npc => ({
+    ...sample,
+    id,
+    name: "白鸦",
+    alias: id === first ? "东岸联络人" : "西岸联络人",
+    met: true,
+    following: false,
+    lastSeenAt: null,
+    memories: [text],
+    memorySources: [[{ kind: "message", scene: 9, at: world0.time - 1 }]],
+  });
+  const populated = applyDomainEvents(
+    world0,
+    eventsForOperation("npc", npcState, {
+      ...npcState,
+      npcs: { ...npcState.npcs, [first]: twin(first, secret), [second]: twin(second, relay) },
+    }),
+  ).world;
+  const original = withMemory(populated, {
+    ...memory0,
+    anchors: { [promise.id]: promise },
+    scenes: [
+      {
+        scene: 90,
+        title: "旧会面 STALE-193",
+        text: old,
+        importance: "key",
+        keywords: ["STALE-193"],
+        people: [first],
+        at: world0.time,
+        place: null,
+      },
+    ],
+  });
+  const action = {
+    type: "editMemory",
+    what: "scene",
+    action: "edit",
+    scene: 90,
+    before: old,
+    text: corrected,
+  } as const;
+  const edited = applyPlayerAction(original, action, {
+    rng: { roll: () => 1 },
+    data: gameData,
+    facts: { memorySourceThrough: 300 },
+  });
+  if (!edited.ok) throw new Error(edited.reason);
+  records.push(
+    LogRecordSchema.parse({
+      kind: "action",
+      seq: 301,
+      at,
+      requestId: "fixture-edit",
+      action,
+      commands: edited.commands,
+      patches: edited.patches,
+      notes: edited.notes,
+    }),
+  );
+  const world = edited.world;
+  const cases = [
+    [65, "医务室在河边。", "诊所在哪儿？"],
+    [77, "寄存柜放在东边。", "储物柜的位置？"],
+    [102, "付了三百欧元定金。", "订金交过多少？"],
+    [132, "接头地点是钟楼。", "在哪碰头？"],
+    [157, "取消了上次的约定。", "那次约定作废了吗？"],
+    [166, "交货时间改到周五。", "几时交付？"],
+    [189, "失踪的搭档去了北区。", "那个失联的同伴呢？"],
+    [220, "尾款已经结清。", "余款付清了吗？"],
+  ] as const;
+  for (const [seq, text] of cases) records[seq] = turn(seq, text, { scene: seq });
+  let hits = 0;
+  let retained = 0;
+  let trimmed = 0;
+  for (const [seq, text, input] of cases) {
+    const deps: NarratorDeps = {
+      contextWindow: 32000,
+      data: gameData,
+      rng: { roll: () => 1 },
+      llm: {
+        stream() {
+          throw new Error("检索基线不应发模型请求");
+        },
+      },
+    };
+    const initial = await retrievePreparationMemories({
+      deps,
+      records,
+      world,
+      plan: { kind: "action", input: actionInput(input) },
+      extras: { data: gameData },
+      b: new TurnBuilder(deps),
+      legacyOoc: false,
+      inFlashback: false,
+    });
+    const result = await prepare(input, records, world, { preset: preset(13600) });
+    const id = `turn:${seq}`;
+    const hit = initial
+      .candidatesFor(initial.hot, initial.recapTokens)
+      .ranked.slice(0, 7)
+      .some((row) => row.entry.id === id && row.score >= MIN_SCORE);
+    if (hit) hits++;
+    if (
+      hit &&
+      result.budgetTrace.sources?.some(
+        (source) =>
+          source.id === id && result.narrateMessages[source.message]?.content.includes(text),
+      )
+    )
+      retained++;
+    if (result.budgetTrace.cuts.some((c) => c.includes("原文按缓存步长收紧"))) trimmed++;
+  }
+  console.log(
+    `300 轮改述（无向量/重排、空规划，本地达阈值 Top7）：Recall@7 ${hits}/${cases.length}，裁剪后原文留存 ${retained}/${hits}，实际缩窗 ${trimmed}/${cases.length}。`,
+  );
+  check(
+    "300 轮改述：真实缩窗后仍能定位本地命中来源",
+    hits === cases.length && retained === hits && trimmed === cases.length,
+    JSON.stringify({ hits, retained, trimmed }),
+  );
+  const forbidden = /VOID-17|UNDO-21|DRAFT-33|FAIL-37|OOC-81|STALE-193|ICE-773/u;
+  const inspected: string[] = [];
+  const captured: string[] = [];
+  const capture = (stage: string, text: string) => {
+    inspected.push(stage);
+    if (forbidden.test(text)) captured.push(`${stage}:${text.match(forbidden)?.[0]}`);
+  };
+  const probe = await prepare(
+    `问白鸦 ${second}，你收到的接头地点呢？`,
+    records,
+    world,
+    {
+      embedder: {
+        async embed(texts) {
+          capture("向量", texts.join("\n"));
+          return [];
+        },
+      },
+      reranker: {
+        async rerank(_, texts) {
+          capture("精排", texts.join("\n"));
+          return [];
+        },
+      },
+    },
+    { memory: "ICE-773 STALE-193 VOID-17 UNDO-21 DRAFT-33 FAIL-37 OOC-81", proposal },
+    (request) => capture("规划", JSON.stringify(request.messages)),
+  );
+  const messages = probe.narrateMessages.map((m) => m.content).join("\n");
+  capture("正文", messages);
+  check(
+    "300 轮：同名按 ID 隔离秘密，只召回本人获转述内容；更正、换版、撤回与草稿不进入各阶段",
+    inspected.join("|") === "向量|向量|精排|规划|正文" &&
+      !captured.length &&
+      messages.includes(relay) &&
+      messages.includes(corrected) &&
+      messages.includes("已取消：对方已撤销要求") &&
+      !messages.includes("承诺，尚未兑现"),
+    JSON.stringify({ inspected, captured, ids: probe.recalled.map((e) => e.id) }),
+  );
+  const correctedPool = memoryPool(world, records, 0, 0, "更正").find(
+    (row) => row.id === "scene:90",
+  );
+  check(
+    "纠错后重新建立摘要索引，不继承旧标题、关键词和人物",
+    correctedPool?.text === corrected &&
+      !correctedPool.people.includes(first) &&
+      !JSON.stringify(correctedPool).includes("STALE-193"),
+    JSON.stringify(correctedPool),
+  );
+  const recap = memoryRules.recapSection(stateOf<MemoryState>(world, "memory"), new Set());
+  check(
+    "玩家纠正后，旧标题只留面板，不由前情重注入",
+    !!recap && recap.includes(corrected) && !recap.includes("STALE-193"),
+    recap ?? "遗漏前情",
+  );
+  const direct = memoryPool(world, records, 0, 0, "ICE-773").find((entry) => entry.text === secret);
+  check(
+    "私信须由明确对象或玩家直接引用授权，知情者不扩展到同名人物",
+    !memoryPool(world, records, 0, 0, "继续。").some((entry) => entry.text === secret) &&
+      direct?.knownBy?.join("|") === `player|${first}` &&
+      direct.sources?.[0]?.kind === "message",
+    JSON.stringify(direct),
+  );
+  const ambiguous = await prepare("白鸦告诉了我什么？", records, world);
+  check(
+    "只有同名、没有 ID 时不猜测私聊来源",
+    !ambiguous.references?.npcs.some((id) => [first, second].includes(id)) &&
+      !ambiguous.narrateMessages.some(
+        (m) => m.content.includes(secret) || m.content.includes(relay),
+      ),
+    JSON.stringify(ambiguous.references),
+  );
+  const cold = await prepare(
+    "行，按原先的约定。",
+    records,
+    world,
+    {},
+    { memory: "DR-981", proposal },
+  );
+  check(
+    "规划可本地追溯超过普通池上限的长文本，不获得强制保留权",
+    cold.recalled.some((e) => e.id === "turn:0" && e.text.includes("寄存单 DR-981")) &&
+      cold.budgetTrace.sources?.some((s) => s.id === "turn:0" && s.reason === "相关旧记忆") ===
+        true,
+    JSON.stringify(cold.recalled.map((e) => e.id)),
+  );
+  const competing = records.map((r) =>
+    r.seq >= 110 && r.seq < 119
+      ? turn(r.seq, `无关旧单 DIST-997 的第 ${r.seq} 张副本。`, { scene: r.seq })
+      : r,
+  );
+  const ranked = await prepare(
+    "取回 SAFE-812，别忘记原先的单据。",
+    competing,
+    world,
+    {
+      reranker: {
+        async rerank(_, texts) {
+          return texts.flatMap((text, index) =>
+            text.includes("寄存柜") ? [{ index, score: 0.55 }] : [],
+          );
+        },
+      },
+      embedder: {
+        async embed(texts) {
+          return texts.map((text) =>
+            text.includes("寄存柜") || text.includes("取回 SAFE-812") ? [1, 0] : [0, 1],
+          );
+        },
+      },
+    },
+    { memory: "DIST-997", proposal },
+  );
+  check(
+    "规划批量误命中不得挤掉玩家精确引用或原始向量/精排高相关项",
+    ranked.recalled[0]?.id === "turn:92" &&
+      ranked.budgetTrace.sources?.some((s) => s.id === "turn:92" && s.reason === "精确引用") ===
+        true &&
+      ranked.recalled[1]?.id === "turn:77" &&
+      ranked.recalled.slice(2).some((e) => e.text.includes("DIST-997")) &&
+      ranked.narrateMessages.some((m) => m.content.includes("保险柜编号已改为 SAFE-812")) &&
+      !ranked.budgetTrace.sources?.some((s) => s.id === "turn:110" && s.reason === "精确引用"),
+    JSON.stringify(ranked.recalled.map((e) => e.id)),
+  );
+}
+
 async function crossStageChecks(errands: readonly MemoryAnchor[]) {
   await ellipticalTradeCheck();
   const prompt = "再看看刚才那款。";
@@ -972,6 +1264,7 @@ function promptText(
 }
 
 async function main(): Promise<number> {
+  await mixedHistoryChecks();
   await promptSlotChecks();
   const errands = await longHistoryChecks();
   await crossStageChecks(errands);
@@ -1185,6 +1478,65 @@ async function main(): Promise<number> {
     settledMemory?.results.find(({ result }) => !result.ok)?.result.ok === false
       ? "经正文证据验证的结清命令未应用"
       : "结清状态没有进入记忆提示",
+  );
+
+  const bogus = readSceneMemory(
+    {
+      text: "店员给出报价，尚未付款。",
+      anchors: [
+        {
+          ...factAnchor("false-cash", "你支付了十欧元。"),
+          evidence: { source: "narrative", quote: "店员开价十欧元。" },
+          settlement: [{ type: "money", delta: -10 }],
+        },
+        {
+          ...factAnchor("false-death", "琳达已经死亡。"),
+          evidence: { source: "narrative", quote: "琳达已经死亡" },
+        },
+        {
+          ...factAnchor("false-injury", "你右手骨折。"),
+          evidence: { source: "narrative", quote: "柜台亮了。" },
+        },
+        {
+          ...factAnchor("false-item", "你已经拿到护照。"),
+          evidence: { source: "narrative", quote: "你拿到护照" },
+        },
+        ...["开价十欧元。", "传闻琳达已经死亡。", "你猜测她离开了。"].map((text, i) => ({
+          ...factAnchor(`report-${i}`, text),
+          kind: "report",
+        })),
+      ],
+      resolve: [
+        {
+          id: promise.id,
+          outcome: "fulfilled",
+          text: "护照已交给琳达。",
+          evidence: { source: "narrative", quote: "护照交给琳达" },
+        },
+      ],
+    },
+    promiseWorld,
+    promiseWorld,
+    actionInput("去看看。"),
+    "店员开价十欧元。传闻琳达已经死亡。柜台亮了。如果你拿到护照，就把护照交给琳达。你猜测她离开了。",
+  );
+  const accepted =
+    bogus.command &&
+    registry.applyCommands(promiseWorld, [bogus.command], {
+      rng: { roll: () => 1 },
+      data: gameData,
+    });
+  const claims = accepted && sceneMemoryContext(accepted.world)?.text;
+  check(
+    "记忆不以报价、传闻、无关证据或假设确认付款、死亡、受伤、得物或履约",
+    bogus.command?.anchors.length === 3 &&
+      bogus.command.anchors.every((a) => a.kind === "report") &&
+      !bogus.command.resolve.length &&
+      !!claims &&
+      ["报价，非成交", "传闻，未核实", "猜测，未证实", "承诺，尚未兑现"].every((label) =>
+        claims.includes(label),
+      ),
+    JSON.stringify(bogus.notes),
   );
 
   const conflictA = factAnchor("target-dead", "目标已在仓库外死亡。", [], 0);

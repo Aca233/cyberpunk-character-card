@@ -19,6 +19,9 @@ import { formatGameTime } from "../systems/world/apply";
 import { WorldClockStateSchema } from "../systems/world/schema";
 import { issueText } from "./block";
 import { evidenceMatches } from "./evidence";
+import { memoryPeople } from "./memory-people";
+import { NarrativeChangeConflictError } from "./narrative-draft";
+import { verifyFactEvidence } from "./narrative-evidence";
 import type { Memory } from "./stages";
 
 const ANCHORS_SHOWN = 8;
@@ -52,13 +55,27 @@ export function recentAnchorFirst(a: MemoryAnchor, b: MemoryAnchor): number {
 
 export function anchorSourceLabel(anchor: MemoryAnchor): string {
   const origin = anchor.evidence.source === "input" ? "玩家输入" : "定稿正文";
-  return anchor.resolution ? `${origin}；结果据定稿正文` : origin;
+  const source = `第 ${anchor.scene + 1} 场${origin}`;
+  return anchor.resolution
+    ? `${source}；结果据第 ${anchor.resolution.scene + 1} 场定稿正文`
+    : source;
+}
+
+/** 仅细分未核实说法，不以词面将报告升格成事实或结算。 */
+function reportLabel(anchor: MemoryAnchor): string {
+  const text = `${anchor.text} ${anchor.evidence.quote}`;
+  if (/传闻|谣传|听说|据说/u.test(text)) return "传闻，未核实";
+  if (/猜测|推测|怀疑|也许|可能/u.test(text)) return "猜测，未证实";
+  if (/报价|开价|要价|叫价/u.test(text)) return "报价，非成交";
+  return ANCHOR_LABEL.report;
 }
 
 export function memoryAnchorText(anchor: MemoryAnchor): string {
   const status = anchor.resolution
     ? `${RESOLUTION_LABEL[anchor.resolution.outcome]}：${anchor.resolution.text}`
-    : ANCHOR_LABEL[anchor.kind];
+    : anchor.kind === "report"
+      ? reportLabel(anchor)
+      : ANCHOR_LABEL[anchor.kind];
   return `${anchor.text}（${status}；登记于 ${formatGameTime(anchor.at)}${anchor.resolution ? `；结果记于 ${formatGameTime(anchor.resolution.at)}` : ""}）`;
 }
 
@@ -98,16 +115,15 @@ export function sceneMemoryContext(
     )
     .slice(0, 2);
   const roster = NpcStateSchema.parse(stateOf(world, "npc")).npcs;
+  const { named } = memoryPeople(Object.values(roster))(input);
   const words = new Set(input.toLowerCase().match(/[a-z0-9][a-z0-9_-]+/gi) ?? []);
   const matches = (term: string) =>
     /^[a-z0-9_-]+$/i.test(term) ? words.has(term.toLowerCase()) : input.includes(term);
   const score = (anchor: MemoryAnchor) => {
-    const terms = [
-      anchor.id,
-      ...anchor.keywords,
-      ...anchor.people.flatMap((id) => [id, roster[id]?.name ?? ""]),
-    ];
-    const mentioned = terms.some((term) => term.length >= 2 && matches(term));
+    const terms = [anchor.id, ...anchor.keywords];
+    const mentioned =
+      anchor.people.some((id) => named.has(id)) ||
+      terms.some((term) => term.length >= 2 && matches(term));
     return (
       Number(mentioned) * 8 +
       Number(unresolvedMemoryAnchor(anchor)) * 4 +
@@ -248,6 +264,15 @@ export function readSceneMemory(
     return undefined;
   };
 
+  // 滚动提要是另一条写入入口，已发生/已兑现须与事实账使用相同的定稿证据标准。
+  const checkResult = (errors: string[], id: string, text: string, quote: string) => {
+    try {
+      verifyFactEvidence(id, text, quote, narrative, true);
+    } catch (error) {
+      if (!(error instanceof NarrativeChangeConflictError)) throw error;
+      errors.push(error.message);
+    }
+  };
   const rawAnchors = Array.isArray(obj.anchors) ? obj.anchors : [];
   if (obj.anchors !== undefined && !Array.isArray(obj.anchors)) {
     notes.push("场景记忆 anchors 格式不是数组，已忽略新增锚点");
@@ -284,6 +309,8 @@ export function readSceneMemory(
         `锚点 ${anchor.id} 的证据不在本轮${anchor.evidence.source === "input" ? "输入" : "正文"}中`,
       );
     }
+    if (!itemErrors.length && anchor.kind === "fact")
+      checkResult(itemErrors, anchor.id, anchor.text, anchor.evidence.quote);
     if (anchor.settlement) {
       const mismatch = checkSettlement(anchor.id, anchor.settlement);
       if (mismatch) itemErrors.push(mismatch);
@@ -330,6 +357,8 @@ export function readSceneMemory(
         `锚点 ${resolution.id} 的证据不在本轮${resolution.evidence.source === "input" ? "输入" : "正文"}中`,
       );
     }
+    if (!itemErrors.length && (resolution.outcome === "fulfilled" || resolution.settlement))
+      checkResult(itemErrors, resolution.id, resolution.text, resolution.evidence.quote);
     if (resolution.settlement) {
       const mismatch = checkSettlement(resolution.id, resolution.settlement);
       if (mismatch) itemErrors.push(mismatch);

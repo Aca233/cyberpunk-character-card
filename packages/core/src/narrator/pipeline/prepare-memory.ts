@@ -16,6 +16,7 @@ import {
   MIN_SCORE,
   memoryDocument,
   memoryPool,
+  plannerTurnMatches,
   scoreMemories,
 } from "../retrieve";
 import { MAX_RECALL, type Memory } from "../stages";
@@ -107,6 +108,7 @@ export async function retrievePreparationMemories(ctx: PrepareStageContext) {
           context.scene?.covered,
           (scene) =>
             noteOnce(b.notes, `第 ${scene + 1} 场的纠正内容缺少有效编辑记录，旧原文仍已排除`),
+          context.bondAudience,
         );
   const pool = poolFor(hot, recapTokens);
   const lately = effectiveTurns(promptRecords)
@@ -203,28 +205,56 @@ export function withPlannerQueries(
   search: PreparedMemorySearch,
   queries: readonly string[],
 ): PreparedMemorySearch {
-  if (!queries.length) return search;
-  const input = queries.join("\n");
+  const terms = [...new Set(queries.map((q) => q.trim()).filter(Boolean))];
+  if (!terms.length || ctx.legacyOoc) return search;
+  // 限定在初始权限基线。长档代号在本地定位一次；裁窗时仅重新判定哪些原文退出热区。
+  const turns = effectiveTurns(search.promptRecords);
+  const matches = plannerTurnMatches(ctx.world, search.promptRecords, 0, terms.join("\n"));
+  const scores = new Map<string, number>();
   return {
     ...search,
     candidatesFor(history, recap) {
       const { pool, ranked } = search.candidatesFor(history, recap);
-      const scores = new Map(
-        scoreMemories(pool, ctx.world, { input, context: "" }).map((row) => [
-          row.entry.id,
-          row.score,
-        ]),
+      const hot = new Set(history ? turns.slice(-history).map((turn) => `turn:${turn.seq}`) : []);
+      const original = ranked.filter((row) => row.score >= MIN_SCORE);
+      const qualified = new Set(original.map((row) => row.entry.id));
+      const remaining = new Map(
+        ranked.filter((row) => row.score < MIN_SCORE).map((row) => [row.entry.id, row]),
       );
-      const next = ranked.map((row) => {
-        const score = Math.min(1, scores.get(row.entry.id) ?? 0);
-        return score > row.score
-          ? { ...row, score, parts: `规划补查 ${score}；${row.parts}` }
-          : row;
-      });
-      return {
-        pool,
-        ranked: next.sort((a, b) => Number(b.exact) - Number(a.exact) || b.score - a.score),
-      };
+      for (const entry of matches) {
+        if (hot.has(entry.id) || qualified.has(entry.id)) continue;
+        // 定位词可能只见于长文末尾。不能沿用另一片段的向量分，也不能借此制造玩家强引用。
+        remaining.set(entry.id, {
+          entry,
+          score: 0,
+          parts: "本地原文定位",
+          exact: false,
+          references: [],
+        });
+      }
+      const rows = [...remaining.values()];
+      const fresh = rows.filter(({ entry }) => !scores.has(entry.id)).map(({ entry }) => entry);
+      if (fresh.length) {
+        for (const input of terms) {
+          for (const { entry, score } of scoreMemories(fresh, ctx.world, { input, context: "" })) {
+            scores.set(entry.id, Math.max(scores.get(entry.id) ?? 0, score));
+          }
+        }
+      }
+      // 原始精确、点名、语义召回先竞争原有名额；补查只填空位，保留候选内部次序供裁窗重选。
+      const supplement = rows
+        .map((row) => {
+          const score = scores.get(row.entry.id) ?? 0;
+          return score >= MIN_SCORE
+            ? { ...row, score, parts: `规划补查（原始命中优先） ${score}；${row.parts}` }
+            : row;
+        })
+        .sort((a, b) => b.score - a.score);
+      const next = [...original, ...supplement];
+      // 维持原池的时间顺序，避免无命中时改变同地点/城区的回退选择。
+      const baseIds = new Set(pool.map((entry) => entry.id));
+      const added = rows.filter(({ entry }) => !baseIds.has(entry.id)).map(({ entry }) => entry);
+      return { pool: [...pool, ...added], ranked: next };
     },
   };
 }

@@ -5,10 +5,11 @@ import type { TurnInput } from "../schemas/turn";
 import { CharacterStateSchema } from "../systems/character/schema";
 import { memoryRecords } from "../systems/memory/records";
 import { MemoryStateSchema } from "../systems/memory/schema";
-import { mentionedNpcs, NpcStateSchema, onStage } from "../systems/npc";
+import { NpcStateSchema, onStage } from "../systems/npc";
 import { PhoneStateSchema } from "../systems/phone/schema";
 import { WorldClockStateSchema } from "../systems/world/schema";
 import { pendingUiActions } from "../ui-actions";
+import { memoryPeople } from "./memory-people";
 import { anchorIdOf, sceneMemoryContext, unresolvedMemoryAnchor } from "./scene-memory";
 import type { Memory } from "./stages";
 
@@ -39,10 +40,13 @@ export function turnContext(
   const roster = NpcStateSchema.parse(stateOf(world, "npc")).npcs;
   const clock = WorldClockStateSchema.parse(stateOf(world, "world"));
   const npcs = Object.values(roster);
-  const mentioned = new Set(mentionedNpcs(input.text, npcs).map((npc) => npc.id));
-  for (const token of input.text.match(/[a-z0-9][a-z0-9_-]+/gi) ?? []) {
-    if (Object.hasOwn(roster, token)) mentioned.add(token);
-  }
+  const { named: mentioned, ambiguous } = memoryPeople(npcs)(input.text);
+  // 回复由消息 ID 决定对方，Planner 和最近台词都不能把收件人扩大为其他同名者。
+  const bondAudience = reply
+    ? new Set([reply.from])
+    : ambiguous || mentioned.size
+      ? mentioned
+      : undefined;
   if (reply) mentioned.add(reply.from);
   const scene = sceneMemoryContext(world, input.text);
   const memory = MemoryStateSchema.parse(stateOf(world, "memory"));
@@ -63,13 +67,20 @@ export function turnContext(
       replyTo: input.replyTo,
     };
   };
-  const questions = timeline.questions.filter((turn) => turn.seq > timeline.lastReality).slice(-2);
+  const questions = timeline.questions
+    .filter((turn) => {
+      const correction =
+        turn.scene === undefined ? undefined : memory.corrections[String(turn.scene)];
+      return turn.seq > timeline.lastReality && (!correction || turn.seq > correction.through);
+    })
+    .slice(-2);
   return {
     promptRecords: memoryRecords(world, records),
     scene,
     actions,
     reply,
     mentioned,
+    bondAudience,
     referenced,
     references,
     timeline,

@@ -2,7 +2,7 @@ import { z } from "zod";
 import { validateDomainWorld } from "../domains";
 import type { LlmMessage } from "../kernel/ports";
 import { GenerationStepSchema } from "../schemas/generation";
-import { TurnInputSchema } from "../schemas/turn";
+import { TurnConnectionsSchema, TurnInputSchema } from "../schemas/turn";
 import { ImportanceSchema } from "../systems/memory/schema";
 import { validateThreadCityReferences } from "../systems/threads";
 import { EncounterDefSchema, RiskSchema, TravelModeSchema } from "../systems/travel/schema";
@@ -275,6 +275,7 @@ const ExtractedSchema: z.ZodType<ExtractedCheckpointData> = z
 
 const base = {
   schemaVersion: z.literal(5),
+  connections: TurnConnectionsSchema.optional(),
   turnId: z.string().min(1),
   generationSteps: z.array(GenerationStepSchema).optional(),
   saveId: z.string().regex(/^[a-z0-9][a-z0-9-]{0,63}$/),

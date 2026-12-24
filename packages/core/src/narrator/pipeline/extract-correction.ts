@@ -7,6 +7,7 @@ import { responseJsonSchema } from "../doc";
 import { equipmentMatches, equipmentMentions } from "../equipment-names";
 import { evidenceMatches } from "../evidence";
 import { pendingDomain } from "../extract-sources";
+import type { SettlementGap } from "../narrative-coverage";
 import { NarrativeDraft } from "../narrative-draft";
 import type { EquipmentReferenceConflict } from "../narrative-equipment";
 import { preservesRepairFields, type RepairPath } from "../repair-preservation";
@@ -88,10 +89,6 @@ export function mergeMissingContextResolution(
       evidence: row.value.evidence?.source === "narrative" ? [row.value.evidence.quote] : [],
     })),
   ];
-  const missing = base.unresolved.filter((row) => row.kind === "missing_context");
-  // 不能借补查夹带无关写入或把已确认项换个说法重复计入。保留原断点让调用方明确报错。
-  if (refs.some((ref) => !missing.some((row) => matchesMissing(row, ref, entries))))
-    return original;
   const pending = base.unresolved.filter((row) => {
     if (row.kind !== "missing_context") return true;
     const i = refs.findIndex((ref) => matchesMissing(row, ref, entries));
@@ -99,6 +96,8 @@ export function mergeMissingContextResolution(
     refs.splice(i, 1);
     return false;
   });
+  // 原待确认项和新增操作一一核销；不能借同一条证据和同一目标夹带第二次写入。
+  if (refs.length) return original;
   return {
     ...original,
     narrativeChanges: {
@@ -106,7 +105,18 @@ export function mergeMissingContextResolution(
       creates,
       removals,
       facts,
-      unresolved: mergeUnique(pending, extra.unresolved),
+      unresolved: mergeUnique(
+        pending,
+        extra.unresolved.filter(
+          (extra) =>
+            !pending.some(
+              (row) =>
+                row.kind === extra.kind &&
+                equalDomainValue(row.target, extra.target) &&
+                equalDomainValue(row.evidence, extra.evidence),
+            ),
+        ),
+      ),
     },
   };
 }
@@ -295,22 +305,7 @@ export function correctedExtract(
   return { ...original, narrativeChanges: candidate.narrativeChanges };
 }
 
-/** 只认本次从基线重算得到的诊断。存档中的失败文本不能授予写权限。 */
-export function manualCorrectionDomain(failure: string) {
-  if (
-    /^定稿已付款 \d+ 欧元，现金支出遗漏或金额不符，请核对 cash$/u.test(failure) ||
-    /^定稿余额为 \d+ 欧元，候选余额 \d+ 不符$/u.test(failure) ||
-    /^定稿记载实际收支净额 -?\d+，但现金变化为 -?\d+ 欧元$/u.test(failure)
-  )
-    return "cash";
-  if (/^定稿或交接单有得物「.+」，缺少对应随身物品增加，请核对 items$/u.test(failure))
-    return "items";
-  if (failure === "定稿或交接单明确玩家受伤，未结算对应伤势，请核对 body.newInjuries 及归属")
-    return "body";
-  return undefined;
-}
-
-type ManualDomain = NonNullable<ReturnType<typeof manualCorrectionDomain>>;
+type ManualDomain = SettlementGap["scope"];
 
 /** 诊断只在本次请求中作为待补项开启对应域，不写入断点。 */
 export function manualCorrectionRequest(
@@ -319,16 +314,23 @@ export function manualCorrectionRequest(
   failure: string,
 ) {
   const base = shape.narrativeChanges;
-  const reason = `手动继续：${failure}。仅补交 ${domain} 的缺项及定稿原句证据，禁止改写其他事项。`;
-  const pending: Missing = {
-    kind: "missing_context",
-    target: { kind: domain, id: "player" },
-    reason,
-  };
+  const domains = domain === "trade" ? ["cash", "items"] : [domain];
+  const reason = `手动继续：${failure}。仅补交 ${domains.join("、")} 的缺项及定稿原句证据，禁止改写其他事项。`;
+  const pending = domains.map(
+    (domain): Missing => ({
+      kind: "missing_context",
+      target: { kind: domain, id: "player" },
+      reason,
+    }),
+  );
   return {
     kind: "heal" as const,
+    incremental: true,
     failure: reason,
-    shape: { ...shape, narrativeChanges: { ...base, unresolved: [...base.unresolved, pending] } },
+    shape: {
+      ...shape,
+      narrativeChanges: { ...base, unresolved: [...base.unresolved, ...pending] },
+    },
   };
 }
 
@@ -357,31 +359,35 @@ export function mergeManualCorrection(
     )
   )
     return undefined;
-  if (domain === "cash") {
-    if (created.length || added.some((row) => row.target.kind !== "economy")) return undefined;
+  const payments = added.filter((row) => row.target.kind === "economy");
+  const goods = added.filter((row) => row.target.kind !== "economy");
+  if (domain === "cash" || domain === "trade") {
+    if (!payments.length || (domain === "cash" && (created.length || goods.length)))
+      return undefined;
     // 只有唯一同凭据的错额才可替换；其他已有收支全部保留，合账后重新校验总额与玩家上限。
     const cash = base.updates.filter((row) => row.target.kind === "economy");
     const [old] = cash;
-    const [next] = added;
+    const [next] = payments;
     if (
       old &&
       next &&
       cash.length === 1 &&
-      added.length === 1 &&
+      payments.length === 1 &&
       old.id === next.id &&
       equalDomainValue(old.evidence, next.evidence)
     ) {
       updates[updates.indexOf(old)] = next;
-      updates.pop();
+      updates.splice(updates.lastIndexOf(next), 1);
     }
-  } else if (domain === "body") {
+  } else if (payments.length) return undefined;
+  if (domain === "body") {
     const [row] = created;
     if (rows.length !== 1 || row?.kind !== "injury" || (row.value.owner ?? "player") !== "player")
       return undefined;
-  } else {
+  } else if (domain === "items" || domain === "trade") {
     const [item] = created;
-    const [holding] = added;
-    if (rows.length !== 1) return undefined;
+    const [holding] = goods;
+    if (created.length + goods.length !== 1) return undefined;
     if (item) {
       if (item.kind !== "item" || item.value.holder !== "player") return undefined;
     } else if (

@@ -135,6 +135,8 @@ export function editSceneSummary(
   // 只改标题/重要度不否定原事实；正文纠错使同场派生来源失效。
   if (invalidating) {
     invalidateSceneSources(draft, command.scene, "edit", now, sourceThrough as number);
+    // 清掉旧摘要的派生索引。检索从更正文重新识别人物，不从旧标签继承知情。
+    scene.people = [];
     scene.keywords = scene.keywords.filter((term) => text.includes(term));
   }
   scene.title = title;

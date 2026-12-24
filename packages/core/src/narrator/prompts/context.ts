@@ -746,7 +746,10 @@ export function situation(
     );
   if (
     context.questions.length &&
-    (plan.input.mode === "ooc" || /场外|出戏|\booc\b|上个问题|刚才的回答/i.test(plan.input.text))
+    (plan.input.mode === "ooc" ||
+      /(?:^|[\s([【（/])(?:场外(?=$|[\s:：,，.。!?！？)\]】）]|(?:问|提问|追问|询问|确认|说明|讨论|聊天|问题|回答|解释|补充))|出戏(?=$|[\s:：,，.。!?！？)\]】）]|(?:问|提问|追问|确认))|ooc\b)|(?:上个|刚才|刚刚)(?:的)?(?:场外)?(?:问题|回答)/i.test(
+        plan.input.text,
+      ))
   ) {
     parts.push(
       `【场外追问参考，假设不进入剧情】\n${context.questions.map((turn) => `${(turn.input as { text?: string } | null)?.text ?? ""}\n${turn.text}`).join("\n")}`,

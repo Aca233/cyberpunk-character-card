@@ -14,7 +14,7 @@ export function resultClauses(text: string): string[] {
     .replace(/(?<=\d),(?=\d{3}(?!\d))/g, "");
   return narration.split(/[。!;\n]+/u).flatMap((sentence) => {
     if (
-      /\?|如果|假如|假设|要是|一旦|除非|万一|倘若|回忆|回想|忆起|想起|梦见|梦里|幻觉|模拟|录像|回放|听说|据说|谣言|传闻|声称|谎称|以为|误以为|想象|预言|昨[天晚]|那一年/u.test(
+      /\?|如果|假如|假设|要是|一旦|除非|万一|倘若|回忆|回想|忆起|想起|梦见|梦里|幻觉|模拟|录像|回放|听说|据说|谣言|传闻|转述|声称|谎称|据称|宣称|听人说|听闻|称你|说你|据报道|诊断(?:为|书|显示)|据传|以为|误以为|想象|预言|昨[天晚]|那一年/u.test(
         sentence,
       )
     )
@@ -25,7 +25,7 @@ export function resultClauses(text: string): string[] {
       .filter(
         (clause) =>
           clause &&
-          !/没(?:有|能|来得及)?|并未|尚未|未曾|未能|不曾|不能|不会|不是|不要|别让|差一点|差点|险些|几乎|打算|想要|需要|正要|准备|计划|尝试|试图|即将|可能|也许|本来|本该|将会|失败|拒绝|取消|(?:说|问|喊|告诉你|提示)[:：]/u.test(
+          !/没(?:有|能|来得及)?|并未|尚未|未曾|未能|不曾|不能|不会|不是|本想|将要|还要|应该|只要|才会|本可以|想买|若你|(?:你|玩家)(?:得|要|想|会|能|可以|愿意|决定)(?:先|再|去)?(?:付|转|交|花|收|买|拿|接|把|将|到|走)|不要|别让|差一点|差点|险些|几乎|打算|想要|需要|正要|准备|计划|尝试|试图|即将|可能|也许|本来|本该|将会|失败|拒绝|取消|(?:说|问|喊|告诉你|提示)[:：]/u.test(
             clause,
           ),
       );
@@ -36,7 +36,7 @@ export function resultClauses(text: string): string[] {
 function affirmsDeath(clause: string, name: string): boolean {
   if (
     !name ||
-    /未|不|假死|装死|诈死|会死|怕死|要死|死了心|死了也|死亡的|死亡率|死亡线|死亡通知|死了似的|死了一样|死了吗|死了吧/u.test(
+    /未|不(?!治)|假死|装死|诈死|会死|怕死|要死|死了心|死了也|死亡的|死亡率|死亡线|死亡通知|死了似的|死了一样|死了吗|死了吧/u.test(
       clause,
     )
   )
@@ -100,6 +100,33 @@ export function verifyDeaths(d: NarrativeDraft) {
   }
 }
 
+/** 战斗联动已经完成，再反查明确的死亡结果；不凭代词猜人，也不把旧死亡再记一次。 */
+export function verifyDeathCoverage(d: NarrativeDraft, clauses: string[]) {
+  if (
+    !clauses.some((line) => /死|身亡|毙|丧命|断了气|最后一口气|停止了?呼吸|射杀|处决/u.test(line))
+  )
+    return;
+  const player = playerPersonCandidate(d.original("character"));
+  if (
+    d.current("health").condition !== "dead" &&
+    clauses.some((line) =>
+      ["你", "玩家", "主角", player.name, player.alias].some(
+        (name) => name && affirmsDeath(line, name),
+      ),
+    )
+  )
+    throw new NarrativeChangeConflictError("定稿明确玩家死亡，未同步对应生死状态");
+  for (const person of Object.values(d.current("npc").npcs)) {
+    if (!person.alive) continue;
+    if (
+      clauses.some((line) =>
+        [person.name, person.alias].some((name) => name && affirmsDeath(line, name)),
+      )
+    )
+      throw new NarrativeChangeConflictError(`定稿明确${person.name}死亡，未同步对应人物生死状态`);
+  }
+}
+
 /** 引文必须来自指定来源；事实/核销另须与原句有实质重合，不能借一段无关真引文写入伪事实。 */
 export function verifyFactEvidence(
   id: string,
@@ -127,3 +154,27 @@ export function verifyFactEvidence(
     );
   }
 }
+
+const digits = "零一二三四五六七八九";
+const units: Record<string, number> = { 十: 10, 百: 100, 千: 1000, 万: 10000 };
+export function amountOf(raw: string): number {
+  if (/^\d+$/.test(raw)) return Number(raw);
+  let high = 0,
+    subtotal = 0,
+    digit = 0;
+  for (const ch of raw.replaceAll("两", "二")) {
+    const unit = units[ch];
+    if (!unit) digit = digit * 10 + digits.indexOf(ch);
+    else if (unit === 10000) {
+      high = (subtotal + digit) * unit;
+      subtotal = digit = 0;
+    } else {
+      subtotal += (digit || 1) * unit;
+      digit = 0;
+    }
+  }
+  return high + subtotal + digit;
+}
+
+export const currency =
+  /(?:€\$?|\$)\s*(\d+)|(\d+|[零一二两三四五六七八九十百千万]+)\s*(?:欧元|欧币|块钱?|欧|€\$?|Eddies)/iu;

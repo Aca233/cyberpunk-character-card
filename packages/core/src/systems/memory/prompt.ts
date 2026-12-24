@@ -49,12 +49,17 @@ export function recapScenes(
       !covered?.has(`scene:${s.scene}`) &&
       (!shown.has(s.scene) || state.corrections[String(s.scene)]?.action === "edit"),
   );
+  // 玩家可保留原有面板标题作索引；正文纠正后，标题中的旧说法不再是对外可用证据。
   const recent = eligible.slice(-RECAP_RECENT);
   const older = eligible
     .slice(0, Math.max(0, eligible.length - RECAP_RECENT))
     .filter((s) => s.importance === "key")
     .slice(-RECAP_KEY);
-  const picked = [...older, ...recent];
+  const picked = [...older, ...recent].map((scene) =>
+    state.corrections[String(scene.scene)]?.action === "edit"
+      ? { ...scene, title: "玩家更正" }
+      : scene,
+  );
   if (maxTokens === undefined) return picked;
   let used = picked.reduce((n, s) => n + lineTokens(s), 0);
   while (used > maxTokens && picked.length > 0) {

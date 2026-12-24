@@ -42,6 +42,12 @@ import {
 } from "@cp/core";
 import { memoryRecords } from "../packages/core/src/systems/memory/records";
 import type { MemoryState } from "../packages/core/src/systems/memory/schema";
+import {
+  bondPerspectives,
+  invalidateNpcScene,
+  recordKnowledge,
+  rememberBond,
+} from "../packages/core/src/systems/npc/memory";
 
 import { prepareSaveBundle, saveInitialWorld } from "../packages/runtime/src/save-migration";
 
@@ -290,6 +296,18 @@ function archivalChecks() {
     payload: {},
     patches: [],
   });
+  const source = records[0];
+  if (source?.kind !== "turn") throw new Error("缺少来源回合");
+  check(
+    "未定稿、未结算、场外或缺失的来源不向检索开放关联后台结果",
+    [
+      [late],
+      [{ ...source, draft: true as const }, late],
+      [{ ...source, unsettled: "搁置" }, late],
+      [{ ...source, ooc: true }, late],
+    ].every((rows) => memoryRecords(initial, rows).length === 0) &&
+      memoryRecords(initial, [source, late]).length === 2,
+  );
   const undo = LogRecordSchema.parse({ kind: "void", seq: 2, at, target: 0, reason: "undo" });
   check(
     "撤回来源使后台结果和旧正文同时失效",
@@ -526,6 +544,47 @@ function bondChecks() {
   }
 }
 
+/** 从正式变化集入口覆盖事实账，不能只验证滚动提要的辅助解析器。 */
+function highImpactEvidenceChecks() {
+  const { world } = fixtureWorld();
+  const baseline = JSON.stringify(world);
+  for (const [domain, claim, narrative, quote] of [
+    ["现金", "玩家已经付款。", "如果玩家已经付款，柜台会亮灯。", "玩家已经付款"],
+    ["资产", "你收到了门卡。", "传闻你收到了门卡。", "你收到了门卡"],
+    ["身体", "你右手骨折。", "路灯闪了一下。", "路灯闪了一下。"],
+    ["死讯", "店员已经死亡。", "他声称店员已经死亡。", "店员已经死亡"],
+  ] as const) {
+    let reason = "";
+    try {
+      applyNarrativeChangeSet(
+        world,
+        {
+          updates: [],
+          creates: [],
+          removals: [],
+          unresolved: [],
+          facts: [
+            {
+              action: "update",
+              id: "fact",
+              value: { text: claim, evidence: { source: "narrative", quote } },
+            },
+          ],
+        },
+        { ...offline, narrative, turnId: "memory-high-impact" },
+      );
+    } catch (error) {
+      reason = error instanceof Error ? error.message : String(error);
+    }
+    check(
+      `正式事实账：${domain}不能凭假设、转述或无关真引文覆盖既有事实`,
+      reason.includes("事实 fact") &&
+        reason.includes("正文结果") &&
+        JSON.stringify(world) === baseline,
+    );
+  }
+}
+
 function sourceChecks() {
   const { world } = fixtureWorld();
   const person = Object.values(roster(world)).find(
@@ -539,14 +598,14 @@ function sourceChecks() {
     offline,
   ).world;
   const news = `你收到通知：${name}已经死亡。`;
-  const learn = (source: string, narrative: string, quote: string) =>
+  const learn = (source: string, narrative: string, quote: string, death = true) =>
     applyNarrativeChangeSet(
       dead,
       {
         updates: [
           {
             target: { kind: "npc", id },
-            set: { known: [{ text: news, source, death: true }] },
+            set: { known: [{ text: news, source, death }] },
             evidence: [quote],
           },
         ],
@@ -562,6 +621,9 @@ function sourceChecks() {
     "传闻、无关引文和否定句不授予死讯知情",
     [
       learn("rumor", news, news),
+      learn("told", weather, weather, false),
+      learn("told", `据说${name}已经死亡。`, `${name}已经死亡`),
+      learn("told", `${name}已经死亡，消息被隐瞒。`, `${name}已经死亡`),
       learn("told", weather, weather),
       learn("told", `如果${name}已经死亡，你会收到通知。`, `${name}已经死亡`),
     ].every(
@@ -583,6 +645,51 @@ function sourceChecks() {
   check(
     "撤销披露只收回知情，不复活已死人物",
     corrected.ok && equal(roster(corrected.world)[id], roster(dead)[id]),
+  );
+
+  const card = structuredClone(roster(dead)[id]);
+  if (!card) throw new Error("缺失人物");
+  const now = dead.time;
+  const beforeDeath = recordKnowledge(
+    card,
+    { source: "seen", text: news, death: true },
+    now - 1,
+    1,
+    true,
+  );
+  check(
+    "披露时间早于离屏死亡时拒绝，不能偷写普通情报",
+    !!beforeDeath && !card.known.length && card.offscreenDeath?.knownAt === null,
+  );
+  recordKnowledge(card, { source: "told", text: news, death: true }, now, 1, true);
+  recordKnowledge(card, { source: "seen", text: news, death: true }, now + 5, 2, true);
+  invalidateNpcScene(card, 1);
+  check(
+    "多次得知死讯：只纠正首次披露时，保留下一条时间和渠道",
+    card.offscreenDeath?.knownAt === now + 5 &&
+      card.known[0]?.at === now + 5 &&
+      card.known[0]?.source === "seen" &&
+      !card.alive,
+  );
+  const witness = structuredClone(person);
+  const shared = "金属箱寄放在南门。";
+  rememberBond(witness, shared, { kind: "onsite", scene: 1, at: now });
+  rememberBond(witness, shared, { kind: "message", scene: 1, at: now + 1 });
+  rememberBond(witness, shared, { kind: "phone", at: now + 3 });
+  const views = (at: number, viewer: string) =>
+    bondPerspectives(witness, at, {}, new Set([viewer])).find((row) => row.text === shared);
+  check(
+    "同场不同渠道分别溯源，不借未来转述或他人权限",
+    views(now, id)?.sources.length === 1 &&
+      views(now + 1, id)?.sources.length === 2 &&
+      !views(now + 3, "someone-else"),
+  );
+  invalidateNpcScene(witness, 1);
+  check(
+    "撤销现场和同场通信后，独立私聊按自己的披露时间生效",
+    !views(now + 1, id) &&
+      views(now + 3, id)?.at === now + 3 &&
+      views(now + 3, id)?.sources[0]?.kind === "phone",
   );
 
   const mem = stateOf<MemoryState>(world, "memory");
@@ -932,6 +1039,7 @@ async function main(): Promise<void> {
   archivalChecks();
   bondChecks();
   sourceChecks();
+  highImpactEvidenceChecks();
   await checkpointChecks();
   console.log(`\n记忆回放与断点评估：${assertions - failures.length}/${assertions} 项通过。`);
   console.log("本工具验证确定性保存/重放/恢复契约，不评判模型对人物知情边界或来源冲突的语义遵守。");

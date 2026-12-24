@@ -144,12 +144,34 @@ export async function runNarrateStage(
     .join("\n\n");
   const thought = mergedThought !== "" ? mergedThought : undefined;
   const rawBody = thoughtSplit.body;
-  const regexCleaned = preset ? applyPresetRegex(rawBody, preset).trim() : rawBody;
-  const wiped = preset !== null && regexCleaned === "" && rawBody.trim() !== "";
-  const narrative = sanitizePresetNarrative(wiped ? rawBody : regexCleaned);
+  const rawSanitized = sanitizePresetNarrative(rawBody);
+  const OOC_PREFIX = "【场外回答】";
+  // 场外控制前缀由模型原始定稿决定，绝不交给用户预设正则增删。
+  const rawIsOoc = rawSanitized.startsWith(OOC_PREFIX);
+  let narrative: string;
+  let wiped = false;
+  let regexAltered = false;
+  if (rawIsOoc) {
+    const innerRaw = rawSanitized.slice(OOC_PREFIX.length);
+    const regexCleaned = preset ? applyPresetRegex(innerRaw, preset).trim() : innerRaw;
+    wiped = preset !== null && regexCleaned === "" && innerRaw.trim() !== "";
+    const cleanedInner = sanitizePresetNarrative(wiped ? innerRaw : regexCleaned);
+    narrative = cleanedInner ? `${OOC_PREFIX}${cleanedInner}` : OOC_PREFIX;
+    regexAltered = preset !== null && !wiped && cleanedInner !== innerRaw.trim();
+  } else {
+    const regexCleaned = preset ? applyPresetRegex(rawBody, preset).trim() : rawBody;
+    wiped = preset !== null && regexCleaned === "" && rawBody.trim() !== "";
+    let cleaned = sanitizePresetNarrative(wiped ? rawBody : regexCleaned);
+    if (cleaned.startsWith(OOC_PREFIX)) {
+      cleaned = sanitizePresetNarrative(cleaned.slice(OOC_PREFIX.length));
+      if (cleaned === "") cleaned = rawSanitized;
+      b.notes.push("预设正则尝试为普通剧情添加【场外回答】前缀，已拦截该控制前缀");
+    }
+    narrative = cleaned;
+    regexAltered = preset !== null && !wiped && narrative !== rawSanitized;
+  }
   if (wiped) b.notes.push("预设正则会把整段正文清空，这一轮没套正则，用的是原文");
-  else if (preset && narrative !== rawBody.trim())
-    b.notes.push("正文按预设正则清理过（思维链、标签等）");
+  else if (regexAltered) b.notes.push("正文按预设正则清理过（思维链、标签等）");
   if (narrative === "") {
     if (narrativeError) throw narrativeError;
     const error = new NarratorEmptyReplyError("模型没有返回正文，可以重试");

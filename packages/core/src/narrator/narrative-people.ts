@@ -1,8 +1,12 @@
 import { evidenceMatches } from "../shared/evidence";
 import { NpcPortraitIdSchema } from "../shared/npc-portraits";
-import { cyberwareCatalog } from "../systems/cyberware/apply";
+import { cyberwareCatalog, installedCyberwareProbes } from "../systems/cyberware/apply";
 import { applyBehaviorChip } from "../systems/cyberware/behavior";
-import { brokenChromeIds, cyberwareLoadProfile } from "../systems/cyberware/schema";
+import {
+  brokenChromeIds,
+  checkCyberwareInstall,
+  cyberwareLoadProfile,
+} from "../systems/cyberware/schema";
 import { INJURY_HEAL_MINUTES } from "../systems/health/injuries";
 import { InjurySchema } from "../systems/health/schema";
 import { applySyncHumanity } from "../systems/humanity/apply";
@@ -297,11 +301,10 @@ export function applyPeople(d: NarrativeDraft) {
     if (ledgerSettle) {
       for (const item of ledgerSettle) {
         const entry = npc.ledger[item.entry - 1];
-        if (!entry) {
-          d.degradeToFact(`${npc.name}人情了结`, `未定位到第 ${item.entry} 条记录：${item.how}`);
-          continue;
-        }
-        if (entry.settledAt !== null) continue;
+        if (!entry || entry.settledAt !== null)
+          throw new NarrativeChangeConflictError(
+            `${npc.name}第 ${item.entry} 条往来不存在或已经结清`,
+          );
         entry.settledAt = d.time;
         entry.how = item.how;
       }
@@ -311,6 +314,10 @@ export function applyPeople(d: NarrativeDraft) {
         const dup = npc.ledger.some(
           (e) => e.settledAt === null && e.kind === entry.kind && e.text === entry.text,
         );
+        if (dup && entry.amount)
+          throw new NarrativeChangeConflictError(
+            `${npc.name}有同一笔未结清的往来，不能重复登记金额`,
+          );
         if (dup) continue;
         npc.ledger.push({
           kind: entry.kind,
@@ -321,7 +328,10 @@ export function applyPeople(d: NarrativeDraft) {
         });
         while (npc.ledger.length > LEDGER_KEPT) {
           const settled = npc.ledger.findIndex((e) => e.settledAt !== null);
-          npc.ledger.splice(settled === -1 ? 0 : settled, 1);
+          const index = settled === -1 ? npc.ledger.findIndex((e) => !e.amount) : settled;
+          if (index < 0)
+            throw new NarrativeChangeConflictError(`${npc.name}往来已满，不能覆盖未结清的欠款`);
+          npc.ledger.splice(index, 1);
         }
       }
     }
@@ -498,7 +508,12 @@ function applyChrome(d: NarrativeDraft, broken?: string[]) {
         entry = { id, slot, installedAt: d.time };
         state.installed.push(entry);
       }
-      if (set.armSide) requireState(entry, id).armSide = set.armSide;
+      if (set.armSide) {
+        const arm = requireState(entry, id);
+        if (arm.slot !== "arms" || (arm.armSide && arm.armSide !== set.armSide))
+          throw new NarrativeChangeConflictError(`义体 ${id} 不能改写已安装的侧别`);
+        arm.armSide = set.armSide;
+      }
       requireState(entry, `已安装义体 ${id}`);
       if (set.broken !== undefined && brokenIds && brokenIds.includes(id) !== set.broken)
         throw new NarrativeChangeConflictError(`义体 ${id} 的损坏状态矛盾`);
@@ -530,6 +545,14 @@ function applyChrome(d: NarrativeDraft, broken?: string[]) {
     beforeIds.length !== afterIds.length || beforeIds.some((id, idx) => afterIds[idx] !== id);
   if (installedChanged) {
     const catalog = cyberwareCatalog(d.data);
+    // 同组拆装全部落到草稿后再验槽位，不能因抽取顺序误拒替换，或默认挤掉另一侧。
+    const probes = installedCyberwareProbes(state.installed, catalog);
+    for (const probe of probes) {
+      if (beforeIds.includes(probe.id)) continue;
+      const checked = checkCyberwareInstall(probe, probes);
+      if (!checked.ok)
+        throw new NarrativeChangeConflictError(`义体 ${probe.id}：${checked.reason}`);
+    }
     const activeDefs = state.installed.flatMap((entry) => {
       const def = catalog.get(entry.id);
       return def ? [entry.armSide ? { ...def, armSide: entry.armSide } : def] : [];

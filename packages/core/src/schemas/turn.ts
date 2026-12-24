@@ -30,6 +30,35 @@ export const OFFSCREEN_PACE_SCENES: Readonly<Record<OffscreenPace, number | null
   fast: 2,
 };
 
+/** 连接层只投影这些公开字段。共用主连接时 aux.actor 为 narrator。 */
+export const PublicConnectionSchema = z.strictObject({
+  actor: z.enum(["narrator", "aux"]),
+  profileRef: z.string().min(1).max(40),
+  provider: z.enum(["openai", "ollama", "anthropic", "gemini", "vertex"]),
+  model: z.string().min(1),
+  contextWindow: z.number().int().min(4096),
+  maxOutputTokens: z.number().int().positive().nullable(),
+});
+export type PublicConnection = z.infer<typeof PublicConnectionSchema>;
+
+export const TurnConnectionsSchema = z
+  .strictObject({
+    narrator: PublicConnectionSchema.extend({ actor: z.literal("narrator") }).optional(),
+    aux: PublicConnectionSchema.optional(),
+  })
+  .refine((value) => Boolean(value.narrator || value.aux), "断点连接快照不能为空");
+export type TurnConnections = z.infer<typeof TurnConnectionsSchema>;
+
+/** 一次确认只适用于同一断点版本和剩余任务的同一组目标；不参与行动键、提示或重放。 */
+export const ResumeConfirmationSchema = z.strictObject({
+  turnId: z.string().min(1),
+  updatedAt: z.iso.datetime(),
+  stage: z.enum(["prepared", "narrated"]),
+  previous: TurnConnectionsSchema.nullable(),
+  current: TurnConnectionsSchema,
+});
+export type ResumeConfirmation = z.infer<typeof ResumeConfirmationSchema>;
+
 /** POST /api/saves/:id/turns：每次请求提交一条自由行动 */
 export const TurnRequestSchema = z.strictObject({
   /** 网页生成的请求 id；同一个 id 重复提交只执行一次 */
@@ -39,6 +68,7 @@ export const TurnRequestSchema = z.strictObject({
   /** 提交时网页看到的存档版本；不一致时先刷新 */
   baseVersion: z.number().int().min(0),
   input: TurnInputSchema,
+  resumeConfirmation: ResumeConfirmationSchema.optional(),
   /** 重发候选只在新回合成功提交时替换这个有效末轮。 */
   regenerateFrom: z.number().int().min(0).optional(),
   /** 没带时按常规 */

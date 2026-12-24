@@ -1112,6 +1112,8 @@ export function scopedExtractWire(selection: ExtractSelection): ScopedWire {
 
 /** 判断原始 JSON 是否采用按域分桶的新版 Wire 格式（而非旧版 narrativeChanges 包装） */
 export function isBucketedExtractWire(input: JsonObject): boolean {
+  // 真正空的稀疏对象与全 null 的严格协议等价，仍须进入定稿反查。空回复和未知键不是空账。
+  if (!Object.keys(input).length) return true;
   if (Object.hasOwn(input, "narrativeChanges")) return false;
   if (
     Object.hasOwn(input, "updates") &&

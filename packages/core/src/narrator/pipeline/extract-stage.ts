@@ -9,6 +9,7 @@ import {
   turnInputKey,
   turnNarrativeFingerprint,
 } from "../checkpoint";
+import { SettlementGap } from "../narrative-coverage";
 import { NarrativeChangeConflictError } from "../narrative-draft";
 import { EquipmentReferenceConflict } from "../narrative-equipment";
 import { extractSpeech } from "../speech";
@@ -16,7 +17,6 @@ import type { ExtractStageContext } from "./extract-context";
 import {
   correctedExtract,
   correctionPath,
-  manualCorrectionDomain,
   manualCorrectionRequest,
   manualEquipmentCorrection,
   mergeManualCorrection,
@@ -74,12 +74,12 @@ export async function runExtractAndSettleStage(
     repairs: b.repairs,
     repairUsage: b.repairUsage,
   });
-  const stop = async (reason: string): Promise<never> => {
+  const stop = async (reason: string, trade = false): Promise<never> => {
     b.checkAborted();
     if (!saved) await ctx.onExtractProgress?.({ ...progress(), settlementFailure: reason });
     throw new NarratorStageError(
       "extract",
-      `已保留正文，状态同步失败。${reason}`,
+      trade ? `正文已保存，交易待同步。${reason}` : `已保留正文，状态同步失败。${reason}`,
       !saved,
       saved ? "extracted" : "narrated",
     );
@@ -126,7 +126,9 @@ export async function runExtractAndSettleStage(
     if (saved || preparedData.ooc || !(error instanceof NarrativeChangeConflictError))
       return stop(failure);
     // 装备冲突和遗漏补账只在手动继续时开放，授权来自本次重演，不解析断点中的错误文本。
-    const domain = previous?.settlementFailure ? manualCorrectionDomain(failure) : undefined;
+    const domain =
+      previous?.settlementFailure && error instanceof SettlementGap ? error.scope : undefined;
+    if (error instanceof SettlementGap && !domain) return stop(failure, error.scope !== "body");
     let corrected: ExtractShape | undefined;
     if (error instanceof EquipmentReferenceConflict) {
       if (!previous?.settlementFailure) return stop(failure);
@@ -161,16 +163,16 @@ export async function runExtractAndSettleStage(
       b.notes.splice(noteCount);
       const nextFailure = retryError instanceof Error ? retryError.message : String(retryError);
       // 同轮有多处遗漏时，已通过前一项核销才能推进到下一域。仅保存候选进度，不提交世界。
-      const nextDomain =
-        retryError instanceof NarrativeChangeConflictError
-          ? manualCorrectionDomain(nextFailure)
-          : undefined;
+      const nextDomain = retryError instanceof SettlementGap ? retryError.scope : undefined;
       const nextEquipment =
         retryError instanceof EquipmentReferenceConflict &&
         (!(error instanceof EquipmentReferenceConflict) ||
           error.kind !== retryError.kind ||
           error.ref !== retryError.ref);
-      if ((nextDomain && nextDomain !== domain) || (!domain && nextEquipment)) shape = corrected;
+      // 合并补账仍缺钱/货时不能冻结其中的错误候选，否则下次继续可能无法移除错货。
+      const stillTrading = domain === "trade" && (nextDomain === "cash" || nextDomain === "items");
+      if ((nextDomain && nextDomain !== domain && !stillTrading) || (!domain && nextEquipment))
+        shape = corrected;
       return stop(nextFailure);
     }
   }

@@ -3,7 +3,7 @@ import type { LlmMessage, LlmUsage } from "../kernel/ports";
 import type { Command } from "../kernel/system";
 import type { WorldState } from "../kernel/world";
 import type { GenerationStep } from "../schemas/generation";
-import type { TurnInput, TurnStage } from "../schemas/turn";
+import type { TurnConnections, TurnInput, TurnStage } from "../schemas/turn";
 import type { PlannedTrip } from "../systems/travel";
 import type { Choice, ExtractShape } from "./block";
 import type { BudgetTrace } from "./budget";
@@ -110,6 +110,8 @@ export interface TurnCheckpoint {
   readonly input: TurnInput;
   readonly inputKey: string;
   readonly stage: TurnCheckpointStage;
+  /** 缺失表示连接未知，恢复外发前须明确确认。 */
+  readonly connections?: TurnConnections | undefined;
   readonly updatedAt: string;
   readonly generationSteps?: readonly GenerationStep[] | undefined;
   readonly prepared: PreparedCheckpointData;

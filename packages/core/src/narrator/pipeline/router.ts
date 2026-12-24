@@ -11,7 +11,6 @@ import {
   cyberwareLoadProfile,
 } from "../../systems/cyberware";
 import { HackingStateSchema, mentionsHacking } from "../../systems/hacking";
-import { HealthStateSchema } from "../../systems/health";
 import { HumanityStateSchema } from "../../systems/humanity";
 import { JobsStateSchema } from "../../systems/jobs";
 import { NPC_UNDECIDED_PREFIX, NpcStateSchema, onStage } from "../../systems/npc";
@@ -58,7 +57,7 @@ const HINTS = {
   stealth: /安保|增援|支援|警报|僵持|对峙|埋伏|潜入|交火|黑冰|门禁|警戒/,
   shards: /芯片|分离|破译|解密|读写器|拷贝|烧录/,
   commerce:
-    /买(?!卖)|(?<!买)卖|买卖(?:(?:已(?:经)?|终于|刚刚|刚才|就|也)\s*)?(?:成了|谈妥|谈成|谈好|谈拢|成交|成功|完成|做成|定了|敲定|落定|不做|取消|作废|告吹|破裂|停了)|做(?:了|成)?(?:一笔|这笔|笔)?买卖|购买|出售|价钱|价格|报价|成交|折扣|还价|砍价|议价|赊账|欠款|欠账|付钱|付款|支付|收款|扣款|转账|欧元|欧币|退款|到账|账单|交付|结账|消费|服务|预约|定金|订金|撤回报价/,
+    /买(?!卖)|(?<!买)卖|买卖(?:(?:已(?:经)?|终于|刚刚|刚才|就|也)\s*)?(?:成了|谈妥|谈成|谈好|谈拢|成交|成功|完成|做成|定了|敲定|落定|不做|取消|作废|告吹|破裂|停了)|做(?:了|成)?(?:一笔|这笔|笔)?买卖|购买|出售|价钱|价格|报价|成交|折扣|还价|砍价|议价|赊账|欠款|欠账|欠了?你|你欠|实付|实收|付了|花了|付钱|付款|支付|收款|扣款|转账|欧元|欧币|退款|到账|账单|交付|结账|消费|服务|预约|定金|订金|撤回报价/,
   gunsmith: /枪匠|改枪|改装|配件|消音|瞄准镜|枪管|弹匣|枪托|武器改造/,
   parts: /零件|拆解|拆废|回收|废料|制作|工艺|组装|修造/,
   suppressant: /压制剂|抑制剂|阻断剂|吃药|打药|注射|药片|戒断/,
@@ -198,7 +197,6 @@ export function routeExtractDomains(
     activeIds.add("cyberpsychosis");
   }
   const clock = WorldClockStateSchema.safeParse(stateOf(world, "world"));
-  const health = HealthStateSchema.safeParse(stateOf(world, "health"));
   const combat = CombatStateSchema.safeParse(stateOf(world, "combat"));
   const npcs = NpcStateSchema.safeParse(stateOf(world, "npc"));
   const stage = {

@@ -173,7 +173,7 @@ function applyVehicles(d: NarrativeDraft) {
   }
 }
 
-function carried(state: InventoryState) {
+export function carried(state: InventoryState) {
   const total = new Map(Object.entries(state.backpack));
   for (const id of [...Object.values(state.clothing), state.healing?.id, state.grenade?.id]) {
     if (id) total.set(id, (total.get(id) ?? 0) + 1);

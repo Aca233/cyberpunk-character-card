@@ -11,9 +11,12 @@ import {
   recapScenes,
 } from "../systems/memory";
 import { type Npc, NpcStateSchema, npcNamesOf, onStage } from "../systems/npc";
+import { bondPerspectives } from "../systems/npc/memory";
+import type { BondSource } from "../systems/npc/schema";
 import { withSavedPlaces } from "../systems/world/places";
 import { locationCatalog, WorldClockStateSchema } from "../systems/world/schema";
 import { turnNarrativeFingerprint } from "./checkpoint";
+import { memoryPeople } from "./memory-people";
 import { presentNpcs } from "./offscreen";
 import {
   anchorSourceLabel,
@@ -52,6 +55,9 @@ export interface MemoryEntry extends Memory {
   readonly keywords: readonly string[];
   /** 旧轮次这一轮主要做了什么（world 指令的 activity） */
   readonly activity?: string | undefined;
+  /** people 是主题；只有披露来源可标记知情者。 */
+  readonly knownBy?: readonly string[];
+  readonly sources?: readonly BondSource[];
 }
 
 /** 相关度检索的原文上限。精确引用可越过此界线。 */
@@ -103,7 +109,7 @@ export function namesOf(n: Npc): string[] {
 
 /** 正文里提到了哪些有卡人物 */
 export function mentioned(text: string, npcs: readonly Npc[]): string[] {
-  return npcs.filter((n) => namesOf(n).some((name) => text.includes(name))).map((n) => n.id);
+  return [...memoryPeople(npcs)(text).named];
 }
 
 /** 只有原文完整落在窗口内的场次才算覆盖。 */
@@ -146,24 +152,28 @@ function worldMetaOf(commands: readonly unknown[]): {
   return { activity, place, at };
 }
 
+const BOND_CHANNEL = {
+  onsite: "现场",
+  message: "通信",
+  phone: "私聊",
+  experienced: "亲历",
+  told: "转述，未核实",
+  log: "记录",
+  player: "玩家更正",
+  card: "人物卡",
+} as const;
+
 const CITY_IMPORTANCE = { minor: "minor", normal: "normal", major: "key" } as const;
 
-/** 扩展层的候选池：热层（最近 hot 轮原文、【前情】、在场人物卡、进行中的城里的动静）已经有的不算 */
-export function memoryPool(
-  world: WorldState,
+/** 只读过滤后的有效日志。规划补查允许定位长文深处的代号，不扩大常规外发池。 */
+function turnCandidates(
   records: readonly LogRecord[],
   hot: number,
-  recapTokens?: number,
-  input = "",
-  covered: ReadonlySet<string> = new Set(),
-  reportMissing?: (scene: number) => void,
-): MemoryEntry[] {
-  records = memoryRecords(world, records);
-  const npcs = Object.values(NpcStateSchema.parse(stateOf(world, "npc")).npcs);
-  const shown = hotScenes(records, hot);
+  input: string,
+  peopleIn: ReturnType<typeof memoryPeople>,
+  onlyMatches = false,
+) {
   const out: MemoryEntry[] = [];
-
-  // 掉出窗口的旧轮次；场外提问和未定稿的不算
   const allTurns = effectiveTurns(records);
   const matches = referenceMatcher(input);
   const turns = allTurns.slice(0, Math.max(0, allTurns.length - hot));
@@ -178,7 +188,7 @@ export function memoryPool(
         : "";
     const inputHits = matches(said);
     const bodyHits = matches(t.text);
-    if (!recent && !inputHits.length && !bodyHits.length) continue;
+    if ((onlyMatches || !recent) && !inputHits.length && !bodyHits.length) continue;
     const meta = worldMetaOf(t.commands);
     const body = bodyHits[0]
       ? clipAt(t.text, bodyHits[0].index, MEMORY_CHARS)
@@ -189,7 +199,7 @@ export function memoryPool(
       kind: "turn",
       title: `第 ${t.seq} 轮${t.title ? ` ${t.title}` : ""}：${oneLine(t.read ?? t.text, 24)}`,
       text: excerpt ? `玩家原话（意图或自述）：${excerpt}\n定稿：${body}` : body,
-      people: mentioned(t.text, npcs),
+      people: [...peopleIn(t.text).named],
       place: meta.place,
       at: meta.at,
       importance: "normal",
@@ -197,6 +207,38 @@ export function memoryPool(
       activity: meta.activity,
     });
   }
+
+  return out;
+}
+
+export function plannerTurnMatches(
+  world: WorldState,
+  records: readonly LogRecord[],
+  hot: number,
+  input: string,
+) {
+  const npcs = Object.values(NpcStateSchema.parse(stateOf(world, "npc")).npcs);
+  return turnCandidates(memoryRecords(world, records), hot, input, memoryPeople(npcs), true);
+}
+
+/** 扩展层的候选池：热层（最近 hot 轮原文、【前情】、在场人物卡、进行中的城里的动静）已经有的不算 */
+export function memoryPool(
+  world: WorldState,
+  records: readonly LogRecord[],
+  hot: number,
+  recapTokens?: number,
+  input = "",
+  covered: ReadonlySet<string> = new Set(),
+  reportMissing?: (scene: number) => void,
+  bondAudience?: ReadonlySet<string>,
+): MemoryEntry[] {
+  records = memoryRecords(world, records);
+  const npcs = Object.values(NpcStateSchema.parse(stateOf(world, "npc")).npcs);
+  const shown = hotScenes(records, hot);
+  const out: MemoryEntry[] = [];
+  const peopleIn = memoryPeople(npcs);
+
+  out.push(...turnCandidates(records, hot, input, peopleIn));
 
   // 【前情】没带的场景摘要
   const memory = MemoryStateSchema.parse(stateOf(world, "memory") ?? {});
@@ -211,7 +253,7 @@ export function memoryPool(
       kind: "pending",
       title: `第 ${entry.scene + 1} 场待整理提要（非完整摘要）`,
       text: entry.text,
-      people: mentioned(entry.text, npcs),
+      people: [...peopleIn(entry.text).named],
       place: entry.place,
       at: entry.at,
       importance: "key",
@@ -235,17 +277,25 @@ export function memoryPool(
   }
   const recapped = new Set(recapScenes(memory, shown, recapTokens, covered).map((s) => s.scene));
   for (const s of memory.scenes) {
-    if (covered.has(`scene:${s.scene}`) || shown.has(s.scene) || recapped.has(s.scene)) continue;
+    const corrected = memory.corrections[String(s.scene)]?.action === "edit";
+    if (
+      covered.has(`scene:${s.scene}`) ||
+      (!corrected && shown.has(s.scene)) ||
+      recapped.has(s.scene)
+    )
+      continue;
     out.push({
       id: `scene:${s.scene}`,
       kind: "scene",
-      title: `第 ${s.scene + 1} 场「${s.title}」${s.edited ? "（玩家修订）" : ""}`,
+      title: corrected
+        ? `玩家已纠正第 ${s.scene + 1} 场`
+        : `第 ${s.scene + 1} 场「${s.title}」${s.edited ? "（玩家修订）" : ""}`,
       text: s.text,
-      people: s.people,
+      people: corrected ? [...peopleIn(s.text).named] : s.people,
       place: s.place,
       at: s.at,
       importance: s.importance,
-      keywords: s.keywords,
+      keywords: corrected ? s.keywords.filter((word) => s.text.includes(word)) : s.keywords,
     });
   }
 
@@ -281,7 +331,7 @@ export function memoryPool(
           kind: "scene",
           title: `玩家已纠正第 ${scene + 1} 场`,
           text,
-          people: mentioned(text, npcs),
+          people: [...peopleIn(text).named],
           place: null,
           at: correction.at,
           importance: "key",
@@ -295,23 +345,39 @@ export function memoryPool(
 
   // 与人物提示词使用同一在场判定；完整在场卡已包含全部共同记忆。
   const stage = { location: clock.location, sceneStartedAt: clock.sceneStartedAt };
+  const { named, ambiguous } = peopleIn(input);
+  const audience = bondAudience ?? (ambiguous || named.size ? named : undefined);
+  const explicit = referenceMatcher(input);
   for (const n of npcs) {
     if (onStage(n, stage)) continue;
-    n.memories.forEach((m, i) => {
-      const source = n.memorySources?.[i]?.[0];
-      const channel = source?.kind === "phone" || source?.kind === "message" ? "通信" : "共同记忆";
+    for (const { text, sources, knownBy, at } of bondPerspectives(
+      n,
+      world.time,
+      memory.corrections,
+      audience,
+    )) {
+      // 无明确交谈对象时，只有玩家自己引用的私信才可作为检索文档；规划词不能代为授权。
+      if (
+        !audience &&
+        sources.every((s) => s.kind === "phone" || s.kind === "message") &&
+        !explicit(text).length
+      )
+        continue;
+      const channels = [...new Set(sources.map((s) => BOND_CHANNEL[s.kind]))].join("、");
       out.push({
-        id: `bond:${n.id}:${turnNarrativeFingerprint(JSON.stringify([source, m]))}`,
+        id: `bond:${n.id}:${turnNarrativeFingerprint(JSON.stringify([sources, text]))}`,
         kind: "bond",
-        title: `玩家与${n.name}（${n.id}）的${channel}：${oneLine(m, 20)}`,
-        text: oneLine(m, MEMORY_CHARS),
+        title: `玩家与${n.name}（${n.id}）的共同记忆〔${channels}；不推定旁人知情〕：${oneLine(text, 20)}`,
+        text: oneLine(text, MEMORY_CHARS),
         people: [n.id],
+        sources,
+        knownBy,
         place: null,
-        at: source?.at ?? null,
+        at,
         importance: "normal",
         keywords: [],
       });
-    });
+    }
   }
 
   // 已经结束的城里的动静；进行中的在热层
@@ -322,7 +388,7 @@ export function memoryPool(
       kind: "city",
       title: `城里：${e.title}`,
       text: `${e.district ? `${e.district}：` : ""}${e.body}（已经过去了）`,
-      people: mentioned(e.body, npcs),
+      people: [...peopleIn(e.body).named],
       place: null,
       at: e.updatedAt,
       importance: CITY_IMPORTANCE[e.weight],
@@ -411,6 +477,28 @@ function grams(text: string): Set<string> {
   return out;
 }
 
+/** 小型本地同义词表只参与软排序。不是人物别名、引文、状态判断或结算依据。 */
+const CONCEPTS = [
+  /医务室|诊所|医务站|医疗站/u,
+  /储物柜|寄存柜|存包柜/u,
+  /订金|定金|预付款/u,
+  /接头|碰头|会合/u,
+  /作废|取消|撤销/u,
+  /交货|交付|交接/u,
+  /失踪|失联|下落不明/u,
+  /同伴|搭档|队友/u,
+  /尾款|余款|剩款/u,
+  /结清|付清|还清/u,
+  /暗号|口令|通行码/u,
+  /租金|房租/u,
+  /回款|报酬|酬金/u,
+  /丧命|身亡|遇害|死讯|死亡/u,
+  /欠款|欠债|欠账/u,
+  /门卡|门禁卡|通行卡/u,
+  /保证金|押金/u,
+  /窃听|监听/u,
+];
+
 function overlap(query: ReadonlySet<string>, text: string): number {
   if (query.size === 0) return 0;
   const lower = text.toLowerCase();
@@ -444,17 +532,16 @@ export function scoreMemories(
   query: MemoryQuery,
 ): ScoredMemory[] {
   const npcs = Object.values(NpcStateSchema.parse(stateOf(world, "npc")).npcs);
-  const named = new Set([
-    ...mentioned(query.input, npcs),
-    ...npcs.filter((n) => query.input.includes(n.id)).map((n) => n.id),
-  ]);
-  const around = new Set([...mentioned(query.context, npcs), ...presentNpcs(world, world).keys()]);
+  const identify = memoryPeople(npcs);
+  const { named } = identify(query.input);
+  const around = new Set([...identify(query.context).named, ...presentNpcs(world, world).keys()]);
   const intent = INTENTS.find(([, re]) => re.test(query.input))?.[0];
   const back = DAY_WORDS.find(([re]) => re.test(query.input))?.[1];
   const day = back === undefined ? undefined : Math.floor(world.time / 1440) - back;
   const q = grams(query.input);
   const terms = new Set(query.input.toLowerCase().match(WORD) ?? []);
   const matches = referenceMatcher(query.input);
+  const concepts = CONCEPTS.filter((term) => term.test(query.input));
   return pool
     .map((entry) => {
       const sim = query.vectorScores?.get(entry.id) ?? 0;
@@ -478,13 +565,17 @@ export function scoreMemories(
               /^[a-z0-9_-]+$/i.test(k) ? terms.has(k.toLowerCase()) : query.input.includes(k),
             ).length / entry.keywords.length
           : 0;
-      const keyword = WEIGHT.keyword * Math.max(kw, overlap(q, `${entry.title}${entry.text}`));
+      const document = `${entry.title}\n${entry.text}`;
+      const related = concepts.length
+        ? concepts.filter((term) => term.test(document)).length / concepts.length
+        : 0;
+      const keyword = WEIGHT.keyword * Math.max(kw, overlap(q, document), 0.72 * related);
       const bias = intent !== undefined && intentMatches(intent, entry) ? WEIGHT.intent : 0;
       const exact = entry.people.some((p) => named.has(p)) ? EXACT_BONUS : 0;
       const times = IMPORTANCE_WEIGHT[entry.importance];
       const score =
         (rerank + vector + person + time + keyword + bias) * times + exact + (reference ? 1 : 0);
-      const parts = `${rerank > 0 ? `重排 ${r2(rerank)}、` : ""}${vector > 0 ? `向量 ${r2(vector)}、` : ""}人物 ${r2(person)}、时间 ${r2(time)}、关键词 ${r2(keyword)}、意图 ${r2(bias)}，×${times}${exact > 0 ? `，点名 +${EXACT_BONUS}` : ""}`;
+      const parts = `${rerank > 0 ? `重排 ${r2(rerank)}、` : ""}${vector > 0 ? `向量 ${r2(vector)}、` : ""}人物 ${r2(person)}、时间 ${r2(time)}、关键词 ${r2(keyword)}${related ? `（同义组 ${r2(related)}）` : ""}、意图 ${r2(bias)}，×${times}${exact > 0 ? `，点名 +${EXACT_BONUS}` : ""}`;
       return {
         entry,
         score: r2(score),

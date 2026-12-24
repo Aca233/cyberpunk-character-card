@@ -1,14 +1,18 @@
+import type { Rng } from "../kernel/ports";
 import type { ActionRecord } from "../kernel/turnlog";
 import { evidenceMatches, normalizeEvidenceText } from "../shared/evidence";
-import { itemCatalog } from "../systems/inventory/apply";
-import type { InventoryState } from "../systems/inventory/schema";
+import { shopList } from "../systems/inventory/apply";
+import { InventoryStateSchema } from "../systems/inventory/schema";
+import { applyTrade } from "../systems/inventory/trade";
 import { equipmentAliases } from "./equipment-names";
+import { carried } from "./narrative-assets";
+import { verifyDependencies } from "./narrative-dependencies";
 import { NarrativeChangeConflictError, type NarrativeDraft } from "./narrative-draft";
-import { resultClauses } from "./narrative-evidence";
+import { amountOf, currency, resultClauses, verifyDeathCoverage } from "./narrative-evidence";
 
 /** 回执来自准备时冻结的有效操作，不能用“本轮有过 UI 操作”笼统豁免后续结算。 */
 function receipts(actions: readonly ActionRecord[]) {
-  const paid: number[] = [];
+  const paid: { amount: number; item?: string | undefined }[] = [];
   const credited: number[] = [];
   const items: string[] = [];
   for (const record of actions) {
@@ -20,10 +24,15 @@ function receipts(actions: readonly ActionRecord[]) {
       const match = /^欧元\s*[-−]([\d,]+)/u.exec(note);
       return match?.[1] ? [Number(match[1].replaceAll(",", ""))] : [];
     });
-    if (amounts.length) paid.push(amounts.reduce((sum, amount) => sum + amount, 0));
+    const item =
+      action.type === "buyItem" && "id" in action && typeof action.id === "string"
+        ? action.id
+        : undefined;
+    if (amounts.length)
+      paid.push({ amount: amounts.reduce((sum, amount) => sum + amount, 0), item });
     else if (action.type === "buyItem") {
       const price = record.notes.join("\n").match(/([\d,]+)\s*欧元/u)?.[1];
-      if (price) paid.push(Number(price.replaceAll(",", "")));
+      if (price) paid.push({ amount: Number(price.replaceAll(",", "")), item });
     }
     if (
       action.type === "buyItem" &&
@@ -50,162 +59,420 @@ function receipts(actions: readonly ActionRecord[]) {
 
 type Receipts = ReturnType<typeof receipts>;
 
-const digits = "零一二三四五六七八九";
-const units: Record<string, number> = { 十: 10, 百: 100, 千: 1000, 万: 10000 };
-function amountOf(raw: string): number {
-  if (/^\d+$/.test(raw)) return Number(raw);
-  let high = 0,
-    subtotal = 0,
-    digit = 0;
-  for (const ch of raw.replaceAll("两", "二")) {
-    const unit = units[ch];
-    if (!unit) digit = digit * 10 + digits.indexOf(ch);
-    else if (unit === 10000) {
-      high = (subtotal + digit) * unit;
-      subtotal = digit = 0;
-    } else {
-      subtotal += (digit || 1) * unit;
-      digit = 0;
-    }
-  }
-  return high + subtotal + digit;
-}
-
-const currency =
-  /(?:€\$?|\$)\s*(\d+)|(\d+|[零一二两三四五六七八九十百千万]+)\s*(?:欧元|欧币|块钱?|欧|€\$?|Eddies)/iu;
 const payment =
-  /(?:你|玩家)(?:已经|当场|直接|随手|又|也|再|刚刚|刚|一共|总共|一口气|最终|随后|立刻|爽快地|实际){0,3}(?:(?:向|给).{1,10}?)?(?:付(?:了|出|清|给|款)?|支付|花(?:了|掉|费)|转(?:了|给|出|账)|刷(?:了|走)|交了|掏了|用.{1,16}买)|(?:你|玩家)(?:把|将).{1,24}?(?:转给|转了|付给|递给|交给|塞给|转到)|(?:你的?(?:账户|钱包|余额|现金)|账户|钱包|余额).{0,8}?(?:扣除|扣掉|扣了|扣款|划走|减少|少了)|^(?:扣款成功|付款成功|支付成功|实际支付|实付|已扣款)/u;
+  /(?:你|玩家)(?:已经|当场|直接|随手|又|也|再|刚刚|刚|一共|总共|一口气|最终|随后|立刻|爽快地|实际){0,3}(?:(?:向|给|在).{1,12}?)?(?:付(?:了|出|清|给|款)?|支付|花(?:了|掉|费)?|转(?:了|给|出|账)|刷(?:了|走)|交了|掏了|还给|偿还|还清|用.{1,16}买)|(?:你|玩家)(?:把|将).{1,24}?(?:转给|转了|付给|递给|交给|塞给|转到|递到)|(?:你的?(?:账户|钱包|余额|现金)|账户|钱包|余额).{0,8}?(?:扣除|扣掉|扣了|扣款|划走|减少|少了)|^(?:扣款成功|付款成功|支付成功|实际支付|实付|已扣款)|(?:你|玩家).{0,16}?(?:买下|买了|购入|买到).{0,16}?(?:实付|花了|付了|支付)/u;
 const income =
-  /(?:你|玩家)(?:当场|已经|又|刚刚)?(?:收到了?|收下|获得|入账|拿到了?|赚了|进账)|(?:给你|向你)转(?:了|账)|转给了?你|(?:她|他|对方).{0,18}?(?:付给|转给|交给).{0,8}你|(?:你的?(?:账户|钱包|余额)|^)(?:里)?(?:到账|入账|多了|增加)/u;
+  /(?:委托|报酬|尾款|定金|赏金|奖金|退款|酬金).{0,8}?(?:已到账|到账|汇入你|转入你)|(?:你|玩家)(?:当场|已经|又|刚刚)?(?:收到了?|收下|获得|入账|拿到了?|赚了|进账)|(?:给你|向你)转(?:了|账)|转给了?你|还给了?你|(?:她|他|对方).{0,18}?(?:付给|转给|交给).{0,8}你|(?:你的?(?:账户|钱包|余额)|^)(?:里)?(?:到账|入账|多了|增加)/u;
 const ledgerDebit =
   /(?:现金|欧元|余额|支出|支付|付款|扣款)\s*[:：]?\s*(?:减少|支出|扣除|花费|支付|[-−])?\s*(\d+|[零一二两三四五六七八九十百千万]+)/u;
-const more = /又|再(?:次)?(?:付|花|转|买|收)|另(?:外)?(?:付|加|买)|第二笔/u;
+const more =
+  /又|再(?:次)?(?:付|花|转|买|收|接过|拿到|拿走)|另(?:外)?(?:付|加|买|一瓶|一把|一支)|第二笔/u;
 
-function verifyCash(d: NarrativeDraft, clauses: string[], ledger: string[], ui: Receipts) {
-  const amounts: number[] = [];
-  let received = 0;
+/** 只允许基线重演产生的缺项开启手动补账。调用方不从模型、用户或存档文本解析权限。 */
+export class SettlementGap extends NarrativeChangeConflictError {
+  constructor(
+    readonly scope: "cash" | "items" | "trade" | "body",
+    message: string,
+  ) {
+    super(message);
+  }
+}
+
+type Entry = { line: string; delta: number };
+function covers(line: string, quote: string) {
+  return evidenceMatches(quote, line) || evidenceMatches(line, quote);
+}
+
+function cashResults(
+  clauses: string[],
+  ui: Receipts,
+  receiptItems: ReadonlySet<string>,
+  hasDelivery: boolean,
+) {
+  const entries: Entry[] = [];
+  const describedDebits = new Set<number>();
+  const acknowledged: number[] = [];
   let balance: number | undefined;
-  for (const clause of clauses) {
-    const match = currency.exec(clause);
+  for (const [i, line] of clauses.entries()) {
+    const previous = clauses[i - 1] ?? "";
+    const linkedPayment =
+      /^(?:你|玩家)/u.test(previous) &&
+      /^(?:随后|并|又|再|当场|直接)?(?:付了|支付了?|付给|刷了|转了|转给|交了|花了)/u.test(line);
+    const match = currency.exec(line);
     const raw = match?.[1] ?? match?.[2];
     if (!raw) continue;
     const amount = amountOf(raw);
-    if (/余额(?:变为|变成|剩下|剩余|还剩|只剩|为|是|[:：])|你(?:的账户里|身上)?还剩/u.test(clause))
+    if (/余额(?:变为|变成|剩下|剩余|还剩|只剩|为|是|[:：])|你(?:的账户里|身上)?还剩/u.test(line))
       balance = amount;
     else if (
-      payment.test(clause) &&
-      !/付给你|转给你|替你付|帮你付|你(?:的|身边的).+付了/u.test(clause)
+      (payment.test(line) || linkedPayment) &&
+      !/付给你|转给你|替你付|帮你付|你(?:的|身边的).+付了|(?:报价|标价|售价|要价|面值|价值|预算|上限)|(?:还需|得先|只需|须|要求|让|请)你|你付得起/u.test(
+        line,
+      )
     ) {
-      const index = more.test(clause) ? -1 : ui.paid.indexOf(amount);
-      if (index < 0) amounts.push(amount);
-      else ui.paid.splice(index, 1);
-    } else if (income.test(clause) && !/价值|标价|售价|报价|要价/u.test(clause)) {
-      const index = more.test(clause) ? -1 : ui.credited.indexOf(amount);
-      if (index < 0) received += amount;
+      // “你付十元，账户扣十元”是同一笔的回显，不给第二条扣款授权。
+      if (
+        !more.test(line) &&
+        describedDebits.has(amount) &&
+        /^(?:你的?)?(?:账户|余额|钱包|扣款成功|实付|支付成功)/u.test(line)
+      )
+        continue;
+      describedDebits.add(amount);
+      const index = more.test(line)
+        ? -1
+        : ui.paid.findIndex(
+            (row) =>
+              row.amount === amount &&
+              (!row.item ||
+                receiptItems.has(row.item) ||
+                (!hasDelivery && !/转给|递给|付给|交给|塞给/u.test(line))),
+          );
+      if (index < 0) entries.push({ line, delta: -amount });
+      else {
+        ui.paid.splice(index, 1);
+        acknowledged.push(amount);
+      }
+    } else if (
+      income.test(line) &&
+      !/价值|标价|售价|报价|要价|向你收|收到.{0,8}账单|你还给/u.test(line)
+    ) {
+      const index = more.test(line) ? -1 : ui.credited.indexOf(amount);
+      if (index < 0) entries.push({ line, delta: amount });
       else ui.credited.splice(index, 1);
     }
   }
-  const original = d.original("economy").eddies;
-  const actual = d.current("economy").eddies;
-  const spent = amounts.reduce((sum, value) => sum + value, 0);
-  const hasCash = d.changes.updates.some((row) => row.target.kind === "economy");
-  const statedDebit = ledger.some(
-    (line) => /减少|支出|扣除|花费|支付|[-−]|付款|扣款/u.test(line) && ledgerDebit.test(line),
-  );
-  if (balance !== undefined && actual !== balance)
-    throw new NarrativeChangeConflictError(`定稿余额为 ${balance} 欧元，候选余额 ${actual} 不符`);
-  if (spent && (d.expenses ? d.expenses !== spent : original - actual !== spent - received))
-    throw new NarrativeChangeConflictError(
-      `定稿已付款 ${spent} 欧元，现金支出遗漏或金额不符，请核对 cash`,
-    );
-  if (
-    statedDebit &&
-    !hasCash &&
-    !amounts.length &&
-    !ui.paid.length &&
-    !clauses.some((s) => payment.test(s) && currency.test(s))
-  )
-    throw new NarrativeChangeConflictError(
-      "交接单列有现金支出，定稿和现金账未核实，不能仅据交接单扣款",
-    );
-  if (!hasCash && !received) return;
-  for (const row of d.changes.updates) {
-    if (row.target.kind !== "economy") continue;
-    if (row.evidence?.some((q) => !evidenceMatches(d.narrative ?? "", q)))
-      throw new NarrativeChangeConflictError("现金引文不在定稿中");
-  }
-  if ((balance === undefined || spent || received) && actual - original !== received - spent) {
-    throw new NarrativeChangeConflictError(
-      `定稿记载实际收支净额 ${received - spent}，但现金变化为 ${actual - original} 欧元`,
-    );
-  }
-  if (d.expenses > spent && balance === undefined)
-    throw new NarrativeChangeConflictError("现金结算包含定稿未能核实的额外支出，请逐笔对照 cash");
+  return { entries, balance, acknowledged };
 }
 
-function carried(state: InventoryState) {
-  const counts = new Map(Object.entries(state.backpack));
-  for (const id of [...Object.values(state.clothing), state.healing?.id, state.grenade?.id]) {
-    if (id) counts.set(id, (counts.get(id) ?? 0) + 1);
+function verifyCash(
+  d: NarrativeDraft,
+  results: ReturnType<typeof cashResults>,
+  ledger: string[],
+  ui: Receipts,
+) {
+  const { entries, balance } = results;
+  const original = d.original("economy").eddies;
+  const actual = d.current("economy").eddies;
+  const spent = entries.reduce((sum, row) => sum + Math.max(0, -row.delta), 0);
+  const net = entries.reduce((sum, row) => sum + row.delta, 0);
+  const rows = d.changes.updates.filter((row) => row.target.kind === "economy");
+  if (balance !== undefined && balance !== actual)
+    throw new SettlementGap("cash", `定稿余额为 ${balance} 欧元，候选余额 ${actual} 不符`);
+  if (spent && (d.expenses ? d.expenses !== spent : actual - original !== net))
+    throw new SettlementGap(
+      "cash",
+      `定稿已付款 ${spent} 欧元，现金支出遗漏或金额不符，请核对 cash`,
+    );
+  if ((balance === undefined || entries.length) && actual - original !== net)
+    throw new SettlementGap(
+      "cash",
+      `定稿记载实际收支净额 ${net}，但现金变化为 ${actual - original} 欧元`,
+    );
+  const remaining = [...entries];
+  for (const row of rows) {
+    if (row.evidence?.some((q) => !evidenceMatches(d.narrative ?? "", q)))
+      throw new NarrativeChangeConflictError("现金引文不在定稿中");
+    if (row.set && "eddies" in row.set && row.set.eddies !== undefined) {
+      if (
+        row.evidence?.length &&
+        !row.evidence.some(
+          (q) =>
+            entries.some((entry) => covers(entry.line, q)) ||
+            (balance !== undefined && /余额|还剩/u.test(q)),
+        )
+      )
+        throw new NarrativeChangeConflictError("余额引文不对应定稿中的现金变化");
+      if (entries.length > 1 && entries.some((row) => row.delta > 0) && spent)
+        throw new NarrativeChangeConflictError("收支并存，不能以未经定稿确认的净余额代替逐笔收支");
+      continue;
+    }
+    if (
+      !("delta" in row) ||
+      !row.delta ||
+      typeof row.delta !== "object" ||
+      !("eddies" in row.delta)
+    )
+      continue;
+    const delta = row.delta.eddies;
+    const index = remaining.findIndex(
+      (r) =>
+        r.delta === delta && (!row.evidence?.length || row.evidence.some((q) => covers(r.line, q))),
+    );
+    if (index < 0)
+      throw new NarrativeChangeConflictError(
+        "现金结算包含定稿未能逐笔核实的额外支出、收入或重复引文",
+      );
+    remaining.splice(index, 1);
   }
-  return counts;
+  if (remaining.length && !rows.some((row) => row.set && "eddies" in row.set))
+    throw new SettlementGap("cash", "定稿有未逐笔核实的现金收支，请核对 cash");
+  for (const line of ledger) {
+    if (!/减少|支出|扣除|花费|支付|[-−]|付款|扣款/u.test(line)) continue;
+    const raw = ledgerDebit.exec(line)?.[1];
+    if (
+      raw &&
+      amountOf(raw) !== spent &&
+      !entries.some((e) => -e.delta === amountOf(raw)) &&
+      !ui.paid.some((row) => row.amount === amountOf(raw)) &&
+      !results.acknowledged.includes(amountOf(raw)) &&
+      balance === undefined
+    )
+      throw new NarrativeChangeConflictError(
+        "交接单列有现金支出，定稿和现金账未核实，不能仅据交接单扣款",
+      );
+  }
 }
 
 const gain =
-  /(?:你|玩家)(?:当场|顺手|随手|直接|已经|又|刚刚|终于|一把|也|从.{1,14}?)?(?:获得|收下|拿到|买下|买了|买到|接过|捡起|拾起|捡到|拾取|缴获|拿走|收起|收好|接住)|(?:你|玩家)(?:把|将).{1,32}?(?:揣进|装进|塞进|放进|收进|收入|放入|塞入|揣入|收入囊中|收了起来)|(?:塞进|塞入|放进|装进)你的(?:背包|口袋|内袋)|(?:塞给|交给|递给)了?你(?:一|两|三|那|这|了)|(?:他|她|对方)(?:把|将).{1,32}?(?:塞到|递到|放到)你手里/u;
+  /(?:你|玩家)(?:当场|顺手|随手|直接|已经|又|刚刚|终于|一把|也|从.{1,14}?){0,2}(?:获得|收下|拿到|买下|买了|买到|接过|捡起|拾起|捡到|拾取|缴获|拿走|收起|收好|接住)|(?:你|玩家)(?:把|将).{1,32}?(?:揣进|装进|塞进|放进|收进|收入|放入|塞入|揣入|收入囊中|收了起来)|(?:你|玩家)(?:在|从|向|用|花|付).{1,28}?(?:买下|买到|买了|购入|接过|拿到|拿走)|(?:塞进|塞入|放进|装进)你的(?:背包|口袋|内袋)|(?:塞给|交给|递给)了?你(?:一|两|三|那|这|了)|(?:把|将).{1,32}?(?:(?:塞到|递到|放到)你手里|(?:交给|递给|塞给)了?你(?:手里|手中|$))/u;
 const nonItem =
-  /(?:收下|拿到|获得|买下|接过|接住|收起|收好)(?:了)?(?:消息|报酬|钱|定金|尾款|现金|欧元|情报|线索|地址|机会|许可|委托|任务|权限|答复|电话|话头|话茬|视线|笑容|目光|拳头|对方的手)|(?:放|塞|揣|收)回|(?:你把|你将)(?:手|双手|左手|右手|自己的|手机)|(?:吃掉|喝掉|喝光|喝干|喝下|用掉|还给|递还|当场使用)/u;
-function verifyItems(d: NarrativeDraft, clauses: string[], ledger: string[], ui: Receipts) {
-  const results = clauses.filter(
-    (clause) =>
-      gain.test(clause) && !nonItem.test(clause) && !(income.test(clause) && currency.test(clause)),
-  );
+  /(?:收下|拿到|获得|买下|接过|接住|收起|收好)(?:了)?(?:消息|回复|订单|好处|联系|情绪|报酬|钱|定金|尾款|现金|欧元|情报|线索|地址|机会|许可|委托(?!书)|任务(?!用)|权限|答复|电话|话头|话茬|视线|笑容|目光|拳头|对方的手)|(?:放|塞|揣|收)回|(?:你把|你将)(?:手|双手|左手|右手|自己的|手机)|(?:吃掉|喝掉|喝光|喝干|喝下|用掉|还给|递还|当场使用)/u;
+const loss =
+  /(?:你|玩家)(?:当场|随手|直接|已经|又|刚刚|把|将)?(?:卖掉|卖给|卖出|送给|交出|交给|转交|放进|放入|存进|存入|归还|还给|扔掉|丢弃|丢掉|丢失|失去|喝掉|喝光|喝下|吃掉|吃下|用掉|用完|消耗|注射|服用|服下|销毁|拆解)|(?:你|玩家)(?:把|将).{1,24}(?:交给|还给|递给|丢掉|扔掉|卖掉|塞给|送给|放在|放进|存入|喝光|喝掉|用掉|销毁)|(?:从你.{0,8}(?:拿走|抢走|偷走)|你的.{1,18}被.{0,10}(?:夺走|抢走|拿走|没收|偷走))/u;
+const quantity =
+  /([0-9]+|[零一二两三四五六七八九十百千万]+)\s*(?:瓶|支|把|个|张|包|盒|罐|份|件|枚|颗|袋|本|条|套|根|块(?!钱))/u;
+function deliveries(clauses: string[]) {
+  const results: { line: string; context: string; count: number }[] = [];
+  for (const [i, line] of clauses.entries()) {
+    const last = clauses[i - 1] ?? "";
+    const joined =
+      (payment.test(last) ||
+        (/^(?:付了|支付|花了)/u.test(last) && /^(?:你|玩家)/u.test(clauses[i - 2] ?? ""))) &&
+      /^(?:随后|并|又|再|顺手)?(?:接过|拿走|收下|买下|买了|买到|拿到|取走|获得|得到|带走)/u.test(
+        line,
+      );
+    if (
+      (!gain.test(line) && !joined) ||
+      nonItem.test(line) ||
+      (income.test(line) && currency.test(line) && !quantity.test(line))
+    )
+      continue;
+    const pronoun = /(?:把|将)(?:它|东西|这东西)|(?:收下|接过)了?它/u.test(line);
+    // 只跨过不另指物品的交接动作，避免把更早的陈列品或广告当成“它”。
+    const handoff =
+      /^(?:随手|顺手|直接|轻轻)?(?:(?:压|放|搁|摆|推|递|塞)(?:在|到|进)你(?:的)?(?:手边|手里|手中|掌心|面前|跟前)|(?:递|交|塞)给了?你)[:：]?$/u.test(
+        last,
+      );
+    const context = pronoun
+      ? clauses.slice(Math.max(0, i - (handoff ? 2 : 1)), i + 1).join(" ")
+      : line;
+    const raw = quantity.exec(context)?.[1];
+    results.push({ line, context, count: raw ? amountOf(raw) : 1 });
+  }
+  return results;
+}
+function itemClaims(d: NarrativeDraft, clauses: string[], ui: Receipts) {
+  const results = deliveries(clauses);
+  const before = carried(d.original("inventory"));
+  const inventory = d.current("inventory");
+  const after = carried(inventory);
+  const changes = new Map<string, number>();
+  for (const id of new Set([...before.keys(), ...after.keys()])) {
+    const delta = (after.get(id) ?? 0) - (before.get(id) ?? 0);
+    if (delta) changes.set(id, delta);
+  }
+  const models =
+    changes.size || ui.items.length || clauses.some((line) => loss.test(line))
+      ? d.itemModels
+      : undefined;
+  const matches = (id: string, line: string) => {
+    const name = inventory.objects[id]?.definition.name ?? models?.get(id)?.name;
+    if (name && /^(?:瓶装水|饮用水|矿泉水|纯净水|水)$/u.test(name) && /瓶水|瓶装水/u.test(line))
+      return true;
+    const text = normalizeEvidenceText(line);
+    return [id, ...(name ? equipmentAliases("item", { id, name }) : [])].some((v) => {
+      const key = normalizeEvidenceText(v);
+      return key.length >= 2 && text.includes(key);
+    });
+  };
+  const receiptItems = new Set<string>();
+  const pending = results.filter(({ line, context, count }) => {
+    const id = !more.test(line) && ui.items.find((id) => matches(id, context));
+    if (!id) return true;
+    if (count > ui.items.filter((item) => item === id).length)
+      throw new NarrativeChangeConflictError(`界面回执与定稿交付的 ${id} 数量不符`);
+    receiptItems.add(id);
+    return false;
+  });
+  for (const line of clauses) {
+    if (
+      !loss.test(line) ||
+      !/喝掉|吃掉|丢弃|扔掉|丢掉|卖掉|销毁|用掉|送给|被.{0,10}(?:夺走|没收|抢走|偷走)/u.test(line)
+    )
+      continue;
+    const owned = [...before.keys()].filter((id) => matches(id, line));
+    const [id] = owned;
+    if (id && owned.length === 1 && !changes.has(id) && !ui.items.includes(id))
+      throw new NarrativeChangeConflictError(`定稿明确失去 ${id}，随身账无对应变化`);
+  }
+  return { changes, matches, receiptItems, pending, results };
+}
+
+function verifyItems(
+  d: NarrativeDraft,
+  clauses: string[],
+  ledger: string[],
+  ui: Receipts,
+  claims: ReturnType<typeof itemClaims>,
+) {
+  const { changes, matches, pending } = claims;
   const hints = ledger.filter((line) =>
     /(?:物品|随身|背包|玩家|^)(?:[:：])?\s*(?:新增|增加|获得|得到|收下|入手|\+)/u.test(line),
   );
-  // 除了查漏，也反向核对明确否定的交付；取完整句，避免抽取截掉「没拿走」。
-  const denied = (d.narrative ?? "")
-    .split(/[。！？；\n]/u)
-    .filter((sentence) =>
-      /(?:没(?:有|能)?|并未|未曾|拒绝)(?:拿走|带走|收下|接过|买下|拿到|领取|取走)/u.test(sentence),
-    );
-  if (!results.length && !hints.length && !ui.items.length && !denied.length) return;
-  const before = carried(d.original("inventory"));
-  const inventory = d.current("inventory");
-  const added = [...carried(inventory)]
-    .filter(([id, count]) => count > (before.get(id) ?? 0))
-    .map(([id]) => id);
-  const catalog = d.data.items ? itemCatalog(d.data) : undefined;
-  const matches = (id: string, line: string) => {
-    const name = inventory.objects[id]?.definition.name ?? catalog?.get(id)?.name;
-    const text = normalizeEvidenceText(line);
-    if (name?.endsWith("水") && /瓶水|瓶装水|矿泉水/u.test(line)) return true;
-    const aliases = [id, ...(name ? equipmentAliases("item", { id, name }) : [])];
-    return aliases.some(
-      (value) =>
-        value &&
-        normalizeEvidenceText(value).length >= 2 &&
-        text.includes(normalizeEvidenceText(value)),
-    );
-  };
-  for (const id of added) {
-    if (denied.some((line) => matches(id, line)) && !results.some((line) => matches(id, line)))
-      throw new NarrativeChangeConflictError(`定稿否定取得物品 ${id}，不能仅凭提及增加库存`);
-  }
-  for (const id of ui.items) {
-    if (added.includes(id) && !results.some((line) => more.test(line) && matches(id, line)))
-      throw new NarrativeChangeConflictError(`物品 ${id} 已在界面结算，不能重复获得`);
-  }
-  for (const line of [...results, ...hints]) {
-    const context = /(?:把|将)(?:它|东西|这东西)|(?:收下|接过)了?它/u.test(line)
-      ? clauses.join(" ")
-      : line;
-    if (!more.test(line) && ui.items.some((id) => matches(id, context))) continue;
+  const added = [...changes.keys()].filter((id) => (changes.get(id) ?? 0) > 0);
+  for (const { line, context } of pending) {
     if (added.some((id) => matches(id, context))) continue;
-    throw new NarrativeChangeConflictError(
-      `定稿或交接单有得物「${line.slice(0, 64)}」，缺少对应随身物品增加，请核对 items`,
+    throw new SettlementGap(
+      "items",
+      `定稿有得物「${line.slice(0, 64)}」，缺少对应随身物品增加，请核对 items`,
     );
   }
+  for (const line of hints) {
+    if (![...added, ...ui.items].some((id) => matches(id, line)))
+      throw new NarrativeChangeConflictError(
+        `交接单有得物「${line.slice(0, 64)}」，需核实定稿，不能仅凭交接单增加物品`,
+      );
+  }
+  if (d.narrative === undefined) return;
+  const used = new Set<string>();
+  for (const [id, delta] of changes) {
+    const lines =
+      delta > 0
+        ? pending.filter((r) => matches(id, r.context))
+        : clauses
+            .filter((line) => loss.test(line) && matches(id, line))
+            .map((line) => ({
+              line,
+              context: line,
+              count: amountOf(quantity.exec(line)?.[1] ?? "1"),
+            }));
+    if (delta > 0 && ui.items.includes(id) && !lines.length)
+      throw new NarrativeChangeConflictError(`物品 ${id} 已在界面结算，不能重复获得`);
+    if (!lines.length)
+      throw new NarrativeChangeConflictError(
+        `随身物品 ${id} 的${delta > 0 ? "取得" : "减少"}缺少定稿中对应的实际交付或消耗`,
+      );
+    if (lines.every((row) => used.has(row.line) && !/(?:以及|和|还有|连同|外加)/u.test(row.line)))
+      throw new NarrativeChangeConflictError(`同一交付被重复记为不同物品 ${id}`);
+    for (const row of lines) used.add(row.line);
+    const count = lines.reduce(
+      (total, row) => (more.test(row.line) ? total + row.count : Math.max(total, row.count)),
+      0,
+    );
+    if (Math.abs(delta) !== count)
+      throw new NarrativeChangeConflictError(
+        `随身物品 ${id} 变化 ${delta} 与定稿数量 ${count} 不符`,
+      );
+    const evidence = [...d.changes.updates, ...d.changes.removals]
+      .filter(
+        (row) =>
+          (row.target.kind === "holding" || row.target.kind === "item") &&
+          d.resolve("item", row.target.id.replace(/^holding:player:/, "")) === id,
+      )
+      .flatMap((row) => row.evidence ?? []);
+    for (const row of d.creates("item")) if (row.id === id) evidence.push(...(row.evidence ?? []));
+    if (
+      evidence.length &&
+      (evidence.some((q) => !evidenceMatches(d.narrative ?? "", q)) ||
+        !lines.some((r) => evidence.some((q) => covers(r.line, q))))
+    )
+      throw new NarrativeChangeConflictError(`随身物品 ${id} 引文与定稿交付不符`);
+  }
+}
+
+/** 仅在正文明确指向登记商店的单笔买入时，按按钮的同一规则重算报价及商店账。
+ * 只采纳商店账，现金、持有物已由独立候选核过，不重复应用系统命令。 */
+function verifyShop(
+  d: NarrativeDraft,
+  clauses: string[],
+  entries: Entry[],
+  claims: ReturnType<typeof itemClaims>,
+) {
+  const [purchase] = claims.pending;
+  const stocks = d.changes.updates.filter((row) => row.target.kind === "shopStock");
+  if (d.narrative !== undefined && stocks.length && !purchase) {
+    for (const row of stocks) {
+      if (
+        !row.evidence?.some(
+          (q) =>
+            evidenceMatches(d.narrative ?? "", q) &&
+            clauses.some(
+              (line) =>
+                covers(line, q) &&
+                /售出|补货|进货|库存(?:减少|增加|剩下|剩余)|卖给|收购/u.test(line),
+            ),
+        )
+      )
+        throw new NarrativeChangeConflictError(
+          `商店 ${row.target.id} 缺少实际库存变化依据，不能复记回执`,
+        );
+    }
+  }
+  const paid = entries.filter((e) => e.delta < 0);
+  if (
+    purchase &&
+    !paid.length &&
+    clauses.some((line) => /(?:付款成功|扣款成功|已付款|已经付清|结清了?货款)/u.test(line))
+  )
+    throw new NarrativeChangeConflictError("已交付物品但未核实本次实付金额，不能仅入货");
+  if (purchase && stocks.length && !paid.length)
+    throw new NarrativeChangeConflictError("登记商店出货缺少本轮付款依据");
+  if (!purchase || !paid.length || !Array.isArray(d.data.shops)) return;
+  const sellers = shopList(d.data).filter((shop) =>
+    clauses.some(
+      (line) =>
+        line.includes(shop.name) &&
+        /你(?:在|从|向)|玩家(?:在|从|向)|买下|买到|购入|支付|付款/u.test(line),
+    ),
+  );
+  const [shop] = sellers;
+  if (stocks.some((row) => row.target.id !== shop?.id))
+    throw new NarrativeChangeConflictError("商店库存变更缺少同一卖方及交易的定稿依据");
+  if (!shop) return;
+  const [item] = claims.changes.keys();
+  const [debit] = paid;
+  if (
+    !item ||
+    !debit ||
+    sellers.length !== 1 ||
+    claims.changes.size !== 1 ||
+    claims.changes.get(item) !== 1 ||
+    paid.length !== 1
+  )
+    throw new NarrativeChangeConflictError(
+      "登记商店交易未能唯一对应货物和付款，不能猜测卖方或分摊价格",
+    );
+  const preview = InventoryStateSchema.parse(d.original("inventory"));
+  const result = applyTrade(
+    preview,
+    {
+      type: "trade",
+      action: "buy",
+      item,
+      with: shop.id,
+      amount: -debit.delta,
+      reason: "定稿交易核销",
+    },
+    d.base,
+    d.data,
+    { inCombat: !!d.original("combat").active },
+  );
+  if (!result.ok) throw new NarrativeChangeConflictError(result.reason);
+  const merchant = preview.merchants[shop.id];
+  if (!merchant) throw new NarrativeChangeConflictError("商店交易未生成库存记录");
+  const inventory = d.edit("inventory");
+  for (const row of d.changes.updates) {
+    if (row.target.kind !== "shopStock" || row.target.id !== shop.id) continue;
+    if (
+      !row.set ||
+      !("item" in row.set) ||
+      !row.set.item ||
+      d.resolve("item", row.set.item) !== item ||
+      inventory.merchants[shop.id]?.stock[item] !== merchant.stock[item]
+    )
+      throw new NarrativeChangeConflictError("商店库存与实际交易不符");
+  }
+  inventory.merchants[shop.id] = merchant;
 }
 
 const damage =
@@ -213,6 +480,56 @@ const damage =
 function verifyDamage(d: NarrativeDraft, clauses: string[], ledger: string[]) {
   const before = d.original("health");
   const after = d.current("health");
+  const hits = clauses.filter((line) => damage.test(line));
+  const credited = new Set<string>();
+  const injured = new Set<string>();
+  for (const { value, evidence } of d.creates("injury")) {
+    if (d.narrative === undefined || !value.tier) continue;
+    const owner = d.personOrPlayer(value.owner ?? "player");
+    const npc = owner === "player" ? undefined : d.current("npc").npcs[owner];
+    const names = npc ? [npc.name, npc.alias] : ["你", "玩家"];
+    const candidates = clauses.filter((line) =>
+      names.some((name) => {
+        if (!name || !line.includes(name)) return false;
+        const subject = (npc ? line.replaceAll(/你|玩家/gu, "旁人") : line).replaceAll(name, "你");
+        return (
+          damage.test(subject) ||
+          /你的?(?:左|右)?(?:手|臂|肩|腿|胳膊|胸|腹|脸|头|背|肋|腰|鼻梁).{0,12}(?:伤|流血|出血|血痕|红线|血口|裂开|划破|击穿|骨折|打断|贯穿|刺穿|擦破|烧焦|血流|鲜血|被击中)/u.test(
+            subject,
+          )
+        );
+      }),
+    );
+    const hit = candidates.find(
+      (line) => !evidence?.length || evidence.some((q) => covers(line, q)),
+    );
+    if (!hit || evidence?.some((q) => !evidenceMatches(d.narrative ?? "", q)))
+      throw new NarrativeChangeConflictError(`伤势缺少同一主体的实际受伤依据：${owner}`);
+    const part = /左(?:手|臂|胳膊|肩)/u.test(hit)
+      ? "left-arm"
+      : /右(?:手|臂|胳膊|肩)/u.test(hit)
+        ? "right-arm"
+        : /左(?:大腿|小腿|腿)/u.test(hit)
+          ? "left-leg"
+          : /右(?:大腿|小腿|腿)/u.test(hit)
+            ? "right-leg"
+            : undefined;
+    if (part && value.part && part !== value.part)
+      throw new NarrativeChangeConflictError(`伤势部位与定稿不符：${value.part}`);
+    const key = JSON.stringify([owner, part ?? value.part, hit]);
+    if (injured.has(key)) throw new NarrativeChangeConflictError(`同一伤势重复登记：${owner}`);
+    injured.add(key);
+    if (owner === "player") credited.add(hit);
+  }
+  if (
+    after.lostLimbs.some((limb) => !before.lostLimbs.includes(limb)) &&
+    !clauses.some(
+      (line) =>
+        /你|玩家/u.test(line) &&
+        /截肢|截断|切断|斩断|炸断|断肢|砍断|失去.{0,4}(?:臂|腿|手)/u.test(line),
+    )
+  )
+    throw new NarrativeChangeConflictError("断肢缺少定稿中明确的玩家肢体损失依据");
   const hurt =
     after.injuries.some((wound) => {
       const old = before.injuries.find((entry) => entry.id === wound.id);
@@ -221,15 +538,17 @@ function verifyDamage(d: NarrativeDraft, clauses: string[], ledger: string[]) {
     after.lostLimbs.some((limb) => !before.lostLimbs.includes(limb)) ||
     (before.condition !== after.condition && after.condition !== "up");
   if (
-    !hurt &&
-    (clauses.some((line) => damage.test(line)) ||
-      ledger.some((line) =>
-        /(?:玩家|你)(?:新增伤势|受伤|中弹|中枪|新增伤口)|^(?:新增伤势|新伤|玩家伤势)[:：]/u.test(
-          line,
-        ),
-      ))
+    (hits.length > 1 && hits.some((line) => !credited.has(line))) ||
+    (!hurt &&
+      (hits.length ||
+        ledger.some((line) =>
+          /(?:玩家|你)(?:新增伤势|受伤|中弹|中枪|新增伤口)|^(?:新增伤势|新伤|玩家伤势)[:：]/u.test(
+            line,
+          ),
+        )))
   )
-    throw new NarrativeChangeConflictError(
+    throw new SettlementGap(
+      "body",
       "定稿或交接单明确玩家受伤，未结算对应伤势，请核对 body.newInjuries 及归属",
     );
 }
@@ -239,13 +558,31 @@ export function verifySettlement(
   d: NarrativeDraft,
   ledgerText: string | undefined,
   actions: readonly ActionRecord[],
+  rng: Rng,
 ) {
   const clauses = resultClauses(d.narrative ?? "");
   const ledger = resultClauses(ledgerText ?? "").filter(
     (s) => !/无变化|无新增|已结算|不变|未变化/u.test(s),
   );
   const ui = receipts(actions);
-  verifyCash(d, clauses, ledger, ui);
+  const items = itemClaims(d, clauses, ui);
+  const cash = cashResults(clauses, ui, items.receiptItems, !!items.results.length);
+  let gap: SettlementGap | undefined;
+  try {
+    verifyCash(d, cash, ledger, ui);
+  } catch (error) {
+    if (!(error instanceof SettlementGap)) throw error;
+    gap = error;
+  }
+  try {
+    verifyItems(d, clauses, ledger, ui, items);
+  } catch (error) {
+    if (!(error instanceof SettlementGap) || !gap) throw error;
+    throw new SettlementGap("trade", `${gap.message}；${error.message}`);
+  }
+  if (gap) throw gap;
+  verifyShop(d, clauses, cash.entries, items);
+  verifyDependencies(d, clauses, ledger, cash.entries, rng);
+  verifyDeathCoverage(d, clauses);
   verifyDamage(d, clauses, ledger);
-  verifyItems(d, clauses, ledger, ui);
 }

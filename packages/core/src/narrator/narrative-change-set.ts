@@ -384,7 +384,7 @@ export function applyNarrativeChangeSet(
     applyAssets(d);
     applySociety(d, options.input, rng);
     applyNetspace(d);
-    verifySettlement(d, options.ledger, options.uiActions ?? []);
+    verifySettlement(d, options.ledger, options.uiActions ?? [], rng);
     applyFacts(d, options.input);
     if (options.sceneEnd) {
       endScene(d.edit("world"), d.time);
