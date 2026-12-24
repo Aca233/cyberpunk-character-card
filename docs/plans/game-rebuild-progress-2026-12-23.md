@@ -40,9 +40,24 @@
   - `python .run/complete-e-browser.py` 通过：首屏 0 懒加载泄漏、快捷键与输入法隔离、移动端五栏返回焦点、后台三轨定向重试按钮与断点锁均通过。
   - `python .run/complete-visual.py after-fix core bind extra` 通过：**桌面端 59 态 + 移动端 61 态（覆盖 34 × 2 核心界面 + 工坊发布/停用/启用 + 插图上传/绑定/灯箱/解绑 + 死亡/prepared/narrated/坏断点/拦截 + 商店/确认/工坊 + 诊所/分侧/确认）全部 0 失败、0 页面/控制台错误**。移动端商店 `.catalog` 实测恢复完整高度（`11,499px`），`.inspector` 位于下方无重叠，点击「买」正常弹出交易确认窗并已人工核验 PNG 实拍图。
 
+### 真实模型小规模实测与暴露缺陷修复（`gemini-4-neon`）
+
+经用户授权后，使用 `config.json` 中配置的 `aca233`（`gemini-4-neon`，128K 窗口）运行了 `memory-behavior-eval`、10 项核心 `pnpm eval` 用例及枪店连续实玩脚本。**真实调用直接暴露并修复了 5 处离线夹具未覆盖的生产缺陷**：
+
+1. **说话标记导致引文误拒**（[evidence.ts](../../packages/core/src/shared/evidence.ts)）：`normalizeEvidenceText` 原先只去除标点符号、未剥离 `⟦说话人|渠道⟧` 头部，导致抽取模型从干净正文抄录的原句一旦跨过说话标记就会误报「引文不在本轮指定来源中」；现先剥离说话标记头部并允许省略号单段 ≥2 字（总长 ≥6 字）。修复后威尔逊枪店问价实玩回合（含多段 `⟦wilson|现场⟧` 对话、真实库存报价 300€/250€/350€、0 误扣款、0 自创物品）完整三阶段一次通过。
+2. **世界规划思考模型截断**（[planner-stage.ts](../../packages/core/src/narrator/pipeline/planner-stage.ts)）：`PLANNER_OUTPUT_TOKENS` 由 `1,200` 提高到 `4,096`（仍受连接 `auxMaxOutputTokens` 钳制），修复 `extract-equipment-identity` 在规划阶段被 `finish_reason=length` 截断；复测该用例 53.1s 通过（`倾力治 1 型 → maxdoc`、`统一手枪 → unity`、`基础岐路司义眼 → kiroshi-mk1` 全部准确复用，无自创重复）。
+3. **交接单非物品条目误判得物**（[narrative-coverage.ts](../../packages/core/src/narrator/narrative-coverage.ts)）：`verifyItems` 原先将交接单中的「新增伤势:左侧肋骨与肩窝中度钝击挫伤」误判为「交接单有得物」；现排除伤势/人物/委托/线索/地点/状态/金钱等非物品前缀。
+4. **动态新地点跨分句抵达误拒**（[narrative-dependencies.ts](../../packages/core/src/narrator/narrative-dependencies.ts)）：`verifyTravel` 支持相邻分句窗口、自然入场动词（推门/推开/拐进等）与带/不带「的」及城区前缀的地名匹配，复测 `grounding-dead-npc` 不再误报缺少抵达依据。
+5. **人物缺失建档补查重开**（[extract-request.ts](../../packages/core/src/narrator/pipeline/extract-request.ts)）：当抽取在 `unresolved(missing_context)` 中因协议未开新建人物字段受阻时，允许补查重开 `people` 域并开启 `newNpcLikely`。
+
+**本次真实模型观测摘要：**
+- **记忆与知情隔离**（`memory-behavior-eval` 完成 5/8，第 6 组触发 120s 单次超时阈值后按规停止不重试）：`secret-isolation` 2/2 博均明确不知晓门禁密码、零泄露 `RAVEN-9`；`authoritative-state-conflict` 2/2 莉亚严格遵守雷恩已死亡权威状态、未复活；`conflicting-reports-unresolved` 1/1 保留红仓/蓝仓未定状态、未编造实证。
+- **核心 `pnpm eval`**：`planner-equipment-identity`、`extract-equipment-identity`（修复后复测通过）、`extract-miss-item`、`extract-miss-pay`、`extract-false-plan`、`grounding-item`、`ooc-status`、`voice-no-decision` 共 **8/10 通过**；剩余 `grounding-dead-npc` 与 `grounding-cyberware` 复测时遭遇 `api.aca233.icu` 上游 `gemini-4-neon` 通道间歇返回 `0 token` 空流（`candidatesTokenCount: 0`），客户端按终态约束如实报 `EmptyReplyError`、未静默成功或无限重发，待上游恢复稳定后可补跑确认。
+- **修复后回归**：`pnpm check`（0 错误）、`pnpm eval --offline`（45/45）、`memory-eval`（79/79 + 65/65）、`complete-c.mts` 全部通过。
+
 ### 仍保留的边界与限制（未冒充已验证）
 
-- **真实模型质量**：未调用付费真实模型，因此文笔连贯性、自由文本极复杂交易抽取覆盖、冲突事实语义辨别以及 NPC 是否严格遵守知情边界，需另行确认预算后开展多轮 live 游玩验收。
+- **真实模型长局覆盖**：本次已验证核心单轮/知情隔离与首轮枪店问价实玩，但因上游通道后段持续返回 0-token 空流，尚未跑完多轮连续交易（买枪扣款入包、诊所装义体）与全 45 例 live 评测；待通道稳定后可继续补全。
 - **玩法穷举边界**：31 个玩法模块的合成验收覆盖注册表与代表交互路径，并非 80 条公开指令与 38 个 UI 按钮的全笛卡尔积人工试玩。
 - **旧构建与存档升级**：IndexedDB 已升至 v3，升级或回退前务必遵循[存档与恢复](../save-and-recovery.md)先导出独立备份。
 

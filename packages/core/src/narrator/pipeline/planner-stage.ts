@@ -19,7 +19,7 @@ import type { PreparedMemorySearch } from "./prepare-memory";
 import type { PrepareStageContext } from "./prepare-types";
 import { NarratorBlockedError, NarratorIncompleteReplyError } from "./types";
 
-const PLANNER_OUTPUT_TOKENS = 1_200;
+const PLANNER_OUTPUT_TOKENS = 4_096;
 
 function failPlannerOutput(
   b: TurnBuilder,
@@ -125,11 +125,15 @@ export async function runPlannerStage(ctx: PrepareStageContext, search: Prepared
       .candidatesFor(search.hot, search.recapTokens)
       .ranked.slice(0, compact ? 6 : 20)
       .map(({ entry }) => [entry.title, ...entry.keywords].join("；").slice(0, 68));
+    const plannerOutputCap = Math.min(
+      PLANNER_OUTPUT_TOKENS,
+      deps.auxMaxOutputTokens ?? PLANNER_OUTPUT_TOKENS,
+    );
     const request: LlmRequest = {
       purpose: "aux",
       temperature: 0,
       reasoningEffort: "minimal",
-      maxOutputTokens: PLANNER_OUTPUT_TOKENS,
+      maxOutputTokens: plannerOutputCap,
       responseFormat: responseJsonSchema("planner", PlannerResultSchema),
       messages: buildPlannerPrompt({
         playerInput: input,

@@ -316,8 +316,14 @@ function verifyItems(
   claims: ReturnType<typeof itemClaims>,
 ) {
   const { changes, matches, pending } = claims;
-  const hints = ledger.filter((line) =>
-    /(?:物品|随身|背包|玩家|^)(?:[:：])?\s*(?:新增|增加|获得|得到|收下|入手|\+)/u.test(line),
+  const nonItemLedger =
+    /(?:新增|增加|获得|得到|收下|入手|\+)\s*(?:伤势|伤口|创伤|挫伤|淤青|骨折|出血|症状|疼痛|状态|人物|角色|NPC|npc|委托|任务|单子|悬赏|线索|情报|消息|记忆|承诺|约定|事件|地点|场所|据点|通缉|热度|警戒|声望|好感|信任|关系|欠款|债务|势力|时间|时钟|天气|传闻|待办|目标|现金|欧元|金钱|余额|报酬|赏金|定金|尾款)/u;
+  const hints = ledger.filter(
+    (line) =>
+      /(?:物品|随身|背包|玩家|^)(?:[:：])?\s*(?:新增|增加|获得|得到|收下|入手|\+)/u.test(line) &&
+      !nonItemLedger.test(line) &&
+      !nonItem.test(line) &&
+      !(currency.test(line) && !quantity.test(line)),
   );
   const added = [...changes.keys()].filter((id) => (changes.get(id) ?? 0) > 0);
   for (const { line, context } of pending) {

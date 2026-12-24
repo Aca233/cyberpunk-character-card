@@ -126,14 +126,24 @@ function verifyTravel(d: NarrativeDraft, clauses: string[], ledger: string[]) {
   const places = [...clock.places, ...locationCatalog(d.data).values()];
   const destination = places.find((p) => p.id === clock.location);
   if (moved && d.narrative !== undefined) {
-    const lines = clauses.filter(
-      (s) =>
-        movement.test(s) ||
-        /(?:你|玩家).{0,24}(?:走到|搬到|出现在|穿过|下车|站在|落脚|坐在|踏入|跟进|钻进|身处|到了)|车.{0,10}停在/u.test(
-          s,
-        ),
+    const arrivalAction =
+      /(?:你|玩家).{0,24}(?:走到|搬到|出现在|穿过|下车|站在|落脚|坐在|踏入|跟进|钻进|身处|到了|进了|进到|推开|推门|拐进|迈进|跨进|跨入|走入|步入|闯进|溜进|摸进|潜入)|车.{0,10}停在/u;
+    const placeVariants = (name: string): string[] => {
+      const bare = name.replace(/^[^·\-—\s]{1,8}[·\-—]\s*/u, "").trim();
+      const noDe = bare.replace(/的/gu, "");
+      const variants = new Set([name, bare, noDe].filter((v) => v.length >= 2));
+      return [...variants];
+    };
+    const matchesPlace = (text: string, name: string) =>
+      placeVariants(name).some(
+        (variant) =>
+          evidenceMatches(text, variant) || evidenceMatches(text.replace(/的/gu, ""), variant),
+      );
+    const windows = clauses.map((clause, index) =>
+      index > 0 ? `${clauses[index - 1]} ${clause}` : clause,
     );
-    if (!destination || !lines.some((line) => evidenceMatches(line, destination.name)))
+    const lines = windows.filter((text) => movement.test(text) || arrivalAction.test(text));
+    if (!destination || !lines.some((line) => matchesPlace(line, destination.name)))
       throw new NarrativeChangeConflictError(
         `地点 ${clock.location} 缺少玩家实际抵达该处的定稿依据`,
       );

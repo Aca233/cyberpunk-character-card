@@ -68,10 +68,14 @@ export function lookupMissingContext(ctx: ExtractStageContext, shape: ExtractSha
     data,
     lookupQuery(missing),
   );
-  // 缺的是契约时，即使没有可检索的实体（例如玩家突然受伤），也要走同一次补查。
+  // 缺的是契约时，即使没有可检索的实体（例如玩家突然受伤或需新建人物卡），也要走同一次补查。
   return (
     entities ??
-    (missing.some((row) => row.target?.kind === "uncovered")
+    (missing.some(
+      (row) =>
+        row.target?.kind === "uncovered" ||
+        (pendingDomain(row) === "people" && /新建人物|无.*字段|协议/u.test(row.reason)),
+    )
       ? JSON.stringify({ entries: [], jobs: [], deadlines: [] })
       : undefined)
   );
@@ -176,7 +180,7 @@ export async function requestExtractShape(
     },
     narrative,
     {
-      newNpcLikely: !!preparedData.newNpcLikely,
+      newNpcLikely: !!preparedData.newNpcLikely || reopen.includes("people"),
       speech,
       ledger: ctx.ledger,
       reopen,
