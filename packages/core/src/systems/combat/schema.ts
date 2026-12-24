@@ -46,6 +46,8 @@ export const ActiveFoeSchema = z.object({
     "对手成色与威望：street 街头混混，veteran 帮派精锐/公司保安，elite 精锐特勤/重装，legend 传奇大人物；仅影响战利品稀有度与寻仇概率",
   ),
   state: FoeStateSchema,
+  /** 该次死亡已经触发追责的势力；收场不能凭另一条目击渠道再扣一次。 */
+  notifiedFaction: z.string().min(1).optional(),
   /** 身上带着的东西（物品表 id）；倒下或死了能捡，跑了就带走 */
   carry: z.array(z.string().min(1)).default([]),
   /** 待物化定制战利品规格（item id -> 定义/改装状态/来源） */

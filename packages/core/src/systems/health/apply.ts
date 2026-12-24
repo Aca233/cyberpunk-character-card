@@ -194,7 +194,8 @@ export function applyRecovery(
   draft: Health,
   command: Extract<HealthInternal, { type: "health.recovery" }>,
 ): ApplyOutcome {
-  draft.recoveryUntil = Math.max(draft.recoveryUntil ?? 0, command.until);
+  if (draft.recoveryUntil != null && command.until < draft.recoveryUntil) return ok();
+  draft.recoveryUntil = command.until;
   draft.recoveryNote = command.note;
   return ok();
 }

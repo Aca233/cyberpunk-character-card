@@ -3,7 +3,6 @@ import type { ApplyOutcome, Command, SystemContext } from "../../kernel/system";
 import { rulingFact } from "../../shared/physical";
 import { type CyberwareState, cyberwareCatalog } from "../cyberware";
 import type { HackingState } from "../hacking";
-import type { HealthState } from "../health";
 import { type InventoryState, type ItemDef, itemCatalog } from "../inventory";
 import type { NpcState } from "../npc";
 import type { WorldClockState } from "../world";
@@ -487,6 +486,13 @@ export function applyChip(
   }
 
   // action === "read"
+  if (
+    !command.device &&
+    draft.slots.length >= NEURAL_CHIP_SLOTS &&
+    !draft.slots.some((slot) => slot.carrier === command.carrier)
+  ) {
+    return { ok: false, reason: "个人神经槽已满，先拔出一块芯片或指定可用的读取设备" };
+  }
   if (command.device && !readerDeviceAvailable(ctx, command.device)) {
     return { ok: false, reason: "指定的芯片读取设备不在手边或已损坏" };
   }

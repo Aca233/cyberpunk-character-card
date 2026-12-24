@@ -749,6 +749,8 @@ export function planTrip(
   let encounter: EncounterDef | null = null;
   if (roll && "fixed" in roll) {
     encounter = roll.fixed === null ? null : (defs.find((e) => e.id === roll.fixed) ?? null);
+    if (roll.fixed !== null && !encounter)
+      return { ok: false, reason: "已确认的偶遇不在当前内容表中，不能忽略或重新抽取" };
   } else if (roll && from.district !== to.district && w.travel.encounterScene !== w.scene) {
     // 换城区才有偶遇，一个场景最多一次
     const chance = encounterChance(route, w, roll.factor);
@@ -925,32 +927,26 @@ export function applyTravel(
     partySize: 1 + companions,
   };
   const fact = TravelFactSchema.safeParse(ctx.facts.travel);
-  const fixed =
-    fact.success && fact.data.to === command.to && fact.data.mode === command.mode
-      ? { fixed: fact.data.encounter }
-      : { rng: ctx.rng, factor: 1 };
-  if (
-    fact.success &&
-    fact.data.to === command.to &&
-    fact.data.mode === command.mode &&
-    fact.data.vehicle !== undefined &&
-    command.vehicle !== undefined &&
-    fact.data.vehicle !== command.vehicle
-  )
-    return fail("本次出行车辆与已确认的驾驶车辆不一致");
+  if (ctx.facts.travel !== undefined && !fact.success)
+    return fail("已确认的出行记录不完整，不能重新抽取偶遇");
+  if (fact.success) {
+    if (fact.data.to !== command.to || fact.data.mode !== command.mode)
+      return fail("本次出行目的地或方式与已确认的路线不一致");
+    if (
+      fact.data.vehicle !== undefined &&
+      command.vehicle !== undefined &&
+      fact.data.vehicle !== command.vehicle
+    )
+      return fail("本次出行车辆与已确认的驾驶车辆不一致");
+  }
   const planned = planTrip(
     w,
     ctx.data,
     {
       ...command,
-      ...(fact.success &&
-      fact.data.to === command.to &&
-      fact.data.mode === command.mode &&
-      fact.data.vehicle
-        ? { vehicle: fact.data.vehicle }
-        : {}),
+      ...(fact.success && fact.data.vehicle ? { vehicle: fact.data.vehicle } : {}),
     },
-    fixed,
+    fact.success ? { fixed: fact.data.encounter } : { rng: ctx.rng, factor: 1 },
   );
   if (!planned.ok) return fail(planned.reason);
   const { from, to, route, arriveAt, encounter } = planned.trip;

@@ -8,6 +8,7 @@ import {
   applyWorldDrug,
   applyWorldRest,
   endScene,
+  tickWakefulness,
 } from "../../systems/world/apply";
 
 import { worldEvents } from "../../systems/world/events";
@@ -71,6 +72,7 @@ export const worldOperations = defineOperationModule<
         return applySavePlace(draft, command, ctx.now);
     }
   },
+  tick: tickWakefulness,
   // 统一的地点表（用户定的，2026-11-01："统一为地点"）：存档里记下的地点并进地点表和周边锚点，别的系统照旧用 locationCatalog 查
   data: (state, data) => withPlaces(data, state.places),
   rules: [placeRules],

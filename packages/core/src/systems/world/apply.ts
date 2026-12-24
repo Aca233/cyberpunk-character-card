@@ -1,5 +1,5 @@
 import type { Draft } from "immer";
-import type { ApplyOutcome } from "../../kernel/system";
+import type { ApplyOutcome, TimeSpan } from "../../kernel/system";
 import { createPlace, markVisit, resolveLocation } from "./places";
 import {
   type Deadline,
@@ -227,6 +227,18 @@ function inferRestEnvironment(
   return "street";
 }
 
+/** 统一在时钟推进时累计，正文、私聊、手术和 world 指令都只经过一次。 */
+export function tickWakefulness(draft: Draft<WorldClockState>, span: TimeSpan): void {
+  if (draft.restUntil === span.to) return;
+  if (draft.restUntil !== null && span.to - draft.restUntil > REST_INTERRUPTION_GRACE) {
+    draft.restMinutes = 0;
+    draft.restUntil = null;
+  }
+  const total = draft.awakeMinutes + (span.to - span.from);
+  draft.phasesAwake += Math.floor(total / MINUTES_PER_PHASE);
+  draft.awakeMinutes = total % MINUTES_PER_PHASE;
+}
+
 export function applyWorld(
   draft: Draft<WorldClockState>,
   command: WorldCommand,
@@ -281,7 +293,8 @@ export function applyWorld(
           rested = true;
         }
       } else if (env === "vehicle") {
-        const effective = Math.round(deltaMinutes * 0.5);
+        // 取整后的端点之差可以拼接，避免切成多段后重复向上取整。
+        const effective = Math.round(target / 2) - Math.round(now / 2);
         draft.restMinutes = Math.min(FULL_REST_MINUTES, previousRest + effective);
         draft.restUntil = target;
         if (deltaMinutes >= 60) {
@@ -292,7 +305,7 @@ export function applyWorld(
           draft.awakeMinutes = 0;
         }
       } else {
-        const effective = Math.round(deltaMinutes * 0.25);
+        const effective = Math.round(target / 4) - Math.round(now / 4);
         draft.restMinutes = Math.min(FULL_REST_MINUTES, previousRest + effective);
         draft.restUntil = target;
         if (deltaMinutes >= 60) {
@@ -314,22 +327,16 @@ export function applyWorld(
       sameLocation &&
       draft.restUntil !== null &&
       target - draft.restUntil <= REST_INTERRUPTION_GRACE &&
-      deltaMinutes <= 60 &&
       command.activity !== "combat" &&
       command.activity !== "travel";
     if (!briefInterruption) {
       draft.restMinutes = 0;
       draft.restUntil = null;
     }
-    const beforeFatigued = isFatigued(draft);
-    const totalAwake = (draft.awakeMinutes ?? 0) + deltaMinutes;
-    const gained = Math.floor(totalAwake / MINUTES_PER_PHASE);
-    draft.awakeMinutes = totalAwake % MINUTES_PER_PHASE;
-    if (gained > 0) {
-      draft.phasesAwake = (draft.phasesAwake ?? 0) + gained;
-      if (!beforeFatigued && isFatigued(draft)) {
-        notes.push("连续多个时段未睡眠，身体疲劳：眼皮发沉、发力与反应发滞");
-      }
+    const untilFatigue =
+      (FATIGUE_PHASE_THRESHOLD - draft.phasesAwake) * MINUTES_PER_PHASE - draft.awakeMinutes;
+    if (untilFatigue > 0 && deltaMinutes >= untilFatigue) {
+      notes.push("连续多个时段未睡眠，身体疲劳：眼皮发沉、发力与反应发滞");
     }
   } else {
     const keepWindow =

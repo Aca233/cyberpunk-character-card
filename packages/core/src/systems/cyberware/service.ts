@@ -2,6 +2,7 @@ import type { Draft } from "immer";
 import { stateOf } from "../../domains";
 import { querySnapshot, type WorldReadModel } from "../../kernel/query";
 import type { ApplyOutcome, Command, SystemContext } from "../../kernel/system";
+import type { CombatState } from "../combat";
 import { invalidQuote, type QuoteFailure, tradeEvidence } from "../commerce";
 import { merchantAt, type WorldClockState } from "../world";
 import {
@@ -213,6 +214,8 @@ function providerReady(
 ): QuoteFailure | undefined {
   const doc = ripperdocList(data).find((d) => d.id === service.terms.doc);
   if (!doc) return invalidQuote("诊所已不存在");
+  if (stateOf<CombatState>(world, "combat").active)
+    return { ok: false, reason: "诊所附近正在交火，无法继续或完成手术" };
   const clinic = clinicState(state, doc, world.time);
   if (!clinic.open || !clinic.equipment.includes("surgery"))
     return { ok: false, reason: "诊所或手术设备当前不可用" };
@@ -243,6 +246,7 @@ function progressIssue(
   const unavailable = providerReady(service, state, world, data);
   if (unavailable) return unavailable;
   if (action === "resume") {
+    if (startAt < world.time) return invalidQuote("不能倒填手术恢复时间");
     if (startAt > world.time) return { ok: false, reason: "尚未到继续手术的开始时刻" };
     const competing = Object.values(state.services).some(
       (s) =>
@@ -253,14 +257,13 @@ function progressIssue(
         s.endsAt > startAt,
     );
     if (competing) return { ok: false, reason: "医生剩余时段与已有预约冲突" };
-    if (service.part && state.parts[service.part]?.holder !== `service:${service.id}`)
-      return { ok: false, reason: "服务实物已移出，不能直接继续" };
-    return undefined;
   }
   if (service.terms.action === "install") {
     const physical = service.part ? state.parts[service.part] : undefined;
     if (!physical || physical.holder !== `service:${service.id}`)
       return { ok: false, reason: "手术所需实物已不在当前订单中" };
+    if (physical.condition !== "intact")
+      return { ok: false, reason: "手术实物已损坏，须先维修再安装" };
     const catalog = cyberwareCatalog(data);
     const def = catalog.get(physical.model);
     if (!def) return invalidQuote(`义体表里没有 ${physical.model}`);
@@ -277,6 +280,16 @@ function progressIssue(
     const physical = state.parts[service.part];
     if (!physical || physical.holder !== `service:${service.id}`)
       return { ok: false, reason: "维修中的实物已不在本订单内" };
+  } else if (
+    service.terms.action === "repair" &&
+    !state.installed.some(
+      (entry) =>
+        entry.id === service.terms.id &&
+        entry.broken &&
+        entry.installedAt <= (service.startedAt ?? service.scheduledAt),
+    )
+  ) {
+    return { ok: false, reason: "原定维修的受损义体已不在身上或已修复" };
   }
   return undefined;
 }
@@ -432,6 +445,8 @@ export function quoteCyberwareService(
         : (command.startAt ?? world.time);
     if (command.action === "book" && startAt < world.time)
       return invalidQuote("预约不能早于当前时间");
+    if (command.action === "start" && startAt < world.time)
+      return invalidQuote("不能倒填手术开始时间");
     if (command.action === "start" && startAt > world.time)
       return { ok: false, reason: "预约尚未到开始时间" };
     if (service && startAt < service.scheduledAt)
@@ -462,6 +477,8 @@ export function quoteCyberwareService(
     };
   }
   if (!service) return invalidQuote("服务订单不存在");
+  if (command.action === "interrupt" && service.status !== "active")
+    return { ok: false, reason: "只有正在进行的手术才能中断" };
   if (command.action === "complete" && service.status !== "active")
     return { ok: false, reason: "只有进行中的服务可以完成" };
   if (command.action === "resume" && service.status !== "interrupted")
@@ -491,27 +508,16 @@ export function applyService(
 ): ApplyOutcome {
   if (!tradeEvidence(ctx.facts, command.evidence))
     return { ok: false, reason: "服务变更缺少本轮正文证据" };
-  const authorization =
-    command.action === "interrupt"
-      ? undefined
-      : quoteCyberwareService(serviceWorld(draft, ctx), ctx.data, command);
-  if (authorization && !authorization.ok) return authorization;
+  // 完成入口自己核对现场；其余步骤复用本次事务重新核实的报价，不再重复查价或排期。
+  if (command.action === "complete") return finishService(draft, command.id, ctx);
+  const authorization = quoteCyberwareService(serviceWorld(draft, ctx), ctx.data, command);
+  if (!authorization.ok) return authorization;
   const existing = draft.services[command.id];
   if (command.action === "book") {
-    if (
-      existing ||
-      !command.request ||
-      !["install", "remove", "repair"].includes(command.request.action)
-    )
-      return { ok: false, reason: "预约需新的服务 id 和具体手术内容" };
-    const startAt = command.scheduledAt ?? ctx.now;
-    if (startAt < ctx.now) return { ok: false, reason: "预约不能早于当前时间" };
+    const q = authorization.quote;
+    if (!command.request || !q) return { ok: false, reason: "预约需新的服务 id 和具体手术内容" };
+    const startAt = q.startsAt;
     const request = { ...command.request, startAt };
-    const result = quoteCyberware(serviceWorld(draft, ctx), ctx.data, request, {
-      checkFunds: false,
-    });
-    if (!result.ok) return result;
-    const q = result.quote;
     draft.services[command.id] = {
       id: command.id,
       terms: request,
@@ -523,8 +529,8 @@ export function applyService(
       remaining: q.endsAt - q.startsAt,
       status: "booked",
       price: q.total,
-      cash: q.cash,
-      credit: q.credit,
+      cash: 0,
+      credit: 0,
       receive: q.receive,
       part: q.part,
       oldPart: null,
@@ -534,49 +540,23 @@ export function applyService(
   }
   if (!existing) return { ok: false, reason: "服务订单不存在" };
   if (command.action === "start") {
-    if (existing.status !== "booked" || ctx.now < existing.scheduledAt)
-      return { ok: false, reason: "预约尚未到时间或已经开始" };
-    const request = { ...existing.terms, startAt: command.startAt ?? ctx.now };
-    const result = quoteCyberware(serviceWorld(draft, ctx), ctx.data, request, {
-      service: command.id,
-    });
-    if (!result.ok) return result;
-    if (result.quote.blocked) return { ok: false, reason: result.quote.blocked };
-    if (
-      result.quote.total !== existing.price ||
-      result.quote.receive !== existing.receive ||
-      result.quote.providerId !== existing.provider
-    )
-      return { ok: false, reason: "预约价格或医生变化，需要重新确认" };
+    if (!authorization.quote) return invalidQuote("开始手术缺少已核实的预约报价");
     return beginService(
       draft,
-      { type: "cyberware", ...request, reason: command.reason },
-      result.quote,
+      { type: "cyberware", ...existing.terms, reason: command.reason },
+      authorization.quote,
       ctx,
       command.id,
     );
   }
-  if (command.action === "complete") return finishService(draft, command.id, ctx);
   if (command.action === "interrupt") {
-    if (existing.status !== "active") return { ok: false, reason: "只有正在进行的手术才能中断" };
     existing.remaining = Math.max(1, existing.endsAt - ctx.now);
     existing.status = "interrupted";
     existing.reason = command.reason;
     return { ok: true, notes: ["手术已中断，已付款项、拆下旧件和在场实物保持实际状态"] };
   }
   if (command.action === "resume") {
-    if (existing.status !== "interrupted") return { ok: false, reason: "只有已中断的手术才能继续" };
-    const resumeStart = command.startAt ?? ctx.now;
-    const unavailable = progressIssue(
-      "resume",
-      existing,
-      draft,
-      serviceWorld(draft, ctx),
-      ctx.data,
-      resumeStart,
-    );
-    if (unavailable) return unavailable;
-    existing.endsAt = resumeStart + existing.remaining;
+    existing.endsAt = ctx.now + existing.remaining;
     existing.status = "active";
     return { ok: true, notes: ["按剩余服务时间继续，不重复收款"] };
   }

@@ -47,7 +47,7 @@ export const shardsActions = {
         action.device ??
         Object.keys(inv.backpack).find((id) => {
           const def = heldChipDefinition(inv, ctx.data, id);
-          return def?.chipDevice === "reader-writer" || def?.chipDevice === "reader";
+          return def?.chipDevice === "reader-writer";
         });
       if (!device) return "随身没有隔离读写器，无法进行沙盒查毒";
       return [{ type: "chip", action: "inspect", carrier: action.carrier, device }];

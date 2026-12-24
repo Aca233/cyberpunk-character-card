@@ -65,9 +65,9 @@ export function tickStealth(
       if (site.updatedAt === undefined) site.updatedAt = span.from;
       continue;
     }
-    const drops = Math.floor(elapsed / ALERT_DECAY_MINUTES);
-    site.level = Math.max(0, site.level - drops);
-    site.updatedAt = site.level === 0 ? span.to : base + drops * ALERT_DECAY_MINUTES;
+    const drops = Math.min(site.level, Math.floor(elapsed / ALERT_DECAY_MINUTES));
+    site.level -= drops;
+    site.updatedAt = base + drops * ALERT_DECAY_MINUTES;
     if (site.level === 0 && site.backupArrived) {
       site.backupArrived = false;
       site.backupEtaMinutes = null;

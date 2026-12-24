@@ -124,28 +124,33 @@ export const heatOperations = defineOperationModule<
           f.firedAt > span.from &&
           f.firedAt <= span.to,
       );
-    const arrivals = new Map<number, number>();
+    const arrivals = new Map<number, (string | null)[]>();
     for (const f of evidence) {
       if (f.firedAt === null) continue;
-      arrivals.set(f.firedAt, (arrivals.get(f.firedAt) ?? 0) + 1);
+      const districts = arrivals.get(f.firedAt) ?? [];
+      districts.push(f.district);
+      arrivals.set(f.firedAt, districts);
     }
-    for (const [at, count] of [...arrivals].sort(([a], [b]) => a - b)) {
+    for (const [at, districts] of [...arrivals].sort(([a], [b]) => a - b)) {
       tickHeat(draft, { from, to: at }, null, hideout);
       from = at;
       const before = shownStars(draft.stars);
-      draft.stars = Math.min(HEAT_MAX, draft.stars + count * EVIDENCE_STARS);
+      draft.stars = Math.min(HEAT_MAX, draft.stars + districts.length * EVIDENCE_STARS);
       draft.lastSeenAt = at;
       draft.decayedAt = at;
       if (draft.hideoutSince !== null) draft.hideoutSince = at;
       noticeRise(draft, before, shownStars(draft.stars), at);
-      recordWarrant(draft, {
-        at,
-        district,
-        severity: "felony",
-        reason: "现场监控录像移交 NCPD 证物库立案",
-        identified: true,
-        securityTier: 2,
-      });
+      // 录像归属拍摄现场，不是证据入库时玩家恰好所在的城区。
+      for (const origin of new Set(districts)) {
+        recordWarrant(draft, {
+          at,
+          district: origin,
+          severity: "felony",
+          reason: "现场监控录像移交 NCPD 证物库立案",
+          identified: true,
+          securityTier: 2,
+        });
+      }
     }
     tickHeat(draft, { from, to: span.to }, district, hideout);
   },

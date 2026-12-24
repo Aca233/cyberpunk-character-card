@@ -38,12 +38,18 @@ export function ownStorageTargets(
   const placeName = (location: string | null) =>
     location === null ? "位置未知" : (places.get(location)?.name ?? location);
   const targetCounts = new Map<string, number>();
-  for (const entry of [...homes, ...vehicles]) {
-    targetCounts.set(entry.id, (targetCounts.get(entry.id) ?? 0) + 1);
+  for (const [kind, entries] of [
+    ["home", homes],
+    ["vehicle", vehicles],
+  ] as const) {
+    for (const entry of entries) {
+      const key = containerHolderTag(kind, entry.id);
+      targetCounts.set(key, (targetCounts.get(key) ?? 0) + 1);
+    }
   }
-  const accessReason = (id: string, location: string | null): string | null =>
+  const accessReason = (key: string, location: string | null): string | null =>
     commonBlocked ??
-    ((targetCounts.get(id) ?? 0) > 1
+    ((targetCounts.get(key) ?? 0) > 1
       ? "存放位置标识重复，请通过行动说明交接位置"
       : here === null || location === null || location !== here
         ? `需前往${placeName(location)}才能存取`
@@ -51,9 +57,10 @@ export function ownStorageTargets(
 
   return [
     ...homes.map((home): StorageTarget => {
+      const key = containerHolderTag("home", home.id);
       const blockedReason =
         commonBlocked ??
-        ((targetCounts.get(home.id) ?? 0) > 1
+        ((targetCounts.get(key) ?? 0) > 1
           ? "存放位置标识重复，请通过行动说明交接位置"
           : home.locked
             ? "欠缴房租水电，物业电子门锁已上锁，请缴清房租后存取"
@@ -61,7 +68,7 @@ export function ownStorageTargets(
               ? `需前往${placeName(home.location)}才能存取`
               : null);
       return {
-        key: containerHolderTag("home", home.id),
+        key,
         kind: "home",
         target: home.id,
         name: home.name,
@@ -72,10 +79,11 @@ export function ownStorageTargets(
       };
     }),
     ...vehicles.map((vehicle): StorageTarget => {
-      const accessBlocked = accessReason(vehicle.id, vehicle.location);
+      const key = containerHolderTag("vehicle", vehicle.id);
+      const accessBlocked = accessReason(key, vehicle.location);
       const unusable = vehicle.abandoned || vehicle.condition === "wrecked";
       return {
-        key: containerHolderTag("vehicle", vehicle.id),
+        key,
         kind: "vehicle",
         target: vehicle.id,
         name: models.get(vehicle.model)?.name ?? vehicle.model,

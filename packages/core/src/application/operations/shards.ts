@@ -1,6 +1,7 @@
 import { stateOf } from "../../domains";
 import { defineOperationModule } from "../../kernel/system";
 
+import type { CombatState } from "../../systems/combat";
 import type { InventoryState } from "../../systems/inventory";
 import { shardsActions } from "../../systems/shards/actions";
 import {
@@ -33,7 +34,7 @@ export const shardsOperations = defineOperationModule<
   ShardsInternal
 >({
   id: "shards",
-  queries: ["inventory", "world", "cyberware", "health", "hacking", "economy", "npc"],
+  queries: ["inventory", "world", "cyberware", "health", "hacking", "economy", "npc", "combat"],
   commands: { shard: ShardCommandSchema, chip: ChipCommandSchema },
   internal: {
     "shards.read": ShardReadSchema,
@@ -47,7 +48,16 @@ export const shardsOperations = defineOperationModule<
       }
       return { ok: true };
     }
-    if (command.type === "chip") return applyChip(draft, command, ctx);
+    if (command.type === "chip") {
+      if (
+        (command.action === "equip" ||
+          command.action === "unequip" ||
+          command.action === "inspect") &&
+        ctx.read<CombatState>("combat").active
+      )
+        return { ok: false, reason: "交战中来不及插拔或查验神经芯片" };
+      return applyChip(draft, command, ctx);
+    }
     if (chipContentCatalog(ctx.data, draft).has(command.contentId))
       return {
         ok: false,

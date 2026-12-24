@@ -148,24 +148,38 @@ export function thermalLevelOf(heat: number): ThermalLevel {
   return "critical";
 }
 
+export function thermalConditions(
+  deck: DeckInfo | undefined,
+  inDiveChair: boolean,
+  wornRelief: number,
+) {
+  const tier = deck?.hardwareTier ?? 0;
+  return {
+    hasRecovery: tier >= 1 || deck?.traits.includes("recovery") === true,
+    inDiveChair,
+    thermalRelief: wornRelief + (tier >= 2 ? 1 : 0),
+  };
+}
+
+type Cooling = Partial<ReturnType<typeof thermalConditions>>;
+
+function coolingStep(opts?: Cooling): number {
+  const base = opts?.inDiveChair ? 2 : opts?.hasRecovery ? 3 : 5;
+  return Math.max(2, base - (opts?.thermalRelief ?? 0));
+}
+
 /** 根据经过的分钟数与当前散热条件计算自然降温后的热负荷刻度（纯函数，view 与 apply 共用） */
 export function effectiveHeatAt(
   thermal: HackingState["thermal"],
   now: number,
-  opts?: {
-    readonly hasRecovery?: boolean;
-    readonly inDiveChair?: boolean;
-    readonly thermalRelief?: number;
-  },
+  opts?: Cooling,
 ): number {
   const raw = Math.max(0, Math.min(THERMAL_MAX_HEAT, thermal.heat));
   if (raw === 0) return 0;
   const elapsed = Math.max(0, now - thermal.updatedAt);
   if (elapsed === 0) return raw;
   // 普通街头自然降温：约每 5 分钟散掉 1 档积热；配散热缓冲义体、潜网服/冷却头环或潜网椅时降温更快
-  const baseStep = opts?.inDiveChair ? 2 : opts?.hasRecovery ? 3 : 5;
-  const stepMinutes = Math.max(2, baseStep - (opts?.thermalRelief ?? 0));
-  const cooled = Math.floor(elapsed / stepMinutes);
+  const cooled = Math.floor(elapsed / coolingStep(opts));
   return Math.max(0, raw - cooled);
 }
 
@@ -177,39 +191,52 @@ function wornThermalRelief(ctx: SystemContext): number {
   return summarizeGearEffects(inv, catalog).netThermalRelief;
 }
 
-/** 确保接入仓在首次安装或旧存档升级时有合理的已插装程序芯片与芯片库 */
+/** 投影和结算共用同一份装仓结果。首次装仓前先买到某张基础片，不等于已经领完出厂程序。 */
+export function deckPrograms(
+  state: HackingState,
+  slots: number,
+  data: Readonly<Record<string, unknown>>,
+) {
+  const owned = new Set([...state.ownedPrograms, ...state.programs]);
+  const first = !state.starterSeeded && state.programs.length === 0;
+  if (first) {
+    const catalog = quickhackCatalog(data);
+    for (const id of STARTER_DECK_PROGRAMS) {
+      if (!catalog.size || catalog.has(id)) owned.add(id);
+    }
+  }
+  const ownedPrograms = [...owned];
+  const programs = (first ? ownedPrograms : [...new Set(state.programs)]).slice(0, slots);
+  return { ownedPrograms, programs };
+}
+
 export function ensureStarterPrograms(
   draft: Hacking,
   slots: number,
   data: Readonly<Record<string, unknown>>,
 ): void {
-  const catalog = quickhackCatalog(data);
-  const starter =
-    catalog.size > 0
-      ? STARTER_DECK_PROGRAMS.filter((id) => catalog.has(id))
-      : [...STARTER_DECK_PROGRAMS];
-  const hasExisting =
-    draft.starterSeeded ||
-    draft.programs.length > 0 ||
-    draft.ownedPrograms.some((id) => starter.includes(id));
-
-  if (!hasExisting) {
-    for (const id of starter) {
-      if (!draft.ownedPrograms.includes(id)) draft.ownedPrograms.push(id);
-    }
-    const limit = slots > 0 ? slots : draft.ownedPrograms.length;
-    draft.programs = draft.ownedPrograms.slice(0, limit);
-    draft.starterSeeded = true;
-    return;
-  }
-
+  const loadout = deckPrograms(draft, slots, data);
   draft.starterSeeded = true;
-  for (const id of draft.programs) {
-    if (!draft.ownedPrograms.includes(id)) draft.ownedPrograms.push(id);
+  for (const key of ["programs", "ownedPrograms"] as const) {
+    const ids = loadout[key];
+    if (ids.length !== draft[key].length || ids.some((id, i) => id !== draft[key][i]))
+      draft[key] = ids;
   }
-  if (slots > 0 && draft.programs.length > slots) {
-    draft.programs = draft.programs.slice(0, slots);
-  }
+}
+
+/** 新片始终入盒。重提已持有的程序、战中、潜网中都不能借取得之名换插。 */
+function acquireProgram(draft: Hacking, id: string, slots: number, ctx: SystemContext): boolean {
+  if (draft.ownedPrograms.includes(id)) return false;
+  draft.ownedPrograms.push(id);
+  if (
+    !draft.deck ||
+    draft.programs.length >= slots ||
+    draft.dive ||
+    ctx.read<CombatState>("combat").active
+  )
+    return false;
+  draft.programs.push(id);
+  return true;
 }
 
 /** 同步商店购入的快速破解程序芯片（通过 inventory.claimedQuickhacks 跨系统交接，避免 inventory→hacking 循环依赖） */
@@ -221,11 +248,7 @@ export function syncClaimedQuickhacks(draft: Hacking, ctx: SystemContext): void 
   const slots = found?.deck ? found.slots : 0;
   for (const id of claimed) {
     if (catalog.size > 0 && !catalog.has(id)) continue;
-    const isNew = !draft.ownedPrograms.includes(id);
-    if (isNew) draft.ownedPrograms.push(id);
-    if (isNew && found?.deck && !draft.programs.includes(id) && draft.programs.length < slots) {
-      draft.programs.push(id);
-    }
+    acquireProgram(draft, id, slots, ctx);
   }
 }
 
@@ -237,6 +260,9 @@ export function syncDeck(draft: Hacking, ctx: SystemContext): DeckInfo | undefin
   draft.deck = found.deck;
   if (found.deck) {
     ensureStarterPrograms(draft, found.slots, ctx.data);
+  } else if (draft.programs.length && !deckOf(cyberware.installed, ctx.data)?.deck) {
+    // 拆仓退片；仅损坏但未拆下时仍保留物理插装，修复后可用。
+    ensureStarterPrograms(draft, 0, ctx.data);
   }
   return found;
 }
@@ -249,45 +275,38 @@ export function coolThermalOverTime(draft: Hacking, span: TimeSpan, ctx: SystemC
   }
   const cyberware = ctx.read<CyberwareState>("cyberware");
   const found = deckOf(cyberware.installed, ctx.data, brokenChromeIds(cyberware));
-  const nextHeat = effectiveHeatAt(draft.thermal, span.to, {
-    hasRecovery: (found?.traits.includes("recovery") ?? false) || (found?.hardwareTier ?? 0) >= 1,
-    inDiveChair: draft.dive !== null,
-    thermalRelief: wornThermalRelief(ctx) + ((found?.hardwareTier ?? 0) >= 2 ? 1 : 0),
-  });
-  if (nextHeat !== draft.thermal.heat) {
-    draft.thermal.heat = nextHeat;
-    draft.thermal.updatedAt = span.to;
-  }
+  const cooling = thermalConditions(found, draft.dive !== null, wornThermalRelief(ctx));
+  const nextHeat = effectiveHeatAt(draft.thermal, span.to, cooling);
+  // 只消费整档分钟，跨回合保留余量；冷却到底后不预存未来散热。
+  const dropped = draft.thermal.heat - nextHeat;
+  draft.thermal.updatedAt =
+    nextHeat === 0 ? span.to : draft.thermal.updatedAt + dropped * coolingStep(cooling);
+  draft.thermal.heat = nextHeat;
 }
 
 /** 反追踪定位时间窗（分钟）：10 分钟内未撤离、未擦除日志或未解决追踪者，将完成定位并拉高现场警戒 */
 export const TRACE_EXPOSURE_MINUTES = 10;
 
-export function progressTraceAlert(
-  draft: Hacking,
+/** 警戒先按定位时刻分段推进，网域随后用同一判定记为已暴露。 */
+export function traceExposureAt(
+  trace: HackingState["traceAlert"],
   span: TimeSpan,
-  ctx: SystemContext,
-): readonly Command[] | undefined {
+  here: string | null,
+): number | null {
+  if (!trace || trace.exposed || (trace.location !== null && trace.location !== here)) return null;
+  const at = trace.at + TRACE_EXPOSURE_MINUTES;
+  return at <= span.to ? Math.max(span.from, at) : null;
+}
+
+export function progressTraceAlert(draft: Hacking, span: TimeSpan, ctx: SystemContext): void {
   const trace = draft.traceAlert;
-  if (!trace || trace.exposed) return undefined;
+  if (!trace || trace.exposed) return;
   const here = ctx.read<WorldClockState>("world").location ?? null;
   if (trace.location !== null && here !== trace.location) {
     draft.traceAlert = null;
-    return undefined;
+    return;
   }
-  if (span.to - trace.at < TRACE_EXPOSURE_MINUTES) return undefined;
-  trace.exposed = true;
-  const alertLoc = trace.location ?? here;
-  const level = currentAlert(ctx.read<StealthState>("stealth"), alertLoc).level;
-  if (level >= ALERT_MAX) return undefined;
-  return [
-    {
-      type: "alert",
-      delta: 1,
-      ...(alertLoc ? { location: alertLoc } : {}),
-      reason: `敌方反追踪（${trace.target}）完成定位，已暴露你的藏身位置`,
-    },
-  ];
+  if (traceExposureAt(trace, span, here) !== null) trace.exposed = true;
 }
 
 function findProgram(
@@ -397,20 +416,8 @@ export function applyDeckLoad(
 
   if (command.action === "acquire") {
     const alreadyOwned = draft.ownedPrograms.includes(def.id);
-    if (!alreadyOwned) draft.ownedPrograms.push(def.id);
-    if (!draft.deck) {
-      return {
-        ok: true,
-        notes: [
-          alreadyOwned
-            ? `随身芯片盒里已有「${def.name}」程序芯片`
-            : `取得程序芯片「${def.name}」收进随身芯片盒（尚未安装完好网络接入仓，装仓后可插装进存储插槽）`,
-        ],
-      };
-    }
     const slots = found?.slots ?? 4;
-    if (!draft.programs.includes(def.id) && draft.programs.length < slots) {
-      draft.programs.push(def.id);
+    if (acquireProgram(draft, def.id, slots, ctx)) {
       return {
         ok: true,
         notes: [
@@ -423,9 +430,7 @@ export function applyDeckLoad(
     }
     return {
       ok: true,
-      notes: [
-        `取得程序芯片「${def.name}」收进随身芯片盒（当前接入仓 ${draft.programs.length}/${slots} 个存储插槽已满，脱战后可换插）`,
-      ],
+      notes: [`取得程序芯片「${def.name}」收进随身芯片盒；装有完好接入仓、脱战且未潜网时可换插`],
     };
   }
 
@@ -529,15 +534,9 @@ export function applyHack(draft: Hacking, command: HackCommand, ctx: SystemConte
   }
 
   // 先结算截至当前时间的自然散热，再累加本次程序的算力热负荷（高阶接入仓自带硬件散热优势）
-  const deckTier = found?.hardwareTier ?? 0;
-  const hasRecovery = (found?.traits.includes("recovery") ?? false) || deckTier >= 1;
-  const inDiveChair = draft.dive !== null;
-  const thermalRelief = wornThermalRelief(ctx) + (deckTier >= 2 ? 1 : 0);
-  const heatBefore = effectiveHeatAt(draft.thermal, ctx.now, {
-    hasRecovery,
-    inDiveChair,
-    thermalRelief,
-  });
+  const cooling = thermalConditions(found, draft.dive !== null, wornThermalRelief(ctx));
+  const { hasRecovery, inDiveChair, thermalRelief } = cooling;
+  const heatBefore = effectiveHeatAt(draft.thermal, ctx.now, cooling);
   const levelBefore = thermalLevelOf(heatBefore);
   const load: HackLoad = def?.load ?? "medium";
   const delta = heatDeltaFor(load, hasRecovery, inDiveChair, thermalRelief);
@@ -719,11 +718,8 @@ export function applyBreach(
     draft.breachedNetworks.splice(0, draft.breachedNetworks.length - BREACH_KEEP);
   }
   // 跑通入侵协议会产生轻微算力积热
-  const hasRecovery = found?.traits.includes("recovery") ?? false;
-  const heatBefore = effectiveHeatAt(draft.thermal, ctx.now, {
-    hasRecovery,
-    inDiveChair: draft.dive !== null,
-  });
+  const cooling = thermalConditions(found, draft.dive !== null, wornThermalRelief(ctx));
+  const heatBefore = effectiveHeatAt(draft.thermal, ctx.now, cooling);
   draft.thermal.heat = Math.min(THERMAL_MAX_HEAT, heatBefore + 1);
   draft.thermal.updatedAt = ctx.now;
 

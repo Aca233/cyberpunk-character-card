@@ -112,6 +112,7 @@ export const safehouseActions = {
       if (!fromTarget || !toTarget) {
         return "只能直接在自己身边的住所与车辆之间转运物品";
       }
+      if (fromTarget.key === toTarget.key) return "转出与转入位置不能相同";
       if (!fromTarget.canTake) {
         return fromTarget.blockedReason ?? `现在无法从${fromTarget.name}取出物品`;
       }

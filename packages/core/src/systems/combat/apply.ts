@@ -381,6 +381,7 @@ export function setFoe(draft: Combat, command: CombatCommand, ctx: SystemContext
   if (faction) {
     const factions = ctx.read<FactionsState>("factions");
     if (factions.membership?.faction === faction.id) {
+      foe.notifiedFaction = faction.id;
       emit.push({
         type: "faction",
         action: "strike",
@@ -409,6 +410,7 @@ export function setFoe(draft: Combat, command: CombatCommand, ctx: SystemContext
                   ? "kos"
                   : null;
         if (nextAtt) {
+          foe.notifiedFaction = faction.id;
           emit.push({
             type: "faction",
             action: "stance",
@@ -540,7 +542,12 @@ export function endCombat(draft: Combat, command: CombatCommand, ctx: SystemCont
     for (const foe of active.foes) {
       if (foe.state !== "dead") continue;
       const faction = resolveFoeFaction(foe, ctx);
-      if (!faction || factions.membership?.faction === faction.id) continue;
+      if (
+        !faction ||
+        foe.notifiedFaction === faction.id ||
+        factions.membership?.faction === faction.id
+      )
+        continue;
       if (affectedFactions.has(faction.id)) continue;
       const att = currentAttitude(factions, faction);
       const nextAtt =
@@ -551,7 +558,7 @@ export function endCombat(draft: Combat, command: CombatCommand, ctx: SystemCont
             : att === "neutral"
               ? "hostile"
               : null;
-      if (nextAtt && factions.stances[faction.id]?.at !== ctx.now) {
+      if (nextAtt) {
         affectedFactions.add(faction.id);
         const channel =
           fledFoes.length > 0 ? "逃脱的活口报信" : cameras ? "现场监控泄露" : "目击者风声外传";

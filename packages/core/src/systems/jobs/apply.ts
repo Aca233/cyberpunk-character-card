@@ -227,6 +227,7 @@ export function acceptJob(draft: Draft<JobsState>, command: JobAccept, now: numb
   if (job.status !== "offered") {
     return fail(`委托 ${job.title} 现在是「${JOB_STATUS_LABELS[job.status]}」，不能再接`);
   }
+  if (isJobOverdue(job, now)) return fail(`委托 ${job.title} 已到期，不能再接`);
   job.status = "active";
   job.acceptedAt = now;
   return { ok: true, notes: [`接下委托：${job.title}`] };

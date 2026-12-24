@@ -143,15 +143,17 @@ export function resolveAlertFaction(
 
 /** 时间推进：撤掉过期的；每隔一段挂一条新的，最多同时挂几条 */
 export function tickAlerts(draft: Draft<NcpdState>, span: TimeSpan, ctx: SystemContext): void {
-  draft.alerts = draft.alerts.filter((a) => a.expiresAt > span.to);
-  if (alertCatalog(ctx.data).length === 0) return;
-  let next = draft.lastPostedAt === null ? span.to : draft.lastPostedAt + ALERT_INTERVAL;
-  while (next <= span.to) {
-    draft.lastPostedAt = next;
-    // 跳过很久时，早就过期的不挂
-    if (next + ALERT_TTL > span.to && draft.alerts.length < ALERTS_MAX) post(draft, next, ctx);
-    next += ALERT_INTERVAL;
+  // 从第一分钟锚定发布节奏。按每次发布时的占位判断，而非先清空整段内将到期的警情。
+  if (alertCatalog(ctx.data).length > 0) {
+    let next = draft.lastPostedAt === null ? span.from + 1 : draft.lastPostedAt + ALERT_INTERVAL;
+    while (next <= span.to) {
+      draft.alerts = draft.alerts.filter((a) => a.expiresAt > next);
+      draft.lastPostedAt = next;
+      if (draft.alerts.length < ALERTS_MAX) post(draft, next, ctx);
+      next += ALERT_INTERVAL;
+    }
   }
+  draft.alerts = draft.alerts.filter((a) => a.expiresAt > span.to);
 }
 
 export function applyNcpd(
@@ -165,6 +167,7 @@ export function applyNcpd(
     return fail(
       `没有这条警情；现在挂着的：${draft.alerts.map((a) => `${a.id} ${a.label}`).join("、") || "没有"}`,
     );
+  if (alert.expiresAt <= ctx.now) return fail("这条警情已过期，不能再处理或领取赏金");
   if (command.action === "drop") {
     draft.alerts.splice(index, 1);
     return { ok: true, notes: [`警情撤掉了：${alert.label}（${command.reason}）`] };

@@ -180,9 +180,16 @@ function resolveWhere(
     return "当前位置未知，无法确认物品留在哪里";
   }
 
+  if (
+    !container &&
+    state.homes.some((h) => h.id === where) &&
+    travel.vehicles.some((v) => v.id === where)
+  )
+    return "住所与车辆标识重复，请明确使用 home:<住所id> 或 vehicle:<车辆id>";
   const home =
     !container || container.kind === "home"
-      ? state.homes.find((h) => h.id === where || h.name === where)
+      ? (state.homes.find((h) => h.id === where) ??
+        (!container && state.homes.find((h) => h.name === where)))
       : undefined;
   if (home) {
     if (home.locked) return `${home.name}因欠缴房租水电已被电子锁门，缴清后才能进门存取`;
@@ -194,15 +201,17 @@ function resolveWhere(
     return { kind: "home", target: home.id, location: home.location, label: home.name };
   }
 
-  const car =
-    (!container || container.kind === "vehicle") &&
-    (travel.vehicles.find((v) => v.id === where) ??
-      (() => {
-        const matched = travel.vehicles.filter(
-          (v) => !v.abandoned && models.get(v.model)?.name === where,
-        );
-        return matched.length === 1 ? matched[0] : undefined;
-      })());
+  let car =
+    !container || container.kind === "vehicle"
+      ? travel.vehicles.find((v) => v.id === where)
+      : undefined;
+  if (!car && !container) {
+    const matched = travel.vehicles.filter(
+      (v) => !v.abandoned && models.get(v.model)?.name === where,
+    );
+    if (matched.length > 1) return "有多辆同款车辆，请明确使用 vehicle:<车辆id>";
+    car = matched[0];
+  }
   if (car) {
     const carLabel = models.get(car.model)?.name ?? car.model;
     if (command.action === "leave" && (car.abandoned || car.condition === "wrecked")) {

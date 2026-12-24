@@ -10,9 +10,10 @@ import {
 import { formatGameTime, WorldClockStateSchema } from "../world";
 import {
   deckOf,
+  deckPrograms,
   effectiveHeatAt,
   quickhackCatalog,
-  STARTER_DECK_PROGRAMS,
+  thermalConditions,
   thermalLevelOf,
 } from "./apply";
 import {
@@ -35,20 +36,7 @@ export function hackingView({ world, data }: ViewContext) {
   const state = HackingStateSchema.parse(stateOf(world, "hacking") ?? {});
   const catalog = quickhackCatalog(data);
   const blackwallCapable = found.traits.includes("blackwall");
-  const hasRecovery = found.traits.includes("recovery");
-
-  // 兼容旧存档与尚未触发 syncDeck 的初始视图：按与 ensureStarterPrograms 相同规则推算已插装与芯片盒列表
-  const starterIds = STARTER_DECK_PROGRAMS.filter((id) => catalog.size === 0 || catalog.has(id));
-  const hasExisting =
-    state.starterSeeded ||
-    state.programs.length > 0 ||
-    state.ownedPrograms.some((id) => starterIds.includes(id));
-  const ownedIds = hasExisting
-    ? [...new Set([...state.ownedPrograms, ...state.programs])]
-    : [...new Set([...state.ownedPrograms, ...starterIds])];
-  const loadedIds = hasExisting
-    ? state.programs.slice(0, found.slots)
-    : ownedIds.slice(0, found.slots);
+  const { ownedPrograms: ownedIds, programs: loadedIds } = deckPrograms(state, found.slots, data);
   const spareIds = ownedIds.filter((id) => !loadedIds.includes(id));
 
   const formatProg = (id: string) => {
@@ -73,11 +61,11 @@ export function hackingView({ world, data }: ViewContext) {
     thermalRelief = summarizeGearEffects(inv, catalogItems).netThermalRelief;
   }
 
-  const heat = effectiveHeatAt(state.thermal, world.time, {
-    hasRecovery,
-    inDiveChair: state.dive !== null,
-    thermalRelief,
-  });
+  const heat = effectiveHeatAt(
+    state.thermal,
+    world.time,
+    thermalConditions(found, state.dive !== null, thermalRelief),
+  );
   const thermalLevel = thermalLevelOf(heat);
 
   const activeEffects = state.activeEffects
