@@ -1,7 +1,5 @@
-import type { CharacterCard } from "@cp/core";
-import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { type FormEvent, type ReactNode, useEffect, useMemo, useRef, useState } from "react";
-import { createPortal } from "react-dom";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { lazy, type ReactNode, Suspense, useEffect, useMemo, useRef, useState } from "react";
 import { useNavigate } from "react-router";
 import { api, type CharacterEntry, type SaveSummary } from "../../api/client";
 import { playSfx, toggleMute, useAudioPrefs, useAudioState } from "../../audio";
@@ -11,39 +9,26 @@ import { Button } from "../../ui/Button";
 import { Dialog } from "../../ui/Dialog";
 import { CellFrame, FrameBox } from "../../ui/FrameBox";
 import { KeyBar, KeyHint } from "../../ui/KeyHint";
-import { layerOpen, useLayer } from "../../ui/layers";
+import { layerOpen } from "../../ui/layers";
 import { MenuItem } from "../../ui/MenuItem";
 import { ITEM_CELL_SLICE, Panel } from "../../ui/Panel";
-import { Portrait } from "../../ui/Portrait";
 import { useCardTilt } from "../../ui/useCardTilt";
-import {
-  backfillLocalNpcCards,
-  defaultStartLocationFor,
-  embedBoardNpcDefs,
-  emptyBoard,
-  loadLocalCustomNpcs,
-  loadLocalNpcOverrides,
-  saveDraft,
-  subscribeLocalCustomNpcs,
-} from "../characters/creator";
-import {
-  anchorLabel,
-  DEFAULT_START,
-  StartMapPicker,
-  startAnchor,
-} from "../characters/StartMapPicker";
 import { EmptyState } from "../status/StatusParts";
-import { characterPortraitOf, portraitOf } from "../story/art";
-import {
-  SHELL_THEMES,
-  ShellBackdrop,
-  ThemeGrid,
-  ThemeLyricsStage,
-  themeById,
-  useShellTheme,
-} from "../theme";
-import { CHANGELOG_ENTRIES } from "./changelog";
+import { SHELL_THEMES, themeById } from "../theme/catalog";
+import { ShellBackdrop } from "../theme/ShellBackdrop";
+import { useShellTheme } from "../theme/store";
+import { downloadJson } from "./download";
 import styles from "./menu.module.css";
+import { recentSaves } from "./recent";
+
+const NewSave = lazy(() => import("./NewSave"));
+const CharacterPanel = lazy(() => import("./CharacterPanel"));
+const ImportSave = lazy(() => import("./ImportSave"));
+const ChangelogPanel = lazy(() => import("./ChangelogPanel"));
+const ThemeGrid = lazy(() => import("../theme/ThemeModal").then((m) => ({ default: m.ThemeGrid })));
+const ThemeLyricsStage = lazy(() =>
+  import("../theme/ThemeLyricsStage").then((m) => ({ default: m.ThemeLyricsStage })),
+);
 
 type Item = "continue" | "new" | "load" | "characters" | "workshop" | "theme" | "settings";
 
@@ -70,8 +55,6 @@ const STAGE_CODES: Partial<Record<Item, string>> = {
 
 const CELL_SLICE = [20, 30, 30, 20] as const;
 
-const byNewest = (a: SaveSummary, b: SaveSummary) => b.createdAt.localeCompare(a.createdAt);
-
 /**
  * 主菜单：共享外壳背景层（支持默认夜之城或按需下载的动态主题）与原作 panel.frame 外框；
  * 居中双栏布局：左栏放大版 Logo + 导航菜单 + 终端状态，右栏上方当前选中舞台 + 下方更新日志终端
@@ -84,38 +67,25 @@ export function MainMenu() {
   const activeTheme = themeById(shellTheme.effectiveId);
   const saves = useQuery({ queryKey: ["saves"], queryFn: api.saves });
   const health = useQuery({ queryKey: ["health"], queryFn: api.health });
-  const characters = useQuery({ queryKey: ["characters"], queryFn: api.characters });
-  const boardData = useQuery({
-    queryKey: ["characterBoard"],
-    queryFn: api.characterBoard,
-    staleTime: Number.POSITIVE_INFINITY,
+  const [focus, setFocus] = useState<Item>("continue");
+  const [showLog, setShowLog] = useState(false);
+  const [selected, setSelected] = useState<Item>();
+  const characters = useQuery({
+    queryKey: ["characters"],
+    queryFn: api.characters,
+    enabled: selected === "load" && focus === "load",
   });
   const profiles = useQuery({ queryKey: ["profiles"], queryFn: api.profiles, retry: false });
 
-  const sorted = useMemo(() => [...(saves.data ?? [])].sort(byNewest), [saves.data]);
+  const sorted = useMemo(() => recentSaves(saves.data ?? []), [saves.data]);
   const latest = sorted[0];
   const charById = useMemo(
     () => new Map((characters.data ?? []).map((entry) => [entry.id, entry])),
     [characters.data],
   );
 
-  const [focus, setFocus] = useState<Item>("continue");
   const [immersive, setImmersive] = useState(false);
   const [loadFilter, setLoadFilter] = useState("");
-  const [charFilter, setCharFilter] = useState("");
-  const [charTab, setCharTab] = useState<"characters" | "npcs">("characters");
-  const [npcFilter, setNpcFilter] = useState("");
-  const [localCustomNpcs, setLocalCustomNpcs] = useState(() => loadLocalCustomNpcs());
-  const [localNpcOverrides, setLocalNpcOverrides] = useState(() => loadLocalNpcOverrides());
-
-  useEffect(
-    () =>
-      subscribeLocalCustomNpcs(() => {
-        setLocalCustomNpcs(loadLocalCustomNpcs());
-        setLocalNpcOverrides(loadLocalNpcOverrides());
-      }),
-    [],
-  );
   const layoutRef = useRef<HTMLDivElement>(null);
   const navRef = useRef<HTMLElement>(null);
   const stageRef = useRef<HTMLElement>(null);
@@ -191,7 +161,7 @@ export function MainMenu() {
       hint: latest?.title ?? (saves.isSuccess ? "无存档" : undefined),
       hintTone: latest ? "cyan" : "dim",
       disabled: !latest,
-      reason: "还没有存档",
+      reason: saves.isPending ? "正在读取存档" : "还没有存档",
     },
     {
       id: "new",
@@ -254,7 +224,12 @@ export function MainMenu() {
     if (id === "continue" && latest) navigate(`/play/${latest.id}`);
     else if (id === "workshop") navigate("/workshop");
     else if (id === "settings") navigate("/settings");
-    else setFocus(id);
+    else {
+      setSelected(id);
+      setFocus(id);
+      if (window.matchMedia("(width < 900px)").matches)
+        requestAnimationFrame(() => stageRef.current?.scrollIntoView({ block: "start" }));
+    }
   };
 
   useEffect(() => {
@@ -287,7 +262,12 @@ export function MainMenu() {
       if (e.key !== "ArrowDown" && e.key !== "ArrowUp") return;
       const enabled = allItems.filter((i) => !i.disabled).map((i) => i.id);
       const at = enabled.indexOf(focus);
-      if (at === -1) return;
+      if (at === -1) {
+        e.preventDefault();
+        const first = e.key === "ArrowDown" ? enabled[0] : enabled.at(-1);
+        if (first) itemRefs.current[first]?.focus();
+        return;
+      }
       e.preventDefault();
       const next =
         e.key === "ArrowDown"
@@ -299,10 +279,6 @@ export function MainMenu() {
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
   });
-
-  useEffect(() => {
-    if (saves.isSuccess && !latest && focus === "continue") setFocus("new");
-  }, [saves.isSuccess, latest, focus]);
 
   const normalizedFilter = loadFilter.trim().toLowerCase();
   const filteredSaves = useMemo(() => {
@@ -317,74 +293,8 @@ export function MainMenu() {
     });
   }, [sorted, charById, normalizedFilter]);
 
-  const normalizedCharFilter = charFilter.trim().toLowerCase();
-  const filteredCharacters = useMemo(() => {
-    const list = characters.data ?? [];
-    if (!normalizedCharFilter) return list;
-    return list.filter((entry) => {
-      const hay = [
-        entry.card.name,
-        entry.card.alias,
-        entry.card.origin,
-        entry.card.board?.origin?.label,
-      ]
-        .filter(Boolean)
-        .join(" ")
-        .toLowerCase();
-      return hay.includes(normalizedCharFilter);
-    });
-  }, [characters.data, normalizedCharFilter]);
-
-  const menuNpcItems = useMemo(() => {
-    const overrideMap = new Map(localNpcOverrides.map((c) => [c.id, c] as const));
-    const customList = localCustomNpcs.map((c) => ({
-      id: c.id,
-      name: c.name,
-      pronoun: c.pronoun,
-      portraitId: c.portraitId,
-      alias: c.alias,
-      role: c.role,
-      badge: "自建 NPC",
-      isCustom: true,
-      hasPortrait: Boolean(portraitOf(c.id, c)),
-    }));
-    const canonList = (boardData.data?.npcs ?? []).map((n) => {
-      const ov = overrideMap.get(n.id);
-      const effName = ov?.name ?? n.name;
-      const effPronoun = ov?.pronoun ?? n.pronoun;
-      const effPortraitId = ov ? ov.portraitId : n.portraitId;
-      return {
-        id: n.id,
-        name: effName,
-        pronoun: effPronoun,
-        portraitId: effPortraitId,
-        alias: ov ? ov.alias : n.alias,
-        role: ov?.role ?? n.role,
-        badge: ov ? "已改写" : "原作人物",
-        isCustom: false,
-        hasPortrait: Boolean(
-          portraitOf(n.id, { name: effName, pronoun: effPronoun, portraitId: effPortraitId }),
-        ),
-      };
-    });
-    canonList.sort((a, b) => Number(b.hasPortrait) - Number(a.hasPortrait));
-    return [...customList, ...canonList];
-  }, [localCustomNpcs, localNpcOverrides, boardData.data?.npcs]);
-
-  const normalizedNpcFilter = npcFilter.trim().toLowerCase();
-  const filteredMenuNpcs = useMemo(() => {
-    if (!normalizedNpcFilter) return menuNpcItems;
-    return menuNpcItems.filter((item) => {
-      const hay = [item.name, item.alias, item.role, item.badge]
-        .filter(Boolean)
-        .join(" ")
-        .toLowerCase();
-      return hay.includes(normalizedNpcFilter);
-    });
-  }, [menuNpcItems, normalizedNpcFilter]);
-
-  const stageTitle = STAGE_TITLES[focus] ?? "";
-  const stageCode = STAGE_CODES[focus] ?? "";
+  const stageTitle = focus === "continue" && !latest ? "开始游戏" : (STAGE_TITLES[focus] ?? "");
+  const stageCode = focus === "continue" && !latest ? "01 // WELCOME" : (STAGE_CODES[focus] ?? "");
   const stageCount =
     focus === "load" && saves.isSuccess
       ? normalizedFilter
@@ -392,24 +302,9 @@ export function MainMenu() {
         : `${sorted.length} 个存档`
       : focus === "continue" && latest
         ? "最近一次冒险"
-        : focus === "new" && characters.data
-          ? `${characters.data.length} 名可用角色`
-          : focus === "characters"
-            ? charTab === "npcs"
-              ? `${menuNpcItems.length} 位人物`
-              : characters.data
-                ? `${characters.data.length} 张档案`
-                : ""
-            : focus === "workshop"
-              ? "未完成 · 暂未启用"
-              : focus === "theme"
-                ? `${SHELL_THEMES.length} 套可选`
-                : focus === "settings" && modelReady !== null
-                  ? modelReady
-                    ? "连接就绪"
-                    : "待配置"
-                  : "";
-
+        : focus === "theme"
+          ? `${SHELL_THEMES.length} 套可选`
+          : "";
   const narratorName = profiles.data?.narrator;
   const statusTilt = useCardTilt<HTMLDivElement>({
     maxRotate: 5.5,
@@ -562,7 +457,7 @@ export function MainMenu() {
                   type="button"
                   className={styles.inlineLink}
                   title="切到界面主题面板"
-                  onClick={() => setFocus("theme")}
+                  onClick={() => select("theme")}
                 >
                   {activeTheme.name} · 切换
                 </button>
@@ -571,7 +466,7 @@ export function MainMenu() {
           </div>
         </aside>
 
-        <div className={styles.rightPane}>
+        <div className={styles.rightPane} data-log={showLog || undefined}>
           <section ref={stageRef} className={styles.stage} aria-label={stageTitle}>
             <header className={styles.stageHead}>
               <Asset
@@ -630,7 +525,7 @@ export function MainMenu() {
                       <div className={styles.groupRow}>
                         <h2 className={styles.groupHead}>其他近期存档</h2>
                         {sorted.length > 5 && (
-                          <Button small onClick={() => setFocus("load")}>
+                          <Button small onClick={() => select("load")}>
                             全部 {sorted.length} 份 →
                           </Button>
                         )}
@@ -651,199 +546,107 @@ export function MainMenu() {
                   )}
                 </div>
               )}
-
-              {focus === "new" && (
-                <NewSave onCreated={(id) => navigate(`/play/${id}`)} modelReady={modelReady} />
-              )}
-
-              {focus === "load" && (
-                <div className={styles.load}>
-                  {saves.isError && <p className={styles.error}>{saves.error.message}</p>}
-                  <div className={styles.loadToolbar}>
-                    {sorted.length > 0 && (
-                      <FrameBox className={styles.loadSearch}>
-                        <input
-                          value={loadFilter}
-                          onChange={(e) => setLoadFilter(e.target.value)}
-                          placeholder="筛选存档名、角色或出身…"
-                          aria-label="筛选存档"
-                        />
-                      </FrameBox>
-                    )}
-                    <ImportSave onImported={(id) => navigate(`/play/${id}`)} />
+              {focus === "continue" &&
+                !latest &&
+                (saves.isPending ? (
+                  <p role="status">正在读取本机存档…</p>
+                ) : saves.isError ? (
+                  <div role="alert">
+                    <p className={styles.error}>{saves.error.message}</p>
+                    <Button onClick={() => void saves.refetch()}>重新读取</Button>
                   </div>
-                  <p className={styles.note}>
-                    存档只存在这个浏览器里，清除网站数据就没了，记得定期导出备份；导入的存档文件会建成新存档，文件内含剧透，请妥善保管。
-                  </p>
-                  {sorted.length === 0 ? (
-                    <EmptyState
-                      text="还没有存档"
-                      action={<Button onClick={() => setFocus("new")}>新建存档</Button>}
-                    />
-                  ) : filteredSaves.length === 0 ? (
-                    <EmptyState
-                      text={`没有匹配「${loadFilter}」的存档`}
-                      action={<Button onClick={() => setLoadFilter("")}>清空筛选</Button>}
-                    />
-                  ) : (
-                    <ul className={styles.saveList}>
-                      {filteredSaves.map((save) => (
-                        <li key={save.id}>
-                          <SaveCard
-                            save={save}
-                            character={charById.get(save.characterId)}
-                            onOpen={() => navigate(`/play/${save.id}`)}
-                            compact
-                            footer={
-                              <>
-                                <ExportSave save={save} />
-                                <span className={styles.saveFootSep} aria-hidden>
-                                  ·
-                                </span>
-                                <DeleteSave save={save} />
-                              </>
-                            }
-                          />
-                        </li>
-                      ))}
-                    </ul>
-                  )}
-                </div>
-              )}
-
-              {focus === "characters" && (
-                <div className={styles.load}>
-                  <div className={styles.loadToolbar}>
-                    <div className={styles.saveTools} role="tablist" aria-label="档案分类">
-                      <Button
-                        small
-                        pressed={charTab === "characters"}
-                        onClick={() => setCharTab("characters")}
-                      >
-                        主角与预设 ({characters.data?.length ?? 0})
-                      </Button>
-                      <Button small pressed={charTab === "npcs"} onClick={() => setCharTab("npcs")}>
-                        夜之城 NPC ({menuNpcItems.length})
-                      </Button>
-                    </div>
-                    <div className={styles.saveTools}>
-                      {charTab === "npcs" ? (
-                        <>
-                          <Button small onClick={() => navigate("/characters?tab=npcs")}>
-                            管理全部 NPC
-                          </Button>
-                          <Button small primary onClick={() => navigate("/characters?newNpc=1")}>
-                            ＋ 新建 NPC
-                          </Button>
-                        </>
-                      ) : (
-                        <>
-                          <Button small onClick={() => navigate("/characters")}>
-                            管理全部
-                          </Button>
-                          <Button small primary onClick={() => navigate("/characters?new=1")}>
-                            ＋ 新建角色
-                          </Button>
-                        </>
-                      )}
-                    </div>
-                  </div>
-
-                  {charTab === "characters" ? (
-                    <>
-                      {(characters.data?.length ?? 0) > 4 && (
-                        <div className={styles.loadToolbar}>
-                          <FrameBox className={styles.loadSearch}>
-                            <input
-                              value={charFilter}
-                              onChange={(e) => setCharFilter(e.target.value)}
-                              placeholder="筛选角色名、外号或出身…"
-                              aria-label="筛选角色"
-                            />
-                          </FrameBox>
-                        </div>
-                      )}
-                      {(characters.data?.length ?? 0) === 0 ? (
-                        <EmptyState
-                          text="还没有角色档案"
-                          action={
-                            <Button primary onClick={() => navigate("/characters?new=1")}>
-                              ＋ 新建角色
-                            </Button>
-                          }
-                        />
-                      ) : filteredCharacters.length === 0 ? (
-                        <EmptyState
-                          text={`没有匹配「${charFilter}」的角色档案`}
-                          action={<Button onClick={() => setCharFilter("")}>清空筛选</Button>}
-                        />
-                      ) : (
-                        <ul className={styles.saveGrid}>
-                          {filteredCharacters.map((entry) => (
-                            <li key={entry.id}>
-                              <CharPreviewCard
-                                entry={entry}
-                                onOpen={() =>
-                                  navigate(`/characters?id=${encodeURIComponent(entry.id)}`)
-                                }
-                                footer={
-                                  !entry.sample ? <DeleteCharacter entry={entry} /> : undefined
-                                }
-                              />
-                            </li>
-                          ))}
-                        </ul>
-                      )}
-                    </>
-                  ) : (
-                    <>
-                      <div className={styles.loadToolbar}>
-                        <FrameBox className={styles.loadSearch}>
-                          <input
-                            value={npcFilter}
-                            onChange={(e) => setNpcFilter(e.target.value)}
-                            placeholder="筛选 NPC 姓名、外号或身份…"
-                            aria-label="筛选 NPC"
-                          />
-                        </FrameBox>
-                        <span className={styles.note}>
-                          点击任意人物直接进入工作台调整资料与义体
-                        </span>
+                ) : (
+                  <Panel>
+                    <div className={styles.form}>
+                      <h2 className={styles.groupHead}>初到夜之城</h2>
+                      <p className={styles.note}>选择角色和出发地点，或导入此前导出的存档。</p>
+                      <div className={styles.saveTools}>
+                        <Button primary onClick={() => select("new")}>
+                          新建存档
+                        </Button>
+                        <Button onClick={() => select("load")}>读取存档</Button>
                       </div>
-                      {boardData.isPending ? (
-                        <p className={styles.note} role="status">
-                          正在读取夜之城人物档案…
-                        </p>
-                      ) : filteredMenuNpcs.length === 0 ? (
-                        <EmptyState
-                          text={`没有匹配「${npcFilter}」的夜之城人物`}
-                          action={<Button onClick={() => setNpcFilter("")}>清空筛选</Button>}
-                        />
-                      ) : (
-                        <ul className={styles.saveGrid}>
-                          {filteredMenuNpcs.map((npc) => (
-                            <li key={npc.id}>
-                              <NpcPreviewCard
-                                id={npc.id}
-                                name={npc.name}
-                                pronoun={npc.pronoun}
-                                portraitId={npc.portraitId}
-                                alias={npc.alias}
-                                role={npc.role}
-                                badge={npc.badge}
-                                onOpen={() =>
-                                  navigate(`/characters?npc=${encodeURIComponent(npc.id)}`)
-                                }
-                              />
-                            </li>
-                          ))}
-                        </ul>
-                      )}
-                    </>
+                    </div>
+                  </Panel>
+                ))}
+              <Suspense fallback={<p role="status">正在载入{stageTitle}…</p>}>
+                {focus !== selected &&
+                  (focus === "characters" ||
+                    focus === "new" ||
+                    focus === "theme" ||
+                    focus === "load") && (
+                    <Panel>
+                      <Button onClick={() => select(focus)}>打开{stageTitle} →</Button>
+                    </Panel>
                   )}
-                </div>
-              )}
+                {focus === selected && (
+                  <>
+                    {focus === "new" && (
+                      <NewSave
+                        onCreated={(id) => navigate(`/play/${id}`)}
+                        modelReady={modelReady}
+                      />
+                    )}
 
+                    {focus === "load" && (
+                      <div className={styles.load}>
+                        {saves.isError && <p className={styles.error}>{saves.error.message}</p>}
+                        <div className={styles.loadToolbar}>
+                          {sorted.length > 0 && (
+                            <FrameBox className={styles.loadSearch}>
+                              <input
+                                value={loadFilter}
+                                onChange={(e) => setLoadFilter(e.target.value)}
+                                placeholder="筛选存档名、角色或出身…"
+                                aria-label="筛选存档"
+                              />
+                            </FrameBox>
+                          )}
+                          <ImportSave onImported={(id) => navigate(`/play/${id}`)} />
+                        </div>
+                        <p className={styles.note}>
+                          存档只存在这个浏览器里，清除网站数据就没了，记得定期导出备份；导入的存档文件会建成新存档，文件内含剧透，请妥善保管。
+                        </p>
+                        {sorted.length === 0 ? (
+                          <EmptyState
+                            text="还没有存档"
+                            action={<Button onClick={() => select("new")}>新建存档</Button>}
+                          />
+                        ) : filteredSaves.length === 0 ? (
+                          <EmptyState
+                            text={`没有匹配「${loadFilter}」的存档`}
+                            action={<Button onClick={() => setLoadFilter("")}>清空筛选</Button>}
+                          />
+                        ) : (
+                          <ul className={styles.saveList}>
+                            {filteredSaves.map((save) => (
+                              <li key={save.id}>
+                                <SaveCard
+                                  save={save}
+                                  character={charById.get(save.characterId)}
+                                  onOpen={() => navigate(`/play/${save.id}`)}
+                                  compact
+                                  footer={
+                                    <>
+                                      <ExportSave save={save} />
+                                      <span className={styles.saveFootSep} aria-hidden>
+                                        ·
+                                      </span>
+                                      <DeleteSave save={save} />
+                                    </>
+                                  }
+                                />
+                              </li>
+                            ))}
+                          </ul>
+                        )}
+                      </div>
+                    )}
+                    {focus === "characters" && <CharacterPanel />}
+                    {focus === "theme" && <ThemeGrid compact />}
+                  </>
+                )}
+              </Suspense>
               {focus === "workshop" && (
                 <Panel line="var(--cp-red-dim)">
                   <div className={styles.form}>
@@ -859,8 +662,6 @@ export function MainMenu() {
                   </div>
                 </Panel>
               )}
-
-              {focus === "theme" && <ThemeGrid compact />}
 
               {focus === "settings" && (
                 <Panel line="var(--cp-red-dim)">
@@ -884,12 +685,26 @@ export function MainMenu() {
             </div>
           </section>
 
-          <ChangelogPanel />
+          {showLog ? (
+            <Suspense fallback={<p role="status">正在载入更新日志…</p>}>
+              <ChangelogPanel />
+            </Suspense>
+          ) : (
+            <div className={styles.logLink}>
+              <span className={styles.changelogCode}>{"PATCH // LOG"}</span>
+              <Button onClick={() => setShowLog(true)}>查看更新日志</Button>
+            </div>
+          )}
         </div>
       </div>
-
-      <ThemeLyricsStage immersive={immersive} onToggleImmersive={() => setImmersive((v) => !v)} />
-
+      {activeTheme.bgm && (
+        <Suspense fallback={null}>
+          <ThemeLyricsStage
+            immersive={immersive}
+            onToggleImmersive={() => setImmersive((v) => !v)}
+          />
+        </Suspense>
+      )}
       <div className={styles.keys}>
         <KeyBar>
           <KeyHint keyId="key.enter" label="进入 / 选择" />
@@ -908,225 +723,8 @@ export function MainMenu() {
   );
 }
 
-function CharPreviewCard({
-  entry,
-  onOpen,
-  footer,
-}: {
-  readonly entry: CharacterEntry;
-  readonly onOpen: () => void;
-  readonly footer?: ReactNode;
-}) {
-  const tilt = useCardTilt<HTMLDivElement>({
-    maxRotate: 5.5,
-    shadowShift: 4.5,
-  });
-
-  return (
-    <div className={styles.charPreviewCard} {...tilt}>
-      <CellFrame />
-      <button type="button" className={styles.charPreviewMain} onClick={onOpen}>
-        <div className={styles.charPreviewBody}>
-          <span className={styles.charPreviewBadge}>{entry.sample ? "官方预设" : "自建角色"}</span>
-          <strong className={styles.charPreviewName}>
-            {entry.card.name}
-            {entry.card.alias ? `「${entry.card.alias}」` : ""}
-          </strong>
-          <span className={styles.charPreviewMeta}>
-            {entry.card.origin || entry.card.board?.origin?.label || "未知出身"}
-          </span>
-        </div>
-        <Portrait
-          imageId={entry.card.portrait}
-          assetId={characterPortraitOf(entry.card)}
-          name={entry.card.name}
-          size="lg"
-          line="var(--cp-red-dim)"
-          tint="var(--cp-surface-deep)"
-        />
-      </button>
-      {footer && <div className={styles.charPreviewFoot}>{footer}</div>}
-    </div>
-  );
-}
-
-function NpcPreviewCard({
-  id,
-  name,
-  pronoun,
-  portraitId,
-  alias,
-  role,
-  badge,
-  onOpen,
-}: {
-  readonly id: string;
-  readonly name: string;
-  readonly pronoun?: string | undefined;
-  readonly portraitId?: string | undefined;
-  readonly alias?: string | undefined;
-  readonly role: string;
-  readonly badge: string;
-  readonly onOpen: () => void;
-}) {
-  const tilt = useCardTilt<HTMLDivElement>({
-    maxRotate: 5.5,
-    shadowShift: 4.5,
-  });
-
-  return (
-    <div className={styles.charPreviewCard} {...tilt}>
-      <CellFrame />
-      <button type="button" className={styles.charPreviewMain} onClick={onOpen}>
-        <div className={styles.charPreviewBody}>
-          <span className={styles.charPreviewBadge}>{badge}</span>
-          <strong className={styles.charPreviewName}>
-            {name}
-            {alias ? `「${alias}」` : ""}
-          </strong>
-          <span className={styles.charPreviewMeta}>{role}</span>
-        </div>
-        {/* 自建 NPC 同样查立绘：模块内置的那几个自建 id 有独立发布的写实立绘 */}
-        <Portrait
-          assetId={portraitOf(id, { name, pronoun, portraitId })}
-          name={name}
-          size="lg"
-          line="var(--cp-red-dim)"
-          tint="var(--cp-surface-deep)"
-        />
-      </button>
-    </div>
-  );
-}
-
-/** 主菜单右侧：更新日志终端（原作斜切容器 + 顶部版本切换 + 可滚完整日志列表，无底部留白） */
-function ChangelogPanel() {
-  const [selectedIndex, setSelectedIndex] = useState(0);
-  const current = CHANGELOG_ENTRIES[selectedIndex] ?? CHANGELOG_ENTRIES[0];
-  const tabsRef = useRef<HTMLDivElement>(null);
-  // 版本标签横向可滚，右侧渐隐提示还有内容；滚到最右端后去掉渐隐，免得右边缘一直蒙灰
-  const [tabsAtEnd, setTabsAtEnd] = useState(false);
-  useEffect(() => {
-    const el = tabsRef.current;
-    if (!el) return;
-    const sync = () => setTabsAtEnd(el.scrollLeft + el.clientWidth >= el.scrollWidth - 1);
-    sync();
-    el.addEventListener("scroll", sync, { passive: true });
-    const ro = new ResizeObserver(sync);
-    ro.observe(el);
-    return () => {
-      el.removeEventListener("scroll", sync);
-      ro.disconnect();
-    };
-  }, []);
-  const tilt = useCardTilt<HTMLElement>({
-    maxRotate: 2.2,
-    shadowShift: 3,
-  });
-  if (!current) return null;
-
-  return (
-    <aside className={styles.changelog} aria-label="更新日志" {...tilt}>
-      <NineSlice
-        id="notify.itemCellBg"
-        slice={ITEM_CELL_SLICE}
-        tint="var(--cp-menu-changelog-bg)"
-        className={styles.changelogBg}
-      />
-      <NineSlice
-        id="notify.itemCellBg"
-        slice={ITEM_CELL_SLICE}
-        tint="transparent"
-        className={styles.cardGlare}
-      />
-      <NineSlice
-        id="notify.itemCellFg"
-        slice={ITEM_CELL_SLICE}
-        tint="var(--cp-red)"
-        className={styles.changelogFg}
-      />
-
-      <div className={styles.changelogInner}>
-        <header className={styles.changelogHead}>
-          <div className={styles.changelogTitleGroup}>
-            <Asset
-              id="panel.glowLeft"
-              height={22}
-              tint="var(--cp-yellow)"
-              className={styles.changelogGlow}
-            />
-            <span className={styles.changelogCode}>{"PATCH // LOG"}</span>
-            <h2 className={styles.changelogTitle}>更新日志</h2>
-          </div>
-          <div
-            ref={tabsRef}
-            className={styles.changelogTabs}
-            data-at-end={tabsAtEnd || undefined}
-            role="tablist"
-            aria-label="版本切换"
-          >
-            {CHANGELOG_ENTRIES.map((entry, idx) => (
-              <button
-                key={entry.version}
-                type="button"
-                role="tab"
-                aria-selected={idx === selectedIndex}
-                className={styles.changelogTab}
-                data-active={idx === selectedIndex || undefined}
-                onClick={() => setSelectedIndex(idx)}
-              >
-                <span className="num">{entry.version}</span>
-                {entry.latest && <span className={styles.changelogTabNew}>NEW</span>}
-              </button>
-            ))}
-          </div>
-        </header>
-
-        <span
-          className={styles.changelogDivider}
-          style={{ maskImage: cssUrl("tab.line"), WebkitMaskImage: cssUrl("tab.line") }}
-          aria-hidden
-        />
-
-        <div className={styles.changelogContent} key={current.version}>
-          <div className={styles.changelogSummary}>
-            <div className={styles.changelogSummaryLeft}>
-              <span className={styles.changelogVersionPill}>{current.version}</span>
-              <h3 className={styles.changelogEntryTitle}>{current.title}</h3>
-            </div>
-            <time className={`${styles.changelogDate} num`}>{current.date}</time>
-          </div>
-          <ul className={styles.changelogItems}>
-            {current.items.map((item) => (
-              <li
-                key={`${current.version}-${item.tag}-${item.text}`}
-                className={styles.changelogItem}
-              >
-                <span className={styles.changelogTag} data-tag={item.tag}>
-                  {item.tag}
-                </span>
-                <span className={styles.changelogText}>{item.text}</span>
-              </li>
-            ))}
-          </ul>
-        </div>
-      </div>
-    </aside>
-  );
-}
-
 const SPOILER_WARNING =
   "备份包含人物的诉求、底线、秘密和委托的隐藏信息，打开就会看到剧透。若未完成回合的断点损坏，将单独导出正式存档，原断点保留在本机。确定导出吗？";
-
-function downloadJson(data: unknown, name: string): void {
-  const blob = new Blob([JSON.stringify(data, null, 2)], { type: "application/json" });
-  const url = URL.createObjectURL(blob);
-  const link = document.createElement("a");
-  link.href = url;
-  link.download = name.replace(/[\\/:*?"<>|]/g, "_");
-  link.click();
-  setTimeout(() => URL.revokeObjectURL(url), 1000);
-}
 
 /** 完整导出：弹窗提示剧透，确认后下载 */
 function ExportSave({ save }: { save: SaveSummary }) {
@@ -1262,269 +860,6 @@ function DeleteSave({ save }: { save: SaveSummary }) {
 }
 
 /** 主菜单「角色」页直接删除自建角色卡（内置于卡片底条，极简文字无杂框） */
-function DeleteCharacter({ entry }: { entry: CharacterEntry }) {
-  const queryClient = useQueryClient();
-  const [confirmOpen, setConfirmOpen] = useState(false);
-  const [busy, setBusy] = useState(false);
-  const [error, setError] = useState<string | null>(null);
-
-  const run = async () => {
-    setError(null);
-    setBusy(true);
-    try {
-      await api.deleteCharacter(entry.id);
-      await queryClient.invalidateQueries({ queryKey: ["characters"] });
-      setConfirmOpen(false);
-    } catch (e) {
-      setError(e instanceof Error ? e.message : String(e));
-    } finally {
-      setBusy(false);
-    }
-  };
-
-  return (
-    <>
-      <button
-        type="button"
-        className={styles.charDeleteLink}
-        disabled={busy}
-        onClick={() => {
-          setError(null);
-          setConfirmOpen(true);
-        }}
-      >
-        删除档案
-      </button>
-      {confirmOpen && (
-        <Dialog
-          title={`删除角色「${entry.card.name}」？`}
-          tone="danger"
-          onClose={() => !busy && setConfirmOpen(false)}
-          actions={
-            <>
-              <Button disabled={busy} onClick={() => setConfirmOpen(false)}>
-                取消
-              </Button>
-              <Button disabled={busy} onClick={() => void run()}>
-                {busy ? "删除中……" : "确认删除"}
-              </Button>
-            </>
-          }
-        >
-          <p>角色卡会从本地角色库永久删除，已使用该角色开局的现有存档不受影响。</p>
-          {error && <p className={styles.error}>{error}</p>}
-        </Dialog>
-      )}
-    </>
-  );
-}
-
-interface LegacySaveRecovery {
-  readonly fileName: string;
-  readonly reason: string;
-  readonly raw: unknown;
-  readonly extracted?:
-    | {
-        readonly card: CharacterCard;
-        readonly startLocation: string;
-      }
-    | undefined;
-}
-
-/** 从无法迁移的旧档 JSON 中尽最大可能提取角色基础信息，供玩家留档备份并一键重开。 */
-function extractLegacyCharacter(raw: unknown): LegacySaveRecovery["extracted"] {
-  if (typeof raw !== "object" || raw === null || Array.isArray(raw)) return undefined;
-  const root = raw as Record<string, unknown>;
-  const meta =
-    typeof root.meta === "object" && root.meta !== null && !Array.isArray(root.meta)
-      ? (root.meta as Record<string, unknown>)
-      : undefined;
-  if (!meta) return undefined;
-  const char =
-    typeof meta.character === "object" && meta.character !== null && !Array.isArray(meta.character)
-      ? (meta.character as Record<string, unknown>)
-      : undefined;
-  const name =
-    typeof char?.name === "string" && char.name.trim()
-      ? char.name.trim()
-      : typeof meta.title === "string" && meta.title.trim()
-        ? meta.title.trim()
-        : "";
-  const brief = typeof char?.brief === "string" ? char.brief.trim() : "";
-  if (!name && !brief) return undefined;
-  const startLocation =
-    typeof meta.startLocation === "string" && meta.startLocation.trim()
-      ? meta.startLocation.trim()
-      : DEFAULT_START;
-  const card: CharacterCard = {
-    name: name || "旧档角色",
-    alias: typeof char?.alias === "string" ? char.alias : "",
-    pronoun: typeof char?.pronoun === "string" && char.pronoun.trim() ? char.pronoun : "TA",
-    origin: typeof char?.origin === "string" ? char.origin : "",
-    look: typeof char?.look === "string" ? char.look : "",
-    past: brief,
-    personality: typeof char?.personality === "string" ? char.personality : "",
-    voice: typeof char?.voice === "string" ? char.voice : "",
-    skills: typeof char?.skills === "string" ? char.skills : "",
-    locked: [],
-    board: { ...emptyBoard(), startLocation },
-  };
-  return { card, startLocation };
-}
-
-/** 导入完整导出的文件：建成一个新存档，原来的不动 */
-function ImportSave({ onImported }: { onImported: (id: string) => void }) {
-  const navigate = useNavigate();
-  const queryClient = useQueryClient();
-  const input = useRef<HTMLInputElement>(null);
-  const [error, setError] = useState<string | null>(null);
-  const [recovery, setRecovery] = useState<LegacySaveRecovery | null>(null);
-  const [notesDialog, setNotesDialog] = useState<{
-    id: string;
-    notes: readonly string[];
-  } | null>(null);
-  const [busy, setBusy] = useState(false);
-
-  const onFile = async (file: File) => {
-    setError(null);
-    setRecovery(null);
-    setBusy(true);
-    let parsedJson: unknown;
-    try {
-      try {
-        parsedJson = JSON.parse(await file.text());
-      } catch {
-        throw new Error("文件不是合法的 JSON");
-      }
-      const made = await api.importSave(parsedJson);
-      await queryClient.invalidateQueries({ queryKey: ["saves"] });
-      if (made.notes.length > 0) {
-        setNotesDialog({ id: made.id, notes: made.notes });
-      } else {
-        onImported(made.id);
-      }
-    } catch (e) {
-      const reason = e instanceof Error ? e.message : String(e);
-      setError(reason);
-      if (parsedJson !== undefined) {
-        setRecovery({
-          fileName: file.name,
-          reason,
-          raw: parsedJson,
-          extracted: extractLegacyCharacter(parsedJson),
-        });
-      }
-    } finally {
-      setBusy(false);
-    }
-  };
-
-  const restartWithLegacyCharacter = () => {
-    if (!recovery?.extracted) return;
-    const { card, startLocation } = recovery.extracted;
-    saveDraft({
-      card,
-      startLocation,
-      characterId: null,
-      original: "",
-      sample: false,
-    });
-    setRecovery(null);
-    navigate("/characters?new=1");
-  };
-
-  return (
-    <div className={styles.importRow}>
-      <Button onClick={() => input.current?.click()} disabled={busy}>
-        {busy ? "导入中……" : "导入存档"}
-      </Button>
-      <input
-        ref={input}
-        type="file"
-        accept=".json,application/json"
-        hidden
-        onChange={(e) => {
-          const file = e.target.files?.[0];
-          e.target.value = "";
-          if (file) void onFile(file);
-        }}
-      />
-      {error && <span className={styles.error}>{error}</span>}
-      {recovery && (
-        <Dialog
-          title="旧档或损坏存档引导"
-          tone="warning"
-          onClose={() => setRecovery(null)}
-          actions={
-            <>
-              <Button
-                onClick={() =>
-                  downloadJson(
-                    recovery.raw,
-                    recovery.fileName.endsWith(".json")
-                      ? `备份-${recovery.fileName}`
-                      : `备份-${recovery.fileName}.json`,
-                  )
-                }
-              >
-                导出原档备份
-              </Button>
-              {recovery.extracted && (
-                <Button primary onClick={restartWithLegacyCharacter}>
-                  提取角色一键重开
-                </Button>
-              )}
-              <Button onClick={() => setRecovery(null)}>关闭</Button>
-            </>
-          }
-        >
-          <p>该存档未能通过当前版本结构校验，系统已拒收且未改动原文件：</p>
-          <p className={styles.error}>{recovery.reason}</p>
-          {recovery.extracted ? (
-            <p>
-              已从原档读取到角色「<strong>{recovery.extracted.card.name}</strong>」
-              {recovery.extracted.card.past
-                ? `（${recovery.extracted.card.past.slice(0, 80)}${recovery.extracted.card.past.length > 80 ? "…" : ""}）`
-                : ""}
-              。你可以先导出原档备份留存，再点击「提取角色一键重开」进入建档页以新版本重新启程。
-            </p>
-          ) : (
-            <p>你可以先导出原档备份，或检查文件是否完整后再尝试导入。</p>
-          )}
-        </Dialog>
-      )}
-      {notesDialog && (
-        <Dialog
-          title="导入提示"
-          tone="info"
-          onClose={() => {
-            const id = notesDialog.id;
-            setNotesDialog(null);
-            onImported(id);
-          }}
-          actions={
-            <Button
-              primary
-              onClick={() => {
-                const id = notesDialog.id;
-                setNotesDialog(null);
-                onImported(id);
-              }}
-            >
-              进入存档
-            </Button>
-          }
-        >
-          {notesDialog.notes.map((line) => (
-            <p key={line}>{line}</p>
-          ))}
-        </Dialog>
-      )}
-    </div>
-  );
-}
-
-/** 存档卡：原作 map.filterCell 格框，悬停变青，附带主角信息与可选底条操作 */
 function SaveCard({
   save,
   character,
@@ -1589,561 +924,4 @@ function SaveCard({
       {footer && <div className={styles.saveCardFoot}>{footer}</div>}
     </div>
   );
-}
-
-function NewSave({
-  onCreated,
-  modelReady,
-}: {
-  onCreated: (id: string) => void;
-  modelReady: boolean | null;
-}) {
-  const navigate = useNavigate();
-  const client = useQueryClient();
-  const characters = useQuery({ queryKey: ["characters"], queryFn: api.characters });
-  const boardData = useQuery({
-    queryKey: ["characterBoard"],
-    queryFn: api.characterBoard,
-    staleTime: Number.POSITIVE_INFINITY,
-  });
-  const [selectedId, setSelectedId] = useState("");
-  const [title, setTitle] = useState("");
-  const [customStartLocation, setCustomStartLocation] = useState("");
-  const [mapPickerOpen, setMapPickerOpen] = useState(false);
-  const dossierTilt = useCardTilt<HTMLDivElement>({
-    maxRotate: 5.2,
-    shadowShift: 4.5,
-  });
-  const entries = characters.data ?? [];
-  const selected = entries.find((entry) => entry.id === selectedId) ?? entries[0];
-  const characterId = selected?.id ?? "";
-  const defaultLocation = selected
-    ? selected.card.board?.startLocation && startAnchor(selected.card.board.startLocation)
-      ? selected.card.board.startLocation
-      : defaultStartLocationFor(selected.card, boardData.data)
-    : undefined;
-  const startLocation = customStartLocation || defaultLocation;
-  const startSpot = startAnchor(startLocation);
-  const defaultSpot = startAnchor(defaultLocation);
-  const create = useMutation({
-    mutationFn: async () => {
-      // 本地人物库里改写过装备的卡先补齐内嵌自建定义快照并写回，开新档才找得到这些 id
-      const { npcOverrides: globalOverrides, customNpcs: globalCustomNpcs } =
-        backfillLocalNpcCards();
-      if (selected?.card.board) {
-        const fixedBoard = embedBoardNpcDefs(selected.card.board);
-        if (fixedBoard !== selected.card.board) {
-          await api.updateCharacter(selected.id, { ...selected.card, board: fixedBoard });
-          await client.invalidateQueries({ queryKey: ["characters"] });
-        }
-      }
-      return api.createSave({
-        title: title.trim(),
-        characterId,
-        ...(startLocation ? { startLocation } : {}),
-        ...(globalOverrides.length > 0 ? { npcOverrides: globalOverrides } : {}),
-        ...(globalCustomNpcs.length > 0 ? { customNpcs: globalCustomNpcs } : {}),
-      });
-    },
-    onSuccess: async (save) => {
-      await client.invalidateQueries({ queryKey: ["saves"] });
-      onCreated(save.id);
-    },
-  });
-  const canCreate =
-    title.trim() !== "" &&
-    characterId !== "" &&
-    characters.isSuccess &&
-    !create.isPending &&
-    modelReady !== false;
-  const submit = (e: FormEvent) => {
-    e.preventDefault();
-    if (canCreate) create.mutate();
-  };
-  const reason = create.isPending
-    ? "正在创建"
-    : !title.trim()
-      ? "先写存档名"
-      : modelReady === false
-        ? "先在设置里配好叙事模型，才能开始剧情"
-        : "先选一个可用角色";
-  return (
-    <Panel>
-      <form className={styles.form} onSubmit={submit}>
-        <div className={styles.fields}>
-          <label className={styles.field}>
-            <span>存档名</span>
-            <FrameBox>
-              <input
-                value={title}
-                maxLength={80}
-                disabled={create.isPending}
-                onChange={(e) => setTitle(e.target.value)}
-                placeholder="例如：沃森的第一单"
-              />
-            </FrameBox>
-          </label>
-          <div className={styles.field}>
-            <label htmlFor="new-save-character">扮演的角色</label>
-            <div className={styles.fieldRow}>
-              <CharacterSelect
-                id="new-save-character"
-                entries={entries}
-                value={characterId}
-                loading={characters.isPending}
-                disabled={create.isPending || !characters.isSuccess || entries.length === 0}
-                onChange={(id) => {
-                  setSelectedId(id);
-                  setCustomStartLocation("");
-                }}
-              />
-              <Button disabled={create.isPending} onClick={() => navigate("/characters")}>
-                管理角色
-              </Button>
-            </div>
-          </div>
-          {selected && (
-            <div className={`${styles.field} ${styles.fieldSpan}`}>
-              <span>开局地点（可选覆盖）</span>
-              <div className={styles.fieldRow}>
-                <div className={styles.startSpotBar}>
-                  <CellFrame />
-                  <span className={styles.startSpotName}>
-                    {startSpot ? anchorLabel(startSpot) : "按出身分配"}
-                  </span>
-                  <span
-                    className={styles.startSpotBadge}
-                    data-custom={customStartLocation ? "" : undefined}
-                  >
-                    {customStartLocation ? "已自定义覆盖" : defaultSpot ? "角色默认" : "按出身分配"}
-                  </span>
-                </div>
-                <Button disabled={create.isPending} onClick={() => setMapPickerOpen(true)}>
-                  大地图选点
-                </Button>
-                {customStartLocation && (
-                  <Button disabled={create.isPending} onClick={() => setCustomStartLocation("")}>
-                    恢复默认
-                  </Button>
-                )}
-              </div>
-            </div>
-          )}
-        </div>
-        {characters.isError && (
-          <div role="alert" className={styles.fieldRow}>
-            <p className={styles.error}>{characters.error.message}</p>
-            <Button disabled={characters.isFetching} onClick={() => void characters.refetch()}>
-              重新读取角色
-            </Button>
-          </div>
-        )}
-        {characters.isSuccess && entries.length === 0 && (
-          <p className={styles.note}>还没有角色。</p>
-        )}
-        {selected && (
-          <div className={styles.charDossier} {...dossierTilt}>
-            <CellFrame
-              surface={
-                <NineSlice
-                  id="map.filterCellBg"
-                  slice={CELL_SLICE}
-                  tint="transparent"
-                  className={styles.cardGlare}
-                />
-              }
-            />
-            <div className={styles.charDossierHead}>
-              <strong>{selected.card.name}</strong>
-              {selected.card.alias && (
-                <span className={styles.charTag}>外号「{selected.card.alias}」</span>
-              )}
-              <span className={styles.charTag}>{selected.card.origin}</span>
-              {startSpot && (
-                <span className={styles.charSpot}>开局地点：{anchorLabel(startSpot)}</span>
-              )}
-            </div>
-            {selected.card.personality && (
-              <p className={styles.charBio}>{selected.card.personality}</p>
-            )}
-          </div>
-        )}
-        {create.isError && (
-          <p className={styles.error} role="alert">
-            {create.error.message}
-          </p>
-        )}
-        <div className={styles.submit}>
-          <p className={styles.note}>开档时保存角色快照，以后修改角色卡不会改变这个存档。</p>
-          {modelReady === false ? (
-            <Button onClick={() => navigate("/settings")}>去设置模型</Button>
-          ) : (
-            <Button type="submit" primary disabled={!canCreate} reason={reason}>
-              {create.isPending ? "创建中…" : "开始"}
-            </Button>
-          )}
-        </div>
-      </form>
-      {selected && mapPickerOpen && (
-        <StartLocationMapModal
-          characterName={selected.card.name}
-          value={startLocation ?? DEFAULT_START}
-          defaultStart={defaultLocation ?? DEFAULT_START}
-          automatic={!customStartLocation}
-          onChange={(id) => {
-            if (!id || id === defaultLocation) setCustomStartLocation("");
-            else setCustomStartLocation(id);
-          }}
-          onClose={() => setMapPickerOpen(false)}
-        />
-      )}
-    </Panel>
-  );
-}
-
-/** 切法照地图浮层 map.panel* */
-const MAP_PANEL_SLICE = [20, 20, 30, 30] as const;
-
-/** 迷你角色头像：AI 生图 → 默认写实立绘 → 首字；尺寸档位由调用处传 */
-function CharacterMiniAvatar({
-  entry,
-  size,
-}: {
-  readonly entry: CharacterEntry;
-  readonly size: "xs" | "sm";
-}) {
-  return (
-    <Portrait
-      imageId={entry.card.portrait}
-      assetId={characterPortraitOf(entry.card)}
-      name={entry.card.name}
-      size={size}
-      line="var(--cp-red-dim)"
-      tint="var(--cp-surface-deep)"
-    />
-  );
-}
-
-/** 2077 赛博风格角色下拉选择器：替代原生 OS 黑底 select 展开，自带立绘/塔罗缩略图、分组与快速筛选 */
-function CharacterSelect({
-  id,
-  entries,
-  value,
-  loading,
-  disabled,
-  onChange,
-}: {
-  readonly id: string;
-  readonly entries: readonly CharacterEntry[];
-  readonly value: string;
-  readonly loading: boolean;
-  readonly disabled: boolean;
-  readonly onChange: (id: string) => void;
-}) {
-  const [open, setOpen] = useState(false);
-  const triggerRef = useRef<HTMLButtonElement>(null);
-  const selected = entries.find((entry) => entry.id === value) ?? entries[0];
-
-  const close = () => {
-    setOpen(false);
-    triggerRef.current?.focus();
-  };
-
-  return (
-    <>
-      <FrameBox className={styles.charSelectBox}>
-        <button
-          ref={triggerRef}
-          id={id}
-          type="button"
-          className={styles.charSelectTrigger}
-          data-open={open || undefined}
-          disabled={disabled}
-          aria-haspopup="listbox"
-          aria-expanded={open}
-          onClick={() => {
-            if (disabled) return;
-            setOpen((prev) => !prev);
-          }}
-        >
-          {selected ? (
-            <>
-              <CharacterMiniAvatar entry={selected} size="xs" />
-              <span className={styles.charSelectValue}>
-                <span className={styles.charSelectValueName}>{selected.card.name}</span>
-                <span className={styles.charSelectValueOrigin}>
-                  · {selected.card.origin || selected.card.board?.origin?.label || "未知出身"}
-                </span>
-              </span>
-            </>
-          ) : (
-            <span className={styles.charSelectPlaceholder}>
-              {loading ? "正在读取角色…" : "暂无可选角色"}
-            </span>
-          )}
-          <span className={styles.charSelectChevron} aria-hidden>
-            <Asset id="menu.arrowFill" width={11} tint="currentColor" />
-          </span>
-        </button>
-      </FrameBox>
-      {open && (
-        <CharacterSelectPopover
-          anchorRef={triggerRef}
-          entries={entries}
-          value={value}
-          onSelect={(nextId) => {
-            onChange(nextId);
-            setOpen(false);
-            triggerRef.current?.focus();
-          }}
-          onClose={close}
-        />
-      )}
-    </>
-  );
-}
-
-function CharacterSelectPopover({
-  anchorRef,
-  entries,
-  value,
-  onSelect,
-  onClose,
-}: {
-  readonly anchorRef: React.RefObject<HTMLButtonElement | null>;
-  readonly entries: readonly CharacterEntry[];
-  readonly value: string;
-  readonly onSelect: (id: string) => void;
-  readonly onClose: () => void;
-}) {
-  useLayer(onClose);
-  const [query, setQuery] = useState("");
-  const [pos, setPos] = useState<{ top: number; left: number; width: number } | null>(null);
-  const searchRef = useRef<HTMLInputElement>(null);
-
-  useEffect(() => {
-    const updatePos = () => {
-      const el = anchorRef.current;
-      if (!el) return;
-      const rect = el.getBoundingClientRect();
-      const vw = window.innerWidth;
-      const vh = window.innerHeight;
-      const width = Math.min(440, Math.max(rect.width, 320), vw - 32);
-      const estHeight = Math.min(420, entries.length * 56 + 96);
-      const spaceBelow = vh - rect.bottom - 14;
-      const placeAbove = spaceBelow < Math.min(estHeight, 260) && rect.top > spaceBelow;
-      const top = placeAbove
-        ? Math.max(14, rect.top - Math.min(estHeight, rect.top - 18) - 6)
-        : Math.min(rect.bottom + 6, vh - 160);
-      const left = Math.min(Math.max(16, rect.left), vw - width - 16);
-      setPos({ top, left, width });
-    };
-    updatePos();
-    window.addEventListener("resize", updatePos);
-    window.addEventListener("scroll", updatePos, true);
-    return () => {
-      window.removeEventListener("resize", updatePos);
-      window.removeEventListener("scroll", updatePos, true);
-    };
-  }, [anchorRef, entries.length]);
-
-  useEffect(() => {
-    if (entries.length > 5) searchRef.current?.focus();
-  }, [entries.length]);
-
-  const normalized = query.trim().toLowerCase();
-  const filtered = useMemo(() => {
-    if (!normalized) return entries;
-    return entries.filter((entry) => {
-      const hay = [
-        entry.card.name,
-        entry.card.alias,
-        entry.card.origin,
-        entry.card.board?.origin?.label,
-      ]
-        .filter(Boolean)
-        .join(" ")
-        .toLowerCase();
-      return hay.includes(normalized);
-    });
-  }, [entries, normalized]);
-
-  const customList = filtered.filter((e) => !e.sample);
-  const sampleList = filtered.filter((e) => e.sample);
-
-  const renderOption = (entry: CharacterEntry) => {
-    const active = entry.id === value;
-    const originText = entry.card.origin || entry.card.board?.origin?.label || "未知出身";
-    return (
-      <button
-        key={entry.id}
-        type="button"
-        role="option"
-        aria-selected={active}
-        className={styles.charSelectOption}
-        data-selected={active || undefined}
-        onClick={() => {
-          onSelect(entry.id);
-        }}
-      >
-        <CharacterMiniAvatar entry={entry} size="sm" />
-        <span className={styles.charSelectOptBody}>
-          <span className={styles.charSelectOptTitle}>
-            <span className={styles.charSelectOptName}>{entry.card.name}</span>
-            {entry.card.alias && (
-              <span className={styles.charSelectOptAlias}>「{entry.card.alias}」</span>
-            )}
-          </span>
-          <span className={styles.charSelectOptOrigin}>{originText}</span>
-        </span>
-        {active && <span className={styles.charSelectOptTag}>当前</span>}
-      </button>
-    );
-  };
-
-  if (!pos) return null;
-
-  return createPortal(
-    <div className={styles.charSelectPortal}>
-      <button
-        type="button"
-        className={styles.charSelectBackdrop}
-        aria-label="关闭角色选择列表"
-        onClick={onClose}
-      />
-      <div
-        className={styles.charSelectMenu}
-        role="listbox"
-        aria-label="扮演的角色"
-        style={{ top: pos.top, left: pos.left, width: pos.width }}
-      >
-        <NineSlice
-          id="map.panelBg"
-          tint="var(--cp-surface)"
-          slice={MAP_PANEL_SLICE}
-          className={styles.charSelectMenuBg}
-        />
-        <NineSlice
-          id="map.panelFg"
-          tint="var(--cp-cyan)"
-          slice={MAP_PANEL_SLICE}
-          className={styles.charSelectMenuFg}
-        />
-        <div className={styles.charSelectMenuInner}>
-          {entries.length > 5 && (
-            <div className={styles.charSelectSearchRow}>
-              <input
-                ref={searchRef}
-                type="text"
-                value={query}
-                onChange={(e) => setQuery(e.target.value)}
-                placeholder="筛选角色名、外号或出身…"
-                className={styles.charSelectSearch}
-              />
-              <span className={styles.charSelectSearchCount}>
-                {filtered.length}/{entries.length}
-              </span>
-            </div>
-          )}
-          <div className={styles.charSelectList}>
-            {filtered.length === 0 ? (
-              <p className={styles.charSelectEmpty}>没有匹配的角色</p>
-            ) : (
-              <>
-                {customList.length > 0 && (
-                  <div className={styles.charSelectGroup}>
-                    <div className={styles.charSelectGroupHead}>
-                      我的角色（{customList.length}）
-                    </div>
-                    {customList.map(renderOption)}
-                  </div>
-                )}
-                {sampleList.length > 0 && (
-                  <div className={styles.charSelectGroup}>
-                    <div className={styles.charSelectGroupHead}>
-                      官方预设模板（{sampleList.length}）
-                    </div>
-                    {sampleList.map(renderOption)}
-                  </div>
-                )}
-              </>
-            )}
-          </div>
-        </div>
-      </div>
-    </div>,
-    document.body,
-  );
-}
-
-/** 主菜单新建存档的全屏大地图开局选点浮层 */
-function StartLocationMapModal({
-  characterName,
-  value,
-  defaultStart,
-  automatic,
-  onChange,
-  onClose,
-}: {
-  readonly characterName: string;
-  readonly value: string;
-  readonly defaultStart: string;
-  readonly automatic: boolean;
-  readonly onChange: (id: string) => void;
-  readonly onClose: () => void;
-}) {
-  useLayer(onClose);
-  const picked = startAnchor(value);
-  const content = (
-    <div className={styles.mapModalBackdrop}>
-      <button
-        type="button"
-        className={styles.mapModalDismiss}
-        aria-label="关闭大地图选点"
-        onClick={onClose}
-      />
-      <section
-        className={styles.mapModal}
-        role="dialog"
-        aria-modal="true"
-        aria-label="夜之城大地图选开局地点"
-      >
-        <NineSlice id="map.panelBg" tint="var(--cp-surface)" slice={MAP_PANEL_SLICE} />
-        <NineSlice id="map.panelFg" tint="var(--cp-red)" slice={MAP_PANEL_SLICE} />
-        <div className={styles.mapModalInner}>
-          <header className={styles.mapModalHead}>
-            <div className={styles.mapModalHeading}>
-              <span className={styles.mapModalCode}>{"NIGHT CITY // DROP POINT"}</span>
-              <h2 className={styles.mapModalTitle}>为「{characterName}」选择开局地点</h2>
-            </div>
-            <div className={styles.mapModalActions}>
-              <span className={styles.mapModalPicked}>
-                当前选点：
-                <strong>{picked ? anchorLabel(picked) : "按出身分配"}</strong>
-                {automatic ? "（默认）" : "（已覆盖）"}
-              </span>
-              <Button primary small onClick={onClose}>
-                确认此地点
-              </Button>
-              <Button small label="关闭大地图（Esc）" onClick={onClose}>
-                关闭
-              </Button>
-            </div>
-          </header>
-          <div className={styles.mapModalBody}>
-            <StartMapPicker
-              value={value}
-              defaultStart={defaultStart}
-              automatic={automatic}
-              resetLabel="恢复默认"
-              automaticLabel="当前默认"
-              fillHeight
-              onChange={onChange}
-            />
-          </div>
-        </div>
-      </section>
-    </div>
-  );
-  return createPortal(content, document.body);
 }

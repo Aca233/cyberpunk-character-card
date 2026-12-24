@@ -1,6 +1,5 @@
-import { lazy, Suspense, useEffect } from "react";
+import { lazy, Suspense, useEffect, useState } from "react";
 import { createHashRouter, Outlet, useLocation } from "react-router";
-import { useRoutePreload } from "./assets/usePreload";
 import {
   clearBgmPreview,
   playSfx,
@@ -21,8 +20,10 @@ import {
   RouteError,
   TabNotice,
 } from "./features/status/StatusParts";
-import { useStory } from "./features/story/store";
-import { themeById, useShellTheme } from "./features/theme";
+import { themeById } from "./features/theme/catalog";
+import { useShellTheme } from "./features/theme/store";
+
+const SessionEffects = lazy(() => import("./SessionEffects"));
 
 const CharactersScreen = lazy(() =>
   import("./features/characters/CharactersScreen").then((m) => ({ default: m.CharactersScreen })),
@@ -76,10 +77,13 @@ function isShellThemedPath(path: string): boolean {
 
 function Shell() {
   const location = useLocation();
-  const busy = useStory((s) => s.phase !== "idle");
+  const inSession = location.pathname.startsWith("/play/") || location.pathname === "/characters";
+  const [started, setStarted] = useState(inSession);
+  useEffect(() => {
+    if (inSession) setStarted(true);
+  }, [inSession]);
   const { effectiveId: shellThemeId } = useShellTheme();
   const { storyTheme } = useNarrativePrefs();
-  useRoutePreload(busy);
 
   // 外壳主题配色与专属配乐：主题配乐仅在主菜单等非局内外壳界面播放，进入局内剧情一律使用原版自适应场景配乐
   useEffect(() => {
@@ -127,22 +131,16 @@ function Shell() {
     return () => window.removeEventListener("keydown", onKey);
   }, []);
 
-  // 回合在内存中继续运行，切到设置后刷新或关闭页面也需要提醒。
-  useEffect(() => {
-    if (!busy) return;
-    const warnLeave = (event: BeforeUnloadEvent) => {
-      event.preventDefault();
-      event.returnValue = "";
-    };
-    window.addEventListener("beforeunload", warnLeave);
-    return () => window.removeEventListener("beforeunload", warnLeave);
-  }, [busy]);
-
   return (
     <>
       <Suspense fallback={<RouteLoadingFallback />}>
         <Outlet />
       </Suspense>
+      {(started || inSession) && (
+        <Suspense fallback={null}>
+          <SessionEffects />
+        </Suspense>
+      )}
       <MissingAssetsAlert />
       <FanNotice />
       <SpoilerBadge />

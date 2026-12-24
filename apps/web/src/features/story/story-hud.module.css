@@ -1,0 +1,206 @@
+/* 窄屏独立详情页沿用原有面板、主题与正文容器，不挤压或卸载阅读流。 */
+.play[data-mobile-panel] {
+  z-index: 2;
+}
+.sheet,
+.waiting {
+  position: fixed;
+  inset: 0;
+  z-index: 6;
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  min-height: 0;
+  background: var(--cp-bg);
+  color: var(--cp-text);
+  padding: max(env(safe-area-inset-top), 8px) 12px max(env(safe-area-inset-bottom), 12px);
+  font-family: var(--font-ui);
+  gap: 10px;
+  overflow: hidden auto;
+  overscroll-behavior: contain;
+}
+.waiting,
+.inlineWait {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 14px;
+  min-height: 6rem;
+  color: var(--cp-text);
+}
+.waiting {
+  z-index: 50;
+  background: var(--cp-panel-strong);
+}
+.sheet > header:first-child,
+.location,
+.paused {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+.sheet > header:first-child {
+  position: sticky;
+  top: 0;
+  z-index: 3;
+  flex: none;
+  border-bottom: 1px solid var(--cp-accent-border);
+  background: var(--cp-bg);
+}
+.sheet > header:first-child h2 {
+  font-size: 1rem;
+  color: var(--cp-yellow);
+  margin: 0;
+}
+:where(.sheet > header:first-child) button,
+.location > button,
+.inlineWait button,
+.waiting button {
+  min-height: 42px;
+  padding: 0 10px;
+  color: var(--cp-cyan);
+  font-weight: 600;
+  cursor: var(--cp-cursor-hand);
+}
+.sheet > nav,
+.sheet > header > nav {
+  flex-wrap: nowrap;
+  overflow-x: auto;
+  scrollbar-width: thin;
+  margin: 0;
+  flex: none;
+}
+.sheet > nav button,
+.sheet > header > nav button {
+  flex: none;
+  min-height: 38px;
+  padding-inline: 10px;
+}
+.sheet > div:last-child {
+  flex: 1 0 auto;
+  min-height: 0;
+}
+.sheet:is([data-panel="weapon"], [data-panel="unread"], [data-panel="track"]) > div:last-child,
+.sheet[data-panel="track"] > div:last-child > div {
+  display: flex;
+  flex-direction: column;
+  flex: 1 1 0;
+  min-height: 0;
+  overflow: auto;
+}
+.sheet[data-panel="unread"] > div:last-child > :is(div, section) {
+  min-height: 0;
+  flex: 1 1 auto;
+  overflow-y: auto;
+}
+.sheet .scene {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  --corner-w: 100%;
+  min-width: 0;
+  overflow-x: clip;
+}
+.scene > * {
+  width: 100%;
+  max-width: 100%;
+}
+.location {
+  flex: none;
+  font: 600 0.8rem var(--font-ui);
+  background: var(--cp-surface);
+  color: var(--cp-text-dim);
+  border-left: 2px solid var(--cp-yellow);
+}
+.location > button:first-child {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+}
+.location b {
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  color: var(--cp-yellow);
+}
+.location span,
+.location time,
+.location > button:last-child {
+  flex: none;
+}
+.location time {
+  font-variant-numeric: tabular-nums;
+}
+.location > button[aria-pressed="true"] {
+  color: var(--cp-yellow);
+}
+.toasts {
+  position: fixed;
+  inset: 54px 12px auto;
+  pointer-events: none;
+  z-index: 7;
+}
+.background {
+  margin: 0 auto;
+  width: 100%;
+  max-width: var(--story-width);
+  font: 500 var(--fs-label) var(--font-ui);
+  color: var(--cp-text-dim);
+  max-height: 22dvh;
+  overflow: auto;
+  flex: none;
+}
+.background:empty {
+  display: none;
+}
+.paused {
+  padding: 4px 10px;
+  flex-wrap: wrap;
+  border-left: 2px solid var(--cp-red);
+  background: var(--cp-panel);
+}
+.paused details {
+  flex: 1 1 9rem;
+  min-width: 0;
+}
+.paused summary {
+  cursor: var(--cp-cursor-hand);
+  color: var(--cp-yellow);
+}
+.paused p {
+  overflow-wrap: anywhere;
+  color: var(--cp-text);
+  margin: 4px 0;
+}
+.paused [role="alert"] {
+  flex-basis: 100%;
+  color: var(--cp-red);
+}
+@media (width < 960px) {
+  .shortcuts > footer {
+    display: grid;
+    grid-template-columns: repeat(6, minmax(0, 1fr));
+    gap: 2px;
+    padding: 0;
+    background: var(--cp-panel);
+  }
+  .shortcuts button {
+    justify-content: center;
+    min-height: 44px;
+    padding: 0;
+    color: var(--cp-text);
+  }
+  .shortcuts button > :first-child {
+    display: none;
+  }
+  .shortcuts button > em {
+    position: absolute;
+    top: 0;
+    right: 0;
+  }
+  [data-keyboard] > .shortcuts {
+    display: none;
+  }
+}

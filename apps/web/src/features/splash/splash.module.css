@@ -2,8 +2,9 @@
   position: relative;
   display: grid;
   place-content: center;
+  grid-template-columns: minmax(0, 1fr);
   justify-items: center;
-  gap: 48px;
+  gap: clamp(18px, 7vh, 48px);
   height: 100%;
   overflow: hidden;
   background: var(--cp-bg);
@@ -36,9 +37,15 @@
 .logo {
   position: relative;
   z-index: 1;
+  width: min(86vw, 88vh, 670px);
   animation:
     appear 720ms var(--ease-snap) 90ms both,
     logoAftershock 220ms steps(2, end) 1380ms both;
+}
+
+.logo img {
+  width: 100%;
+  height: auto;
 }
 
 .base {
@@ -72,6 +79,9 @@
   display: flex;
   align-items: center;
   gap: 12px;
+  max-width: 90vw;
+  padding: 6px 12px;
+  background: var(--cp-bg);
   color: var(--cp-red);
   animation: footerReveal 420ms var(--ease-snap) 560ms both;
 }

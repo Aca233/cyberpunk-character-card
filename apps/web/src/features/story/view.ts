@@ -10,16 +10,22 @@ import { baseWeaponIdOf } from "./art";
 
 /** 剧情界面用到的纯函数：不碰 React，也不发请求 */
 
+export const BACKGROUND_TRACKS = ["macro", "social", "summary"] as const;
+export type BackgroundTrack = (typeof BACKGROUND_TRACKS)[number];
+export interface BackgroundTrackState {
+  readonly status: "pending" | "running" | "error" | "blocked" | "idle";
+  readonly pending: number;
+  readonly error?: string;
+}
+
 export type View = PlayerView & {
   readonly activeTurnId?: string;
   readonly activeTurnInput?: TurnInput;
   readonly activeRegenerateFrom?: number;
   readonly checkpoint?: TurnCheckpointSummary;
   readonly checkpointError?: string;
-  readonly background?: {
-    readonly status: "pending" | "running" | "error" | "blocked" | "idle";
-    readonly pending: number;
-    readonly error?: string;
+  readonly background?: BackgroundTrackState & {
+    readonly tracks: Readonly<Record<BackgroundTrack, BackgroundTrackState>>;
   };
 };
 export type Turn = View["turns"][number];

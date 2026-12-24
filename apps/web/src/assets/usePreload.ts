@@ -18,7 +18,6 @@ import {
   preloadAsset,
   preloadAssets,
   preloadBackgroundCatalog,
-  preloadBootAssets,
   preloadCharacterWorkbenchAssets,
   preloadMapAssets,
   preloadPortrait,
@@ -29,7 +28,6 @@ import {
 
 /**
  * React Query 数据预热与路由/局面级精准预载 hooks：
- * - 启动期只预填主菜单摘要与本地词典缓存，不读取或重放存档正文。
  * - 按当前路由提升对应页面资源优先级；剧情回合生成期间自动暂停低优后台预载。
  * - 进入剧情与角色工作台后，针对当前可见/即将触达的地点、人物、装备、义体与生成立绘做高优预载。
  */
@@ -46,42 +44,6 @@ function prefetchStoredImage(queryClient: QueryClient, imageId: string | null | 
     .catch(() => {});
 }
 
-let initialQueriesWarmed = false;
-
-/** 启动画面期间只预热菜单所需数据；完整存档在玩家明确进入时才加载，避免长档拖死启动页。 */
-export function warmInitialQueries(queryClient: QueryClient): void {
-  if (initialQueriesWarmed) return;
-  initialQueriesWarmed = true;
-
-  void queryClient
-    .prefetchQuery({ queryKey: ["health"], queryFn: api.health, staleTime: 10_000 })
-    .catch(() => {});
-  void queryClient
-    .prefetchQuery({ queryKey: ["characters"], queryFn: api.characters, staleTime: 15_000 })
-    .catch(() => {});
-  void queryClient
-    .prefetchQuery({ queryKey: ["profiles"], queryFn: api.profiles, staleTime: 15_000 })
-    .catch(() => {});
-  void queryClient
-    .prefetchQuery({
-      queryKey: ["characterBoard"],
-      queryFn: api.characterBoard,
-      staleTime: Number.POSITIVE_INFINITY,
-    })
-    .catch(() => {});
-  void queryClient
-    .prefetchQuery({
-      queryKey: ["glossary"],
-      queryFn: api.glossary,
-      staleTime: Number.POSITIVE_INFINITY,
-    })
-    .catch(() => {});
-
-  void queryClient
-    .prefetchQuery({ queryKey: ["saves"], queryFn: api.saves, staleTime: 15_000 })
-    .catch(() => {});
-}
-
 /** 挂在根路由 Shell 中：根据路由阶段编排预载节奏，并在回合生成忙碌时暂停后台低优预热 */
 export function useRoutePreload(busy: boolean): void {
   const { pathname } = useLocation();
@@ -92,22 +54,7 @@ export function useRoutePreload(busy: boolean): void {
   }, [busy]);
 
   useEffect(() => {
-    if (pathname === "/") {
-      void preloadBootAssets().then(() => {
-        preloadStoryShellAssets("normal");
-        preloadMapAssets("normal");
-        preloadBackgroundCatalog();
-      });
-      return;
-    }
-
-    if (pathname === "/menu") {
-      void preloadBootAssets();
-      preloadStoryShellAssets("normal");
-      preloadMapAssets("normal");
-      preloadBackgroundCatalog();
-      return;
-    }
+    if (pathname === "/" || pathname === "/menu") return;
 
     if (pathname === "/characters") {
       preloadCharacterWorkbenchAssets("high");

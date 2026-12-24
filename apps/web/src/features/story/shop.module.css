@@ -1964,14 +1964,17 @@
 
 @media (max-width: 920px) {
   .shell {
+    grid-template-rows: auto auto auto;
     overflow: auto;
   }
 
   .body {
     grid-template-columns: minmax(0, 1fr);
+    min-height: auto;
   }
 
   .catalog {
+    min-height: auto;
     max-height: none;
     overflow: visible;
     padding-right: 0;

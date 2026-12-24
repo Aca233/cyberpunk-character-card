@@ -82,13 +82,8 @@ function localBackend(): Promise<LocalBackend> {
   return backend;
 }
 
-/** 预热失败仍由正式请求呈现，不能在写权事务完成前开放页面。 */
-export function warmLocalBackend(): void {
-  if (tab !== "taken") void localBackend().catch(() => {});
-}
-
 export function subscribeTab(watch: () => void): () => void {
-  warmLocalBackend();
+  // 观察写权本身不触发完整后端和内容包加载。
   watchers.add(watch);
   return () => watchers.delete(watch);
 }

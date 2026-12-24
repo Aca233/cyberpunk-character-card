@@ -5,6 +5,7 @@ import {
   type TurnEvent,
   type TurnInput,
   TurnInputSchema,
+  type TurnRequest,
   TurnRequestSchema,
 } from "@cp/core";
 import { create } from "zustand";
@@ -13,6 +14,7 @@ import { followTurn } from "../../api/events";
 import { playSfx } from "../../audio";
 import { beginProgress, type EndCategory, type ProgressHandle } from "../../progress";
 import { spoilersOn } from "../settings/prefs";
+import { resumePrompt } from "./resume-connection";
 import type { View } from "./view";
 
 /**
@@ -589,8 +591,22 @@ export const useStory = create<StoryState>()((set, get) => {
         ...(pending.regenerateFrom !== undefined ? { regenerateFrom: pending.regenerateFrom } : {}),
       };
       try {
-        const result = await api.submit(saveId, body);
+        const result = await api.submit(saveId, body).catch((error: unknown) => {
+          if (!(error instanceof ApiError) || error.status !== 409) throw error;
+          const prompt = resumePrompt(error.body);
+          if (!prompt) throw error;
+          if (!current() || get().stopping || !window.confirm(prompt.message)) return null;
+          if (!current() || get().stopping) return null;
+          // 仅当玩家确认才原样回传，沿用本次 requestId；二次冲突交回现有拒绝流程。
+          const approved: TurnRequest = { ...body, resumeConfirmation: prompt.confirmation };
+          return api.submit(saveId, approved);
+        });
         if (!current()) return;
+        if (!result) {
+          finish("stopped");
+          set({ phase: "idle", stopping: false, pending: null, stage: null, boost: null });
+          return;
+        }
         if (result.kind === "started") {
           const shouldStop = get().stopping;
           follow(saveId, result.turnId, refresh, current, submittedDraft);

@@ -119,18 +119,8 @@ export default defineConfig({
             },
             {
               name: "vendor-state",
-              test: /[\\/]node_modules[\\/](@tanstack|zustand|zod)[\\/]/,
+              test: /[\\/]node_modules[\\/](@tanstack|zustand)[\\/]/,
               priority: 25,
-            },
-            {
-              name: "cp-content",
-              test: /[\\/]packages[\\/]content[\\/]/,
-              priority: 20,
-            },
-            {
-              name: "cp-core",
-              test: /[\\/]packages[\\/]core[\\/]/,
-              priority: 15,
             },
           ],
         },

@@ -78,7 +78,8 @@
 .brandLogoWrap {
   position: relative;
   display: inline-block;
-  max-width: 100%;
+  width: min(100%, 420px);
+  min-width: 0;
   animation:
     brandLogoAppear 720ms var(--ease-snap) 90ms both,
     brandLogoPulse 5.6s steps(2, end) 1.4s infinite;
@@ -86,9 +87,8 @@
 
 .brandLogo {
   display: block;
-  width: auto;
-  height: clamp(92px, 6.8vw, 124px);
-  max-width: 100%;
+  width: 100%;
+  height: auto;
   filter: drop-shadow(0 0 18px color-mix(in srgb, var(--cp-yellow) 28%, transparent))
     drop-shadow(0 6px 16px rgb(0 0 0 / 55%));
 }
@@ -1774,6 +1774,69 @@
   font-size: var(--fs-ui);
 }
 
+/* 主菜单不依赖壁纸局部明暗。日志未展开时把空间留给操作区。 */
+.menu .rightPane:not([data-log]) {
+  grid-template-rows: minmax(0, 1fr) auto;
+}
+.logLink {
+  display: flex;
+  gap: 12px;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  padding: 12px 16px;
+  background: rgb(7 8 18 / 80%);
+}
+.nav,
+.brandMeta,
+.stageHead {
+  background: rgb(7 8 18 / 74%);
+  padding-inline: 12px;
+}
+.nav > button > span:last-child:not(:nth-child(2)) {
+  max-width: 42%;
+}
+.stageHeadBg {
+  max-width: 100%;
+}
+.stageTitle {
+  white-space: nowrap;
+}
+.warnRow {
+  flex-wrap: wrap;
+  gap: 8px;
+}
+.warnRow > span {
+  flex: 1 1 160px;
+  overflow-wrap: anywhere;
+}
+@media (width >= 900px) and (height < 850px) {
+  .menu {
+    padding-top: 28px;
+    padding-bottom: 6px;
+  }
+  .brandLogoWrap {
+    width: min(100%, 286px);
+  }
+  .brand {
+    margin-bottom: 12px;
+    gap: 5px;
+  }
+  .nav {
+    gap: 2px;
+  }
+  .nav > button {
+    padding-block: 3px;
+  }
+  .statusCard {
+    padding-block: 10px;
+  }
+  .side {
+    overflow-y: auto;
+    scrollbar-width: thin;
+  }
+}
+
 /* ———— 中等屏与窄屏适配 ———— */
 
 @media (width < 1260px) {
@@ -1836,8 +1899,8 @@
     min-height: auto;
   }
 
-  .brandLogo {
-    height: 82px;
+  .brandLogoWrap {
+    width: min(100%, 310px);
   }
 
   .statusCard {
@@ -1849,12 +1912,42 @@
     max-width: none;
   }
 
+  .layout {
+    flex: none;
+    perspective: none;
+  }
+  .stage {
+    scroll-margin-top: 16px;
+  }
+  .stageHead {
+    flex-wrap: wrap;
+    height: auto;
+    min-height: 50px;
+    gap: 4px 8px;
+  }
+  .stageCode {
+    display: none;
+  }
+  .keys {
+    display: none;
+  }
+  .brandMeta {
+    flex-wrap: wrap;
+    gap: 4px;
+  }
+  .nav > button {
+    min-height: 44px;
+  }
+  .side {
+    min-width: 0;
+  }
   .stageBody,
   .changelogContent {
     overflow: visible;
   }
 
-  .saveCard[data-featured] {
+  .saveCard[data-featured] .saveCardMain {
+    padding: 16px;
     grid-template-columns: auto minmax(0, 1fr);
   }
 
