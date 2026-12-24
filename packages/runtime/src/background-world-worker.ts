@@ -247,6 +247,8 @@ export class BackgroundWorldWorker {
             ),
           ),
         );
+      if (!lines.length && !lane.error)
+        return { status: 200, body: { track: selected, pending: pending.length, version } };
       if (lines.length > 0) await this.deps.saves.appendManyAt(id, version, lines);
       delete lane.error;
       if (lane.controller) lane.restart = true;
@@ -275,9 +277,14 @@ export class BackgroundWorldWorker {
     void this.run(id, track, lane, controller.signal)
       .catch(async (error) => {
         if (controller.signal.aborted) return;
-        const redact = await this.deps.config.redactor();
+        let message: string;
+        try {
+          const redact = await this.deps.config.redactor();
+          message = redact(error instanceof Error ? error.message : String(error));
+        } catch {
+          message = "配置或存储已不可用";
+        }
         if (controller.signal.aborted || lane.controller !== controller) return;
-        const message = redact(error instanceof Error ? error.message : String(error));
         lane.error = `后台更新结果尚未可靠保存：${message}；正文和待办仍保留，请勿刷新，可手动重试`;
         this.deps.log(`存档 ${id} 后台${WORLD_LABELS[track]}更新失败：${message}`);
         this.changed(id);
@@ -361,12 +368,17 @@ export class BackgroundWorldWorker {
             next.source.seq);
         const range = { fromSeq, throughSeq: latest.seq };
         // 同轮独立工作不互相取消；后来登记的任务不得从较早游标重新捎带被拦原文和指令。
-        const withheld = pending.filter(
-          (item) =>
-            item.status === "blocked" &&
-            item.resultSeq !== undefined &&
-            item.resultSeq < next.source.seq,
-        );
+        const withheld = pending
+          .filter(
+            (item) =>
+              (item.status === "blocked" ||
+                (item.status === "running" && !this.active(id, item))) &&
+              (item.throughSeq ?? item.source.seq) < next.source.seq,
+          )
+          .map((item) => ({
+            fromSeq: item.fromSeq ?? 0,
+            throughSeq: item.throughSeq ?? item.source.seq,
+          }));
         const beforeSource = await this.deps.worldAt(
           id,
           loaded.meta,
@@ -432,10 +444,7 @@ export class BackgroundWorldWorker {
             beforeSource: job.beforeSource,
             world: job.world,
             records: job.records,
-            withheld: job.withheld.map((item) => ({
-              fromSeq: item.fromSeq ?? 0,
-              throughSeq: item.throughSeq ?? item.source.seq,
-            })),
+            withheld: job.withheld,
             tasks: job.next.tasks,
             latest: job.latest,
             beforeLatest: job.beforeLatest,
@@ -490,7 +499,15 @@ export class BackgroundWorldWorker {
           (item) => item.track === track && item.source.seq === job.next.source.seq,
         );
         // 另一标签已完成、重试或接手同一待办时，旧 attempt 不能覆盖它的状态。
-        if (active?.resultSeq !== job.version - 1) return false;
+        if (
+          active?.status !== "running" ||
+          active.resultSeq !== job.version - 1 ||
+          active.source.requestId !== job.next.source.requestId ||
+          active.source.text !== job.next.source.text ||
+          active.fromSeq !== job.range.fromSeq ||
+          active.throughSeq !== job.range.throughSeq
+        )
+          return false;
         const { checkpoint, checkpointError } = await this.deps.checkpointState(id);
         if (checkpointError || checkpoint) return false;
         if (signal.aborted || this.deps.hub.running(id) || lane.pauses) return false;

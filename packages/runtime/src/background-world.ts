@@ -99,7 +99,10 @@ export function pendingWorldFollowups(records: readonly LogRecord[]): PendingWor
         attemptSeq !== undefined &&
         (status === "running"
           ? attemptSeq !== record.seq
-          : current.status !== "running" || current.resultSeq !== attemptSeq)
+          : current.status !== "running" ||
+            current.resultSeq !== attemptSeq ||
+            current.fromSeq !== fromSeq ||
+            current.throughSeq !== throughSeq)
       )
         throw invalid();
       if (!remaining[lane]) lanes.delete(lane);

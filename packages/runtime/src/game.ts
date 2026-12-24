@@ -131,6 +131,7 @@ import {
 } from "./providers/index";
 import { randomHex } from "./random";
 import { replacementPrefix } from "./replacement";
+import { checkResumeConnection, localCheckpointReplay, turnConnections } from "./resume-connection";
 import {
   canExportCheckpoint,
   prepareSaveBundle,
@@ -375,7 +376,6 @@ export class GameService {
   }
 
   async deleteSave(saveId: string): Promise<Reply> {
-    this.backgroundWorker.cancel(saveId);
     return this.locks.run(saveId, async () => {
       if (this.deps.hub.running(saveId) !== undefined) {
         return { status: 409, body: { error: "这个存档正在生成回合，请先停止后再删除" } };
@@ -747,7 +747,6 @@ export class GameService {
     id: string,
     request: z.output<typeof CommitCheckpointManualSchema>,
   ): Promise<Reply> {
-    this.backgroundWorker.cancel(id);
     return this.locks
       .run(id, async (): Promise<Reply> => {
         const { meta, world, records } = await this.load(id);
@@ -820,6 +819,7 @@ export class GameService {
           if (!(error instanceof SaveMovedError)) throw error;
           return { status: 409, body: { error: error.message, version: error.actual } };
         }
+        this.backgroundWorker.cancel(id);
         await this.clearDetachedCheckpoint(id, checkpoint);
         await this.maybeSnapshot(id, version + 1);
         return { status: 200, body: { seq: version, version: version + 1 } };
@@ -847,7 +847,6 @@ export class GameService {
    * 生成标准 Immer Patch 并以 ActionRecord 写入回合日志，完整兼容重放、快照与退回上回合。
    */
   manualPatch(id: string, request: z.output<typeof ManualPatchRequestSchema>): Promise<Reply> {
-    this.backgroundWorker.cancel(id);
     return this.locks
       .run(id, async (): Promise<Reply> => {
         const { meta, world, records } = await this.load(id);
@@ -908,6 +907,7 @@ export class GameService {
           if (!(error instanceof SaveMovedError)) throw error;
           return { status: 409, body: { error: error.message, version: error.actual } };
         }
+        this.backgroundWorker.cancel(id);
         await this.maybeSnapshot(id, version + 1);
         return {
           status: 200,
@@ -919,7 +919,6 @@ export class GameService {
 
   submit(id: string, request: TurnRequest): Promise<Reply> {
     this.cancelPrewarm(id);
-    this.backgroundWorker.cancel(id);
     const { hub } = this.deps;
     return this.locks
       .run(id, async (): Promise<Reply> => {
@@ -1001,13 +1000,20 @@ export class GameService {
             },
           };
         }
-        // 已结算断点只在本地重演；不因玩家移除了模型连接而丢失提交机会。
-        const models = storedCheckpoint?.extracted ? undefined : await this.deps.llm.freeze();
-        const narrator = await models?.resolve("narrator");
-        if (narrator && !narrator.ok) {
-          const redact = await this.deps.config.redactor();
-          return { status: 503, body: { error: redact(narrator.error) } };
+        if (!storedCheckpoint && request.resumeConfirmation) {
+          const gone = checkResumeConnection(undefined, undefined, request.resumeConfirmation);
+          if (gone) return gone;
         }
+        // 已结算断点只在本地重演；不因玩家移除了模型连接而丢失提交机会。
+        const models = localCheckpointReplay(storedCheckpoint)
+          ? undefined
+          : await this.deps.llm.freeze();
+        const story = await models?.resolve("narrator");
+        if (story && !story.ok && storedCheckpoint?.stage !== "narrated") {
+          const redact = await this.deps.config.redactor();
+          return { status: 503, body: { error: redact(story.error) } };
+        }
+        const narrator = story?.ok ? story : undefined;
         const aux =
           models && request.input.mode !== "ooc"
             ? await resolveAuxiliary(models, narrator)
@@ -1016,13 +1022,22 @@ export class GameService {
           const redact = await this.deps.config.redactor();
           return { status: 503, body: { error: redact(aux.error) } };
         }
+        const connections = turnConnections(narrator, aux, storedCheckpoint);
+        const changed = checkResumeConnection(
+          storedCheckpoint,
+          connections,
+          request.resumeConfirmation,
+        );
+        if (changed) return changed;
         // 先以旧断点为条件认领，保留决定重演随机数的逻辑 turnId。
         const checkpoint = storedCheckpoint && {
           ...storedCheckpoint,
+          ...(connections ? { connections } : {}),
           updatedAt: this.deps.clock.now().toISOString(),
         };
         if (checkpoint && storedCheckpoint)
           await this.deps.checkpoints?.save(id, checkpoint, storedCheckpoint);
+        this.backgroundWorker.cancel(id);
         const run = hub.start(
           id,
           request.requestId,
@@ -1054,7 +1069,6 @@ export class GameService {
 
   /** 界面操作（装备、交易、读消息等）：不调用模型，结算后写一条 action 记录 */
   action(id: string, request: ActionRequest): Promise<Reply> {
-    this.backgroundWorker.cancel(id);
     return this.locks
       .run(id, async (): Promise<Reply> => {
         const { meta, world, records } = await this.load(id);
@@ -1096,6 +1110,7 @@ export class GameService {
           if (!(error instanceof SaveMovedError)) throw error;
           return { status: 409, body: { error: error.message, version: error.actual } };
         }
+        this.backgroundWorker.invalidateAction(id, record.patches);
         await this.maybeSnapshot(id, version + 1);
         return { status: 200, body: { seq: version, version: version + 1, notes: result.notes } };
       })
@@ -1216,7 +1231,6 @@ export class GameService {
    * 骰子之后重新掷；每个场景只能重来一次，作废记录就是履历里的“重来过”
    */
   restart(id: string, request: z.output<typeof RestartRequestSchema>): Promise<Reply> {
-    this.backgroundWorker.cancel(id);
     return this.locks
       .run(id, async (): Promise<Reply> => {
         const { meta, world, records } = await this.load(id);
@@ -1271,6 +1285,7 @@ export class GameService {
           if (!(error instanceof SaveMovedError)) throw error;
           return { status: 409, body: { error: error.message, version: error.actual } };
         }
+        this.backgroundWorker.cancel(id);
         return { status: 200, body: { version: version + targets.length, voided: targets.length } };
       })
       .finally(() => this.backgroundWorker.schedule(id));
@@ -1278,7 +1293,6 @@ export class GameService {
 
   /** 只返回重发候选的身份和输入。提交新结果之前，正式日志、断点和世界均不改变。 */
   regenerate(id: string, request: z.output<typeof RegenerateRequestSchema>): Promise<Reply> {
-    this.backgroundWorker.cancel(id);
     return this.locks
       .run(id, async (): Promise<Reply> => {
         const { meta, world, records } = await this.load(id);
@@ -1339,7 +1353,6 @@ export class GameService {
    * 并将该回合的原始玩家输入返回给前端，便于玩家直接修改后再发或放弃。
    */
   undoTurn(id: string, request: z.output<typeof UndoTurnRequestSchema>): Promise<Reply> {
-    this.backgroundWorker.cancel(id);
     return this.locks
       .run(id, async (): Promise<Reply> => {
         const { meta, world, records } = await this.load(id);
@@ -1397,6 +1410,7 @@ export class GameService {
           if (!(error instanceof SaveMovedError)) throw error;
           return { status: 409, body: { error: error.message, version: error.actual } };
         }
+        this.backgroundWorker.cancel(id);
         const parsedInput = TurnInputSchema.safeParse(targetTurn.input);
         return {
           status: 200,
@@ -1855,6 +1869,7 @@ export class GameService {
       }
     };
     run.restoredStage = checkpoint?.stage;
+    const connections = checkpoint?.connections ?? turnConnections(resolved, aux);
     try {
       const narratorModel = resolved?.profile.model;
       const auxModel = aux?.profile.model;
@@ -1922,6 +1937,7 @@ export class GameService {
             if (signal.aborted) throw new NarratorAbortedError("已停止");
             const safeCheckpoint = {
               ...cp,
+              ...(connections ? { connections } : {}),
               regenerateFrom: run.regenerateFrom,
               generationSteps: trace.values(),
             };
