@@ -690,10 +690,39 @@ export function MainMenu() {
               <ChangelogPanel />
             </Suspense>
           ) : (
-            <div className={styles.logLink}>
-              <span className={styles.changelogCode}>{"PATCH // LOG"}</span>
-              <Button onClick={() => setShowLog(true)}>查看更新日志</Button>
-            </div>
+            <aside className={styles.logLink} aria-label="更新日志">
+              <NineSlice
+                id="notify.itemCellBg"
+                slice={ITEM_CELL_SLICE}
+                tint="var(--cp-menu-changelog-bg)"
+                className={styles.changelogBg}
+              />
+              <NineSlice
+                id="notify.itemCellBg"
+                slice={ITEM_CELL_SLICE}
+                tint="transparent"
+                className={styles.cardGlare}
+              />
+              <NineSlice
+                id="notify.itemCellFg"
+                slice={ITEM_CELL_SLICE}
+                tint="var(--cp-red-dim)"
+                className={styles.changelogFg}
+              />
+              <div className={styles.logLinkHead}>
+                <Asset
+                  id="panel.glowLeft"
+                  height={20}
+                  tint="var(--cp-yellow)"
+                  className={styles.changelogGlow}
+                />
+                <span className={styles.changelogCode}>{"PATCH // LOG"}</span>
+                <span className={styles.logLinkTitle}>更新日志</span>
+              </div>
+              <Button small onClick={() => setShowLog(true)}>
+                查看更新日志
+              </Button>
+            </aside>
           )}
         </div>
       </div>

@@ -132,6 +132,9 @@
   font-size: var(--fs-label);
   font-weight: 700;
   letter-spacing: 0.2em;
+  text-shadow:
+    0 1px 2px rgb(3 4 10 / 95%),
+    0 0 8px rgb(3 4 10 / 82%);
 }
 
 .brandSub {
@@ -443,6 +446,9 @@
   font-weight: 600;
   letter-spacing: 0.14em;
   white-space: nowrap;
+  text-shadow:
+    0 1px 2px rgb(3 4 10 / 95%),
+    0 0 8px rgb(3 4 10 / 82%);
 }
 
 .stageTitle {
@@ -462,6 +468,9 @@
   font-size: var(--fs-label);
   letter-spacing: 0.12em;
   white-space: nowrap;
+  text-shadow:
+    0 1px 2px rgb(3 4 10 / 95%),
+    0 0 8px rgb(3 4 10 / 82%);
 }
 
 .stageLine {
@@ -822,6 +831,9 @@
   font-size: var(--fs-label);
   font-weight: 600;
   letter-spacing: 0.22em;
+  text-shadow:
+    0 1px 2px rgb(3 4 10 / 95%),
+    0 0 8px rgb(3 4 10 / 82%);
 }
 
 .saveList {
@@ -1774,24 +1786,32 @@
   font-size: var(--fs-ui);
 }
 
-/* 主菜单不依赖壁纸局部明暗。日志未展开时把空间留给操作区。 */
+/* 日志未展开时把空间留给操作区，并用与展开态一致的原作斜切九宫格底座承接 */
 .menu .rightPane:not([data-log]) {
   grid-template-rows: minmax(0, 1fr) auto;
 }
 .logLink {
+  position: relative;
+  isolation: isolate;
   display: flex;
   gap: 12px;
   align-items: center;
   justify-content: space-between;
   flex-wrap: wrap;
-  padding: 12px 16px;
-  background: rgb(7 8 18 / 80%);
+  min-height: 60px;
+  padding: 12px 24px 14px 26px;
 }
-.nav,
-.brandMeta,
-.stageHead {
-  background: rgb(7 8 18 / 74%);
-  padding-inline: 12px;
+.logLinkHead {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-width: 0;
+}
+.logLinkTitle {
+  color: var(--cp-text);
+  font-size: var(--fs-ui);
+  font-weight: 600;
+  letter-spacing: 0.16em;
 }
 .nav > button > span:last-child:not(:nth-child(2)) {
   max-width: 42%;
