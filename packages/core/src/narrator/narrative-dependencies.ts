@@ -5,6 +5,7 @@ import { applyCyberware, cyberwareCatalog, ripperdocList } from "../systems/cybe
 import { quoteCyberware } from "../systems/cyberware/quote";
 import { CyberwareStateSchema } from "../systems/cyberware/schema";
 import { applyRecovery } from "../systems/health/apply";
+import { shopList } from "../systems/inventory/apply";
 import { locationCatalog } from "../systems/world/schema";
 import { equipmentAliases, equipmentMentions } from "./equipment-names";
 import { NarrativeChangeConflictError, type NarrativeDraft } from "./narrative-draft";
@@ -125,25 +126,52 @@ function verifyTravel(d: NarrativeDraft, clauses: string[], ledger: string[]) {
     return;
   const places = [...clock.places, ...locationCatalog(d.data).values()];
   const destination = places.find((p) => p.id === clock.location);
+  const placeVariants = (name: string): string[] => {
+    const noParen = name.replace(/[（(][^）)]*[）)]/gu, "").trim();
+    const bare = noParen.replace(/^[^·\-—\s]{1,8}[·\-—]\s*/u, "").trim();
+    const noDe = bare.replace(/的/gu, "");
+    const tail = bare.includes("的") ? (bare.split("的").at(-1)?.trim() ?? "") : "";
+    const variants = new Set([name, noParen, bare, noDe, tail].filter((v) => v.length >= 2));
+    return [...variants];
+  };
+  const matchesPlace = (text: string, name: string) =>
+    placeVariants(name).some(
+      (variant) =>
+        evidenceMatches(text, variant) || evidenceMatches(text.replace(/的/gu, ""), variant),
+    );
   if (moved && d.narrative !== undefined) {
     const arrivalAction =
-      /(?:你|玩家).{0,24}(?:走到|搬到|出现在|穿过|下车|站在|落脚|坐在|踏入|跟进|钻进|身处|到了|进了|进到|推开|推门|拐进|迈进|跨进|跨入|走入|步入|闯进|溜进|摸进|潜入)|车.{0,10}停在/u;
-    const placeVariants = (name: string): string[] => {
-      const bare = name.replace(/^[^·\-—\s]{1,8}[·\-—]\s*/u, "").trim();
-      const noDe = bare.replace(/的/gu, "");
-      const variants = new Set([name, bare, noDe].filter((v) => v.length >= 2));
-      return [...variants];
-    };
-    const matchesPlace = (text: string, name: string) =>
-      placeVariants(name).some(
-        (variant) =>
-          evidenceMatches(text, variant) || evidenceMatches(text.replace(/的/gu, ""), variant),
-      );
-    const windows = clauses.map((clause, index) =>
-      index > 0 ? `${clauses[index - 1]} ${clause}` : clause,
+      /(?:你|玩家).{0,24}(?:走到|搬到|出现在|穿过|下车|站在|落脚|坐在|踏入|跟进|钻进|身处|到了|进了|进到|推开|推门|拐进|迈进|跨进|跨入|走入|步入|闯进|溜进|摸进|潜入|闪进|跨过|踏进|上了|上到)|车.{0,10}停在/u;
+    const windows = clauses.map((_, index) =>
+      clauses.slice(Math.max(0, index - 3), index + 1).join(" "),
     );
     const lines = windows.filter((text) => movement.test(text) || arrivalAction.test(text));
-    if (!destination || !lines.some((line) => matchesPlace(line, destination.name)))
+    const newlyCreatedPlace = [...d.creates("place")].find((row) => row.id === clock.location);
+    const hasArrival = lines.length > 0;
+    const worldMoveEvidence = d.changes.updates
+      .filter((row) => row.target.kind === "world" && row.set && "location" in row.set)
+      .flatMap((row) => row.evidence ?? []);
+    const subName =
+      destination && "sub" in destination && typeof destination.sub === "string"
+        ? destination.sub
+        : undefined;
+    const matched =
+      !!destination &&
+      (lines.some(
+        (line) =>
+          matchesPlace(line, destination.name) || (!!subName && matchesPlace(line, subName)),
+      ) ||
+        (!!newlyCreatedPlace &&
+          hasArrival &&
+          (clauses.some(
+            (clause) =>
+              matchesPlace(clause, destination.name) ||
+              (!!subName && matchesPlace(clause, subName)),
+          ) ||
+            worldMoveEvidence.some((q) =>
+              lines.some((line) => evidenceMatches(q, line) || evidenceMatches(line, q)),
+            ))));
+    if (!matched)
       throw new NarrativeChangeConflictError(
         `地点 ${clock.location} 缺少玩家实际抵达该处的定稿依据`,
       );
@@ -155,15 +183,30 @@ function verifyTravel(d: NarrativeDraft, clauses: string[], ledger: string[]) {
     if (hits.length && !hits.some((p) => p.id === clock.location))
       throw new NarrativeChangeConflictError(`定稿已抵达${hits[0]?.name}，未同步对应位置`);
   }
-  if (
-    !moved &&
-    ledger.some(
-      (line) =>
-        /^(?:玩家)?(?:抵达|到达|移动至|地点变更)/u.test(line) &&
-        !(destination && line.includes(destination.name)),
+  if (!moved) {
+    const localSites = [
+      ...shopList(d.data)
+        .filter((s) => s.location === clock.location)
+        .map((s) => s.name),
+      ...ripperdocList(d.data, d.current("cyberware"))
+        .filter((r) => r.location === clock.location)
+        .map((r) => r.name),
+    ];
+    const otherPlaces = places.filter((p) => p.id !== clock.location);
+    if (
+      ledger.some((line) => {
+        if (!/^(?:玩家)?(?:抵达|到达|移动至|地点变更)/u.test(line)) return false;
+        if (
+          destination &&
+          (line.includes(destination.name) || matchesPlace(line, destination.name))
+        )
+          return false;
+        if (localSites.some((site) => line.includes(site))) return false;
+        return otherPlaces.some((p) => line.includes(p.name)) || !localSites.length;
+      })
     )
-  )
-    throw new NarrativeChangeConflictError("交接单有未核实的地点变更");
+      throw new NarrativeChangeConflictError("交接单有未核实的地点变更");
+  }
 }
 
 /** 侧别、可替换物、净价均由原始诊所报价决定，不从面板默认侧别或模型估价推算。 */

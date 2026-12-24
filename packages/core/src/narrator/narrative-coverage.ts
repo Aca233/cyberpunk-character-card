@@ -1,5 +1,6 @@
 import type { Rng } from "../kernel/ports";
 import type { ActionRecord } from "../kernel/turnlog";
+import type { TurnInput } from "../schemas/turn";
 import { evidenceMatches, normalizeEvidenceText } from "../shared/evidence";
 import { shopList } from "../systems/inventory/apply";
 import { InventoryStateSchema } from "../systems/inventory/schema";
@@ -60,7 +61,7 @@ function receipts(actions: readonly ActionRecord[]) {
 type Receipts = ReturnType<typeof receipts>;
 
 const payment =
-  /(?:你|玩家)(?:已经|当场|直接|随手|又|也|再|刚刚|刚|一共|总共|一口气|最终|随后|立刻|爽快地|实际){0,3}(?:(?:向|给|在).{1,12}?)?(?:付(?:了|出|清|给|款)?|支付|花(?:了|掉|费)?|转(?:了|给|出|账)|刷(?:了|走)|交了|掏了|还给|偿还|还清|用.{1,16}买)|(?:你|玩家)(?:把|将).{1,24}?(?:转给|转了|付给|递给|交给|塞给|转到|递到)|(?:你的?(?:账户|钱包|余额|现金)|账户|钱包|余额).{0,8}?(?:扣除|扣掉|扣了|扣款|划走|减少|少了)|^(?:扣款成功|付款成功|支付成功|实际支付|实付|已扣款)|(?:你|玩家).{0,16}?(?:买下|买了|购入|买到).{0,16}?(?:实付|花了|付了|支付)/u;
+  /(?:你|玩家)(?:已经|当场|直接|随手|又|也|再|刚刚|刚|一共|总共|一口气|最终|随后|立刻|爽快地|实际|扫码|抬手|顺手){0,3}(?:(?:向|给|在|往|对准|朝).{1,14}?)?(?:付(?:了|出|清|给|款)?|支付|花(?:了|掉|费)?|转(?:了|给|出|账|过去|入)|划(?:了|出|给|走|过去|账|转|入)|刷(?:了|走|出|过)|结(?:了|清|账)|交了|掏了|还给|偿还|还清|用.{1,16}买)|^(?:当场|直接|随手|顺手|随后|立刻|爽快地|扫码|抬手|伸手|干脆)(?:[^，,。]{0,16})?(?:付(?:了|出|清|给|款)?|支付|花(?:了|掉|费)?|转(?:了|给|出|账|过去|入)|划(?:了|出|给|走|过去|账|转|入)|刷(?:了|走|出|过)|结(?:了|清|账)|交了|掏了)|(?:你|玩家)(?:把|将).{1,24}?(?:转给|转了|划给|划转|划入|付给|递给|交给|塞给|转到|划到|递到)|(?:你的?(?:账户|账上|钱包|余额|现金|终端)|账户|账上|钱包|余额).{0,10}?(?:扣除|扣掉|扣了|扣款|划走|划出|转走|转出|减少|少了)|从你(?:的)?(?:账户|账上|钱包|名下).{0,12}?(?:划|转|扣)|(?:划转|划入|转入|打入|汇入|转进|划进).{0,12}(?:对方|店主|商贩|老板|诊所|维克多|威尔逊|\S{1,8}的)(?:账户|账上|钱包|终端)|^(?:扣款成功|付款成功|支付成功|转账成功|实际支付|实付|已扣款)|(?:你|玩家).{0,16}?(?:买下|买了|购入|买到).{0,16}?(?:实付|花了|付了|支付|划了|转了)/u;
 const income =
   /(?:委托|报酬|尾款|定金|赏金|奖金|退款|酬金).{0,8}?(?:已到账|到账|汇入你|转入你)|(?:你|玩家)(?:当场|已经|又|刚刚)?(?:收到了?|收下|获得|入账|拿到了?|赚了|进账)|(?:给你|向你)转(?:了|账)|转给了?你|还给了?你|(?:她|他|对方).{0,18}?(?:付给|转给|交给).{0,8}你|(?:你的?(?:账户|钱包|余额)|^)(?:里)?(?:到账|入账|多了|增加)/u;
 const ledgerDebit =
@@ -224,7 +225,7 @@ function verifyCash(
 }
 
 const gain =
-  /(?:你|玩家)(?:当场|顺手|随手|直接|已经|又|刚刚|终于|一把|也|从.{1,14}?){0,2}(?:获得|收下|拿到|买下|买了|买到|接过|捡起|拾起|捡到|拾取|缴获|拿走|收起|收好|接住)|(?:你|玩家)(?:把|将).{1,32}?(?:揣进|装进|塞进|放进|收进|收入|放入|塞入|揣入|收入囊中|收了起来)|(?:你|玩家)(?:在|从|向|用|花|付).{1,28}?(?:买下|买到|买了|购入|接过|拿到|拿走)|(?:塞进|塞入|放进|装进)你的(?:背包|口袋|内袋)|(?:塞给|交给|递给)了?你(?:一|两|三|那|这|了)|(?:把|将).{1,32}?(?:(?:塞到|递到|放到)你手里|(?:交给|递给|塞给)了?你(?:手里|手中|$))/u;
+  /(?:你|玩家)(?:当场|顺手|随手|直接|已经|又|刚刚|终于|一把|也|伸手|从.{1,14}?){0,2}(?:获得|收下|拿到|买下|买了|买到|接过|捡起|拾起|捡到|拾取|缴获|拿走|收起|收好|接住|抄起|拿起)|(?:你|玩家)(?:把|将).{1,32}?(?:揣进|装进|塞进|放进|收进|收入|放入|塞入|揣入|别进|别在|收入囊中|收了起来)|(?:你|玩家)(?:顺手|随手|直接|轻轻)?(?:揣进|装进|塞进|放进|收进|别进)(?:了)?(?:外套|夹克|风衣|口袋|内袋|腰间|背包|兜里|怀里)|(?:你|玩家)(?:在|从|向|用|花|付).{1,28}?(?:买下|买到|买了|购入|接过|拿到|拿走)|(?:塞进|塞入|放进|装进)你的(?:背包|口袋|内袋)|(?:塞给|交给|递给)了?你(?:一|两|三|那|这|了)|(?:把|将).{1,32}?(?:(?:塞到|递到|放到)你手里|(?:交给|递给|塞给)了?你(?:手里|手中|$))/u;
 const nonItem =
   /(?:收下|拿到|获得|买下|接过|接住|收起|收好)(?:了)?(?:消息|回复|订单|好处|联系|情绪|报酬|钱|定金|尾款|现金|欧元|情报|线索|地址|机会|许可|委托(?!书)|任务(?!用)|权限|答复|电话|话头|话茬|视线|笑容|目光|拳头|对方的手)|(?:放|塞|揣|收)回|(?:你把|你将)(?:手|双手|左手|右手|自己的|手机)|(?:吃掉|喝掉|喝光|喝干|喝下|用掉|还给|递还|当场使用)/u;
 const loss =
@@ -232,7 +233,7 @@ const loss =
 const quantity =
   /([0-9]+|[零一二两三四五六七八九十百千万]+)\s*(?:瓶|支|把|个|张|包|盒|罐|份|件|枚|颗|袋|本|条|套|根|块(?!钱))/u;
 function deliveries(clauses: string[]) {
-  const results: { line: string; context: string; count: number }[] = [];
+  const results: { line: string; context: string; count: number; anaphoric: boolean }[] = [];
   for (const [i, line] of clauses.entries()) {
     const last = clauses[i - 1] ?? "";
     const joined =
@@ -247,17 +248,23 @@ function deliveries(clauses: string[]) {
       (income.test(line) && currency.test(line) && !quantity.test(line))
     )
       continue;
-    const pronoun = /(?:把|将)(?:它|东西|这东西)|(?:收下|接过)了?它/u.test(line);
-    // 只跨过不另指物品的交接动作，避免把更早的陈列品或广告当成“它”。
-    const handoff =
-      /^(?:随手|顺手|直接|轻轻)?(?:(?:压|放|搁|摆|推|递|塞)(?:在|到|进)你(?:的)?(?:手边|手里|手中|掌心|面前|跟前)|(?:递|交|塞)给了?你)[:：]?$/u.test(
-        last,
+    const pronoun =
+      /(?:把|将)(?:它|东西|这东西|那东西|那玩意儿?|这玩意儿?|(?:这|那)?(?:把|支|件|盒|瓶|袋|包|块|套)?(?:枪|手枪|短枪|步枪|刀|剑|药|水|盒|枪盒|装备|家伙|铁家伙|武器|货))|(?:收下|接过|拿走|收起|收好|抄起|拿起|揣进|装进|塞进|放进|收进|别进)了?(?:.{0,8}?(?:它|家伙|铁家伙|枪|手枪|短枪|步枪|刀|剑|药|水|盒|枪盒|装备|武器|东西|玩意儿?|外套|夹克|内袋|口袋|腰间|背包|兜里))/u.test(
+        line,
       );
-    const context = pronoun
-      ? clauses.slice(Math.max(0, i - (handoff ? 2 : 1)), i + 1).join(" ")
-      : line;
+    // 只跨过同笔交付或交接动作，避免把更早的陈列品或广告当成“它/这把枪”。
+    const handoff =
+      /(?:压|放|搁|摆|推|递|交|塞|取|拿|装进|收款|到账|转账|划过去|付了|支付|买下|买了|柜台|手里|手中|掌心|手边|面前|跟前)/u;
+    let lookback = 0;
+    if (pronoun) {
+      if (last && handoff.test(last)) lookback = 2;
+      else if (clauses[i - 2] && handoff.test(clauses[i - 2] ?? "")) lookback = 3;
+      else lookback = 1;
+      if (lookback === 2 && clauses[i - 2] && handoff.test(clauses[i - 2] ?? "")) lookback = 3;
+    }
+    const context = lookback > 0 ? clauses.slice(Math.max(0, i - lookback), i + 1).join(" ") : line;
     const raw = quantity.exec(context)?.[1];
-    results.push({ line, context, count: raw ? amountOf(raw) : 1 });
+    results.push({ line, context, count: raw ? amountOf(raw) : 1, anaphoric: pronoun });
   }
   return results;
 }
@@ -314,23 +321,34 @@ function verifyItems(
   ledger: string[],
   ui: Receipts,
   claims: ReturnType<typeof itemClaims>,
+  inputText?: string,
 ) {
   const { changes, matches, pending } = claims;
   const nonItemLedger =
-    /(?:新增|增加|获得|得到|收下|入手|\+)\s*(?:伤势|伤口|创伤|挫伤|淤青|骨折|出血|症状|疼痛|状态|人物|角色|NPC|npc|委托|任务|单子|悬赏|线索|情报|消息|记忆|承诺|约定|事件|地点|场所|据点|通缉|热度|警戒|声望|好感|信任|关系|欠款|债务|势力|时间|时钟|天气|传闻|待办|目标|现金|欧元|金钱|余额|报酬|赏金|定金|尾款)/u;
+    /(?:新增|增加|获得|得到|收下|入手|\+)\s*(?:伤势|伤口|创伤|挫伤|淤青|骨折|出血|症状|疼痛|状态|人物|角色|临时|路人|成员|帮众|敌人|对手|同伴|NPC|npc|委托|任务|单子|悬赏|线索|情报|消息|记忆|承诺|约定|事件|地点|场所|据点|通缉|热度|警戒|声望|好感|敌意|信任|关系|欠款|债务|势力|时间|时钟|天气|传闻|待办|目标|现金|欧元|金钱|余额|报酬|赏金|定金|尾款)/u;
   const hints = ledger.filter(
     (line) =>
-      /(?:物品|随身|背包|玩家|^)(?:[:：])?\s*(?:新增|增加|获得|得到|收下|入手|\+)/u.test(line) &&
+      (/(?:物品|随身|背包|装备|道具|持有)(?:[:：])?\s*(?:新增|增加|获得|得到|收下|入手|\+)/u.test(
+        line,
+      ) ||
+        /(?:玩家|^)(?:[:：])?\s*(?:获得|得到|收下|入手|买下|买到|拾取|捡到|\+)/u.test(line)) &&
       !nonItemLedger.test(line) &&
       !nonItem.test(line) &&
       !(currency.test(line) && !quantity.test(line)),
   );
   const added = [...changes.keys()].filter((id) => (changes.get(id) ?? 0) > 0);
-  for (const { line, context } of pending) {
-    if (added.some((id) => matches(id, context))) continue;
+  // 跨轮延续交易时（如上轮已验货、本轮正文只写「你接过手枪揣进内袋」），定稿确有实体交付且本轮玩家输入点名该型号，才允许按指代回溯型号。
+  const deliveryMatches = (id: string, row: (typeof pending)[number]) =>
+    matches(id, row.context) ||
+    (row.anaphoric &&
+      !!inputText &&
+      matches(id, inputText) &&
+      !added.some((other) => other !== id && matches(other, row.context)));
+  for (const row of pending) {
+    if (added.some((id) => deliveryMatches(id, row))) continue;
     throw new SettlementGap(
       "items",
-      `定稿有得物「${line.slice(0, 64)}」，缺少对应随身物品增加，请核对 items`,
+      `定稿有得物「${row.line.slice(0, 64)}」，缺少对应随身物品增加，请核对 items`,
     );
   }
   for (const line of hints) {
@@ -344,13 +362,14 @@ function verifyItems(
   for (const [id, delta] of changes) {
     const lines =
       delta > 0
-        ? pending.filter((r) => matches(id, r.context))
+        ? pending.filter((r) => deliveryMatches(id, r))
         : clauses
             .filter((line) => loss.test(line) && matches(id, line))
             .map((line) => ({
               line,
               context: line,
               count: amountOf(quantity.exec(line)?.[1] ?? "1"),
+              anaphoric: false,
             }));
     if (delta > 0 && ui.items.includes(id) && !lines.length)
       throw new NarrativeChangeConflictError(`物品 ${id} 已在界面结算，不能重复获得`);
@@ -424,13 +443,25 @@ function verifyShop(
   if (purchase && stocks.length && !paid.length)
     throw new NarrativeChangeConflictError("登记商店出货缺少本轮付款依据");
   if (!purchase || !paid.length || !Array.isArray(d.data.shops)) return;
-  const sellers = shopList(d.data).filter((shop) =>
-    clauses.some(
+  const hereLocation = d.current("world").location;
+  const sellers = shopList(d.data).filter((shop) => {
+    const byName = clauses.some(
       (line) =>
         line.includes(shop.name) &&
-        /你(?:在|从|向)|玩家(?:在|从|向)|买下|买到|购入|支付|付款/u.test(line),
-    ),
-  );
+        /你(?:在|从|向)|玩家(?:在|从|向)|买下|买到|购入|支付|付款|到账|收款|划过去|转给/u.test(
+          line,
+        ),
+    );
+    if (byName) return true;
+    if (shop.location !== hereLocation) return false;
+    return clauses.some(
+      (line) =>
+        (line.includes(shop.name) || (!!shop.keeper && line.includes(shop.keeper))) &&
+        /到账|收款|确认|取出|拿出|递给|推给|搁到|放到|柜台|买下|买到|购入|支付|付款|划过去|转给|卖给/u.test(
+          line,
+        ),
+    );
+  });
   const [shop] = sellers;
   if (stocks.some((row) => row.target.id !== shop?.id))
     throw new NarrativeChangeConflictError("商店库存变更缺少同一卖方及交易的定稿依据");
@@ -482,33 +513,50 @@ function verifyShop(
 }
 
 const damage =
-  /(?:你|玩家)(?:的?(?:左|右)?(?:手臂|胳膊|臂|肩膀?|腿|小腿|大腿|胸口|脸|腹部|肋骨|鼻梁|额头|手掌|手背|侧腹|腰部))?(?:当场|又|被.{0,12})?(?:中弹|中枪|挨了(?:一|两)(?:枪|刀)|受了?伤|被打伤|流血|出血|骨折|断了|撕裂|划伤|割伤|砍伤|擦伤|击穿|刺穿|贯穿|打穿)|(?:正中|击中|打中|擦伤|砍伤|划破|割破|刺穿|贯穿|击穿|打穿|咬伤|划伤|割伤)了?你的(?:左|右)?(?:脸|头|肩|胸|腹|鼻|腿|手|肋|臂|背|腰|小腿|大腿|胳膊)/u;
+  /(?:你|玩家)(?:的?(?:左|右)?(?:手臂|胳膊|臂|肩膀?|肩窝|腿|小腿|大腿|胸口|心口|脸|下唇|嘴唇|嘴角|下巴|腹部|肋骨|肋侧|鼻梁|额头|手掌|手背|侧腹|腰部|背部|后背))?(?:当场|又|狠狠|重重|被.{0,14})?(?:中弹|中枪|挨了(?:一|两|几)?(?:枪|刀|棍|棒|拳|脚|击|记|下|砸|踹|踢|抽|甩)|受了?伤|被打伤|砸伤|撞伤|击伤|烧伤|电击|流血|出血|骨折|骨裂|断了|脱臼|扭伤|挫伤|淤青|青紫|肿痛|撕裂|撕开|划伤|割伤|砍伤|擦伤|击穿|刺穿|贯穿|打穿)|(?:正中|击中|打中|砸中|砸进|砸在|踹中|踹在|踢中|踢在|撞中|撞进|撞在|抽在|甩在|磕上|磕在|捣在|撞上|擦伤|砍伤|划破|割破|刺穿|贯穿|击穿|打穿|咬伤|划伤|割伤)了?你的?(?:左|右)?(?:脸|头|肩|肩窝|胸|心口|下唇|嘴唇|嘴角|下巴|腹|鼻|腿|手|肋|臂|背|腰|小腿|大腿|胳膊)/u;
 function verifyDamage(d: NarrativeDraft, clauses: string[], ledger: string[]) {
   const before = d.original("health");
   const after = d.current("health");
   const hits = clauses.filter((line) => damage.test(line));
   const credited = new Set<string>();
   const injured = new Set<string>();
+  const windows = clauses.map((_, i) => clauses.slice(Math.max(0, i - 2), i + 1).join(" "));
   for (const { value, evidence } of d.creates("injury")) {
     if (d.narrative === undefined || !value.tier) continue;
     const owner = d.personOrPlayer(value.owner ?? "player");
     const npc = owner === "player" ? undefined : d.current("npc").npcs[owner];
     const names = npc ? [npc.name, npc.alias] : ["你", "玩家"];
-    const candidates = clauses.filter((line) =>
+    const matchesInjury = (line: string) =>
       names.some((name) => {
         if (!name || !line.includes(name)) return false;
         const subject = (npc ? line.replaceAll(/你|玩家/gu, "旁人") : line).replaceAll(name, "你");
         return (
           damage.test(subject) ||
-          /你的?(?:左|右)?(?:手|臂|肩|腿|胳膊|胸|腹|脸|头|背|肋|腰|鼻梁).{0,12}(?:伤|流血|出血|血痕|红线|血口|裂开|划破|击穿|骨折|打断|贯穿|刺穿|擦破|烧焦|血流|鲜血|被击中)/u.test(
+          /你的?(?:左|右)?(?:手|臂|肩|肩窝|腿|胳膊|胸|心口|腹|脸|下唇|嘴唇|嘴角|下巴|头|背|肋|腰|鼻梁|膝|脚|肘|腕).{0,18}(?:伤|流血|出血|血痕|红线|血口|口子|裂开|撕裂|撕开|划破|割破|击穿|骨折|骨裂|打断|贯穿|刺穿|擦破|蹭破|磕破|烧焦|血流|鲜血|被击中|砸中|撞中|踹中|淤青|青紫|挫伤|肿痛|钝痛|剧痛|生疼|作痛|刺痛|火辣辣|肿胀|扭伤|脱臼|发青|发紫)|(?:砸在|砸进|砸中|抡在|顶在|顶进|磕上|磕在|捣在|踹在|踹中|踢在|踢中|撞在|撞进|撞中|撞上|抽在|甩在|掼在|击中|打中|划伤|割伤|擦伤|蹭破|擦破|肘击).{0,10}你|你.{0,24}(?:摔在|撞翻|仰倒|磕破|磕在|撕开|擦破|蹭破|淤青|青紫|挫伤|钝痛|剧痛|红肿|肿痛|脱臼|骨裂|扭伤)/u.test(
             subject,
           )
         );
-      }),
+      });
+    const candidates = clauses.filter(matchesInjury);
+    const windowIdx = windows.findIndex(
+      (window, i) =>
+        matchesInjury(window) &&
+        (!evidence?.length ||
+          evidence.some((q) => covers(window, q) || covers(clauses[i] ?? "", q))),
     );
-    const hit = candidates.find(
-      (line) => !evidence?.length || evidence.some((q) => covers(line, q)),
-    );
+    const quoteHasPlayerInjury =
+      owner === "player" &&
+      !!evidence?.length &&
+      evidence.some(
+        (q) =>
+          evidenceMatches(d.narrative ?? "", q) &&
+          matchesInjury(q) &&
+          clauses.some((line) => covers(line, q)),
+      );
+    const hit =
+      candidates.find((line) => !evidence?.length || evidence.some((q) => covers(line, q))) ??
+      (windowIdx >= 0 ? windows[windowIdx] : undefined) ??
+      (quoteHasPlayerInjury ? evidence?.find((q) => matchesInjury(q)) : undefined);
     if (!hit || evidence?.some((q) => !evidenceMatches(d.narrative ?? "", q)))
       throw new NarrativeChangeConflictError(`伤势缺少同一主体的实际受伤依据：${owner}`);
     const part = /左(?:手|臂|胳膊|肩)/u.test(hit)
@@ -565,6 +613,7 @@ export function verifySettlement(
   ledgerText: string | undefined,
   actions: readonly ActionRecord[],
   rng: Rng,
+  input?: TurnInput,
 ) {
   const clauses = resultClauses(d.narrative ?? "");
   const ledger = resultClauses(ledgerText ?? "").filter(
@@ -581,7 +630,7 @@ export function verifySettlement(
     gap = error;
   }
   try {
-    verifyItems(d, clauses, ledger, ui, items);
+    verifyItems(d, clauses, ledger, ui, items, input?.text);
   } catch (error) {
     if (!(error instanceof SettlementGap) || !gap) throw error;
     throw new SettlementGap("trade", `${gap.message}；${error.message}`);
