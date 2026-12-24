@@ -3,8 +3,8 @@ import { evidenceMatches, normalizeEvidenceText } from "../shared/evidence";
 import { NarrativeChangeConflictError, type NarrativeDraft } from "./narrative-draft";
 import { parseSpeechBlocks } from "./speech";
 
-/** 只从旁白中找已发生的硬结果。台词、传闻、意图及假设不能证明成交或死亡。 */
-export function resultClauses(text: string): string[] {
+/** 提取旁白中不含台词、疑问、假设、回忆与转述的句子；保留句界供长句抵达核验复用。 */
+function narrationSentences(text: string): string[][] {
   const narration = parseSpeechBlocks(text)
     .filter((block) => block.kind === "narration")
     .map((block) => block.text)
@@ -19,17 +19,33 @@ export function resultClauses(text: string): string[] {
       )
     )
       return [];
-    return sentence
+    const clauses = sentence
       .split(/[,、]/u)
       .map((s) => s.trim())
-      .filter(
-        (clause) =>
-          clause &&
-          !/没(?:有|能|来得及)?|并未|尚未|未曾|未能|不曾|不能|不会|不是|本想|将要|还要|应该|只要|才会|本可以|想买|若你|(?:你|玩家)(?:得|要|想|会|能|可以|愿意|决定)(?:先|再|去)?(?:付|转|交|花|收|买|拿|接|把|将|到|走)|不要|别让|差一点|差点|险些|几乎|打算|想要|需要|正要|准备|计划|尝试|试图|即将|可能|也许|本来|本该|将会|失败|拒绝|取消|(?:说|问|喊|告诉你|提示)[:：]/u.test(
-            clause,
-          ),
-      );
+      .filter(Boolean);
+    return clauses.length ? [clauses] : [];
   });
+}
+
+/** 只从旁白中找已发生的硬结果。台词、传闻、意图及假设不能证明成交或死亡。 */
+export function resultClauses(text: string): string[] {
+  return narrationSentences(text).flatMap((clauses) =>
+    clauses.filter(
+      (clause) =>
+        !/没(?:有|能|来得及)?|并未|尚未|未曾|未能|不曾|不能|不会|不是|本想|将要|还要|应该|只要|才会|本可以|想买|若你|(?:你|玩家)(?:得|要|想|会|能|可以|愿意|决定)(?:先|再|去)?(?:付|转|交|花|收|买|拿|接|把|将|到|走)|不要|别让|差一点|差点|险些|几乎|打算|想要|需要|正要|准备|计划|尝试|试图|即将|可能|也许|本来|本该|将会|失败|拒绝|取消|(?:说|问|喊|告诉你|提示)[:：]/u.test(
+          clause,
+        ),
+    ),
+  );
+}
+
+/** 仅用于地点抵达核验：保留修饰名词的“没锁/没人/没什么”，仍剔除动作否定与未发生意图。 */
+export function travelSentences(text: string): string[][] {
+  const negatedOrPending =
+    /没(?:真的?|再|再一次|再也|怎么|实际)?(?:有|能|来得及|敢|法|必要|找|看|去|到|走|进|回|抵|赶|来|跨|迈|踏|下|推|拐|绕|折|跑|冲|溜|潜|摸|闪|闯|钻|驶|坐|停|搬|落|站|上|穿|步|躺)|并未|尚未|未曾|未能|不曾|不能|不会|不是|不想|不愿|不打算|本想|将要|还要|应该|只要|才会|本可以|若你|(?:你|玩家)(?:得|要|想|会|能|可以|愿意|决定)(?:先|再|去)?(?:付|转|交|花|收|买|拿|接|把|将|到|走|去|进|回)|不要|别让|差一点|差点|险些|几乎|打算|想要|需要|正要|准备|计划|尝试|试图|即将|可能|也许|本来|本该|将会|失败|拒绝|取消|(?:说|问|喊|告诉你|提示)[:：]/u;
+  return narrationSentences(text)
+    .map((clauses) => clauses.filter((clause) => !negatedOrPending.test(clause)))
+    .filter((clauses) => clauses.length > 0);
 }
 
 /** 核实原句，而非在模型截出的子串上判断肯否（“并没有死亡”也含“死亡”）。 */

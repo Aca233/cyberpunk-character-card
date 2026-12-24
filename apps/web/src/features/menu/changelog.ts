@@ -20,10 +20,29 @@ export interface ChangelogEntry {
 
 export const CHANGELOG_ENTRIES: readonly ChangelogEntry[] = [
   {
+    version: "v1.5.2",
+    date: "2026-12-25",
+    title: "1.5.2 地点抵达核验与断点继续同步修复",
+    latest: true,
+    items: [
+      {
+        tag: "修复",
+        text: "修复玩家实际抵达地点（如维克多的诊所）时状态同步误报「缺少玩家实际抵达该处的定稿依据」：补齐带同伴、方式与时间修饰的抵达动词及载具送达表达、支持超过 4 分句的长单句抵达，并复用经营场所索引识别同一入口的等价地点 ID（如 poi:wat_lch_ripperdoc_01 ↔ vik-clinic）。",
+      },
+      {
+        tag: "修复",
+        text: "新增地点专用旁白分句过滤，保留含定语「没」（如「没锁的门」「没什么人气」）的抵达分句，同时继续严格拦截动作否定与「看着/目送/叫他人……」等观察或指使句式（不放宽现金、物品与死亡核验）。",
+      },
+      {
+        tag: "修复",
+        text: "打通地点冲突断点的「继续同步」复核路径：仅针对唯一命中的 world.location 变更进行核对（未实际抵达则撤回该字段，写错 ID 则替换后重新校验），消除原地重复报错的死循环。",
+      },
+    ],
+  },
+  {
     version: "v1.5.1",
     date: "2026-12-24",
     title: "1.5.1 真·挂点改装台、诊所挂点视图与解剖树交互修复",
-    latest: true,
     items: [
       {
         tag: "新增",

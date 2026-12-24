@@ -7,11 +7,53 @@ import { CyberwareStateSchema, defaultArmSideFor } from "../systems/cyberware/sc
 import { applyLimb, applyRecovery } from "../systems/health/apply";
 import { HealthInternalSchemas } from "../systems/health/schema";
 import { shopList } from "../systems/inventory/apply";
-import { merchantAt } from "../systems/world";
+import { merchantAt, merchantSites } from "../systems/world";
 import { locationCatalog } from "../systems/world/schema";
 import { equipmentAliases, equipmentMentions } from "./equipment-names";
 import { NarrativeChangeConflictError, type NarrativeDraft } from "./narrative-draft";
-import { amountOf, currency } from "./narrative-evidence";
+import { amountOf, currency, travelSentences } from "./narrative-evidence";
+
+/** 地点变更缺少玩家实际抵达的定稿依据；手动继续时仅针对该条 location 复核。 */
+export class TravelEvidenceConflictError extends NarrativeChangeConflictError {
+  constructor(
+    readonly location: string,
+    message: string,
+  ) {
+    super(message);
+  }
+}
+
+const movementVerb =
+  /抵达|到达|来到|回到|走进|进入|返回|赶到|驶入|走到|走回|搬到|搬进|出现在|穿过|下车|下到|站在|落脚|坐在|坐进|坐回|落座|躺进|躺上|踏入|踏进|跟进|钻进|身处|到了|进了|进到|推开|推门|拐进|拐到|拐回|绕进|绕到|折回|迈进|跨进|跨入|跨过|走入|步入|闯进|跑进|冲进|溜进|溜回|摸进|摸回|赶回|潜入|闪进|退进|上了|上到/u;
+const thirdPartyBridge =
+  /看(?:着|到|见)|目送|盯(?:着|住)|望(?:着|向)|听(?:见|到)|以为|记得|想到|想起|等(?:着|待)|派(?:人|他|她|对方)|叫(?:人|他|她|对方)|让(?:人|他|她|对方)|催(?:人|他|她|对方)|劝(?:人|他|她|对方)|逼(?:人|他|她|对方)/u;
+const vehicleArrival =
+  /(?:车|出租车|德拉曼|摩托|浮空车|载具).{0,10}(?:停在|停靠在|开到|驶到|驶入|(?:把|将)你送到)/u;
+
+function hasPlayerArrival(text: string): boolean {
+  if (vehicleArrival.test(text)) return true;
+  const actorPattern = /(?:你|玩家)/gu;
+  for (let actor = actorPattern.exec(text); actor !== null; actor = actorPattern.exec(text)) {
+    const tail = text.slice(actor.index + actor[0].length, actor.index + actor[0].length + 28);
+    const verb = movementVerb.exec(tail);
+    if (!verb) continue;
+    const bridge = tail.slice(0, verb.index);
+    if (!thirdPartyBridge.test(bridge)) return true;
+  }
+  return false;
+}
+
+function sameMerchantSite(
+  data: Readonly<Record<string, unknown>>,
+  from: string | null,
+  to: string | null,
+): boolean {
+  if (!from || !to || from === to) return false;
+  for (const site of merchantSites(data).values()) {
+    if (site.locations.includes(from) && site.locations.includes(to)) return true;
+  }
+  return false;
+}
 
 type Cash = { line: string; delta: number };
 
@@ -119,7 +161,9 @@ function verifyTravel(d: NarrativeDraft, clauses: string[], ledger: string[]) {
     /(?:你|玩家)(?:们)?(?:已经|终于|随后|直接|乘车|步行|开车|坐车|顺利)?(?:抵达|到达|来到|回到|走进|进入|返回|赶到|驶入)了?/u;
   const arrivals = clauses.filter((line) => movement.test(line));
   const clock = d.current("world");
-  const moved = clock.location !== d.original("world").location;
+  const originLocation = d.original("world").location;
+  const moved =
+    clock.location !== originLocation && !sameMerchantSite(d.data, originLocation, clock.location);
   if (
     !moved &&
     !arrivals.length &&
@@ -142,14 +186,9 @@ function verifyTravel(d: NarrativeDraft, clauses: string[], ledger: string[]) {
         evidenceMatches(text, variant) || evidenceMatches(text.replace(/的/gu, ""), variant),
     );
   if (moved && d.narrative !== undefined) {
-    const arrivalAction =
-      /(?:你|玩家).{0,24}(?:走到|搬到|出现在|穿过|下车|站在|落脚|坐在|踏入|跟进|钻进|身处|到了|进了|进到|推开|推门|拐进|迈进|跨进|跨入|走入|步入|闯进|溜进|摸进|潜入|闪进|跨过|踏进|上了|上到)|车.{0,10}停在/u;
-    const windows = clauses.map((_, index) =>
-      clauses.slice(Math.max(0, index - 3), index + 1).join(" "),
-    );
-    const lines = windows.filter((text) => movement.test(text) || arrivalAction.test(text));
+    const sentences = travelSentences(d.narrative);
+    const travelFlat = sentences.flat();
     const newlyCreatedPlace = [...d.creates("place")].find((row) => row.id === clock.location);
-    const hasArrival = lines.length > 0;
     const worldMoveEvidence = d.changes.updates
       .filter((row) => row.target.kind === "world" && row.set && "location" in row.set)
       .flatMap((row) => row.evidence ?? []);
@@ -157,24 +196,44 @@ function verifyTravel(d: NarrativeDraft, clauses: string[], ledger: string[]) {
       destination && "sub" in destination && typeof destination.sub === "string"
         ? destination.sub
         : undefined;
+    const hitsDestination = (text: string) =>
+      !!destination &&
+      (matchesPlace(text, destination.name) || (!!subName && matchesPlace(text, subName)));
+    // 若地点名仅出现在“看着/目送/叫他……”之后，视为观察或指使他人而非玩家本人抵达。
+    const directDestination = (clause: string) =>
+      hitsDestination(clause.split(thirdPartyBridge)[0] ?? "");
+    const windowSlice = (index: number) => travelFlat.slice(Math.max(0, index - 3), index + 1);
+    const matchedIndices = travelFlat.flatMap((_, index) => {
+      const text = windowSlice(index).join(" ");
+      return movement.test(text) || hasPlayerArrival(text) ? [index] : [];
+    });
+    const lines = matchedIndices.map((index) => windowSlice(index).join(" "));
+    const hasArrival = lines.length > 0;
+    const windowMatched = matchedIndices.some((index) =>
+      windowSlice(index).some(directDestination),
+    );
+    // 处理主语在句首、中间夹多个动作分句的长单句抵达（如“你下了车，……，终于推开了诊所的门”）。
+    const longSentenceMatched =
+      !!destination &&
+      sentences.some((sentence) => {
+        if (sentence.length <= 4) return false;
+        const text = sentence.join(" ");
+        if (!hasPlayerArrival(text)) return false;
+        return sentence.some((clause) => directDestination(clause) && movementVerb.test(clause));
+      });
     const matched =
       !!destination &&
-      (lines.some(
-        (line) =>
-          matchesPlace(line, destination.name) || (!!subName && matchesPlace(line, subName)),
-      ) ||
+      (windowMatched ||
+        longSentenceMatched ||
         (!!newlyCreatedPlace &&
           hasArrival &&
-          (clauses.some(
-            (clause) =>
-              matchesPlace(clause, destination.name) ||
-              (!!subName && matchesPlace(clause, subName)),
-          ) ||
+          (clauses.some(hitsDestination) ||
             worldMoveEvidence.some((q) =>
               lines.some((line) => evidenceMatches(q, line) || evidenceMatches(line, q)),
             ))));
     if (!matched)
-      throw new NarrativeChangeConflictError(
+      throw new TravelEvidenceConflictError(
+        clock.location ?? "",
         `地点 ${clock.location} 缺少玩家实际抵达该处的定稿依据`,
       );
   }

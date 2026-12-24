@@ -10,6 +10,7 @@ import {
   turnNarrativeFingerprint,
 } from "../checkpoint";
 import { SettlementGap } from "../narrative-coverage";
+import { TravelEvidenceConflictError } from "../narrative-dependencies";
 import { NarrativeChangeConflictError } from "../narrative-draft";
 import { EquipmentReferenceConflict } from "../narrative-equipment";
 import { extractSpeech } from "../speech";
@@ -19,6 +20,7 @@ import {
   correctionPath,
   manualCorrectionRequest,
   manualEquipmentCorrection,
+  manualTravelCorrection,
   mergeManualCorrection,
   mergeMissingContextResolution,
 } from "./extract-correction";
@@ -134,6 +136,10 @@ export async function runExtractAndSettleStage(
       if (!previous?.settlementFailure) return stop(failure);
       corrected = await manualEquipmentCorrection(ctx, shape, error, speech.narrative);
       if (!corrected) return stop(failure);
+    } else if (error instanceof TravelEvidenceConflictError) {
+      if (!previous?.settlementFailure) return stop(failure);
+      corrected = await manualTravelCorrection(ctx, shape, error, speech.narrative);
+      if (!corrected) return stop(failure);
     } else {
       const path = correctionPath(shape, failure);
       if ((!path && !domain) || !b.claimExtractCorrection()) return stop(failure);
@@ -156,7 +162,13 @@ export async function runExtractAndSettleStage(
       if (!corrected) return stop(`校正未解决指定事项或改动了其他事项，未采用。${failure}`);
     }
     b.checkAborted();
-    b.notes.push(domain ? `手动继续，按诊断补账：${failure}` : `已按诊断校正引用：${failure}`);
+    b.notes.push(
+      domain
+        ? `手动继续，按诊断补账：${failure}`
+        : error instanceof TravelEvidenceConflictError
+          ? `手动继续，已复核并修正地点变更：${failure}`
+          : `已按诊断校正引用：${failure}`,
+    );
     try {
       return settleAttempt(corrected);
     } catch (retryError) {
@@ -169,9 +181,15 @@ export async function runExtractAndSettleStage(
         (!(error instanceof EquipmentReferenceConflict) ||
           error.kind !== retryError.kind ||
           error.ref !== retryError.ref);
+      const resolvedTravel =
+        error instanceof TravelEvidenceConflictError &&
+        !(retryError instanceof TravelEvidenceConflictError);
       // 合并补账仍缺钱/货时不能冻结其中的错误候选，否则下次继续可能无法移除错货。
       const stillTrading = domain === "trade" && (nextDomain === "cash" || nextDomain === "items");
-      if ((nextDomain && nextDomain !== domain && !stillTrading) || (!domain && nextEquipment))
+      if (
+        (nextDomain && nextDomain !== domain && !stillTrading) ||
+        (!domain && (nextEquipment || (resolvedTravel && Boolean(nextDomain))))
+      )
         shape = corrected;
       return stop(nextFailure);
     }
