@@ -6,6 +6,13 @@ import { EconomyStateSchema } from "../economy";
 import { shopMood } from "../inventory";
 import { NPC_CHROME_MAX } from "../npc/schema";
 import { merchantAt, WorldClockStateSchema } from "../world";
+import {
+  ChassisTypeSchema,
+  FirmwareStateSchema,
+  NetworkModeSchema,
+  ProvenanceSchema,
+  ThermalZoneSchema,
+} from "./anatomy/schema";
 import { cyberwareCatalog, ripperdocList } from "./apply";
 import {
   clinicMoodLock,
@@ -31,15 +38,66 @@ export const BuyCyberwareActionSchema = z.strictObject({
   id: z.string().min(1).max(64),
   armSide: ArmSideSchema.optional(),
   replace: z.string().min(1).max(64).optional(),
+  disposition: z.enum(["sell", "keep"]).optional(),
   credit: z.boolean().optional(),
   forNpc: z.string().min(1).max(64).optional(),
 });
 
-/** 请义体医生卸下一件，医生折价回收 */
+/** 请义体医生卸下一件（可选折价回收或保留实物进背包；支持同行同伴） */
 export const RemoveCyberwareActionSchema = z.strictObject({
   type: z.literal("removeCyberware"),
   doc: z.string().min(1).max(100),
   id: z.string().min(1).max(64),
+  disposition: z.enum(["sell", "keep"]).optional(),
+  forNpc: z.string().min(1).max(64).optional(),
+});
+
+/** 毫秒级本地 BodyRig 配电/联网/散热/战地急救/拆机排雷操作 */
+export const RigConfigActionSchema = z.strictObject({
+  type: z.literal("cyberwareRigConfig"),
+  action: z.enum([
+    "switchProfile",
+    "toggleOnline",
+    "setNetworkMode",
+    "useCoolant",
+    "juryRig",
+    "inspectDefects",
+    "fixDefect",
+    "sellPart",
+  ]),
+  profileId: z.string().min(1).max(64).optional(),
+  instanceId: z.string().min(1).max(120).optional(),
+  online: z.boolean().optional(),
+  mode: NetworkModeSchema.optional(),
+  zone: ThermalZoneSchema.optional(),
+  doc: z.string().min(1).max(100).optional(),
+  defectId: z.string().min(1).max(120).optional(),
+  part: z.string().min(1).max(120).optional(),
+});
+
+/** 挂点制精确节点安装（诊所手术台或自带快拆件） */
+export const RigInstallActionSchema = z.strictObject({
+  type: z.literal("cyberwareRigInstall"),
+  doc: z.string().min(1).max(100).optional(),
+  modelId: z.string().min(1).max(64),
+  nodeId: z.string().min(1).max(64),
+  mountId: z.string().min(1).max(64).optional(),
+  part: z.string().min(1).max(120).optional(),
+  replaceInstanceIds: z.array(z.string().min(1).max(120)).optional(),
+  disposition: z.enum(["keep", "sell", "scrap"]).default("sell"),
+  provenance: ProvenanceSchema.optional(),
+  firmware: FirmwareStateSchema.optional(),
+  fbcChassis: ChassisTypeSchema.optional(),
+  keepModularIds: z.array(z.string().min(1).max(120)).optional(),
+  credit: z.boolean().optional(),
+});
+
+/** 挂点制精确节点拆卸（支持保留实物/折抵回收/报废） */
+export const RigRemoveActionSchema = z.strictObject({
+  type: z.literal("cyberwareRigRemove"),
+  doc: z.string().min(1).max(100).optional(),
+  instanceId: z.string().min(1).max(120),
+  disposition: z.enum(["keep", "sell", "scrap"]).default("keep"),
 });
 
 /** 还清欠义体医生的钱 */
@@ -72,6 +130,12 @@ const CompanionChromeProbeSchema = z
           alive: z.boolean().default(true),
           met: z.boolean().default(false),
           following: z.boolean().default(false),
+          vitals: z
+            .object({
+              condition: z.string().optional(),
+            })
+            .nullable()
+            .optional(),
           body: z
             .object({
               cyberware: z.array(z.string()).default([]),
@@ -83,6 +147,56 @@ const CompanionChromeProbeSchema = z
   })
   .catch({ npcs: {} });
 
+/** 校验同伴在诊所接受手术的共同前提：诊所存在、非交火、在场营业、有手术台与医生、未拒诊、同伴健康同行 */
+function checkCompanionClinic(
+  world: WorldState,
+  docId: string,
+  npcId: string,
+  data: Readonly<Record<string, unknown>>,
+  state: ReturnType<typeof CyberwareStateSchema.parse>,
+) {
+  const doc = ripperdocList(data, state).find((d) => d.id === docId);
+  if (!doc) return { ok: false as const, reason: `没有叫 ${docId} 的义体医生` };
+  if ((stateOf(world, "combat") as { active?: unknown } | undefined)?.active) {
+    return {
+      ok: false as const,
+      reason: `${doc.name}诊所附近正在交火，医生已锁门避险，请先脱离战斗`,
+    };
+  }
+  const location = WorldClockStateSchema.parse(stateOf(world, "world")).location;
+  if (location === null || !merchantAt(data, doc.id, doc.location, location)) {
+    return { ok: false as const, reason: `当前不在${doc.name}，无法为同伴操作义体手术` };
+  }
+  const clinic = clinicState(state, doc, world.time);
+  const roster = DoctorRosterSchema.parse(stateOf(world, "npc") ?? {}).npcs;
+  if (!clinic.open) {
+    return {
+      ok: false as const,
+      reason: `诊所暂停服务：${visibleClinicClosureReason(doc, clinic, roster) ?? "暂未开诊"}`,
+    };
+  }
+  if (!clinic.equipment.includes("surgery")) {
+    return { ok: false as const, reason: `${doc.name}当前缺少可用手术设备` };
+  }
+  const provider = clinicProvider(doc, roster, clinic.staff, data);
+  if (!provider.ok) return { ok: false as const, reason: provider.reason };
+  const mood = shopMood(world, data, doc);
+  const lock = clinicMoodLock(mood);
+  if (lock) return { ok: false as const, reason: lock };
+  const npc = CompanionChromeProbeSchema.parse(stateOf(world, "npc") ?? {}).npcs[npcId];
+  if (!npc?.met || !npc.alive) return { ok: false as const, reason: "找不到这位在场的同伴" };
+  if (!npc.following) {
+    return { ok: false as const, reason: `${npc.name}当前没有与你同行，先结伴同行再安排手术` };
+  }
+  if (npc.vitals?.condition === "down" || npc.vitals?.condition === "dying") {
+    return {
+      ok: false as const,
+      reason: `${npc.name}目前处于${npc.vitals.condition === "dying" ? "濒死" : "昏迷失能"}状态，请先急救稳定伤势再做义体手术`,
+    };
+  }
+  return { ok: true as const, doc, mood, npc };
+}
+
 /** 现有按钮确认框已经展示将出售的旧件；转换为与正文相同的交易指令。 */
 function ripperdocCommands(
   world: WorldState,
@@ -92,40 +206,20 @@ function ripperdocCommands(
   let command: CyberwareCommand;
   if (action.type === "buyCyberware") {
     const state = CyberwareStateSchema.parse(stateOf(world, "cyberware"));
-    const doc = ripperdocList(data, state).find((d) => d.id === action.doc);
-    if (!doc) return `没有叫 ${action.doc} 的义体医生`;
-    const stock = clinicState(state, doc, world.time).stock;
-    const shelf = [
-      ...new Set([
-        ...doc.shelf,
-        ...Object.keys(stock),
-        ...Object.values(state.parts)
-          .filter((part) => part.holder === doc.id)
-          .map((part) => part.model),
-      ]),
-    ];
     if (action.forNpc) {
-      if ((stateOf(world, "combat") as { active?: unknown } | undefined)?.active) {
-        return `${doc.name}诊所附近正在交火，医生已锁门避险，请先脱离战斗`;
-      }
-      const location = WorldClockStateSchema.parse(stateOf(world, "world")).location;
-      if (location === null || !merchantAt(data, doc.id, doc.location, location)) {
-        return `当前不在${doc.name}，无法为同伴安装义体`;
-      }
-      const clinic = clinicState(state, doc, world.time);
-      const roster = DoctorRosterSchema.parse(stateOf(world, "npc") ?? {}).npcs;
-      if (!clinic.open) {
-        return `诊所暂停服务：${visibleClinicClosureReason(doc, clinic, roster) ?? "暂未开诊"}`;
-      }
-      if (!clinic.equipment.includes("surgery")) return `${doc.name}当前缺少可用手术设备`;
-      const provider = clinicProvider(doc, roster, clinic.staff, data);
-      if (!provider.ok) return provider.reason;
-      const mood = shopMood(world, data, doc);
-      const lock = clinicMoodLock(mood);
-      if (lock) return lock;
-      const npc = CompanionChromeProbeSchema.parse(stateOf(world, "npc") ?? {}).npcs[action.forNpc];
-      if (!npc?.met || !npc.alive) return "找不到这位在场的同伴";
-      if (!npc.following) return `${npc.name}当前没有与你同行，先结伴同行再为其安装义体`;
+      const checked = checkCompanionClinic(world, action.doc, action.forNpc, data, state);
+      if (!checked.ok) return checked.reason;
+      const { doc, mood, npc } = checked;
+      const stock = clinicState(state, doc, world.time).stock;
+      const shelf = [
+        ...new Set([
+          ...doc.shelf,
+          ...Object.keys(stock),
+          ...Object.values(state.parts)
+            .filter((part) => part.holder === doc.id)
+            .map((part) => part.model),
+        ]),
+      ];
       const chrome = npc.body?.cyberware ?? [];
       if (chrome.includes(action.id)) return `${npc.name}已经装了这件义体`;
       if (!shelf.includes(action.id)) return `${doc.name}的货架上没有这件义体`;
@@ -182,25 +276,64 @@ function ripperdocCommands(
       });
       return out;
     }
+    const doc = ripperdocList(data, state).find((d) => d.id === action.doc);
+    if (!doc) return `没有叫 ${action.doc} 的义体医生`;
+    const stock = clinicState(state, doc, world.time).stock;
+    const shelf = [
+      ...new Set([
+        ...doc.shelf,
+        ...Object.keys(stock),
+        ...Object.values(state.parts)
+          .filter((part) => part.holder === doc.id)
+          .map((part) => part.model),
+      ]),
+    ];
     if (!shelf.includes(action.id)) return `${doc.name}的货架上没有这件`;
+    const disp = action.disposition ?? "sell";
     command = {
       type: "cyberware",
       action: "install",
       doc: action.doc,
       id: action.id,
       ...(action.armSide ? { armSide: action.armSide } : {}),
-      ...(action.replace ? { replace: action.replace, tradeIn: true } : {}),
+      ...(action.replace
+        ? {
+            replace: action.replace,
+            disposition: disp,
+            ...(disp === "sell" ? { tradeIn: true } : {}),
+          }
+        : {}),
       credit: action.credit,
       reason: "玩家确认诊所货架的安装条件",
     };
   } else if (action.type === "removeCyberware") {
+    if (action.forNpc) {
+      const state = CyberwareStateSchema.parse(stateOf(world, "cyberware"));
+      const checked = checkCompanionClinic(world, action.doc, action.forNpc, data, state);
+      if (!checked.ok) return checked.reason;
+      const { doc, npc } = checked;
+      const chrome = npc.body?.cyberware ?? [];
+      if (!chrome.includes(action.id)) return `${npc.name}没有装着这件义体`;
+      const def = cyberwareCatalog(data).get(action.id);
+      return [
+        { type: "npcChrome", id: npc.id, action: "remove", cyberware: action.id },
+        {
+          type: "world.rest",
+          mode: "none",
+          minutes: doc.serviceMinutes.remove,
+          reason: `在${doc.name}陪同${npc.name}拆除${def?.name ?? "义体"}`,
+        },
+      ];
+    }
+    const disp = action.disposition ?? "sell";
     command = {
       type: "cyberware",
       action: "remove",
       doc: action.doc,
       id: action.id,
-      tradeIn: true,
-      reason: "玩家选择卸下并按显示条件回收",
+      disposition: disp,
+      ...(disp === "sell" ? { tradeIn: true } : {}),
+      reason: disp === "keep" ? "玩家选择拆下并保留旧件实物" : "玩家选择卸下并按显示条件回收",
     };
   } else if (action.type === "repairCyberware") {
     command = {
@@ -235,5 +368,17 @@ export const cyberwareActions = {
   repairCyberware: defineAction({
     schema: RepairCyberwareActionSchema,
     commands: (action, { world, data }) => ripperdocCommands(world, action, data),
+  }),
+  cyberwareRigConfig: defineAction({
+    schema: RigConfigActionSchema,
+    commands: (action) => [{ ...action, type: "cyberware.rigConfig" as const }],
+  }),
+  cyberwareRigInstall: defineAction({
+    schema: RigInstallActionSchema,
+    commands: (action) => [{ ...action, type: "cyberware.rigInstall" as const }],
+  }),
+  cyberwareRigRemove: defineAction({
+    schema: RigRemoveActionSchema,
+    commands: (action) => [{ ...action, type: "cyberware.rigRemove" as const }],
   }),
 };

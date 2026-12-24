@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { BodyPatchSchema } from "../schemas/body-rig";
 import { DamageTierSchema } from "../shared/physical";
 import { ConcernFateSchema } from "../systems/arcs/schema";
 import { BdLayerSchema, BdModeSchema } from "../systems/braindance/schema";
@@ -9,7 +10,7 @@ import { BreachGainSchema } from "../systems/hacking/schema";
 import { BodyPartSchema, ConditionSchema, LimbSchema } from "../systems/health/schema";
 import { BountyResolutionSchema, WarrantSeveritySchema } from "../systems/heat/schema";
 import { NeuralSymptomSchema } from "../systems/humanity/schema";
-import { ClothingSlotSchema, ItemDefSchema } from "../systems/inventory/schema";
+import { ClothingSlotSchema, ItemDefSchema, ModSlotSchema } from "../systems/inventory/schema";
 import { JobStatusSchema } from "../systems/jobs/schema";
 import { MemoryAnchorFieldsSchema, MemoryAnchorResolutionSchema } from "../systems/memory/schema";
 import { NemesisEndSchema, NemesisStyleSchema } from "../systems/nemesis/schema";
@@ -122,9 +123,56 @@ const update = z.union([
       healing: id,
       grenade: id,
       clearQuick: z.array(z.enum(["healing", "grenade"])),
-      parts: count,
+      supplyUses: z.array(
+        z.strictObject({
+          slot: z.enum(["healing", "grenade"]),
+          item: id.optional(),
+          uses: z.number().int().min(1).max(5).default(1),
+        }),
+      ),
+      consumptions: z.array(
+        z.strictObject({
+          item: id,
+          count: z.number().int().min(1).max(5).default(1),
+          targetNpc: person.optional(),
+        }),
+      ),
+      weaponMods: z.array(
+        z.strictObject({
+          action: z.enum(["attach", "detach"]),
+          weapon: id,
+          mod: id,
+        }),
+      ),
+      gunsmith: z.array(
+        z.strictObject({
+          shop: id,
+          action: z.enum(["install", "detach", "convert"]),
+          weapon: id,
+          mod: id.optional(),
+          slot: ModSlotSchema.optional(),
+          source: z.enum(["shelf", "backpack"]).optional(),
+          replace: id.optional(),
+          lock: z.boolean().optional(),
+          conversion: z.enum(["smart-link", "precision-lock"]).optional(),
+        }),
+      ),
+      merchantOps: z.array(
+        z.strictObject({
+          kind: z.enum(["business", "order"]),
+          shop: id,
+          action: z.enum(["open", "close", "staff", "place", "cancel"]),
+          orderId: id.optional(),
+          item: id.optional(),
+          quantity: z.number().int().min(1).max(50).optional(),
+          keeperNpc: person.optional(),
+          serviceNpcs: z.array(person).max(12).optional(),
+          reason: text.max(240).optional(),
+          sourceEvent: id.optional(),
+        }),
+      ),
     },
-    { parts: amount },
+    {},
   ),
   entity(
     "health",
@@ -194,8 +242,14 @@ const update = z.union([
   ),
   entity(
     "cyberware",
-    id.describe("义体型号 id"),
-    { installed: z.boolean(), armSide: ArmSideSchema, broken: z.boolean(), boosted: z.boolean() },
+    id.describe("义体型号 id（或挂点工况事件对应的节点/热区 id）"),
+    {
+      installed: z.boolean(),
+      armSide: ArmSideSchema,
+      broken: z.boolean(),
+      boosted: z.boolean(),
+      bodyPatch: BodyPatchSchema,
+    },
     {},
   ),
   entity(

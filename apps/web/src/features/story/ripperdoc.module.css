@@ -1208,3 +1208,125 @@
   background: rgb(94 246 255 / 14%);
   color: var(--cp-cyan);
 }
+
+/* BodyRig 挂点制诊所供电与工况顶栏（取代旧版 NeuralLoadBar） */
+.rigPowerBar {
+  position: relative;
+  isolation: isolate;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px 14px;
+  padding: 7px 12px;
+  --box-fill: var(--cp-surface-strong);
+  --box-line: var(--cp-red-dim);
+}
+
+.rigPowerBar[data-tone="warn"] {
+  --box-line: var(--cp-yellow-dim);
+}
+
+.rigPowerBar[data-tone="bad"] {
+  --box-line: var(--cp-danger);
+}
+
+.rigPowerBar > :not(:first-child) {
+  position: relative;
+  z-index: 1;
+}
+
+.rigPowerLeft {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 12px;
+}
+
+.rigKicker {
+  font-family: var(--font-mono);
+  font-size: 10px;
+  font-weight: 700;
+  letter-spacing: 0.14em;
+  color: var(--cp-red);
+}
+
+.rigChassis {
+  font-size: 12.5px;
+  font-weight: 700;
+  color: var(--cp-text);
+}
+
+.rigPipTrack {
+  display: inline-flex;
+  align-items: center;
+  gap: 2.5px;
+  padding: 3px 5px;
+  background: var(--cp-surface-deep);
+  border: 1px solid var(--cp-line-subtle);
+}
+
+.rigPip {
+  width: 7px;
+  height: 11px;
+  background: rgb(255 255 255 / 10%);
+}
+
+.rigPip[data-on="true"] {
+  background: var(--cp-cyan);
+  box-shadow: 0 0 6px rgb(94 246 255 / 55%);
+}
+
+.rigPip[data-warn="true"] {
+  background: var(--cp-yellow);
+  box-shadow: 0 0 6px rgb(252 238 10 / 48%);
+}
+
+.rigPowerNum {
+  font-family: var(--font-mono);
+  font-size: 13px;
+  font-weight: 700;
+  color: var(--cp-cyan);
+  font-variant-numeric: tabular-nums;
+}
+
+.rigPowerNum[data-warn="true"] {
+  color: var(--cp-yellow);
+}
+
+.rigPowerRight {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+}
+
+.rigAlertChip {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 2px 8px;
+  border: 1px solid rgb(252 238 10 / 46%);
+  background: rgb(252 238 10 / 12%);
+  color: var(--cp-yellow);
+  font-family: var(--font-ui);
+  font-size: 11.5px;
+  font-weight: 700;
+  cursor: var(--cp-cursor-hand);
+  clip-path: polygon(0 0, 100% 0, 100% calc(100% - 5px), calc(100% - 5px) 100%, 0 100%);
+}
+
+.rigAlertChip[data-tone="bad"] {
+  border-color: rgb(255 0 60 / 54%);
+  background: rgb(255 0 60 / 16%);
+  color: #ff7a92;
+}
+
+.rigAlertChip:hover {
+  filter: brightness(1.15);
+}
+
+.nodeWarnDot {
+  color: #ff7a92;
+  font-weight: 700;
+}

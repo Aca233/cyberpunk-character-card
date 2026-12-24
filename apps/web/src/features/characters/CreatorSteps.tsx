@@ -1831,8 +1831,6 @@ export function LoadoutPicker({
 
 // ———— 义体货架：按统一直觉分区自由装配 + 支持本地自创义体 ————
 
-const RARITY_ORDER = ["common", "uncommon", "rare", "epic", "legendary"] as const;
-
 type CyberEditorState =
   | null
   | { readonly mode: "create" }
@@ -1854,10 +1852,10 @@ export function CyberwareShelf({
   type Offer = BoardData["cyberware"][number];
   const [shelfState, setShelfState] = useState<{
     readonly category: cyberwareRules.CyberwareCategoryId;
-    readonly rarity: string | null;
+    readonly grade: cyberwareRules.CyberwareGrade | null;
     readonly kind: KindFilter;
     readonly query: string;
-  }>({ category, rarity: null, kind: "all", query: "" });
+  }>({ category, grade: null, kind: "all", query: "" });
   const [editor, setEditor] = useState<{
     readonly category: cyberwareRules.CyberwareCategoryId;
     readonly state: CyberEditorState;
@@ -1871,16 +1869,17 @@ export function CyberwareShelf({
     Readonly<Record<string, cyberwareRules.ElementVariantKey>>
   >({});
 
-  const rarity = shelfState.category === category ? shelfState.rarity : null;
+  const grade = shelfState.category === category ? shelfState.grade : null;
   const kind = shelfState.category === category ? shelfState.kind : "all";
   const query = shelfState.category === category ? shelfState.query : "";
   const activeEditor = editor.category === category ? editor.state : null;
-  const setRarity = (next: string | null) => setShelfState({ category, rarity: next, kind, query });
+  const setGrade = (next: cyberwareRules.CyberwareGrade | null) =>
+    setShelfState({ category, grade: next, kind, query });
   const setKind = (next: KindFilter) => {
     setEditorNotice(null);
-    setShelfState({ category, rarity, kind: next, query });
+    setShelfState({ category, grade, kind: next, query });
   };
-  const setQuery = (next: string) => setShelfState({ category, rarity, kind, query: next });
+  const setQuery = (next: string) => setShelfState({ category, grade, kind, query: next });
   const setActiveEditor = (next: CyberEditorState) => {
     setEditorNotice(null);
     setEditor({ category, state: next });
@@ -1984,10 +1983,19 @@ export function CyberwareShelf({
         ? allCustomOptions
         : options.filter((o) => o.custom || isWorkshopEntry(o.packId))
       : options;
-  const rarities = RARITY_ORDER.filter((r) => sourceOptions.some((o) => o.rarity === r));
+  const gradeOfOffer = (o: Offer): cyberwareRules.CyberwareGrade =>
+    o.grade ??
+    (o.iconic || o.rarity === "legendary" || o.rarity === "epic"
+      ? "military"
+      : o.rarity === "rare" || o.rarity === "uncommon"
+        ? "commercial"
+        : "civilian");
+  const grades = cyberwareRules.CYBERWARE_GRADES.filter((g) =>
+    sourceOptions.some((o) => gradeOfOffer(o) === g),
+  );
   const normalizedQuery = query.trim().toLowerCase();
   const filteredOffers = sourceOptions.filter((o) => {
-    if (rarity && o.rarity !== rarity) return false;
+    if (grade && gradeOfOffer(o) !== grade) return false;
     if (!normalizedQuery) return true;
     const hay = [o.name, o.slotLabel, o.ability, o.deckProfile ?? "", ...(o.deckTraits ?? [])]
       .join(" ")
@@ -2364,14 +2372,14 @@ export function CyberwareShelf({
             </Button>
           </fieldset>
         )}
-        {rarities.length > 1 && (
-          <fieldset className={styles.shelfFilter} aria-label="按稀有度筛">
-            <Button small pressed={rarity === null} onClick={() => setRarity(null)}>
-              全稀有度
+        {grades.length > 1 && (
+          <fieldset className={styles.shelfFilter} aria-label="按工业规格筛选">
+            <Button small pressed={grade === null} onClick={() => setGrade(null)}>
+              全规格
             </Button>
-            {rarities.map((r) => (
-              <Button key={r} small pressed={rarity === r} onClick={() => setRarity(r)}>
-                {RARITY_LABELS[r]}
+            {grades.map((g) => (
+              <Button key={g} small pressed={grade === g} onClick={() => setGrade(g)}>
+                {cyberwareRules.CYBERWARE_GRADE_LABELS[g]}
               </Button>
             ))}
           </fieldset>
@@ -2410,17 +2418,16 @@ export function CyberwareShelf({
               const { replaceNames, check } = evaluateInstall(o, targetSide);
               const blocked = !on && !check.ok;
               const blockedLabel = !check.ok
-                ? check.kind === "capacityFull"
-                  ? `承载不足（差 ${check.shortfall ?? 1}）`
-                  : check.kind === "zoneFull"
-                    ? "本区空间已满"
-                    : "冲突"
+                ? check.kind === "zoneFull"
+                  ? "本区空间已满"
+                  : "冲突"
                 : null;
-              const entersOverload = !on && check.ok && check.entersOverload;
-              const effectiveLoad = cyberwareRules.effectiveCyberwareLoad(
-                probeOfOffer(o, currentSide ?? targetSide),
-                currentSide ?? targetSide,
-              );
+              const powerDraw = o.powerDraw ?? 0;
+              const volumeCost = o.volumeCost ?? 1;
+              const gradeLabel =
+                o.gradeLabel ??
+                (o.grade ? cyberwareRules.CYBERWARE_GRADE_LABELS[o.grade] : null) ??
+                (o.rarity ? RARITY_LABELS[o.rarity] : null);
               const editable = Boolean(o.custom && (!o.packId || o.packId === "local"));
 
               const actionLabel = on
@@ -2431,11 +2438,9 @@ export function CyberwareShelf({
                   ? blockedLabel
                   : replaceNames.length > 0
                     ? `替换 ${replaceNames[0]}`
-                    : entersOverload
-                      ? "装上（进红线）"
-                      : isArmOffer
-                        ? `装${cyberwareRules.ARM_SIDE_LABELS[armTarget]}`
-                        : "装上";
+                    : isArmOffer
+                      ? `装${cyberwareRules.ARM_SIDE_LABELS[armTarget]}`
+                      : "装上";
 
               return (
                 <li key={groupId ?? o.id}>
@@ -2451,7 +2456,7 @@ export function CyberwareShelf({
                       className={styles.cyberCardMain}
                       aria-pressed={on}
                       disabled={blocked}
-                      title={!check.ok ? check.reason : undefined}
+                      title={blocked && !check.ok ? check.reason : undefined}
                       onClick={() => equipOffer(o, targetSide)}
                     >
                       <div className={styles.cyberTileTop}>
@@ -2482,7 +2487,7 @@ export function CyberwareShelf({
                               {editable && <span className={styles.moduleBadge}>自创</span>}
                               <span
                                 className={styles.moduleBadge}
-                                data-tone={on ? "active" : entersOverload ? "warn" : undefined}
+                                data-tone={on ? "active" : undefined}
                               >
                                 {actionLabel}
                               </span>
@@ -2494,14 +2499,14 @@ export function CyberwareShelf({
                                 {cyberwareRules.CYBERWARE_CATEGORY_LABELS[categoryOfOffer(o)]}
                               </span>
                             )}
-                            {o.rarity && (
+                            {gradeLabel && (
                               <span className={styles.shelfRarity} data-rarity={o.rarity}>
-                                {RARITY_LABELS[o.rarity]}
+                                {gradeLabel}
                               </span>
                             )}
-                            {effectiveLoad > 0 && (
-                              <span className={styles.shelfTileCost}>承载 {effectiveLoad}</span>
-                            )}
+                            <span className={styles.shelfTileCost}>
+                              {powerDraw > 0 ? `⚡${powerDraw}` : "无源"} · 容积 {volumeCost}
+                            </span>
                           </div>
                         </div>
                       </div>

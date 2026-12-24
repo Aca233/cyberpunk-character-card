@@ -54,19 +54,26 @@ export function selectExtractFields(
     );
   // 义体拆件与普通物品共用 items 域，但普通交付不必携带拆件建档和销毁协议。
   const parts =
-    has("parts", "cyberware") ||
+    has("cyberware") ||
     Object.values(stateOf<CyberwareState>(world, "cyberware").parts).some(
       (part) => part.holder === "player",
     ) ||
-    /零件|拆件|义体部件|回收件/.test(text);
+    /拆件|义体部件|回收件/.test(text);
+  const gunsmithActive =
+    has("gunsmith") ||
+    /枪匠|工坊|改装|加装|拆下|解锁|消音器|瞄准镜|制退器|智能联锁|固锁/.test(text);
+  const merchantActive =
+    has("merchant") || /停业|歇业|关门|开业|恢复营业|接替|顶班|订货|预订|取消订单/.test(text);
   const items =
     parts ||
     trade ||
     combat ||
     shards ||
-    has("safehouse", "gunsmith", "suppressant") ||
+    gunsmithActive ||
+    merchantActive ||
+    has("safehouse", "suppressant") ||
     route.includeCatalogLookup ||
-    /物品|物件|递出|交给|交还|交付|拿走|拿到|收回|收起|放下|拾起|带走|归还|领到|丢了|失去|取出|取走|掉落|赠予|装备|卸下|穿上|脱下|背包|入手|饮用/.test(
+    /物品|物件|递出|交给|交还|交付|拿走|拿到|收回|收起|放下|拾起|带走|归还|领到|丢了|失去|取出|取走|掉落|赠予|装备|卸下|穿上|脱下|背包|入手|饮用|喝下|吃掉|吞下|注射|包扎|手雷|投掷/.test(
       text,
     );
 
@@ -82,7 +89,9 @@ export function selectExtractFields(
     people:
       route.includeNpcCreate || route.includeNpcProfile
         ? true
-        : combat || has("cyberware") || /换装|穿上|脱下|换上|缴械|装备|外貌/.test(text)
+        : combat ||
+            has("cyberware") ||
+            /换装|穿上|脱下|换上|缴械|装备|外貌|递给|交给|送给|塞给|借给|收下|拿走|接过/.test(text)
           ? ["presence", "records", "profiles", "ties"]
           : ["presence", "records", "ties"],
     facts: true,
@@ -90,22 +99,28 @@ export function selectExtractFields(
   if (
     trade ||
     travel ||
+    gunsmithActive ||
     has("jobs", "trauma", "safehouse", "sidegigs", "ncpd", "heat", "cyberware", "adult-services") ||
     /钱|费用|报酬|赔偿|欧元|欧币|酬金|赊账/.test(text)
   )
     fields.cash = true;
-  if (items)
-    fields.items = parts
-      ? true
-      : [
-          "holdings",
-          "removeHoldings",
-          "equipment",
-          "itemUpdates",
-          "newItems",
-          "placements",
-          "shopStock",
-        ];
+  if (items) {
+    const itemFields: (keyof NonNullable<ExtractWireDoc["items"]>)[] = [
+      "holdings",
+      "removeHoldings",
+      "equipment",
+      "itemUpdates",
+      "newItems",
+      "placements",
+      "shopStock",
+      "supplyUses",
+      "consumptions",
+    ];
+    if (gunsmithActive) itemFields.push("weaponMods", "gunsmith");
+    if (merchantActive) itemFields.push("merchantOps");
+    if (parts) itemFields.push("parts", "newParts", "removeParts");
+    fields.items = itemFields;
+  }
   if (combat) fields.combat = true;
   if (body) fields.body = true;
 

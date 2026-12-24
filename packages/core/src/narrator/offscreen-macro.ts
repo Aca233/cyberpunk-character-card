@@ -171,7 +171,7 @@ const MACRO_STAGE = `【这一步：宏观世界局势推演】
 - 每次建议推进不超过 ${OFFSCREEN_EVENTS} 件局势，major 头条建议最多 ${OFFSCREEN_MAJOR} 件（超额降为 normal）。
 - 地盘：只有 kind 为 faction 的 step 能动地盘（turf），一步最多一个城区（照种子开的只在「能争的城区」内），改的是该势力或其对头；不动写 null。
 - 街头传闻：某局势产生值得街上传开的风声时，直接写在该局势的 rumors 数组里（0–2 条）；零星不挂靠局势的传闻写 standaloneRumors。truth 标属实/夸大/走样（true/exaggerated/garbled），reach 标 street/district/city；说的是玩家时标 player: true（只按街上人看到的写，不编玩家没做过的大事）。
-- 2077 背景时间线只是无人插手时的参考大势：若本局已有冲突事实（关键人物生死、阵营变化、玩家改写），一律以本局事实改写或跳过，绝不硬拉回原作；采纳或改写为本局事态时，通过 situations 与 bulletin 真实落地。
+- 背景时间线只是无人插手时的参考大势：若本局已有冲突事实（关键人物生死、阵营变化、玩家改写），一律以本局事实改写或跳过，绝不硬拉回原作；采纳或改写为本局事态时，通过 situations 与 bulletin 真实落地。
 - 节日与周年纪念：仅按游戏日期与已建立前因判断，不凭历史日历自动制造全城节庆；荒坂三郎追悼游行等剧情节点仅在当前事实支持时出现。
 - 新闻/电台快讯（bulletin）：主流媒体（N54/WNS，kind: news）按公司与赞助方立场报道；地下电台（kind: radio）写明台名与民间视角，但只说播出者有依据知道的内容，绝不泄露幕后秘密。本批写了 major 局势时应写一段快讯；其余时候有值得播的才写，否则写 null。若快讯确实播报了本批 step 推进或尚有未公开进展的局势，在 situationIds 里写它们的 id（仅 open 或 defer 的局势没有公开进展，不要写进 situationIds）。
 - 角色履历章节（chronicle）：仅当本批正文或局势标志着一条重要剧情线正式落幕（大单结案、关键势力翻盘、宿敌了结或角色处境转折性巨变）时，写 1 段第三人称小结；大多数日常批次写 null。`;
@@ -373,7 +373,11 @@ export function buildMacroOffscreenPrompt(
           ]
         : []),
       ...(rumors ? [`【近期街头传闻】\n${rumors}`] : []),
-      ...(canon ? [`【2077 世界时间线】（只是无人插手时的参考）\n${canon}`] : []),
+      ...(canon
+        ? [
+            `【${typeof extras.data?.canonTitle === "string" && extras.data.canonTitle.trim() !== "" ? extras.data.canonTitle.trim() : "2077 世界时间线"}】（只是无人插手时的参考）\n${canon}`,
+          ]
+        : []),
       `【势力打算素材】（本批相关与轮换素材；有前因且有空位才考虑开新事）\n${
         seeds
           .filter((s) => selectedSeeds.has(s.id))

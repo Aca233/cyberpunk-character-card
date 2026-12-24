@@ -15,6 +15,9 @@ import {
   defaultWeaponSlots,
   effectiveConcealment,
   effectiveWeaponNoise,
+  evaluateFieldAidUse,
+  evaluateHealingUse,
+  type InventoryState,
   InventoryStateSchema,
   ITEM_KIND_LABELS,
   type ItemDef,
@@ -45,6 +48,27 @@ const InstalledChromeSliceSchema = z
   })
   .catch({ installed: [] });
 
+const HealthSliceSchema = z
+  .object({
+    condition: z.enum(["up", "down", "dying", "dead"]).default("up"),
+    painSuppressed: z.boolean().default(false),
+    injuries: z
+      .array(
+        z.object({
+          tier: z.enum(["graze", "heavy", "lethal"]),
+          treated: z.boolean().default(false),
+        }),
+      )
+      .default([]),
+  })
+  .catch({ condition: "up", painSuppressed: false, injuries: [] });
+
+const SlottedChipSliceSchema = z
+  .object({
+    slots: z.array(z.object({ carrier: z.string() })).default([]),
+  })
+  .catch({ slots: [] });
+
 function carryBonusCatalog(
   data: Readonly<Record<string, unknown>>,
 ): ReadonlyMap<string, { readonly carryBonus?: number | undefined }> {
@@ -63,6 +87,26 @@ function carryBonusCatalog(
     }
   }
   return map;
+}
+
+/** 单一携带负荷计算入口：统一读取未损坏承重义体与全部随身装备（背包、穿戴防具、快捷栏） */
+export function playerLoadout(
+  inventory: Pick<InventoryState, "backpack" | "objects" | "clothing" | "healing" | "grenade">,
+  cyberwareSlice: unknown,
+  data: Readonly<Record<string, unknown>>,
+  catalog?: ReadonlyMap<string, ItemDef>,
+) {
+  const items =
+    catalog ??
+    (data.items === undefined
+      ? new Map<string, ItemDef>()
+      : itemCatalog(withWorldObjects(data, inventory.objects)));
+  const cyber = InstalledChromeSliceSchema.parse(cyberwareSlice ?? {});
+  return loadoutSummary(inventory, items, {
+    installed: cyber.installed,
+    brokenChrome: cyber.installed.filter((c) => c.broken === true).map((c) => c.id),
+    catalog: carryBonusCatalog(data),
+  });
 }
 
 const ChipCategoryIndexSchema = z
@@ -137,12 +181,11 @@ export function inventoryView({ world, data }: ViewContext) {
       : itemCatalog(withWorldObjects(data, inventory.objects));
   const counts = carriedItemCounts(inventory);
   const weaponIds = carriedWeaponIds(inventory, items);
-  const cyber = InstalledChromeSliceSchema.parse(stateOf(world, "cyberware") ?? {});
-  const loadout = loadoutSummary(inventory, items, {
-    installed: cyber.installed,
-    brokenChrome: cyber.installed.filter((c) => c.broken === true).map((c) => c.id),
-    catalog: carryBonusCatalog(data),
-  });
+  const loadout = playerLoadout(inventory, stateOf(world, "cyberware"), data, items);
+  const health = HealthSliceSchema.parse(stateOf(world, "health") ?? {});
+  const slottedCarriers = new Set(
+    SlottedChipSliceSchema.parse(stateOf(world, "shards") ?? {}).slots.map((s) => s.carrier),
+  );
   const gearEffects = summarizeGearEffects(inventory, items);
   const bdChipIds = buildChipBraindanceIds(world, data);
   let suppressantCount = 0;
@@ -262,6 +305,25 @@ export function inventoryView({ world, data }: ViewContext) {
               origin: obj?.origin ?? null,
               effectTags: itemEffectTags(def),
               healPercent: def.healPercent ?? null,
+              healingBlocked:
+                def.kind === "healing"
+                  ? evaluateHealingUse(health, { name: def.name, healPercent: def.healPercent })
+                  : null,
+              consumableEffect: def.consumableEffect ?? null,
+              actionHint: def.actionHint ?? null,
+              fieldAidBlocked:
+                def.consumableEffect?.type === "field-aid"
+                  ? (() => {
+                      const check = evaluateFieldAidUse(health, def.consumableEffect);
+                      return check.ok ? null : check.reason;
+                    })()
+                  : null,
+              directConsumable:
+                def.kind === "consumable" &&
+                !def.suppressant &&
+                def.consumableEffect !== undefined &&
+                def.consumableEffect.type !== "field-aid",
+              slotted: slottedCarriers.has(id),
               charges: def.charges ?? null,
               remaining: obj?.remaining ?? def.charges ?? null,
             },

@@ -195,6 +195,9 @@ export default function StoryInventory({
           onFieldAid={
             unavailable ? undefined : (id) => act({ type: "useFieldAid", id }, "healing", true)
           }
+          onUseConsumable={
+            unavailable ? undefined : (id) => act({ type: "useConsumable", id }, "gear", true)
+          }
           onMod={
             unavailable
               ? undefined

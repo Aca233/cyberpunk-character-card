@@ -23,6 +23,11 @@ export const cyberware = cyberwareRules.CyberwareCatalogSchema.parse([
       logging: "local-summary",
       safeword: "山茶花",
     },
+    archetypeId: "behavior_chip_socket",
+    grade: "commercial",
+    powerDraw: 0,
+    volumeCost: 1,
+    visibility: "hidden",
   },
   {
     id: "braindance-recorder",
@@ -34,6 +39,11 @@ export const cyberware = cyberwareRules.CyberwareCatalogSchema.parse([
     humanityCost: 0,
     ability:
       "植入神经系统的第一人称感官录制器。激活后可将现场所见、所闻与体感直接刻录为未剪辑超梦原片（raw）并生成实体卷轴芯片，用于调查取证、交付委托或黑市转卖；只能录制亲自在场经历的感官输入，不能倒录过去或读取他人内心。",
+    archetypeId: "bd_recorder_chip",
+    grade: "commercial",
+    powerDraw: 0,
+    volumeCost: 1,
+    visibility: "hidden",
   },
   // 额叶皮质
   {
@@ -49,6 +59,11 @@ export const cyberware = cyberwareRules.CyberwareCatalogSchema.parse([
       "廉价耐用的脑部辅助散热缓存。日常连续黑门禁、切摄像头或上传基础干扰时不易发烫卡顿，但算力有限，硬撞公司军用黑冰依然会迅速过热。",
     checks: ["intelligence"],
     attributes: { intelligence: 1 },
+    archetypeId: "neural_coprocessor",
+    grade: "civilian",
+    powerDraw: 1,
+    volumeCost: 0.5,
+    visibility: "hidden",
   },
   {
     id: "limbic-enhancement",
@@ -61,6 +76,11 @@ export const cyberware = cyberwareRules.CyberwareCatalogSchema.parse([
       "改写杏仁核应激回路的猎杀直觉芯片。交火中压死恐慌，能在对方拔枪抬肩前零点几秒捕捉重心破绽抢先下手；代价是一旦见血极易亢奋上头，难以克制力道留活口。",
     checks: ["cool"],
     attributes: { cool: 1 },
+    archetypeId: "neural_coprocessor",
+    grade: "commercial",
+    powerDraw: 1,
+    volumeCost: 0.5,
+    visibility: "hidden",
   },
   {
     id: "visual-cortex-support",
@@ -72,6 +92,11 @@ export const cyberware = cyberwareRules.CyberwareCatalogSchema.parse([
     ability:
       "在枕叶视觉区叠合人体解剖与义体接缝网格，瞄准时直接标出颈动脉、膝腱与外骨骼液压管路，专攻精准断筋失能与一枪毙命；但不提供透视穿墙或夜视功能。",
     checks: ["cool"],
+    archetypeId: "neural_coprocessor",
+    grade: "commercial",
+    powerDraw: 1,
+    volumeCost: 0.5,
+    visibility: "hidden",
   },
   {
     id: "mechatronic-core",
@@ -84,6 +109,11 @@ export const cyberware = cyberwareRules.CyberwareCatalogSchema.parse([
       "额叶内嵌军工机械解剖库。遭遇无人机、安保机甲、自动炮塔与义体车辆时，视野直接标出伺服电机、散热格栅与裸露线束死穴，小口径枪械也能点爆机械关节；对纯肉身目标无效。",
     checks: ["tech"],
     attributes: { tech: 2 },
+    archetypeId: "neural_coprocessor",
+    grade: "commercial",
+    powerDraw: 1,
+    volumeCost: 0.5,
+    visibility: "hidden",
   },
   {
     id: "ex-disk",
@@ -97,6 +127,11 @@ export const cyberware = cyberwareRules.CyberwareCatalogSchema.parse([
     ability:
       "脑内脱机预编译协处理器。把常用快速破解预先载入高速缓存，切入联网目标时省去冗长编解码读条，能抢在守卫回头或探头转正前瞬间完成上传。",
     checks: ["intelligence"],
+    archetypeId: "neural_coprocessor",
+    grade: "commercial",
+    powerDraw: 1,
+    volumeCost: 0.5,
+    visibility: "hidden",
   },
   {
     id: "memory-boost",
@@ -110,6 +145,11 @@ export const cyberware = cyberwareRules.CyberwareCatalogSchema.parse([
     ability:
       "敌方神经信号汲取模块。每当被你侵入或标记的联网敌人倒下断气，模块便反向抽干其脑机逸散的残余电势用来稳压降温，让黑客在连环清场中几乎无需停手散热；但对脱网机械或单一头目持久战毫无补给。",
     checks: ["intelligence"],
+    archetypeId: "neural_coprocessor",
+    grade: "military",
+    powerDraw: 1,
+    volumeCost: 0.5,
+    visibility: "hidden",
   },
   {
     id: "camillo-ram-manager",
@@ -123,6 +163,11 @@ export const cyberware = cyberwareRules.CyberwareCatalogSchema.parse([
     ability:
       "卡米略神经应急熔断套件。接入仓在黑冰反噬或高烈度对攻中濒临烧脑锁死的刹那，自动切断主路并切入备用冷却旁路强行拉回稳态；触发后会伴随数分钟金属焦糊幻味，单场恶战中无法反复触发。",
     checks: ["intelligence"],
+    archetypeId: "neural_coprocessor",
+    grade: "military",
+    powerDraw: 1,
+    volumeCost: 0.5,
+    visibility: "hidden",
   },
   {
     id: "self-ice",
@@ -137,17 +182,27 @@ export const cyberware = cyberwareRules.CyberwareCatalogSchema.parse([
     ability:
       "脑内硬化反入侵陷阱。侦测到敌对网络黑客向自己上传快速破解或定位追踪时，自动触发熔断反制、直接烧毁对方本轮攻击链路；但每次拦下攻击后需要数分钟重构防线，连续遭多名黑客集火仍会被撕开。",
     checks: ["intelligence"],
+    archetypeId: "self_ice_firewall",
+    grade: "military",
+    powerDraw: 1,
+    volumeCost: 0.5,
+    visibility: "hidden",
   },
   {
     id: "newton-module",
-    name: "牛顿模块",
+    name: "牛顿液冷排热阀",
     slot: "frontalCortex",
+    archetypeId: "organ_coolant_valve",
+    grade: "commercial",
+    powerDraw: 1,
     rarity: "common",
     price: 3500,
     humanityCost: 5,
     ability:
-      "战果驱动的液冷排气阀。每当你亲手放倒一名敌人，神经亢奋脉冲会顺势驱动全身过热义体加速排热复位，专为快节奏连斩清场打造；若陷入掩体僵持打不出击杀，则毫无作用。",
+      "植入胸腔与神经干线交汇处的微型相变液冷排热阀。高强度连续开火或爆发后可手动释放一罐高压冷却雾加速降温复位，但排气瞬间会在热成像下短暂暴露轮廓。",
     checks: ["reflexes"],
+    volumeCost: 1,
+    visibility: "subtle",
   },
   {
     id: "bioconductor",
@@ -159,6 +214,11 @@ export const cyberware = cyberwareRules.CyberwareCatalogSchema.parse([
     ability:
       "用高导银碳合成神经束重排全身信号干线，稳定加快光学迷彩、血泵、射弹等主动义体的重启自检节奏；副作用是全身导电率变高，一旦挨了 EMP 或高压电击，麻痹与痛感会比常人剧烈得多。",
     checks: ["tech"],
+    archetypeId: "neural_coprocessor",
+    grade: "commercial",
+    powerDraw: 1,
+    volumeCost: 0.5,
+    visibility: "hidden",
   },
   {
     id: "burnout-buffer",
@@ -170,6 +230,11 @@ export const cyberware = cyberwareRules.CyberwareCatalogSchema.parse([
     ability:
       "受创逆向溯源锁敌仪。一旦中弹或挨袭，创口痛觉信号会在零点一秒内反推射弹来向与枪口热源，把藏在烟雾、二楼暗窗或掩体缝隙里的偷袭者死死标红在视野里，方便立刻反手压制。",
     checks: ["reflexes"],
+    archetypeId: "neural_coprocessor",
+    grade: "commercial",
+    powerDraw: 1,
+    volumeCost: 0.5,
+    visibility: "hidden",
   },
   {
     id: "kerenzikov-boost-system",
@@ -181,6 +246,11 @@ export const cyberware = cyberwareRules.CyberwareCatalogSchema.parse([
     ability:
       "专为克伦齐科夫打造的突触超频插件。仅在安装克伦齐科夫并触发滑铲/侧闪减速时生效：把慢动作视野压得更稳更透，让你能在飞身跃过门框的瞬间从容点射两三个目标的眉心或武器扳机。",
     checks: ["reflexes"],
+    archetypeId: "neural_coprocessor",
+    grade: "military",
+    powerDraw: 1,
+    volumeCost: 0.5,
+    visibility: "hidden",
   },
   {
     id: "quantum-tuner",
@@ -192,6 +262,11 @@ export const cyberware = cyberwareRules.CyberwareCatalogSchema.parse([
     ability:
       "荒坂实验室流出的量子态硬复位核。当你的王牌义体（如斯安威斯坦、光学迷彩或狂暴）刚用完进入过热冷却时，可强行把微通道瞬间清空复位，破格连开第二次扭转生死局；代价是极高神经排异，强行复位后常伴随耳鸣与鼻血。",
     checks: ["tech"],
+    archetypeId: "neural_coprocessor",
+    grade: "military",
+    powerDraw: 1,
+    volumeCost: 0.5,
+    visibility: "hidden",
   },
   {
     id: "neural-translator",
@@ -202,6 +277,11 @@ export const cyberware = cyberwareRules.CyberwareCatalogSchema.parse([
     humanityCost: 1,
     ability:
       "植入听觉皮质边缘的实时语意桥接芯片。能将日语、西班牙语、海地克里奥尔语、俄语与夜之城各帮派暗语同步转译为清晰语意，并辅助矫正口音以应对跨区交涉；但高度加密的私有暗号或罕见古语仍需结合语境辨识。",
+    archetypeId: "neural_translator_chip",
+    grade: "civilian",
+    powerDraw: 0,
+    volumeCost: 0.5,
+    visibility: "hidden",
   },
   {
     id: "mood-stabilizer",
@@ -213,6 +293,11 @@ export const cyberware = cyberwareRules.CyberwareCatalogSchema.parse([
     safeLineBonus: 4,
     ability:
       "企业高管、审讯官与老练中间人常用的边缘情绪平抑芯片。可在高压谈判、持枪对峙或惨烈现场中主动压低肾上腺素失控与微表情泄露，维持冷静克制的判断力与扑克脸；长时间强行锁死情绪会带来短暂的情感钝化。",
+    archetypeId: "neural_translator_chip",
+    grade: "commercial",
+    powerDraw: 0,
+    volumeCost: 0.5,
+    visibility: "hidden",
   },
   {
     id: "black-ice-sniffer",
@@ -226,6 +311,11 @@ export const cyberware = cyberwareRules.CyberwareCatalogSchema.parse([
     defenses: ["ice"],
     ability:
       "专为潜网渗透打造的额叶探测协处理器。在正式建立神经连接前发射低功率试探报文，提前识别目标子网的加密等级、潜伏黑冰与蜜罐陷阱，为黑客抢出绕行或应急拔线的缓冲余地。",
+    archetypeId: "self_ice_firewall",
+    grade: "commercial",
+    powerDraw: 1,
+    volumeCost: 0.5,
+    visibility: "hidden",
   },
   // 眼部
   {
@@ -239,6 +329,11 @@ export const cyberware = cyberwareRules.CyberwareCatalogSchema.parse([
     ability:
       "岐路司光学入门级光学植入体。提供无级变焦、目标高亮扫描与公开战术数据库对接，在 HUD 视野中实时投射 NCPD 通缉悬赏、帮派归属及表面装备分析。",
     checks: ["intelligence"],
+    archetypeId: "cybereye_basic",
+    grade: "civilian",
+    powerDraw: 1,
+    volumeCost: 1,
+    visibility: "subtle",
   },
   {
     id: "kiroshi-mk2",
@@ -251,6 +346,11 @@ export const cyberware = cyberwareRules.CyberwareCatalogSchema.parse([
     ability:
       "搭载增强型光学传感器与微光夜视模块，在漆黑走廊与暴雨恶土中保持清晰视野，并在面部扫描中深度比对伪装骨架与通缉档案矛盾点。",
     checks: ["intelligence"],
+    archetypeId: "cybereye_basic",
+    grade: "commercial",
+    powerDraw: 1,
+    volumeCost: 1,
+    visibility: "subtle",
   },
   {
     id: "kiroshi-clairvoyant",
@@ -263,6 +363,11 @@ export const cyberware = cyberwareRules.CyberwareCatalogSchema.parse([
     ability:
       "采用太赫兹穿透雷达与环境声波重构算法，扫描后短时间内在 HUD 上勾勒掩体与薄墙后敌方人员的骨骼运动轮廓，洞悉拐角埋伏。",
     checks: ["cool", "intelligence"],
+    archetypeId: "cybereye_basic",
+    grade: "commercial",
+    powerDraw: 1,
+    volumeCost: 1,
+    visibility: "subtle",
   },
   {
     id: "kiroshi-doomsayer",
@@ -275,6 +380,11 @@ export const cyberware = cyberwareRules.CyberwareCatalogSchema.parse([
     ability:
       "军用级排爆侦测物镜，扫描瞬间通过微波共振在视野内高亮标记出绊线、地雷、电荷陷阱及未爆破片装置的隐蔽引信。",
     checks: ["intelligence"],
+    archetypeId: "cybereye_basic",
+    grade: "civilian",
+    powerDraw: 1,
+    volumeCost: 1,
+    visibility: "subtle",
   },
   {
     id: "kiroshi-stalker",
@@ -287,6 +397,11 @@ export const cyberware = cyberwareRules.CyberwareCatalogSchema.parse([
     ability:
       "深度对接技术武器火控计算机，瞄准时实时解算掩体材质厚度与后方敌人站位，在准星上投射穿透弹道落点引导。",
     checks: ["reflexes"],
+    archetypeId: "cybereye_basic",
+    grade: "civilian",
+    powerDraw: 1,
+    volumeCost: 1,
+    visibility: "subtle",
   },
   {
     id: "kiroshi-oracle",
@@ -299,6 +414,11 @@ export const cyberware = cyberwareRules.CyberwareCatalogSchema.parse([
     ability:
       "岐路司顶尖战术侦察义眼。启动扫描后以多频段微波雷达同步透析周边建筑结构，同时在 HUD 上高亮标记所有敌人、安保探头、自动炮塔及隐匿陷阱。",
     checks: ["intelligence", "cool"],
+    archetypeId: "cybereye_basic",
+    grade: "civilian",
+    powerDraw: 1,
+    volumeCost: 1,
+    visibility: "subtle",
   },
   {
     id: "kiroshi-sentry",
@@ -311,6 +431,11 @@ export const cyberware = cyberwareRules.CyberwareCatalogSchema.parse([
     ability:
       "反潜入与要人保卫专用型号。扫描时迅速过滤环境杂波，锁定并标出附近所有闭路监控视界与自动防卫炮塔射界，为潜网黑客规划入侵路线。",
     checks: ["cool"],
+    archetypeId: "cybereye_tactical",
+    grade: "military",
+    powerDraw: 1,
+    volumeCost: 1,
+    visibility: "subtle",
   },
   {
     id: "behavioral-faceplate",
@@ -322,6 +447,11 @@ export const cyberware = cyberwareRules.CyberwareCatalogSchema.parse([
     humanityCost: 6,
     ability:
       "植入面部的全息微肌与声纹同步面板。扫描或载入预录目标的生物印记后，可在短时间内将容貌、微表情与面部热特征覆写为该人物，用于混入高戒备禁区或脱离追查与监控人脸比对；持续运行会产生明显面部发热，遭剧烈外力击打或强电磁干扰时伪装会闪烁失效。",
+    archetypeId: "multi_optic_faceplate",
+    grade: "military",
+    powerDraw: 2,
+    volumeCost: 1,
+    visibility: "overt",
   },
   {
     id: "arasaka-optics",
@@ -333,6 +463,11 @@ export const cyberware = cyberwareRules.CyberwareCatalogSchema.parse([
     humanityCost: 4,
     ability:
       "荒坂特勤与安保部配发的低特征军规义眼。具备高精度激光测距、微光静默观察与目标枪械/义体型号快速辨识能力，主动扫描时的电磁外泄极低，不易触发敌方反侦察告警。",
+    archetypeId: "cybereye_tactical",
+    grade: "commercial",
+    powerDraw: 1,
+    volumeCost: 1,
+    visibility: "subtle",
   },
   {
     id: "militech-thermal-optics",
@@ -344,6 +479,11 @@ export const cyberware = cyberwareRules.CyberwareCatalogSchema.parse([
     humanityCost: 4,
     ability:
       "军用级多波段红外热成像与防眩光义眼。在浓烟、沙尘暴、致盲闪光与漆黑室内都能看清人体热源轮廓、刚熄火的引擎余温与墙内隐蔽电缆走向，但面对隔热涂层或低温光学迷彩时辨识度会下降。",
+    archetypeId: "cybereye_tactical",
+    grade: "commercial",
+    powerDraw: 1,
+    volumeCost: 1,
+    visibility: "subtle",
   },
   {
     id: "zetatech-net-optics",
@@ -355,6 +495,11 @@ export const cyberware = cyberwareRules.CyberwareCatalogSchema.parse([
     humanityCost: 3,
     ability:
       "黑客与情报掮客常用的增强现实光学物镜。视野会自动标注周边局域网无线热点、隐蔽光纤节点与未加密的短距广播信号，帮助快速定位现场可切入的物理或无线终端。",
+    archetypeId: "cybereye_basic",
+    grade: "commercial",
+    powerDraw: 1,
+    volumeCost: 1,
+    visibility: "subtle",
   },
   {
     id: "street-mod-optics",
@@ -366,6 +511,11 @@ export const cyberware = cyberwareRules.CyberwareCatalogSchema.parse([
     humanityCost: 2,
     ability:
       "歌舞伎地下诊所拼装的实用改装义眼。砍掉了华而不实的商业广告滤镜，只保留高增益微光夜视与基础倍率缩放；在强霓虹或闪光灯下偶尔泛起绿斑噪点，但皮实耐操、维修便宜。",
+    archetypeId: "cybereye_basic",
+    grade: "civilian",
+    powerDraw: 1,
+    volumeCost: 1,
+    visibility: "subtle",
   },
   {
     id: "biometric-polygraph-optics",
@@ -377,6 +527,11 @@ export const cyberware = cyberwareRules.CyberwareCatalogSchema.parse([
     humanityCost: 3,
     ability:
       "企业谈判官与老练中间人私藏的社交分析物镜。近距离交谈时捕捉对方瞳孔微张、皮温起伏与颈动脉搏动频率，辅助察觉紧张、隐瞒或蓄意敌意；但面对重度面部改造、情绪阻尼芯片或久经训练的间谍时容易误判。",
+    archetypeId: "neural_coprocessor",
+    grade: "commercial",
+    powerDraw: 1,
+    volumeCost: 0.5,
+    visibility: "hidden",
   },
   // 神经系统
   {
@@ -389,6 +544,11 @@ export const cyberware = cyberwareRules.CyberwareCatalogSchema.parse([
     ability:
       "在神经轴突表面铺设超导纳米桥接器，有效延缓斯安威斯坦与克伦齐科夫高速过载后的神经信号退火，延长感知减速的有效操作窗口。",
     checks: ["reflexes"],
+    archetypeId: "neural_reflex_mod",
+    grade: "civilian",
+    powerDraw: 1,
+    volumeCost: 0.5,
+    visibility: "hidden",
   },
   {
     id: "neofiber",
@@ -400,6 +560,11 @@ export const cyberware = cyberwareRules.CyberwareCatalogSchema.parse([
     ability:
       "用合成肌纤维与人造反射弧重塑运动神经，大幅提升身体侧移、下潜与重心转换的迅捷度，令闪身躲避弹雨和刀刃挥砍更加得心应手。",
     checks: ["reflexes"],
+    archetypeId: "neural_reflex_mod",
+    grade: "commercial",
+    powerDraw: 1,
+    volumeCost: 0.5,
+    visibility: "hidden",
   },
   {
     id: "synaptic-accelerator",
@@ -412,6 +577,11 @@ export const cyberware = cyberwareRules.CyberwareCatalogSchema.parse([
       "警惕性突触神经监测器，在被潜伏守卫或敌对目光锁定的电光石火间瞬间爆发神经递质，令主观时间骤然放缓，抢在警报拉响前退入阴影或先发制人。",
     checks: ["reflexes", "cool"],
     attributes: { reflexes: 1 },
+    archetypeId: "neural_reflex_mod",
+    grade: "commercial",
+    powerDraw: 1,
+    volumeCost: 0.5,
+    visibility: "hidden",
   },
   {
     id: "reflex-tuner",
@@ -424,6 +594,11 @@ export const cyberware = cyberwareRules.CyberwareCatalogSchema.parse([
       "重伤濒死保护程序。生命体征跌至危险低点时强行刺激肾上腺与运动神经，让周围世界瞬间陷入慢动作，为撤入掩体或注射倾力治争得救命时机。",
     checks: ["reflexes"],
     attributes: { reflexes: 1 },
+    archetypeId: "neural_reflex_mod",
+    grade: "commercial",
+    powerDraw: 1,
+    volumeCost: 0.5,
+    visibility: "hidden",
   },
   {
     id: "kerenzikov",
@@ -436,6 +611,11 @@ export const cyberware = cyberwareRules.CyberwareCatalogSchema.parse([
       "经典战术神经增强系统。在滑铲、侧步或突进中举枪瞄准时，神经突触瞬间超频放慢主观时间，令射手能于剧烈机动中沉稳锁定目标弱点并从容倾泻火力。",
     checks: ["reflexes"],
     attributes: { reflexes: 2 },
+    archetypeId: "neural_reflex_mod",
+    grade: "commercial",
+    powerDraw: 1,
+    volumeCost: 0.5,
+    visibility: "hidden",
   },
   {
     id: "atomic-sensors",
@@ -447,6 +627,11 @@ export const cyberware = cyberwareRules.CyberwareCatalogSchema.parse([
     ability:
       "在感知到敌对杀意或被怀疑视线锁定的瞬间，神经反射提前为腿部肌群注入爆发脉冲，赋予射手在警报彻底爆发前疾速越过危险射界的冲刺加速。",
     checks: ["cool"],
+    archetypeId: "neural_reflex_mod",
+    grade: "commercial",
+    powerDraw: 1,
+    volumeCost: 0.5,
+    visibility: "hidden",
   },
   {
     id: "tyrosine-injector",
@@ -458,6 +643,11 @@ export const cyberware = cyberwareRules.CyberwareCatalogSchema.parse([
     ability:
       "神经突触注射器，接入物理网络接入点时自动合成神经递质抑制大脑疲劳，延缓入侵协议的解密超时倒计时。",
     checks: ["intelligence"],
+    archetypeId: "neural_reflex_mod",
+    grade: "commercial",
+    powerDraw: 1,
+    volumeCost: 0.5,
+    visibility: "hidden",
   },
   {
     id: "stabber",
@@ -469,6 +659,11 @@ export const cyberware = cyberwareRules.CyberwareCatalogSchema.parse([
     ability:
       "专为短刀与飞刀调校的腕肘微肌神经芯片。挥刺或甩出飞刀的瞬间自动修正抖动与出刃角度，极易贴着防弹衣缝隙直插喉管、眼窝与韧带；对枪械和重锤毫无加成。",
     checks: ["reflexes"],
+    archetypeId: "neural_reflex_mod",
+    grade: "military",
+    powerDraw: 1,
+    volumeCost: 0.5,
+    visibility: "hidden",
   },
   {
     id: "adrenaline-converter",
@@ -480,6 +675,11 @@ export const cyberware = cyberwareRules.CyberwareCatalogSchema.parse([
     ability:
       "开战先手抢点爆发阀。枪声炸响的头几秒内将高浓肾上腺素直灌双腿肌群，方便第一时间扑进唯一掩体、抢占高点或贴脸缴械；但持续缠斗十余秒后便回落至常速。",
     checks: ["reflexes"],
+    archetypeId: "neural_reflex_mod",
+    grade: "military",
+    powerDraw: 1,
+    volumeCost: 0.5,
+    visibility: "hidden",
   },
   {
     id: "maneuvering-system",
@@ -491,6 +691,11 @@ export const cyberware = cyberwareRules.CyberwareCatalogSchema.parse([
     ability:
       "重力突触矢量协调器。突破地面摩擦力束缚，允许操作者在起跳凌空、下落或滑铲半空中强行进行二次侧向空中闪避与突进步伐，极大拓展空中战术机动性。",
     checks: ["reflexes"],
+    archetypeId: "neural_reflex_mod",
+    grade: "commercial",
+    powerDraw: 1,
+    volumeCost: 0.5,
+    visibility: "hidden",
   },
   {
     id: "voice-modulator",
@@ -502,6 +707,11 @@ export const cyberware = cyberwareRules.CyberwareCatalogSchema.parse([
     humanityCost: 2,
     ability:
       "植入咽喉与声带运动神经的声纹合成器。能实时切换男女声线、模拟粗哑烟嗓或复刻已采样的他人语调，并可在喧闹交火中开启低噪定向骨传导通讯，是卧底潜入、伪装通话与街头欺诈的利器。",
+    archetypeId: "voice_jaw_mod",
+    grade: "commercial",
+    powerDraw: 0,
+    volumeCost: 1,
+    visibility: "hidden",
   },
   {
     id: "sleep-skip-regulator",
@@ -512,6 +722,11 @@ export const cyberware = cyberwareRules.CyberwareCatalogSchema.parse([
     humanityCost: 2,
     ability:
       "长途走私客、夜班佣兵与加班公司狗常用的松果体神经调节片。可短时压缩深度睡眠需求并抑制连续熬夜后的反应迟钝与视线发虚，适合通宵蹲守与连轴奔袭；但透支过久仍会积累真实的神经疲惫与偏头痛。",
+    archetypeId: "neural_reflex_mod",
+    grade: "civilian",
+    powerDraw: 1,
+    volumeCost: 0.5,
+    visibility: "hidden",
   },
   // 操作系统：网络接入仓、斯安威斯坦、狂暴三选一
   {
@@ -527,6 +742,11 @@ export const cyberware = cyberwareRules.CyberwareCatalogSchema.parse([
     ability:
       "军用科技民兵与警备部队的标准接入仓。硬件编译容量可同时挂载 4 张热待命程序芯片，支持对视线内连网目标与安保终端上传基础快速破解程序。",
     checks: ["intelligence"],
+    archetypeId: "cyberdeck_core",
+    grade: "civilian",
+    powerDraw: 2,
+    volumeCost: 1,
+    visibility: "hidden",
   },
   {
     id: "biotech-sigma",
@@ -542,6 +762,11 @@ export const cyberware = cyberwareRules.CyberwareCatalogSchema.parse([
     ability:
       "生物技术出品的高保密接入仓。优化神经伪装协议，可同时热待命 4 款程序，潜网入侵与隐蔽上传时更难被敌方 ICE 溯源定位。",
     checks: ["intelligence"],
+    archetypeId: "cyberdeck_core",
+    grade: "commercial",
+    powerDraw: 2,
+    volumeCost: 1,
+    visibility: "hidden",
   },
   {
     id: "raven-microcyber",
@@ -557,6 +782,11 @@ export const cyberware = cyberwareRules.CyberwareCatalogSchema.parse([
     ability:
       "乌鸦微控的多线程进攻型接入仓。搭载神经扩频总线，支持 6 张热待命程序芯片，令特定快速破解程序在命中的同时向相邻的连网设备与敌方神经系统横向跳跃蔓延。",
     checks: ["intelligence"],
+    archetypeId: "cyberdeck_core",
+    grade: "commercial",
+    powerDraw: 2,
+    volumeCost: 1,
+    visibility: "hidden",
   },
   {
     id: "zetatech-sandevistan",
@@ -569,6 +799,11 @@ export const cyberware = cyberwareRules.CyberwareCatalogSchema.parse([
       "主打空中机动与高性价比的入门级脊柱加速义体。在起跳、飞跃门窗或高处扑击的滞空瞬间减速最为顺滑，减速倍率虽比不上军用旗舰，但神经发热温和、街头维修配件好找。",
     checks: ["reflexes"],
     accelerator: true,
+    archetypeId: "sandevistan_spine",
+    grade: "commercial",
+    powerDraw: 3,
+    volumeCost: 1,
+    visibility: "overt",
   },
   {
     id: "dynalar-sandevistan",
@@ -581,18 +816,29 @@ export const cyberware = cyberwareRules.CyberwareCatalogSchema.parse([
       "迪纳拉出品的持久军规斯安威斯坦。单次开启维持时间极长且散热循环规整，适合常规长线巷战反复开启穿插掩体与连射点名，是老牌佣兵最稳妥的全面型主轴。",
     checks: ["reflexes"],
     accelerator: true,
+    archetypeId: "sandevistan_spine",
+    grade: "military",
+    powerDraw: 3,
+    volumeCost: 1,
+    visibility: "overt",
   },
   {
     id: "moore-berserk",
     name: "摩尔科技狂暴",
     slot: "os",
     exclusiveGroup: "spineDrive",
+    archetypeId: "berserk_spine",
+    activeDrive: "berserk",
+    grade: "commercial",
+    powerDraw: 3,
     rarity: "rare",
     price: 25000,
     humanityCost: 8,
     ability:
       "摩尔科技的基础硬扛型狂暴中枢。开启后泵入合成类固醇与镇痛剂，徒手破门、顶着轻武器强冲与钝器砸甲都皮实耐用，但开启期间双手震颤剧烈，基本无法精细瞄准开枪。",
     checks: ["body"],
+    volumeCost: 1,
+    visibility: "overt",
   },
   {
     id: "arasaka-deck",
@@ -608,6 +854,11 @@ export const cyberware = cyberwareRules.CyberwareCatalogSchema.parse([
     ability:
       "荒坂隐秘行动特工定制的网络接入仓。深度加密的数据总线支持 6 张热待命程序芯片，上传快速破解动静极小，将潜伏黑客在敌对子网中的被追踪风险降至冰点。",
     checks: ["intelligence", "cool"],
+    archetypeId: "cyberdeck_core",
+    grade: "commercial",
+    powerDraw: 2,
+    volumeCost: 1,
+    visibility: "hidden",
   },
   {
     id: "tetratronic-rippler",
@@ -623,6 +874,11 @@ export const cyberware = cyberwareRules.CyberwareCatalogSchema.parse([
     ability:
       "四相传电出品的高烈度军用接入仓。支持 6 张热待命程序芯片并针对进攻型战斗程序专项优化，将电磁过载、突触熔断等破坏性破解的神经杀伤效率推向极限。",
     checks: ["intelligence"],
+    archetypeId: "cyberdeck_core",
+    grade: "commercial",
+    powerDraw: 2,
+    volumeCost: 1,
+    visibility: "hidden",
   },
   {
     id: "militech-canto",
@@ -639,6 +895,11 @@ export const cyberware = cyberwareRules.CyberwareCatalogSchema.parse([
     ability:
       "依赛诺苏尔原型蓝图与回收的关键组件制作的顶级危险级特殊网络接入仓（非普通诊所量产件）。硬件将大半底层编译算力硬绑定给内置黑墙网关模块，因此常规程序仅保留 4 个存储插槽；可上传黑墙网关并向相邻连网目标扩散致命攻击，但接触被黑墙隔离的流窜 AI 会持续威胁使用者的神经与身体状态。",
     checks: ["intelligence"],
+    archetypeId: "cyberdeck_military",
+    grade: "military",
+    powerDraw: 3,
+    volumeCost: 1.5,
+    visibility: "hidden",
   },
   // 本作将百灵鸟原作独有的军用神经与潜网改造记录为专属 OS，名称不是官方商品型号。
   // 它不是 Canto，也不是量产零售件；两个 0 表示不设售价或固定人性扣点，不宣称官方参数。
@@ -657,6 +918,11 @@ export const cyberware = cyberwareRules.CyberwareCatalogSchema.parse([
     ability:
       "百灵鸟在联情局服役期间接受的军用神经与潜网改造，与她的身体深度结合。她能够按实际接入条件和已发生的剧情接触黑墙；持续接触被隔离的流窜 AI 会侵蚀她的身体、记忆与人格。能力取决于她当时的身体状态、控制情况和实际网络连接。这是百灵鸟自身改造的记录，不作为可购买的独立商品。",
     checks: ["intelligence"],
+    archetypeId: "cyberdeck_military",
+    grade: "military",
+    powerDraw: 3,
+    volumeCost: 1.5,
+    visibility: "hidden",
   },
   {
     id: "qiant-warp-dancer",
@@ -669,6 +935,11 @@ export const cyberware = cyberwareRules.CyberwareCatalogSchema.parse([
       "千替工业的闪避抗性特化斯安威斯坦。开启后身形快到在敌方义眼里只剩拖影，极难被火力锁定，并自带绝缘隔热过滤膜，专为顶着火海、毒雾与高压电网强突禁区打造。",
     checks: ["reflexes"],
     accelerator: true,
+    archetypeId: "sandevistan_spine",
+    grade: "military",
+    powerDraw: 3,
+    volumeCost: 1,
+    visibility: "overt",
   },
   {
     id: "militech-falcon",
@@ -681,6 +952,11 @@ export const cyberware = cyberwareRules.CyberwareCatalogSchema.parse([
       "支持随开随关的战术点射型斯安威斯坦。不必一口气耗干电池，可零碎点开半秒用来闪一刀、拐角抢开一枪便立刻关机，且每放倒一名目标都能回收电量并平复心率，续航冠绝全场。",
     checks: ["reflexes"],
     accelerator: true,
+    archetypeId: "sandevistan_spine",
+    grade: "military",
+    powerDraw: 3,
+    volumeCost: 1,
+    visibility: "overt",
   },
   {
     id: "militech-apogee",
@@ -693,42 +969,65 @@ export const cyberware = cyberwareRules.CyberwareCatalogSchema.parse([
       "军用科技最危险的原型时间定格装置。开启瞬间把主观流速压到极致，飞驰的子弹像悬停半空，足以绕着整个房间挨个点完眉心再收刀归鞘；但高额神经负荷与滚烫脊柱排异极易把普通人烧疯。",
     checks: ["reflexes"],
     accelerator: true,
+    archetypeId: "sandevistan_spine",
+    grade: "military",
+    powerDraw: 3,
+    volumeCost: 1,
+    visibility: "overt",
   },
   {
     id: "biodyne-berserk",
     name: "生物动力狂暴",
     slot: "os",
     exclusiveGroup: "spineDrive",
+    archetypeId: "berserk_spine",
+    activeDrive: "berserk",
+    grade: "military",
+    powerDraw: 3,
     rarity: "epic",
     price: 50000,
     humanityCost: 9,
     ability:
       "以战养战的嗜血续航型狂暴。超频期间强行锁死致死休克、怎么挨枪都不会立刻倒地，但只能在近战厮杀里靠放倒人头把体能和止血因子攒回来——一旦空手耗完药效，所有滞后创伤会瞬间反扑。",
     checks: ["body"],
+    volumeCost: 1,
+    visibility: "overt",
   },
   {
     id: "zetatech-berserk",
     name: "泽塔科技狂暴",
     slot: "os",
     exclusiveGroup: "spineDrive",
+    archetypeId: "berserk_spine",
+    activeDrive: "berserk",
+    grade: "military",
+    powerDraw: 3,
     rarity: "legendary",
     price: 80000,
     humanityCost: 11,
     ability:
       "专为高空空降破阵打造的重装震荡狂暴。开启期间彻底免疫坠落碎骨，可直接从天台或高架纵身砸进敌群中心，靠落地动能冲击波把防暴阵线与掩体掀翻；但在平地远距对枪时毫无优势。",
     checks: ["body"],
+    volumeCost: 1,
+    visibility: "overt",
   },
   {
     id: "militech-berserk",
     name: "军用科技狂暴",
     slot: "os",
     exclusiveGroup: "spineDrive",
+    archetypeId: "berserk_spine",
+    activeDrive: "berserk",
+    grade: "military",
+    powerDraw: 3,
     rarity: "legendary",
     price: 90000,
     humanityCost: 12,
     ability:
       "军用科技旗舰级越伤越疯狂暴。开启后全身肌皮硬化成重甲，挨的刀枪越狠，神经痛觉反馈泵出的反击力道越狂暴，能硬撕轻型机甲装甲；代价是彻底丧失精细持枪瞄准能力，只能贴身肉搏碾压。",
     checks: ["body"],
+    volumeCost: 1,
+    visibility: "overt",
   },
   {
     id: "fuyutsuki-deck",
@@ -742,6 +1041,11 @@ export const cyberware = cyberwareRules.CyberwareCatalogSchema.parse([
     deckProfile: "冬月入门稳压仓（4 存储插槽）：皮实低发热、连续上传稳定，适合街头新手黑客",
     ability:
       "冬月电子面向自由技术员与街头新手推出的平价稳压接入仓。可同时挂载 4 款常用程序芯片，虽然算力不适合硬撼公司高阶黑冰，但散热回路皮实耐用，连续操控摄像头、电子门禁与街头安保设备时不易过载死机。",
+    archetypeId: "cyberdeck_core",
+    grade: "civilian",
+    powerDraw: 2,
+    volumeCost: 1,
+    visibility: "hidden",
   },
   {
     id: "seocho-deck",
@@ -755,6 +1059,11 @@ export const cyberware = cyberwareRules.CyberwareCatalogSchema.parse([
     deckProfile: "瑞草轻载仓（4 存储插槽）：神经负荷极低且隐蔽轻量，适合非专职黑客兼修",
     ability:
       "瑞草电子主打低排异、低功耗的轻量级接入仓。保留 4 个常规程序槽位，大幅减轻大脑神经占用，非常适合独狼、特工或中间人兼修基础监控干扰、致盲与潜行切入而不拖累整体义体负荷。",
+    archetypeId: "cyberdeck_core",
+    grade: "commercial",
+    powerDraw: 2,
+    volumeCost: 1,
+    visibility: "hidden",
   },
   {
     id: "biodyne-deck",
@@ -768,6 +1077,11 @@ export const cyberware = cyberwareRules.CyberwareCatalogSchema.parse([
     deckProfile: "生物动力均衡仓（5 存储插槽）：擅长快速扩散辅助程序与监控切入，适合街头多面手",
     ability:
       "生物动力出品的多用途中阶接入仓。支持 5 款热待命程序芯片，针对局域网多节点转发做了专门调校，便于在帮派据点或工厂内快速联动多个摄像头、炮塔与敌方义体制造混乱。",
+    archetypeId: "cyberdeck_core",
+    grade: "commercial",
+    powerDraw: 2,
+    volumeCost: 1,
+    visibility: "hidden",
   },
   {
     id: "stephenson-deck",
@@ -781,6 +1095,11 @@ export const cyberware = cyberwareRules.CyberwareCatalogSchema.parse([
     deckProfile: "史蒂芬森高阶仓（7 存储插槽）：7 槽高吞吐快上传，兼顾强攻与快速降温恢复",
     ability:
       "史蒂芬森科技引以为傲的高吞吐军商两用接入仓。配备 7 个热待命程序槽位与高频编解码总线，快速破解上传速度极快且具备出色的战中散热恢复能力，是资深潜网黑客在正面交火中连续压制敌阵的利器。",
+    archetypeId: "cyberdeck_core",
+    grade: "military",
+    powerDraw: 2,
+    volumeCost: 1,
+    visibility: "hidden",
   },
   {
     id: "arasaka-sandevistan",
@@ -792,17 +1111,28 @@ export const cyberware = cyberwareRules.CyberwareCatalogSchema.parse([
     accelerator: true,
     ability:
       "荒坂隐秘行动组定制的静音型脊柱加速系统。激活时在压慢主观时间的同时抑制步态震动与伺服噪音，非常适合在守卫转头的刹那无声潜入、绕背处决或抢在探头扫描前穿过监控盲区。",
+    archetypeId: "sandevistan_spine",
+    grade: "military",
+    powerDraw: 3,
+    volumeCost: 1,
+    visibility: "overt",
   },
   {
     id: "animals-berserk",
     name: "动物帮改装狂暴",
     slot: "os",
     exclusiveGroup: "spineDrive",
+    archetypeId: "berserk_spine",
+    activeDrive: "berserk",
+    grade: "commercial",
+    powerDraw: 3,
     rarity: "uncommon",
     price: 13500,
     humanityCost: 7,
     ability:
       "太平洲动物帮地下诊所流出的粗暴改装狂暴中枢。拆除了公司原厂的神经保护限流阀，激活时以极猛烈的肾上腺素与合成激素冲刷肌群，显著强化徒手摔跤、冲撞破门与重钝器挥击爆发力；但结束后的脱力与躁动感也格外强烈。",
+    volumeCost: 1,
+    visibility: "overt",
   },
   // 循环系统
   {
@@ -815,6 +1145,11 @@ export const cyberware = cyberwareRules.CyberwareCatalogSchema.parse([
     ability:
       "心包内嵌高灵敏度体征监测芯片，当生命体征断崖式下跌至临界线时，微型伺服阀门自动激活并注入随身携带的倾力治药剂，免去手动注射的生死空当。",
     checks: ["body"],
+    archetypeId: "organ_circulatory",
+    grade: "civilian",
+    powerDraw: 1,
+    volumeCost: 1,
+    visibility: "hidden",
   },
   {
     id: "syn-lungs",
@@ -826,6 +1161,11 @@ export const cyberware = cyberwareRules.CyberwareCatalogSchema.parse([
     ability:
       "高分子人造肺泡与人造毛细血管网，极速提高血液含氧量，大幅缩减激烈冲刺、攀爬与连续重击挥舞后的喘息恢复周期。",
     checks: ["body"],
+    archetypeId: "organ_circulatory",
+    grade: "civilian",
+    powerDraw: 1,
+    volumeCost: 1,
+    visibility: "hidden",
   },
   {
     id: "blood-pump",
@@ -837,6 +1177,11 @@ export const cyberware = cyberwareRules.CyberwareCatalogSchema.parse([
     ability:
       "植入胸腔的主动脉高压灌注泵。手动激活后向全身强行泵入浓缩凝血因子与刺激素，瞬间抬升生命体征，并在随后数秒内持续维持组织修复。",
     checks: ["body"],
+    archetypeId: "organ_circulatory",
+    grade: "commercial",
+    powerDraw: 1,
+    volumeCost: 1,
+    visibility: "hidden",
   },
   {
     id: "second-heart",
@@ -849,6 +1194,11 @@ export const cyberware = cyberwareRules.CyberwareCatalogSchema.parse([
       "装在胸腔深处的备用合成心脏。当主心脏停跳或生命体征彻底归零时，瞬间释放万伏除颤电击与人工血流，将你从死线边缘硬生生拉回人间。",
     checks: ["body"],
     attributes: { body: 3 },
+    archetypeId: "organ_circulatory",
+    grade: "military",
+    powerDraw: 1,
+    volumeCost: 1,
+    visibility: "hidden",
   },
   {
     id: "threatevac",
@@ -860,6 +1210,11 @@ export const cyberware = cyberwareRules.CyberwareCatalogSchema.parse([
     ability:
       "伤势恶化时的心血管过载分流器。在生命值跌入危险区间时将血流全力供应给下肢肌肉，赋予超常移速以便迅速冲出集火包围脱离死局。",
     checks: ["reflexes"],
+    archetypeId: "organ_circulatory",
+    grade: "civilian",
+    powerDraw: 1,
+    volumeCost: 1,
+    visibility: "hidden",
   },
   {
     id: "adrenaline-booster",
@@ -871,6 +1226,11 @@ export const cyberware = cyberwareRules.CyberwareCatalogSchema.parse([
     ability:
       "近战击杀神经反馈阀。近战武器斩裂敌人躯体的瞬间，神经回路逆流激活肾上腺受体，瞬间平复紊乱心跳，回充大量行动体力。",
     checks: ["body"],
+    archetypeId: "organ_circulatory",
+    grade: "commercial",
+    powerDraw: 1,
+    volumeCost: 1,
+    visibility: "hidden",
   },
   {
     id: "heal-on-kill",
@@ -882,6 +1242,11 @@ export const cyberware = cyberwareRules.CyberwareCatalogSchema.parse([
     ability:
       "生物反馈纳米修复核心。每当战场上一名敌方威胁被彻底消灭，纳米机器立即捕获神经应激释放生长激素，迅速修复自身创口与机体损耗。",
     checks: ["body"],
+    archetypeId: "organ_circulatory",
+    grade: "military",
+    powerDraw: 1,
+    volumeCost: 1,
+    visibility: "hidden",
   },
   {
     id: "feedback-circuit",
@@ -893,6 +1258,11 @@ export const cyberware = cyberwareRules.CyberwareCatalogSchema.parse([
     ability:
       "与技术武器回路接驳的循环充电器。技术武器电磁蓄满轰击命中敌人的瞬间，外溢的微弱电磁能通过皮下电缆逆向转化为刺激生物电，温和治愈身体创伤。",
     checks: ["tech"],
+    archetypeId: "organ_circulatory",
+    grade: "military",
+    powerDraw: 1,
+    volumeCost: 1,
+    visibility: "hidden",
   },
   {
     id: "microrotors",
@@ -904,6 +1274,11 @@ export const cyberware = cyberwareRules.CyberwareCatalogSchema.parse([
     ability:
       "关节微型伺服电机，大幅提高上肢挥砍与格斗动作的衔接速率，让短刀、武士刀或螳螂刀的连续变招与追击如行云流水般迅疾。",
     checks: ["reflexes"],
+    archetypeId: "organ_circulatory",
+    grade: "military",
+    powerDraw: 1,
+    volumeCost: 1,
+    visibility: "hidden",
   },
   {
     id: "black-mamba",
@@ -915,6 +1290,11 @@ export const cyberware = cyberwareRules.CyberwareCatalogSchema.parse([
     ability:
       "神经毒素催化器。改造自身循环对毒素产生抗性，并能敏锐感知敌方中毒迹象；对已被生化毒性腐蚀的敌人，你的每一记打击都会引发剧烈的毒性创伤共振。",
     checks: ["tech"],
+    archetypeId: "organ_circulatory",
+    grade: "military",
+    powerDraw: 1,
+    volumeCost: 1,
+    visibility: "hidden",
   },
   {
     id: "metabolic-editor",
@@ -926,6 +1306,11 @@ export const cyberware = cyberwareRules.CyberwareCatalogSchema.parse([
     ability:
       "生化代谢逆转过滤器。当体表或血液遭受生化毒素腐蚀侵袭时，微型生化工厂瞬间将毒性成分逆转分解为高效细胞营养液，非但不扣减生命，反而转化为持续自愈回复。",
     checks: ["tech"],
+    archetypeId: "organ_circulatory",
+    grade: "commercial",
+    powerDraw: 1,
+    volumeCost: 1,
+    visibility: "hidden",
   },
   {
     id: "toxin-cleanser",
@@ -936,6 +1321,11 @@ export const cyberware = cyberwareRules.CyberwareCatalogSchema.parse([
     humanityCost: 2,
     ability:
       "肝静脉旁路植入式生化滤芯。主动拦截并分解血液里的烈性酒精、致幻药、迷药与刺激性毒气残留，既能在毒雾弥漫的工业区里多撑一口气，也能在酒局谈判中千杯不倒保持头脑清醒。",
+    archetypeId: "organ_circulatory",
+    grade: "commercial",
+    powerDraw: 1,
+    volumeCost: 1,
+    visibility: "hidden",
   },
   {
     id: "auto-suppressant-injector",
@@ -947,6 +1337,11 @@ export const cyberware = cyberwareRules.CyberwareCatalogSchema.parse([
     safeLineBonus: 4,
     ability:
       "重度镀铬者常用的血管内稳态监测泵。持续监测神经排异峰值与感官幻听先兆，一旦读数逼近赛博精神病临界线，便自动缓释随身预装的免疫抑制剂以压住躁狂与失控抽搐（需要随身备有抑制剂药匣才能起效）。",
+    archetypeId: "organ_circulatory",
+    grade: "commercial",
+    powerDraw: 0,
+    volumeCost: 1,
+    visibility: "hidden",
   },
   // 皮肤
   {
@@ -960,6 +1355,11 @@ export const cyberware = cyberwareRules.CyberwareCatalogSchema.parse([
       "植入真皮层下的六边形凯夫拉陶瓷微甲。外表与常人无异，日常可稳妥挡下街头小口径手枪弹、匕首划伤与玻璃破片；但面对重口径步枪穿甲弹或近距霰弹轰击依然会被撕裂内伤。",
     checks: ["body"],
     armor: true,
+    archetypeId: "subdermal_armor",
+    grade: "commercial",
+    powerDraw: 0,
+    volumeCost: 1,
+    visibility: "hidden",
   },
   {
     id: "fireproof-coating",
@@ -972,6 +1372,11 @@ export const cyberware = cyberwareRules.CyberwareCatalogSchema.parse([
     ability:
       "皮下微胶囊阻燃凝胶层。遭遇燃烧瓶、热能武器、管道爆燃或火场突围时微囊瞬间碳化隔热，防止表皮起火与持续烧伤；但无法阻隔浓烟窒息，也不防实弹穿刺。",
     checks: ["body"],
+    archetypeId: "subdermal_shielding",
+    grade: "civilian",
+    powerDraw: 0,
+    volumeCost: 1,
+    visibility: "hidden",
   },
   {
     id: "grounding-plating",
@@ -984,6 +1389,11 @@ export const cyberware = cyberwareRules.CyberwareCatalogSchema.parse([
     ability:
       "皮下石墨烯导流微网。遭高压电警棍、电磁武器或强电弧击中时瞬间把电流疏导泄地，彻底免疫电击抽搐与义体短路死机；代价是全身含金属网，极易被安检磁门扫出异常。",
     checks: ["body"],
+    archetypeId: "subdermal_shielding",
+    grade: "civilian",
+    powerDraw: 0,
+    volumeCost: 1,
+    visibility: "hidden",
   },
   {
     id: "optical-camo",
@@ -996,18 +1406,27 @@ export const cyberware = cyberwareRules.CyberwareCatalogSchema.parse([
     ability:
       "表皮微棱镜与自适应全息隐身膜。主动开启后在数秒内偏折可见光与部分热辐射，能贴着守卫鼻尖溜过走廊或在枪口下瞬间消失；但高速奔跑、雨雪水渍与强光照射下会泛起水波畸变轮廓，开启期间几乎零物理防弹力。",
     checks: ["cool"],
+    archetypeId: "skin_stealth_weave",
+    grade: "commercial",
+    powerDraw: 2,
+    volumeCost: 1,
+    visibility: "hidden",
   },
   {
     id: "cogito-lattice",
     name: "思想防线",
     slot: "integumentary",
+    grade: "military",
+    powerDraw: 1,
     rarity: "epic",
     price: 42000,
     humanityCost: 4,
-    defenses: ["ice"],
     ability:
       "与网络接入仓神经总线联动的潜网硬化壳。平日柔软轻便，唯有深度潜网或接入仓连续上传进入高热空当时，表皮纳米纤维才自动锁硬成防弹硬壳，专防蹲掩体施法时被冷枪点杀；不装接入仓则毫无用处。",
     checks: ["intelligence"],
+    archetypeId: "neural_coprocessor",
+    volumeCost: 0.5,
+    visibility: "hidden",
   },
   {
     id: "nano-plating",
@@ -1019,6 +1438,11 @@ export const cyberware = cyberwareRules.CyberwareCatalogSchema.parse([
     ability:
       "外层真皮反磁偏折格栅。必须在滑铲、急转翻滚或疾跑突进的瞬间才会激发切向偏折场，把擦身飞来的子弹斜着弹飞溅出火星；一旦站桩对枪或被按在角落里，偏折场根本起不来。",
     checks: ["reflexes"],
+    archetypeId: "subdermal_armor",
+    grade: "military",
+    powerDraw: 0,
+    volumeCost: 1,
+    visibility: "hidden",
   },
   {
     id: "painducer",
@@ -1031,6 +1455,11 @@ export const cyberware = cyberwareRules.CyberwareCatalogSchema.parse([
     ability:
       "创伤休克延迟分流器。挨下足以当场致命或令人昏厥的重创时，先强行把神经休克与剧痛冲峰截留下来、拖后数秒再分段释放，让你在倒下前硬挺着打完绝命一枪或扎进倾力治；但伤口本身并不会消失，拖过头依旧会失血倒地。",
     checks: ["body"],
+    archetypeId: "organ_pain_override",
+    grade: "military",
+    powerDraw: 1,
+    volumeCost: 1,
+    visibility: "hidden",
   },
   {
     id: "proxishield",
@@ -1042,6 +1471,11 @@ export const cyberware = cyberwareRules.CyberwareCatalogSchema.parse([
     ability:
       "贴身三步内触发的近场斥力气囊膜。面对扑咬、贴脸霰弹轰击、匕首捅刺或重拳砸胸时，体表瞬间爆出短促斥力波卸去大部分近距冲击；但对中远距离冷枪与狙击毫无防护效果。",
     checks: ["body"],
+    archetypeId: "subdermal_armor",
+    grade: "military",
+    powerDraw: 0,
+    volumeCost: 1,
+    visibility: "hidden",
   },
   {
     id: "countershell",
@@ -1053,6 +1487,11 @@ export const cyberware = cyberwareRules.CyberwareCatalogSchema.parse([
     ability:
       "受创激活的二次硬化装甲皮。第一发重击挨实后，皮下非牛顿流体在瞬间交联锁死，接下来数秒全身硬如防暴钢板，专防被冲锋枪连射或多人集火秒杀；代价是锁死期间关节僵硬、转身迟缓。",
     checks: ["body"],
+    archetypeId: "subdermal_armor",
+    grade: "military",
+    powerDraw: 0,
+    volumeCost: 1,
+    visibility: "hidden",
   },
   {
     id: "rangeguard",
@@ -1064,6 +1503,11 @@ export const cyberware = cyberwareRules.CyberwareCatalogSchema.parse([
     ability:
       "掩体对射专用的定向正面偏折甲。只要周身数步内没有敌人贴脸逼近，整张皮甲的微场便全数集中到胸腹正面硬扛中远距离枪弹；一旦被近战杀手突到脸上，正面护场就会瞬间失衡瓦解。",
     checks: ["body"],
+    archetypeId: "subdermal_armor",
+    grade: "military",
+    powerDraw: 0,
+    volumeCost: 1,
+    visibility: "hidden",
   },
   {
     id: "carapace",
@@ -1075,6 +1519,11 @@ export const cyberware = cyberwareRules.CyberwareCatalogSchema.parse([
     ability:
       "专防背后偷袭与十字火力的背脊龟甲覆板。重点加厚后背、颈后与两侧肋腹的复合护板，遭冷枪打背、暗杀背刺或穿街撤离时抗打力极强，正面轻便不碍事，但也意味着正面硬冲不如重甲扎实。",
     checks: ["body"],
+    archetypeId: "skin_armor_chrome",
+    grade: "military",
+    powerDraw: 0,
+    volumeCost: 1,
+    visibility: "overt",
   },
   {
     id: "defenzikov",
@@ -1086,6 +1535,11 @@ export const cyberware = cyberwareRules.CyberwareCatalogSchema.parse([
     ability:
       "专配克伦齐科夫的减速收尾护盾网。每次滑铲或闪避加速结束、人从慢动作跌回常速最容易挨黑枪的瞬间，表皮过载撑起一两秒的高强吸能层替你兜底；未安装克伦齐科夫时完全不会触发。",
     checks: ["reflexes"],
+    archetypeId: "neural_reflex_mod",
+    grade: "military",
+    powerDraw: 1,
+    volumeCost: 0.5,
+    visibility: "hidden",
   },
   {
     id: "shock-n-awe",
@@ -1097,6 +1551,11 @@ export const cyberware = cyberwareRules.CyberwareCatalogSchema.parse([
     ability:
       "受击触发的无差别高压反伤皮层。挨打破皮瞬间体表电容器爆出刺眼电弧，把贴身围殴的敌人震飞电麻；隐患是放电不分敌我，极易电翻身旁队友、引燃漏油现场或烧毁贴身脆弱电子物证。",
     checks: ["tech"],
+    archetypeId: "subdermal_shielding",
+    grade: "military",
+    powerDraw: 0,
+    volumeCost: 1,
+    visibility: "hidden",
   },
   {
     id: "pain-editor",
@@ -1109,6 +1568,11 @@ export const cyberware = cyberwareRules.CyberwareCatalogSchema.parse([
     ability:
       "军用级中枢痛觉全断阀。直接切断痛觉信号上传，断肋中弹也能面不改色稳手扣扳机，遭遇严刑拷打照样面无表情不松口；致命隐患是极易察觉不到体内大出血或脏器破裂，一不小心就硬撑到失血昏死。",
     checks: ["body"],
+    archetypeId: "organ_pain_override",
+    grade: "military",
+    powerDraw: 1,
+    volumeCost: 1,
+    visibility: "hidden",
   },
   {
     id: "personal-sound-silencer",
@@ -1119,6 +1583,11 @@ export const cyberware = cyberwareRules.CyberwareCatalogSchema.parse([
     humanityCost: 4,
     ability:
       "植入表皮下的微型反相声波阵列。激活后在体表周边形成局部降噪包络，大幅压低脚步、衣物摩擦、拉动枪栓与低声交谈向外传播的声响，极适合近距潜入与室内窃听。",
+    archetypeId: "cosmetic_aux",
+    grade: "commercial",
+    powerDraw: 1,
+    volumeCost: 0.5,
+    visibility: "hidden",
   },
   {
     id: "smuggler-cavity",
@@ -1129,6 +1598,11 @@ export const cyberware = cyberwareRules.CyberwareCatalogSchema.parse([
     humanityCost: 3,
     ability:
       "在肋下或侧腹植入带法拉第屏蔽层的皮下暗格，外表经仿真人造皮肤无缝掩盖。可隐蔽携带数张加密芯片、小型药剂、微型工具或关键证物，避开常规手工搜身与浅层安检门扫描（深度医用 X 光或军用级穿透安检仍可能察觉）。",
+    archetypeId: "smuggler_cavity",
+    grade: "commercial",
+    powerDraw: 0,
+    volumeCost: 1,
+    visibility: "hidden",
   },
   {
     id: "chrome-plating-skin",
@@ -1140,6 +1614,11 @@ export const cyberware = cyberwareRules.CyberwareCatalogSchema.parse([
     armor: true,
     ability:
       "夜之城潮流狂人与老派赛博朋克偏爱的镜面金属覆皮。兼具轻度防割耐磨的皮表防护与极高的视觉辨识度，在夜店、帮派谈判或高调社交场合自带压迫气场，但也让你在暗巷藏身时更显眼。",
+    archetypeId: "skin_armor_chrome",
+    grade: "commercial",
+    powerDraw: 0,
+    volumeCost: 1,
+    visibility: "overt",
   },
   {
     id: "holo-disguise-weave",
@@ -1151,6 +1630,11 @@ export const cyberware = cyberwareRules.CyberwareCatalogSchema.parse([
     humanityCost: 6,
     ability:
       "进阶电致变色与微全息表皮织网。可随时切换肤色、遮掩显眼的帮派纹身与旧伤疤，并在监控摄像头低光视野中制造轮廓模糊失真，大幅提高混入人群甩掉盯梢的成功率。",
+    archetypeId: "skin_stealth_weave",
+    grade: "military",
+    powerDraw: 2,
+    volumeCost: 1,
+    visibility: "hidden",
   },
   // 骨骼
   {
@@ -1165,6 +1649,11 @@ export const cyberware = cyberwareRules.CyberwareCatalogSchema.parse([
       "高强度航空钛合金置换全身负重骨架，提高骨骼抗压与承重能力，在负重移动、搬运战术物资或背负伤员撤离时提供更稳固的支撑。承重增强已计入【当前状态】的舒适携带容量，超过该容量仍需体现实际携带负担，不代表可以无限携带或免除负担。",
     checks: ["body"],
     attributes: { body: 1 },
+    archetypeId: "torso_skeleton_reinforce",
+    grade: "commercial",
+    powerDraw: 0,
+    volumeCost: 1,
+    visibility: "hidden",
   },
   {
     id: "dense-marrow",
@@ -1177,6 +1666,11 @@ export const cyberware = cyberwareRules.CyberwareCatalogSchema.parse([
       "向四肢骨腔灌注高密度碳化硅配重骨髓，挥拳抡锤如砸实心铁砣，徒手就能捶裂防暴盾与门锁；代价是整副身架明显增重，涉水极易下沉、在老旧木板或薄屋顶潜行也容易踩出异响。",
     checks: ["body"],
     attributes: { body: 1 },
+    archetypeId: "torso_skeleton_reinforce",
+    grade: "commercial",
+    powerDraw: 0,
+    volumeCost: 1,
+    visibility: "hidden",
   },
   {
     id: "bionic-joints",
@@ -1188,6 +1682,11 @@ export const cyberware = cyberwareRules.CyberwareCatalogSchema.parse([
     ability:
       "肩肘腕三级液压稳枪关节，专门吃掉大口径左轮、霰弹枪与重步枪开火时的剧烈上跳，连射时枪口像焊在三脚架上般回正；不增加肉体抗打力，只管端得稳。",
     checks: ["body"],
+    archetypeId: "torso_skeleton_reinforce",
+    grade: "commercial",
+    powerDraw: 0,
+    volumeCost: 1,
+    visibility: "hidden",
   },
   {
     id: "epimorphic-skeleton",
@@ -1200,6 +1699,11 @@ export const cyberware = cyberwareRules.CyberwareCatalogSchema.parse([
       "给胸腔、骨盆与脏器加装全套内嵌式防撞骨笼。面对高处坠落、车祸飞撞或穿透伤时，能硬生生保住心肺与主干骨不被震碎，是极厚的保命底盘；但整套手术排异感重、术后复健期长。",
     checks: ["body"],
     attributes: { body: 2 },
+    archetypeId: "torso_skeleton_reinforce",
+    grade: "commercial",
+    powerDraw: 0,
+    volumeCost: 1,
+    visibility: "hidden",
   },
   {
     id: "universal-booster",
@@ -1211,6 +1715,11 @@ export const cyberware = cyberwareRules.CyberwareCatalogSchema.parse([
     ability:
       "专打嗑药拼命流的骨髓吸收增幅架。平日与常人无异，唯有扎进倾力治或战斗兴奋剂后的十几秒内，全身骨节充血锁紧、力气与抗击打暴涨；若身上断药，这套沉重骨架便毫无用处。",
     checks: ["body"],
+    archetypeId: "torso_skeleton_reinforce",
+    grade: "civilian",
+    powerDraw: 0,
+    volumeCost: 1,
+    visibility: "hidden",
   },
   {
     id: "spring-joints",
@@ -1222,6 +1731,11 @@ export const cyberware = cyberwareRules.CyberwareCatalogSchema.parse([
     ability:
       "多层记忆合金卸力格挡关节。近战招架重锤、刀劈或硬接扫腿的瞬间，关节像高弹减震器般吃掉震荡并顺势反震弹开对手兵器，替你抢出反击空当；但不防子弹正面直击。",
     checks: ["body"],
+    archetypeId: "torso_skeleton_reinforce",
+    grade: "commercial",
+    powerDraw: 0,
+    volumeCost: 1,
+    visibility: "hidden",
   },
   {
     id: "feen-x",
@@ -1233,6 +1747,11 @@ export const cyberware = cyberwareRules.CyberwareCatalogSchema.parse([
     ability:
       "把整根脊柱改造成黑客大号散热片的神经骨电容。接入仓烧到临界红线即将锁死时，骨骼导热束瞬间分流泄压、救下脑机免于烧毁；泄压时后背会明显发烫冒汗。",
     checks: ["intelligence"],
+    archetypeId: "torso_skeleton_reinforce",
+    grade: "commercial",
+    powerDraw: 0,
+    volumeCost: 1,
+    visibility: "hidden",
   },
   {
     id: "ram-recoup",
@@ -1244,6 +1763,11 @@ export const cyberware = cyberwareRules.CyberwareCatalogSchema.parse([
     ability:
       "压电骨骼受击发电模块。前排硬顶枪弹、挨拳或吃冲击波时，骨骼形变会直接把机械震荡转化成稳压电流反哺接入仓，专为边扛火力边放破解的战斗黑客续命。",
     checks: ["intelligence"],
+    archetypeId: "torso_skeleton_reinforce",
+    grade: "commercial",
+    powerDraw: 0,
+    volumeCost: 1,
+    visibility: "hidden",
   },
   {
     id: "scarab",
@@ -1255,6 +1779,11 @@ export const cyberware = cyberwareRules.CyberwareCatalogSchema.parse([
     ability:
       "蹲姿锁固型外骨骼重盾架。一旦半蹲或伏低架枪，骨节液压插销咔哒咬合成人体移动掩体，正面硬扛常规步枪点射不退半步；代价是蹲姿锁固期间挪步慢如蜗牛，侧面极易被绕后。",
     checks: ["body"],
+    archetypeId: "torso_skeleton_reinforce",
+    grade: "military",
+    powerDraw: 0,
+    volumeCost: 1,
+    visibility: "hidden",
   },
   {
     id: "scar-coalescer",
@@ -1266,6 +1795,11 @@ export const cyberware = cyberwareRules.CyberwareCatalogSchema.parse([
     ability:
       "重伤急救型自动凝骨骨架。伤势跌破警戒线、骨裂见红时，微通道瞬间喷出快凝高分子树脂把断骨临时焊死固定，让你断了肋骨或小腿也能咬牙杀出重围；脱险后必须找义体医生清创拆胶。",
     checks: ["body"],
+    archetypeId: "torso_skeleton_reinforce",
+    grade: "military",
+    powerDraw: 0,
+    volumeCost: 1,
+    visibility: "hidden",
   },
   {
     id: "kinetic-frame",
@@ -1277,6 +1811,11 @@ export const cyberware = cyberwareRules.CyberwareCatalogSchema.parse([
     ability:
       "体能驱动的高频共振偏折骨。只要体力充沛、保持冲刺跑位，全身骨架会维持高频微振，大幅提高斜向弹开流弹与重击的概率；一旦力竭喘气或被迫站桩死守，防护便立刻回落。",
     checks: ["body"],
+    archetypeId: "torso_skeleton_reinforce",
+    grade: "military",
+    powerDraw: 0,
+    volumeCost: 1,
+    visibility: "hidden",
   },
   {
     id: "para-bellum",
@@ -1289,6 +1828,11 @@ export const cyberware = cyberwareRules.CyberwareCatalogSchema.parse([
       "军用装甲级钛钽复合全身重骨。把人体骨架替换成战车防滚架级别的死沉硬骨，正面硬吃重口径扫射与破门撞墙照样站得笔直；代价是自重极大，脚步沉重难潜行、落入深水几乎立刻下沉。",
     checks: ["body"],
     attributes: { body: 1 },
+    archetypeId: "torso_skeleton_reinforce",
+    grade: "military",
+    powerDraw: 0,
+    volumeCost: 1,
+    visibility: "hidden",
   },
   {
     id: "cargo-spine-frame",
@@ -1301,6 +1845,11 @@ export const cyberware = cyberwareRules.CyberwareCatalogSchema.parse([
     carryBonus: 1,
     ability:
       "码头搬运工与恶土拾荒者常用的工业合金脊椎承重支架，可额外从容背负重型大件装备（已计入【当前状态】携带上限），便于拆搬报废机甲零件或背负伤员撤离；代价是弯腰钻狭缝与翻滚不够灵便。",
+    archetypeId: "back_exoskeleton_frame",
+    grade: "civilian",
+    powerDraw: 1,
+    volumeCost: 1,
+    visibility: "overt",
   },
   {
     id: "shock-disperser-ribs",
@@ -1312,6 +1861,11 @@ export const cyberware = cyberwareRules.CyberwareCatalogSchema.parse([
     armor: true,
     ability:
       "在胸廓内外加装蜂窝吸能钛合金肋骨与减震软骨。面对近距离手雷冲击波、高速车祸撞击或重钝器捶胸时能有效分散胸腔震荡，显著降低内脏出血与肋骨骨折风险。",
+    archetypeId: "rib_blast_frame",
+    grade: "commercial",
+    powerDraw: 0,
+    volumeCost: 1,
+    visibility: "hidden",
   },
   // 手部
   {
@@ -1324,6 +1878,11 @@ export const cyberware = cyberwareRules.CyberwareCatalogSchema.parse([
     ability:
       "掌心微吸附合成真皮衬垫，大幅改善手掌与武器握把、建筑边缘的摩擦力，无论在暴雨湿滑中持枪还是单手攀附悬崖都能稳如磐石。",
     checks: ["reflexes"],
+    archetypeId: "palm_interface_mod",
+    grade: "civilian",
+    powerDraw: 0,
+    volumeCost: 1,
+    visibility: "hidden",
   },
   {
     id: "smart-link",
@@ -1336,6 +1895,11 @@ export const cyberware = cyberwareRules.CyberwareCatalogSchema.parse([
     ability:
       "掌心微型收发阵列与火控处理器。将手中的智能武器与义眼 HUD 无缝串联，开启全自动微型陀螺弹的轨迹修正与雷达锁喉追踪。",
     checks: ["intelligence"],
+    archetypeId: "palm_interface_mod",
+    grade: "commercial",
+    powerDraw: 0,
+    volumeCost: 1,
+    visibility: "hidden",
   },
   {
     id: "ballistic-coprocessor",
@@ -1347,6 +1911,11 @@ export const cyberware = cyberwareRules.CyberwareCatalogSchema.parse([
     ability:
       "掌部威能跳弹矢量解算芯片。实时在 HUD 视野中投射威能武器射击硬质墙面与地面的折射弹道，助你借由精准跳弹将掩体后的目标逼入绝境。",
     checks: ["cool"],
+    archetypeId: "palm_interface_mod",
+    grade: "commercial",
+    powerDraw: 0,
+    volumeCost: 1,
+    visibility: "hidden",
   },
   {
     id: "shock-absorber",
@@ -1358,6 +1927,11 @@ export const cyberware = cyberwareRules.CyberwareCatalogSchema.parse([
     ability:
       "掌骨内置反冲减震阻尼器，在全自动重武器扫射时抵消手掌与小臂肌肉疲劳，使你在长时间持续压制射击中依然能稳定掌控枪身。",
     checks: ["reflexes"],
+    archetypeId: "palm_interface_mod",
+    grade: "commercial",
+    powerDraw: 0,
+    volumeCost: 1,
+    visibility: "hidden",
   },
   {
     id: "microgenerator",
@@ -1369,6 +1943,11 @@ export const cyberware = cyberwareRules.CyberwareCatalogSchema.parse([
     ability:
       "手骨微型动能充电机。打空弹匣并快速装填后，击发的第一枚弹丸附带高压电弧，命中时引发范围电击瘫痪敌人。",
     checks: ["tech"],
+    archetypeId: "palm_interface_mod",
+    grade: "commercial",
+    powerDraw: 0,
+    volumeCost: 1,
+    visibility: "hidden",
   },
   {
     id: "handle-wrap",
@@ -1380,6 +1959,11 @@ export const cyberware = cyberwareRules.CyberwareCatalogSchema.parse([
     ability:
       "掌心记忆防滑蒙皮与指尖配重微调垫。脱手掷出飞刀、战斧或小刀的刹那稳住旋转重心，让飞刃极易钉进敌方喉颈、手腕或面甲缝隙；对热兵器无额外收益。",
     checks: ["reflexes"],
+    archetypeId: "palm_interface_mod",
+    grade: "military",
+    powerDraw: 0,
+    volumeCost: 1,
+    visibility: "hidden",
   },
   {
     id: "tyger-claws-tattoo",
@@ -1391,6 +1975,11 @@ export const cyberware = cyberwareRules.CyberwareCatalogSchema.parse([
     smartLink: true,
     ability:
       "日本街与歌舞伎一带虎爪帮秘传的皮下导墨智能纹身。既能像智能连接一样无缝对接智能武器的雷达追踪锁敌，又自带信号扰频回路，让虎爪帮制式智能枪械难以锁定佩戴者；不过这副纹身在虎爪帮地盘外也自带敏感帮派印记。",
+    archetypeId: "palm_interface_mod",
+    grade: "commercial",
+    powerDraw: 0,
+    volumeCost: 1,
+    visibility: "hidden",
   },
   {
     id: "power-grip",
@@ -1401,6 +1990,11 @@ export const cyberware = cyberwareRules.CyberwareCatalogSchema.parse([
     humanityCost: 3,
     ability:
       "掌骨与指节植入微型液压增压缸与防滑微刺，抓握力远超血肉之躯。单手攀附飞驰车门、硬拧生锈阀杆、拉住坠落同伴或近身夺枪锁腕时都牢不可破，也能单手稳稳控住大口径重型枪械。",
+    archetypeId: "palm_interface_mod",
+    grade: "commercial",
+    powerDraw: 0,
+    volumeCost: 1,
+    visibility: "hidden",
   },
   {
     id: "tech-diagnostic-palm",
@@ -1411,6 +2005,11 @@ export const cyberware = cyberwareRules.CyberwareCatalogSchema.parse([
     humanityCost: 2,
     ability:
       "虎口与掌心内嵌多协议物理诊断针脚与绝缘测电探针。手掌贴上电子门禁、载具电控盒、无人机外壳或受损义体即可读取底层故障码与电路走向，极大便利现场拆解、跨接点火与硬件抢修。",
+    archetypeId: "palm_interface_mod",
+    grade: "civilian",
+    powerDraw: 0,
+    volumeCost: 1,
+    visibility: "hidden",
   },
   {
     id: "palm-jammer",
@@ -1421,6 +2020,11 @@ export const cyberware = cyberwareRules.CyberwareCatalogSchema.parse([
     humanityCost: 4,
     ability:
       "掌心隐蔽集成微型定向电磁脉冲发生器。近身贴靠或拍击监控摄像头、门禁读卡器、对讲耳麦或敌方外露义体接口时，可令短距内的未屏蔽电子设备陷入短暂雪花干扰或失灵，但每次放电后需要数分钟重新充能。",
+    archetypeId: "palm_interface_mod",
+    grade: "commercial",
+    powerDraw: 0,
+    volumeCost: 1,
+    visibility: "hidden",
   },
   {
     id: "precision-manipulators",
@@ -1431,6 +2035,11 @@ export const cyberware = cyberwareRules.CyberwareCatalogSchema.parse([
     humanityCost: 3,
     ability:
       "搭载陀螺仪消抖关节与高灵敏触觉压力传感器，彻底消除手指在肾上腺素飙升、失血或严寒下的细微震颤。无论拆除精密引信、显微改枪、清创缝合还是无声顺走目标贴身物品都稳如外科机械臂。",
+    archetypeId: "palm_interface_mod",
+    grade: "commercial",
+    powerDraw: 0,
+    volumeCost: 1,
+    visibility: "hidden",
   },
   {
     id: "concealed-razor-knuckles",
@@ -1441,6 +2050,11 @@ export const cyberware = cyberwareRules.CyberwareCatalogSchema.parse([
     humanityCost: 2,
     ability:
       "指关节缝隙内隐藏可瞬间弹出的碳化钨短微刃，平时收拢后与常人双手无异，能轻松躲过目视检查。贴身肉搏、遭人挟持反制或割断扎带绳索时能打对手一个措手不及。",
+    archetypeId: "palm_interface_mod",
+    grade: "civilian",
+    powerDraw: 0,
+    volumeCost: 1,
+    visibility: "hidden",
   },
   // 手臂
   {
@@ -1452,6 +2066,11 @@ export const cyberware = cyberwareRules.CyberwareCatalogSchema.parse([
     humanityCost: 2,
     ability:
       "标准医用替换机械臂。采用标准伺服电机与人造皮肤覆盖，平稳恢复原生肢体的力量与抓握灵活度。",
+    archetypeId: "cyberarm_light",
+    grade: "civilian",
+    powerDraw: 1,
+    volumeCost: 1,
+    visibility: "overt",
   },
   {
     id: "gorilla-arms",
@@ -1465,6 +2084,11 @@ export const cyberware = cyberwareRules.CyberwareCatalogSchema.parse([
     ability:
       "重型液压力量强化手臂。拳锋如重锤，能徒手生生扒开紧闭的金属安全门、撕扯卡死障碍，并在近身徒手格斗中以摧枯拉朽的重拳砸烂敌方护甲。",
     checks: ["body"],
+    archetypeId: "cyberarm_heavy",
+    grade: "commercial",
+    powerDraw: 1,
+    volumeCost: 1,
+    visibility: "overt",
   },
   {
     id: "mantis-blades",
@@ -1478,6 +2102,11 @@ export const cyberware = cyberwareRules.CyberwareCatalogSchema.parse([
     ability:
       "前臂内置可伸缩双刃单分子战刃。展开如螳螂捕食般迅猛，既能以近战旋风斩断钢铁与肢体，亦能扎进垂直墙体借力飞跃扑杀远端目标。",
     checks: ["reflexes"],
+    archetypeId: "cyberarm_heavy",
+    grade: "commercial",
+    powerDraw: 1,
+    volumeCost: 1,
+    visibility: "overt",
   },
   {
     id: "monowire",
@@ -1491,6 +2120,11 @@ export const cyberware = cyberwareRules.CyberwareCatalogSchema.parse([
     ability:
       "腕骨内置超强韧单分子切割线。挥动时光刃横扫数米射程，能无声切开血肉与轻护甲，并可通过物理接口上传快速破解程序。",
     checks: ["reflexes", "intelligence"],
+    archetypeId: "cyberarm_heavy",
+    grade: "commercial",
+    powerDraw: 1,
+    volumeCost: 1,
+    visibility: "overt",
   },
   {
     id: "projectile-launch-system",
@@ -1505,6 +2139,11 @@ export const cyberware = cyberwareRules.CyberwareCatalogSchema.parse([
     ability:
       "前臂内置微型重武器发射导轨。手臂翻开即化为微型榴弹炮，轰出高爆弹丸撕裂掩体与密集敌群，提供即时可用的单兵重型爆破火力。",
     checks: ["tech"],
+    archetypeId: "forearm_weapon_module",
+    grade: "commercial",
+    powerDraw: 1,
+    volumeCost: 1,
+    visibility: "overt",
   },
   {
     id: "thermal-gorilla-arms",
@@ -1517,6 +2156,11 @@ export const cyberware = cyberwareRules.CyberwareCatalogSchema.parse([
     humanityCost: 8,
     ability:
       "加装高温热感指节电池的重型液压义臂。既保留徒手撬门砸甲的狂暴蛮力，挥拳蓄力时拳面还会亮起炽红高温，重击可引燃目标衣物、焦化皮下软组织并软化轻质金属锁扣。",
+    archetypeId: "cyberarm_heavy",
+    grade: "commercial",
+    powerDraw: 1,
+    volumeCost: 1,
+    visibility: "overt",
   },
   {
     id: "electric-gorilla-arms",
@@ -1529,6 +2173,11 @@ export const cyberware = cyberwareRules.CyberwareCatalogSchema.parse([
     humanityCost: 8,
     ability:
       "内置高压电容储能核心的液压义臂。重拳砸落瞬间释放强电流脉冲，击碎护甲的同时麻痹敌方神经并干扰无人机、机甲与重度义体对手的伺服系统。",
+    archetypeId: "cyberarm_heavy",
+    grade: "commercial",
+    powerDraw: 1,
+    volumeCost: 1,
+    visibility: "overt",
   },
   {
     id: "toxic-gorilla-arms",
@@ -1541,6 +2190,11 @@ export const cyberware = cyberwareRules.CyberwareCatalogSchema.parse([
     humanityCost: 8,
     ability:
       "指节暗藏高压生化毒剂微喷孔的重型义臂。重击破防的同时将腐蚀性神经毒素压入创口，令对手迅速陷入反胃、虚弱与持续化学灼伤，在持久肉搏中瓦解强壮目标的战力。",
+    archetypeId: "cyberarm_heavy",
+    grade: "commercial",
+    powerDraw: 1,
+    volumeCost: 1,
+    visibility: "overt",
   },
   {
     id: "thermal-mantis-blades",
@@ -1553,6 +2207,11 @@ export const cyberware = cyberwareRules.CyberwareCatalogSchema.parse([
     humanityCost: 9,
     ability:
       "刀脊嵌入高频加热丝的赤热单分子螳螂刀。展开时双刃灼红发烫，高速斩击与飞跃扑杀能轻易切开复合防弹衣并造成严重高温烧灼与引燃，代价是挥舞时在黑暗中极易暴露自身位置。",
+    archetypeId: "cyberarm_heavy",
+    grade: "commercial",
+    powerDraw: 1,
+    volumeCost: 1,
+    visibility: "overt",
   },
   {
     id: "electric-mantis-blades",
@@ -1565,6 +2224,11 @@ export const cyberware = cyberwareRules.CyberwareCatalogSchema.parse([
     humanityCost: 9,
     ability:
       "沿单分子刃口缠绕高压电弧导轨的电磁螳螂刀。每次斩击与格挡都伴随噼啪蓝电，对重度镀铬佣兵、安保机器人与炮塔的电子关节具有极强过载麻痹效果。",
+    archetypeId: "cyberarm_heavy",
+    grade: "commercial",
+    powerDraw: 1,
+    volumeCost: 1,
+    visibility: "overt",
   },
   {
     id: "toxic-mantis-blades",
@@ -1577,6 +2241,11 @@ export const cyberware = cyberwareRules.CyberwareCatalogSchema.parse([
     humanityCost: 9,
     ability:
       "前臂储液囊与刃槽相连的生化剧毒螳螂刀。锋锐单分子刃切开防线的同时向伤口渗入烈性神经毒液，即便未能一击毙命也能迅速令对手肢体僵麻、战力崩盘。",
+    archetypeId: "cyberarm_heavy",
+    grade: "commercial",
+    powerDraw: 1,
+    volumeCost: 1,
+    visibility: "overt",
   },
   {
     id: "thermal-monowire",
@@ -1589,6 +2258,11 @@ export const cyberware = cyberwareRules.CyberwareCatalogSchema.parse([
     humanityCost: 8,
     ability:
       "通电灼红的高温单分子切割鞭。挥舞时如炽烈火鞭横扫数米范围，在切割多目标并上传快速破解的同时点燃可燃物、留下焦灼创面，极其适合在狭窄走廊压制围攻敌群。",
+    archetypeId: "cyberarm_heavy",
+    grade: "commercial",
+    powerDraw: 1,
+    volumeCost: 1,
+    visibility: "overt",
   },
   {
     id: "electric-monowire",
@@ -1601,6 +2275,11 @@ export const cyberware = cyberwareRules.CyberwareCatalogSchema.parse([
     humanityCost: 8,
     ability:
       "加载高压电磁脉冲发生器的导电单分子线。横扫瞬间不仅能切开轻甲并经物理链路上载破解，还能沿金属线束向复数敌人与机械哨兵同步灌入电击麻痹电流。",
+    archetypeId: "cyberarm_heavy",
+    grade: "commercial",
+    powerDraw: 1,
+    volumeCost: 1,
+    visibility: "overt",
   },
   {
     id: "toxic-monowire",
@@ -1613,6 +2292,11 @@ export const cyberware = cyberwareRules.CyberwareCatalogSchema.parse([
     humanityCost: 8,
     ability:
       "表面微孔浸润挥发性生化腐蚀液的单分子切割线。甩击范围广且动静隐蔽，割裂血肉的同时将化学毒雾与腐蚀剂顺着浅表伤迅速扩散，令成片敌人陷入中毒虚弱。",
+    archetypeId: "cyberarm_heavy",
+    grade: "commercial",
+    powerDraw: 1,
+    volumeCost: 1,
+    visibility: "overt",
   },
   {
     id: "thermal-projectile-launch",
@@ -1626,6 +2310,11 @@ export const cyberware = cyberwareRules.CyberwareCatalogSchema.parse([
     humanityCost: 8,
     ability:
       "装填微型铝热燃烧榴弹的前臂发射导轨。轰击命中后在目标区域炸开猛烈火海与高温飞溅，擅长逼出掩体后的射手、焚毁易燃货栈与封锁狭窄通道。",
+    archetypeId: "cyberarm_heavy",
+    grade: "commercial",
+    powerDraw: 1,
+    volumeCost: 1,
+    visibility: "overt",
   },
   {
     id: "electric-projectile-launch",
@@ -1639,6 +2328,11 @@ export const cyberware = cyberwareRules.CyberwareCatalogSchema.parse([
     humanityCost: 8,
     ability:
       "装填微型 EMP 电磁震荡弹的前臂发射导轨。引爆时释放局部强电磁脉冲，能瞬间瘫痪炮塔、无人机、监控探头与重甲敌人的义体回路，兼具强效控场与破盾能力。",
+    archetypeId: "cyberarm_heavy",
+    grade: "commercial",
+    powerDraw: 1,
+    volumeCost: 1,
+    visibility: "overt",
   },
   {
     id: "toxic-projectile-launch",
@@ -1652,6 +2346,11 @@ export const cyberware = cyberwareRules.CyberwareCatalogSchema.parse([
     humanityCost: 8,
     ability:
       "装填高压生化腐蚀毒气弹的前臂发射导轨。弹头炸裂后迅速弥漫刺激性腐蚀毒雾，令封闭房间或掩体后的肉身敌人剧烈呛咳中毒、视线模糊，便于强攻清场。",
+    archetypeId: "cyberarm_heavy",
+    grade: "commercial",
+    powerDraw: 1,
+    volumeCost: 1,
+    visibility: "overt",
   },
   {
     id: "tech-utility-arm",
@@ -1663,6 +2362,11 @@ export const cyberware = cyberwareRules.CyberwareCatalogSchema.parse([
     humanityCost: 4,
     ability:
       "深受流浪者技师与地下改装师喜爱的模块化工具义臂。前臂收纳微型等离子焊枪、折叠棘轮扳手、绝缘剥线钳与精密撬杆，无论荒野抢修载具、切开铁丝网与锁芯、改装枪械部件都能信手拈来；危急时焊枪也可贴身灼烧逼退敌人。",
+    archetypeId: "cyberarm_light",
+    grade: "commercial",
+    powerDraw: 1,
+    volumeCost: 1,
+    visibility: "overt",
   },
   {
     id: "surgical-prosthetic-arm",
@@ -1674,6 +2378,11 @@ export const cyberware = cyberwareRules.CyberwareCatalogSchema.parse([
     humanityCost: 5,
     ability:
       "创伤小组退役医护与地下义体医生青睐的精密医疗义臂。前臂内置折叠显微手术剪、高频止血电凝针、无菌缝合器与创伤凝胶喷口，可在枪林弹雨间隙或简陋安全屋里稳手取弹头、清创缝合与应急拆装受损义体。",
+    archetypeId: "cyberarm_light",
+    grade: "commercial",
+    powerDraw: 1,
+    volumeCost: 1,
+    visibility: "overt",
   },
   // 腿部
   {
@@ -1685,6 +2394,11 @@ export const cyberware = cyberwareRules.CyberwareCatalogSchema.parse([
     price: 3000,
     humanityCost: 2,
     ability: "轻质合金替换义肢腿。结构平稳可靠，完全恢复伤残前的日常行走、奔跑与重心平衡机能。",
+    archetypeId: "cyberleg_mobility",
+    grade: "civilian",
+    powerDraw: 1,
+    volumeCost: 1,
+    visibility: "subtle",
   },
   {
     id: "fortified-ankles",
@@ -1697,6 +2411,11 @@ export const cyberware = cyberwareRules.CyberwareCatalogSchema.parse([
     ability:
       "踝部液压强力储能关节。深蹲蓄力后爆发冲天弹跳，直接跨越数米高墙、阳台与维修管道，高空落地时强力吸收地表冲击。",
     checks: ["reflexes"],
+    archetypeId: "cyberleg_mobility",
+    grade: "civilian",
+    powerDraw: 1,
+    volumeCost: 1,
+    visibility: "subtle",
   },
   {
     id: "reinforced-tendons",
@@ -1709,6 +2428,11 @@ export const cyberware = cyberwareRules.CyberwareCatalogSchema.parse([
     ability:
       "合成高分子微纤维肌腱。突破人体物理极限，在起跳凌空之后可借由微动空气推力在半空中完成二次空中蹬踏变向，灵动越上复杂制高点。",
     checks: ["reflexes"],
+    archetypeId: "cyberleg_mobility",
+    grade: "commercial",
+    powerDraw: 1,
+    volumeCost: 1,
+    visibility: "subtle",
   },
   {
     id: "jenkins-tendons",
@@ -1721,6 +2445,11 @@ export const cyberware = cyberwareRules.CyberwareCatalogSchema.parse([
     ability:
       "极限短跑爆发肌腱。起步瞬间向双腿注入过载冲压，使你在脱离掩体或跨越开阔火线时爆发出猎豹般的极速冲刺，迅速拉开距离。",
     checks: ["reflexes"],
+    archetypeId: "cyberleg_mobility",
+    grade: "commercial",
+    powerDraw: 1,
+    volumeCost: 1,
+    visibility: "subtle",
   },
   {
     id: "lynx-paws",
@@ -1733,6 +2462,11 @@ export const cyberware = cyberwareRules.CyberwareCatalogSchema.parse([
     ability:
       "足底消音聚合物软垫与吸震步态调节器。消除奔跑、落地与潜行时的脚步声，即便贴着守卫背后移动也不会引发警觉。",
     checks: ["cool"],
+    archetypeId: "foot_sole_mod",
+    grade: "commercial",
+    powerDraw: 0,
+    volumeCost: 1,
+    visibility: "subtle",
   },
   {
     id: "mag-grip-legs",
@@ -1744,6 +2478,11 @@ export const cyberware = cyberwareRules.CyberwareCatalogSchema.parse([
     humanityCost: 4,
     ability:
       "足底与胫骨嵌入高磁通电磁吸盘与防滑合金微爪。激活后可在钢铁建筑外墙、集装箱侧面、飞驰货车车顶与雨夜湿滑脚手架上稳步攀行，大幅拓展垂直潜入与绝境脱身路线；在非磁性混凝土或玻璃墙面上仅能依靠微爪提供常规防滑。",
+    archetypeId: "foot_sole_mod",
+    grade: "commercial",
+    powerDraw: 0,
+    volumeCost: 1,
+    visibility: "subtle",
   },
   {
     id: "anchor-hydraulic-legs",
@@ -1755,6 +2494,11 @@ export const cyberware = cyberwareRules.CyberwareCatalogSchema.parse([
     humanityCost: 6,
     ability:
       "脚跟与小腿配备展开式液压地锚与反冲阻尼柱。开启锚定后瞬间扎稳下盘，能单兵稳稳压住重机枪、狙击炮的狂暴后坐力，也能正面顶住车辆低速剐蹭、狂暴冲撞与近距爆破气浪而不被掀翻。",
+    archetypeId: "cyberleg_anchor",
+    grade: "commercial",
+    powerDraw: 1,
+    volumeCost: 1,
+    visibility: "overt",
   },
   {
     id: "drop-damper-legs",
@@ -1765,6 +2509,11 @@ export const cyberware = cyberwareRules.CyberwareCatalogSchema.parse([
     humanityCost: 3,
     ability:
       "膝踝串联多级氮气减震筒与碳纤弹性胫骨。可从数层高楼、高架桥或天台直接纵身跃下并大幅吸收冲击、无声滚翻卸力，避免腿骨断裂，极适合高空撤离与屋顶空降突袭。",
+    archetypeId: "foot_sole_mod",
+    grade: "commercial",
+    powerDraw: 0,
+    volumeCost: 1,
+    visibility: "subtle",
   },
   {
     id: "badlands-runner-legs",
@@ -1776,6 +2525,11 @@ export const cyberware = cyberwareRules.CyberwareCatalogSchema.parse([
     humanityCost: 3,
     ability:
       "流浪者氏族偏爱的防沙密封耐磨义腿。强化足弓推进力与防尘自洁关节，在恶土流沙、碎石坡、垃圾场泥泞与崎岖岩壁上长途奔袭不易打滑、卡沙或机械故障。",
+    archetypeId: "cyberleg_mobility",
+    grade: "commercial",
+    powerDraw: 1,
+    volumeCost: 1,
+    visibility: "subtle",
   },
   {
     id: "holster-calf-legs",
@@ -1786,6 +2540,11 @@ export const cyberware = cyberwareRules.CyberwareCatalogSchema.parse([
     humanityCost: 4,
     ability:
       "小腿外侧改造为液压弹出式法拉第屏蔽暗匣，外表被仿真皮肤与裤管遮盖。可暗藏一把紧凑型手枪、折叠短刃、备用弹匣或机密芯片，避开常规手工搜身与浅层安检，俯身微屈膝即可弹手快拔抢占先机。",
+    archetypeId: "calf_holster_module",
+    grade: "commercial",
+    powerDraw: 0,
+    volumeCost: 1,
+    visibility: "hidden",
   },
   // 不朽义体：军用级和原型，只从剧情获得
   {
@@ -1799,6 +2558,11 @@ export const cyberware = cyberwareRules.CyberwareCatalogSchema.parse([
     ability:
       "暴恐机动队专用军规螳螂刀。单分子刃镀有消光黑涂层，能轻易切断钛合金外骨骼；这东西一旦亮出来，任何人都会怀疑你刚干掉了一队疯子。",
     checks: ["reflexes"],
+    archetypeId: "cyberarm_heavy",
+    grade: "military",
+    powerDraw: 1,
+    volumeCost: 1,
+    visibility: "overt",
   },
   {
     id: "netwatch-netdriver",
@@ -1815,6 +2579,11 @@ export const cyberware = cyberwareRules.CyberwareCatalogSchema.parse([
     ability:
       "以网络监察技术打造的高端网络接入仓，提供完整的 8 槽热待命编译容量，针对设备控制和经网络节点发起的快速破解做了优化。设备提供运算与防护能力，使用者仍须取得实际接入路径与目标权限；网络监察的追查取决于实际行动留下的证据与入侵目标。",
     checks: ["intelligence"],
+    archetypeId: "cyberdeck_military",
+    grade: "military",
+    powerDraw: 3,
+    volumeCost: 1.5,
+    visibility: "hidden",
   },
   {
     id: "electromag-recycler",
@@ -1827,6 +2596,11 @@ export const cyberware = cyberwareRules.CyberwareCatalogSchema.parse([
     ability:
       "军工原型脉冲吸血中枢。必须配合技术武器电磁蓄满射击才有效：弹丸洞穿敌人瞬间，逆向感应电流会沿手臂电缆回流，同时稳住心率、止血回气并冲散连射疲劳；用普通威能枪或冷兵器时完全是死重。",
     checks: ["tech"],
+    archetypeId: "organ_circulatory",
+    grade: "military",
+    powerDraw: 1,
+    volumeCost: 1,
+    visibility: "hidden",
   },
   {
     id: "immovable-force",
@@ -1839,6 +2613,11 @@ export const cyberware = cyberwareRules.CyberwareCatalogSchema.parse([
     ability:
       "军规级重械配重整流掌。把双手力矩重排成重武器专用炮架，端轻机枪、反器材狙击炮或双手重锤时稳如焊死，甚至能抵着掩体单臂扫射压制；代价是高额神经负荷且双掌沉重，做撬锁拆弹等精细活极其笨拙。",
     checks: ["body"],
+    archetypeId: "palm_interface_mod",
+    grade: "military",
+    powerDraw: 0,
+    volumeCost: 1,
+    visibility: "hidden",
   },
   {
     id: "chitin",
@@ -1852,6 +2631,11 @@ export const cyberware = cyberwareRules.CyberwareCatalogSchema.parse([
       "生物技术禁忌的转基因几丁质硬壳。皮下长出昆虫甲壳般的致密生物重甲，正面抗弹直逼防弹插板且脱战后自动凝血结痂；代价是极高神经排异、皮肤触感冰硬粗糙，安检与贴身接触极易露馅。",
     checks: ["body"],
     armor: true,
+    archetypeId: "subdermal_armor",
+    grade: "military",
+    powerDraw: 0,
+    volumeCost: 1,
+    visibility: "hidden",
   },
   {
     id: "leeroy-ligament-system",
@@ -1865,6 +2649,11 @@ export const cyberware = cyberwareRules.CyberwareCatalogSchema.parse([
     ability:
       "拆掉安全限频的常驻高频冲刺韧带。不同于火车王肌腱只在起步冲一下，只要双脚落地就能持续保持猎犬般的变态奔跑与侧移速度，极难被火力封锁；但高速过弯惯性极大，在窄巷急停容易撞墙打滑。",
     checks: ["reflexes"],
+    archetypeId: "cyberleg_mobility",
+    grade: "military",
+    powerDraw: 1,
+    volumeCost: 1,
+    visibility: "subtle",
   },
   {
     id: "rara-avis",
@@ -1877,12 +2666,20 @@ export const cyberware = cyberwareRules.CyberwareCatalogSchema.parse([
     ability:
       "直接铆接在主干骨上的外露超密合金防弹撑架。便宜、粗暴、极度扛揍，硬顶街头乱枪与撞击都纹丝不动；代价是极重的人性消耗，且肩背和锁骨处留有藏不住的狰狞外露铆钉，进高档场所必遭盘查。",
     checks: ["body"],
+    archetypeId: "torso_skeleton_reinforce",
+    grade: "military",
+    powerDraw: 0,
+    volumeCost: 1,
+    visibility: "hidden",
   },
   {
     id: "chrome-compressor",
-    name: "装植减缩",
+    name: "外置神经缓冲桥接器（装植减缩）",
     slot: "os",
     exclusiveGroup: "capacityCore",
+    archetypeId: "neural_buffer_bridge",
+    grade: "military",
+    powerDraw: 0,
     rarity: "legendary",
     price: 85000,
     humanityCost: 0,
@@ -1890,8 +2687,10 @@ export const cyberware = cyberwareRules.CyberwareCatalogSchema.parse([
     safeLineBonus: 18,
     iconic: true,
     ability:
-      "彻底放弃接入仓、斯安威斯坦与狂暴三大操作系统的极端军用分流器。腾出全部中枢神经带宽换取极高的全身义体承载耐受，专为浑身塞满重甲、重臂与战斗骨骼的铁皮怪物打造。",
+      "重整神经总线滤波与配电缓冲的军用桥接器。放弃脊柱主动主驱，腾出全部中枢供电与滤波带宽以大幅扩展可用供电额度（+2）并缓和重装硬件信号过载。",
     checks: ["tech"],
+    volumeCost: 1,
+    visibility: "subtle",
   },
   {
     id: "axolotl",
@@ -1904,6 +2703,11 @@ export const cyberware = cyberwareRules.CyberwareCatalogSchema.parse([
     ability:
       "美西螈仿生战果再生皮层。每当你在枪林弹雨中亲手放倒一名敌人，皮下微腺便释放强效神经修复信号，瞬间帮全身进入过热冷却的王牌义体大幅回温；若陷入僵持打不出击杀，只相当于普通覆皮。",
     checks: ["body"],
+    archetypeId: "neural_coprocessor",
+    grade: "military",
+    powerDraw: 1,
+    volumeCost: 0.5,
+    visibility: "hidden",
   },
   {
     id: "ram-reallocator",
@@ -1918,6 +2722,11 @@ export const cyberware = cyberwareRules.CyberwareCatalogSchema.parse([
     ability:
       "军工级双轨神经应急配平核。接入仓过热见底时，可强行把非核心听觉与味觉神经带宽瞬间抽调过去清零积热、满血续放一轮高阶破解；触发后的数秒内世界会短暂失声发白。",
     checks: ["intelligence"],
+    archetypeId: "neural_coprocessor",
+    grade: "military",
+    powerDraw: 1,
+    volumeCost: 0.5,
+    visibility: "hidden",
   },
   {
     id: "cox2-optimizer",
@@ -1930,6 +2739,11 @@ export const cyberware = cyberwareRules.CyberwareCatalogSchema.parse([
     ability:
       "把快速破解与视觉微表情同步的脑波共振核心。趁目标惊愕、失神或换弹分心的神经空隙强行击穿其脑内防火墙与痛觉中枢，令常规电磁/熔断破解打出致命烧脑重创；连续超频极易引发剧烈偏头痛与鼻血。",
     checks: ["intelligence"],
+    archetypeId: "neural_coprocessor",
+    grade: "military",
+    powerDraw: 1,
+    volumeCost: 0.5,
+    visibility: "hidden",
   },
   {
     id: "peripheral-inverse",
@@ -1942,6 +2756,11 @@ export const cyberware = cyberwareRules.CyberwareCatalogSchema.parse([
     ability:
       "狗镇黑市流出的近战逆向力场皮。敌我距离贴得越近，表皮反向电磁偏折场就越狂暴——贴脸挥刀顶着霰弹枪口也能硬吃半数冲击；但拉开中远距离对枪时力场几乎衰减归零。",
     checks: ["body"],
+    archetypeId: "subdermal_shielding",
+    grade: "military",
+    powerDraw: 0,
+    volumeCost: 1,
+    visibility: "hidden",
   },
   {
     id: "revulsor",
@@ -1954,6 +2773,11 @@ export const cyberware = cyberwareRules.CyberwareCatalogSchema.parse([
     ability:
       "绝境反杀用的原型时间裂隙芯片。不同于反应调谐器只帮你保命逃跑，当生命跌破死线瞬间它会把周遭时间近乎彻底冻结，足够你反手挨个点杀围攻者逆转生死；结束后伴随短暂视线雪花与双耳轰鸣。",
     checks: ["reflexes"],
+    archetypeId: "neural_reflex_mod",
+    grade: "military",
+    powerDraw: 1,
+    volumeCost: 0.5,
+    visibility: "hidden",
   },
   {
     id: "deep-field-visual",
@@ -1966,6 +2790,11 @@ export const cyberware = cyberwareRules.CyberwareCatalogSchema.parse([
     ability:
       "专为天台狙击与跨街点射打造的弹道气象解算中枢。自动换算高空横风、雨幕折射与百米下坠，拉得越远落点越致命；但在狭小室内近身混战时，频繁长短焦切换反而容易令人眩晕。",
     checks: ["cool"],
+    archetypeId: "neural_coprocessor",
+    grade: "military",
+    powerDraw: 1,
+    volumeCost: 0.5,
+    visibility: "hidden",
   },
   {
     id: "isometric-stabilizer",
@@ -1978,6 +2807,11 @@ export const cyberware = cyberwareRules.CyberwareCatalogSchema.parse([
     ability:
       "专精持久贴身肉搏与连斩的等距锁力腕。无论挥舞武士刀狂斩、大猩猩臂连续重拳还是端着冲锋枪长连射，双腕肌腱都像装了棘轮锁般极难酸软脱力，专克体力耗尽的拉锯恶战。",
     checks: ["body"],
+    archetypeId: "palm_interface_mod",
+    grade: "military",
+    powerDraw: 0,
+    volumeCost: 1,
+    visibility: "hidden",
   },
   {
     id: "kiroshi-cockatrice",
@@ -1991,6 +2825,11 @@ export const cyberware = cyberwareRules.CyberwareCatalogSchema.parse([
     ability:
       "岐路司未公开的超高帧率弱点猎杀原型眼。交火中实时拆解敌方护甲接缝、关节裸露缆线与颈动脉搏动点并在准星高亮，让普通手枪也能专挑致命死穴一击放倒重装目标；但不带透视穿墙能力。",
     checks: ["cool"],
+    archetypeId: "cybereye_tactical",
+    grade: "military",
+    powerDraw: 1,
+    volumeCost: 1,
+    visibility: "subtle",
   },
   {
     id: "adreno-trigger",
@@ -2003,11 +2842,19 @@ export const cyberware = cyberwareRules.CyberwareCatalogSchema.parse([
     ability:
       "狗镇特工的暴露突围狂飙针。潜行刚败露或刚开第一枪的刹那，直接向肌群注入军用鸡尾酒兴奋剂，数十秒内跑跳翻越如猎犬脱缰且无视轻伤减速；药效退去后心跳狂躁，短时间内难以稳手静默狙击。",
     checks: ["reflexes"],
+    archetypeId: "neural_reflex_mod",
+    grade: "military",
+    powerDraw: 1,
+    volumeCost: 0.5,
+    visibility: "hidden",
   },
   {
     id: "cellular-adapter",
     name: "细胞适配",
     slot: "integumentary",
+    grade: "military",
+    armor: true,
+    defenses: ["thermal", "surge"],
     rarity: "legendary",
     price: 88000,
     humanityCost: 12,
@@ -2015,6 +2862,10 @@ export const cyberware = cyberwareRules.CyberwareCatalogSchema.parse([
     ability:
       "全天候环境自适应分子重塑皮。随所处险境主动调整表皮结构——进火场隔热、入毒雾闭孔、遭爆破吸震、遇流弹硬化，宛如长在身上的全能防护服；但在极端温差或毒火齐袭下切换需要数秒适应空当。",
     checks: ["tech"],
+    archetypeId: "subdermal_armor",
+    powerDraw: 0,
+    volumeCost: 1,
+    visibility: "hidden",
   },
   // ———— 世界观扩展义体：感官与音频 / 时尚与生活 / 亲密与感官同步 / 暗格工具 / 外骨骼与全身义体化（FBC） ————
   {
@@ -2027,6 +2878,11 @@ export const cyberware = cyberwareRules.CyberwareCatalogSchema.parse([
     humanityCost: 0,
     ability:
       "耳蜗内嵌定向拾音与降噪阵列。可过滤夜场嘈杂背景音、隔门听清隔壁房间的低声密谈、捕捉远距脚步与枪栓拉动声，并在强爆炸或闪光弹来袭时瞬间切断过载分贝保护听觉。",
+    archetypeId: "audio_suite",
+    grade: "commercial",
+    powerDraw: 0,
+    volumeCost: 1,
+    visibility: "hidden",
   },
   {
     id: "chemo-olfactory-filter",
@@ -2038,6 +2894,11 @@ export const cyberware = cyberwareRules.CyberwareCatalogSchema.parse([
     humanityCost: 0,
     ability:
       "鼻腔微分子传感与主动气溶胶过滤阀。能嗅出空气中的硝烟、炸药引信、氯仿、劣质合成药剂与隐藏血腥味，并在毒气或催泪瓦斯弥漫时自动闭路过滤，降低吸入中毒与迷烟致晕风险。",
+    archetypeId: "nasal_filter",
+    grade: "commercial",
+    powerDraw: 0,
+    volumeCost: 1,
+    visibility: "hidden",
   },
   {
     id: "jaw-stash-implant",
@@ -2049,6 +2910,11 @@ export const cyberware = cyberwareRules.CyberwareCatalogSchema.parse([
     humanityCost: 0,
     ability:
       "下颌骨内侧微型防扫描密封舱。可隐蔽藏匿一枚数据芯片、毒囊、微型解码器或备用密钥，常规搜身与基础手持安检棒几乎无法察觉；仅在全身医用级透视扫描下会露出金属轮廓。",
+    archetypeId: "smuggler_cavity",
+    grade: "civilian",
+    powerDraw: 0,
+    volumeCost: 1,
+    visibility: "hidden",
   },
   {
     id: "chroma-iris-overlay",
@@ -2060,6 +2926,11 @@ export const cyberware = cyberwareRules.CyberwareCatalogSchema.parse([
     humanityCost: 0,
     ability:
       "覆盖于角膜表层的零负荷时尚光学薄膜，不占用主义眼位置。可随时切换瞳色、霓虹微光图案或遮蔽义眼特有的扫描反光，用于夜场造型、伪装身份或让旁人看不出你是否正在扫描。",
+    archetypeId: "cosmetic_aux",
+    grade: "civilian",
+    powerDraw: 0,
+    volumeCost: 0.2,
+    visibility: "subtle",
   },
   {
     id: "tactile-nerve-amp",
@@ -2071,6 +2942,11 @@ export const cyberware = cyberwareRules.CyberwareCatalogSchema.parse([
     humanityCost: 0,
     ability:
       "沿着末梢神经铺设的高保真触觉回传与放大微网。可将指尖与全身肌肤的温感、压感与震动反馈放大数倍——拆弹摸线、蒙眼开锁更敏锐，在亲密接触中大幅放大感官体验，也能让重度镀铬或全身义体化者重新找回近乎真实的肉身触感。",
+    archetypeId: "cosmetic_aux",
+    grade: "commercial",
+    powerDraw: 0,
+    volumeCost: 0.2,
+    visibility: "subtle",
   },
   {
     id: "neural-sync-bridge",
@@ -2081,6 +2957,11 @@ export const cyberware = cyberwareRules.CyberwareCatalogSchema.parse([
     humanityCost: 2,
     ability:
       "源自军用双人载具神经同步与超梦互感技术的近距直连模块。当双方同意并通过个人链路接入后，可实时共享心跳、体感温度、触觉与部分情绪波动，在双人协同驾驶、配合潜行或极度亲密的相处中形成难分彼此的共感体验；强行断连或一方受剧痛时会反冲轻微眩晕。",
+    archetypeId: "neural_reflex_mod",
+    grade: "commercial",
+    powerDraw: 1,
+    volumeCost: 0.5,
+    visibility: "hidden",
   },
   {
     id: "endorphin-micro-pump",
@@ -2091,6 +2972,11 @@ export const cyberware = cyberwareRules.CyberwareCatalogSchema.parse([
     humanityCost: 1,
     ability:
       "可手动或按情景触发的微量神经递质平衡泵。高压对峙时轻压焦躁稳住手腕、痛楚时释放微量天然镇痛肽、亲密或放松时刻温和放大愉悦与松弛感；过度频繁调高档位会带来短暂的倦怠空虚期。",
+    archetypeId: "neural_reflex_mod",
+    grade: "commercial",
+    powerDraw: 1,
+    volumeCost: 0.5,
+    visibility: "hidden",
   },
   {
     id: "mr-studd",
@@ -2103,6 +2989,11 @@ export const cyberware = cyberwareRules.CyberwareCatalogSchema.parse([
     exclusiveGroup: "intimateCore",
     ability:
       "夜之城街头巷尾广告不断的经典亲密机能改造（正规诊所无故障版）。采用拟真温控微循环与精密神经反馈结构，提供全天候可控持久力、灵敏度调节与生理节律管理，零神经负荷。",
+    archetypeId: "intimate_rebuild",
+    grade: "commercial",
+    powerDraw: 0,
+    volumeCost: 1,
+    visibility: "hidden",
   },
   {
     id: "midnight-lady",
@@ -2115,6 +3006,11 @@ export const cyberware = cyberwareRules.CyberwareCatalogSchema.parse([
     exclusiveGroup: "intimateCore",
     ability:
       "赛博朋克世界观经典高端亲密与体感改造。内置柔韧拟真组织、可控温感微循环与高保真神经愉悦回传，支持精细调节敏感度与舒适度，日常外表与普通肉身毫无区别，零神经负荷。",
+    archetypeId: "intimate_rebuild",
+    grade: "commercial",
+    powerDraw: 0,
+    volumeCost: 1,
+    visibility: "hidden",
   },
   {
     id: "synth-pheromone-glands",
@@ -2126,6 +3022,11 @@ export const cyberware = cyberwareRules.CyberwareCatalogSchema.parse([
     humanityCost: 0,
     ability:
       "植入颈侧与锁骨下的可控微量信息素腺体。可根据场合释放令人放松、产生亲近感或略带暧昧吸引力的无味合成费洛蒙，在夜场搭讪、私下交涉、套话与亲密互动中悄然软化对方防备；对全封闭呼吸面罩或纯机械单位无效。",
+    archetypeId: "cosmetic_aux",
+    grade: "commercial",
+    powerDraw: 0,
+    volumeCost: 0.2,
+    visibility: "subtle",
   },
   {
     id: "chemskin-pigment",
@@ -2137,6 +3038,11 @@ export const cyberware = cyberwareRules.CyberwareCatalogSchema.parse([
     humanityCost: 0,
     ability:
       "零负荷时尚生物色素表皮。只需几分钟就能按指令改变肤色、金属光泽或模拟自然妆容与晒痕，既适合夜之城时尚造型，也能在甩脱盯梢后迅速改变面部与裸露皮肤的辨识特征。",
+    archetypeId: "cosmetic_aux",
+    grade: "civilian",
+    powerDraw: 0,
+    volumeCost: 0.2,
+    visibility: "subtle",
   },
   {
     id: "light-tattoo-circuit",
@@ -2148,6 +3054,11 @@ export const cyberware = cyberwareRules.CyberwareCatalogSchema.parse([
     humanityCost: 0,
     ability:
       "埋于真皮浅层的可编程微发光回路。可自由切换静态图案、随心跳律动的霓虹纹路或在潜行时彻底熄灭隐形，也可充当极暗环境下的微弱贴身照明，零神经负荷。",
+    archetypeId: "cosmetic_aux",
+    grade: "civilian",
+    powerDraw: 0,
+    volumeCost: 0.2,
+    visibility: "subtle",
   },
   {
     id: "thermo-comfort-weave",
@@ -2159,6 +3070,11 @@ export const cyberware = cyberwareRules.CyberwareCatalogSchema.parse([
     humanityCost: 0,
     ability:
       "兼顾生活舒适度与外勤适应性的微温控表皮织网。酸雨夜不觉阴冷、恶土烈日下不中暑，肌肤触感始终保持自然温润，并轻微压低自身红外热成像轮廓，零神经负荷。",
+    archetypeId: "cosmetic_aux",
+    grade: "commercial",
+    powerDraw: 0,
+    volumeCost: 0.2,
+    visibility: "subtle",
   },
   {
     id: "linear-frame-sigma",
@@ -2171,6 +3087,11 @@ export const cyberware = cyberwareRules.CyberwareCatalogSchema.parse([
     carryBonus: 1,
     ability:
       "嵌合于脊柱与四肢主干骨的液压助力内骨骼框架。赋予远超血肉极限的承重与爆发力量——徒手掀翻掀背车、硬撬厚重安全闸门、单手稳压重机枪后坐力；体重明显增加，过精密安检极易暴露。",
+    archetypeId: "back_exoskeleton_frame",
+    grade: "military",
+    powerDraw: 1,
+    volumeCost: 1,
+    visibility: "overt",
   },
   {
     id: "gemini-fbc-frame",
@@ -2184,6 +3105,11 @@ export const cyberware = cyberwareRules.CyberwareCatalogSchema.parse([
     chassisProfile: { hardCap: 70, safeCap: 48, torsoBonus: 2, extremityBonus: 1 },
     ability:
       "将脑干生命舱封装进高度拟真全机械躯壳的顶配全身义体化改造。外表、体温与体态几乎与血肉人类无异，却拥有极强的抗创伤、免失血与全天候持久体能；受损须找专业义体医生维修而非普通急救药，且全机械躯壳本身带来极高的神经疏离负荷。",
+    archetypeId: "fbc_gemini_chassis",
+    grade: "military",
+    powerDraw: 0,
+    volumeCost: 1,
+    visibility: "subtle",
   },
   {
     id: "dragoon-fbc-chassis",
@@ -2204,6 +3130,11 @@ export const cyberware = cyberwareRules.CyberwareCatalogSchema.parse([
     },
     ability:
       "逼近军用轻型装甲标准的重装全身义体化改造，常规轻武器与破片几乎难以伤及核心生命舱，徒手便具备拆墙掀车的恐怖怪力。代价是金属巨躯极度醒目、公司安检必报、日常衣食住行诸多不便，且神经系统长期承受极限压迫，极易走向冷酷疏离或赛博精神病边缘。",
+    archetypeId: "fbc_heavy_chassis",
+    grade: "military",
+    powerDraw: 0,
+    volumeCost: 1,
+    visibility: "overt",
   },
   {
     id: "tool-hand-fingers",
@@ -2215,6 +3146,11 @@ export const cyberware = cyberwareRules.CyberwareCatalogSchema.parse([
     humanityCost: 0,
     ability:
       "藏于指节内部的微型工具组：拉出指尖即可使用微型电烙铁、精密螺丝刀、绝缘剪线钳、光学撬锁针与迷你手电。修车、拆门禁盒、短接电路或现场急救改装时随时顺手，零神经负荷。",
+    archetypeId: "cosmetic_aux",
+    grade: "civilian",
+    powerDraw: 0,
+    volumeCost: 0.2,
+    visibility: "subtle",
   },
   {
     id: "hidden-personal-link",
@@ -2226,5 +3162,397 @@ export const cyberware = cyberwareRules.CyberwareCatalogSchema.parse([
     humanityCost: 0,
     ability:
       "伪装在腕骨皮下或指甲内侧的第二条可伸缩微纤数据链路。当常规手腕接口被反锁拷住、缴械或被安保封堵时，仍可在暗处悄悄接入终端、车锁或贴身设备，零神经负荷。",
+    archetypeId: "palm_interface_mod",
+    grade: "commercial",
+    powerDraw: 0,
+    volumeCost: 1,
+    visibility: "hidden",
+  },
+  // ———— 挂点制核心新增：快拆臂武改件 / 力学承重锚点 / 体内电池 / 动态附肢 / 多目面甲 / 工业机架 ————
+  {
+    id: "thermal-arm-mod",
+    name: "热能加热刃/指节快拆改件",
+    slot: "arms",
+    archetypeId: "arm_weapon_element_mod",
+    grade: "commercial",
+    powerDraw: 1,
+    volumeCost: 0.5,
+    isWeaponMod: true,
+    rarity: "uncommon",
+    price: 9000,
+    humanityCost: 0,
+    ability:
+      "机械臂前臂快拆改件（免手术插拔）。通过高频钨丝与陶瓷导热片将臂武或指节瞬间加热至红炽，可烧穿轻型护甲、焊死门锁并引燃易燃物；连续发力会快速推高该侧手臂热区。",
+    visibility: "subtle",
+  },
+  {
+    id: "emp-arm-mod",
+    name: "电磁脉冲电容快拆改件",
+    slot: "arms",
+    archetypeId: "arm_weapon_element_mod",
+    grade: "commercial",
+    powerDraw: 1,
+    volumeCost: 0.5,
+    isWeaponMod: true,
+    rarity: "uncommon",
+    price: 10500,
+    humanityCost: 0,
+    ability:
+      "机械臂前臂快拆高压电容模块（免手术插拔）。命中瞬间释放定向强电弧，可让敌方无人机、炮塔与低屏蔽义体短暂卡滞短路；涉水或未接地时慎用。",
+    visibility: "subtle",
+  },
+  {
+    id: "toxin-arm-mod",
+    name: "化学毒素微针快拆改件",
+    slot: "arms",
+    archetypeId: "arm_weapon_element_mod",
+    grade: "commercial",
+    powerDraw: 0,
+    volumeCost: 0.5,
+    isWeaponMod: true,
+    rarity: "uncommon",
+    price: 8500,
+    humanityCost: 0,
+    ability:
+      "机械臂前臂快拆微针毒素仓（免手术插拔）。破皮瞬间注入神经麻痹剂或腐蚀化剂，令血肉目标迅速失能虚弱；对全义体或封闭防化装甲效果有限。",
+    visibility: "subtle",
+  },
+  {
+    id: "shoulder-anchor-brace",
+    name: "钛合金肩胛承力锚座",
+    slot: "skeleton",
+    archetypeId: "shoulder_anchor_brace",
+    grade: "commercial",
+    powerDraw: 0,
+    volumeCost: 1,
+    rarity: "uncommon",
+    price: 9500,
+    humanityCost: 2,
+    ability:
+      "植入锁骨与肩胛骨之间的钛合金受力锚座。与躯干骨骼强化配合后，可安全承载大猩猩臂、重型炮臂与大口径后坐力的猛烈反冲，彻底消除强装重臂导致的肩部脱臼自伤隐患。",
+    visibility: "subtle",
+  },
+  {
+    id: "pelvic-skeleton-anchor",
+    name: "骨盆髋关节承力锚座",
+    slot: "skeleton",
+    archetypeId: "pelvic_skeleton_anchor",
+    grade: "commercial",
+    powerDraw: 0,
+    volumeCost: 1,
+    rarity: "uncommon",
+    price: 11000,
+    humanityCost: 2,
+    ability:
+      "加固骨盆与双侧髋臼的高韧合金支架。承接二段跳、蓄力跳与重装锚定腿带来的高空硬着陆和瞬间蹬踏冲击，避免骨盆应力伤。",
+    visibility: "hidden",
+  },
+  {
+    id: "subdermal-power-cell",
+    name: "体内高密度微型储能电池",
+    slot: "circulatory",
+    archetypeId: "organ_power_cell",
+    grade: "commercial",
+    powerDraw: 0,
+    volumeCost: 1,
+    rarity: "rare",
+    price: 18000,
+    humanityCost: 2,
+    ability:
+      "装在胸腹脏器舱的固态微型燃料电池组。将原生肉身或 FBC 的同时在线供电上限提升 +2，让多件高耗电义体能够同步保持在线。",
+    visibility: "hidden",
+  },
+  {
+    id: "back-extra-arms-rig",
+    name: "背部双副臂外挂支架（工业/技师型）",
+    slot: "skeleton",
+    archetypeId: "back_extra_arms_rig",
+    grade: "military",
+    powerDraw: 2,
+    volumeCost: 1,
+    rarity: "epic",
+    price: 46000,
+    humanityCost: 8,
+    carryBonus: 1,
+    visibility: "overt",
+    ability:
+      "铆接在脊柱背框上的外置双机械副臂系统，动态长出左右两条独立可操作副臂。适合拆弹、精密维修、同时持盾与双手射击；外观极其醒目，常规室内安检必拦。",
+  },
+  {
+    id: "tailbone-mechanical-tail",
+    name: "尾椎对接式机械平衡尾",
+    slot: "skeleton",
+    archetypeId: "tailbone_appendage",
+    grade: "commercial",
+    powerDraw: 1,
+    volumeCost: 1,
+    rarity: "rare",
+    price: 22000,
+    humanityCost: 4,
+    visibility: "overt",
+    ability:
+      "锚定在尾椎骨上的仿生伺服长尾，动态生长出独立尾端附肢。高速跑酷、高空走钢丝与近身缠斗时提供惊人的陀螺仪平衡与第三抓握点，尾端可换装钩爪或数据探针。",
+  },
+  {
+    id: "maelstrom-multi-optic",
+    name: "漩涡帮全脸多目战术面甲",
+    slot: "eyes",
+    archetypeId: "multi_optic_faceplate",
+    grade: "military",
+    powerDraw: 2,
+    volumeCost: 1,
+    rarity: "epic",
+    price: 38000,
+    humanityCost: 8,
+    visibility: "overt",
+    ability:
+      "激进的跨节点全脸光学整换面甲，一次性接管左右双眼并嵌入多波段红外、微光、测距与广角镜头阵列。夜间与烟雾中视野无死角，但彻底失去原生面部表情，普通市民避之唯恐不及。",
+  },
+  {
+    id: "industrial-fbc-chassis",
+    name: "工业工程级全身义体机架（FBC）",
+    slot: "skeleton",
+    archetypeId: "fbc_industrial_chassis",
+    grade: "commercial",
+    powerDraw: 0,
+    exclusiveGroup: "fullBorg",
+    armor: true,
+    carryBonus: 2,
+    rarity: "epic",
+    price: 68000,
+    humanityCost: 12,
+    visibility: "overt",
+    chassisProfile: { hardCap: 80, safeCap: 40, torsoBonus: 2, extremityBonus: 1 },
+    ability:
+      "用于轨道码头、深海与核电站抢修的重载工业全身机架。耐高温防酸蚀、自备两罐冷却液槽与极强承重，代价是笨重醒目、过不了任何体面场所安检。",
+    volumeCost: 1,
+  },
+  // ———— 夜之城特色亲密与感官调谐改造（零功耗） ————
+  {
+    id: "mr-studd-mk2",
+    name: "午夜绅士 MK.II · 温律定制版",
+    slot: "integumentary",
+    category: "lifestyle",
+    archetypeId: "intimate_rebuild",
+    exclusiveGroup: "intimateCore",
+    grade: "commercial",
+    powerDraw: 0,
+    rarity: "rare",
+    price: 16000,
+    humanityCost: 0,
+    ability:
+      "面向高端定制客群的进阶温控与律动亲密改造，彻底摒弃廉价型号的过热隐患，自带微米级皮肤质感与精细神经回馈调节，零供电负担。",
+    volumeCost: 1,
+    visibility: "hidden",
+  },
+  {
+    id: "midnight-lady-silk",
+    name: "午夜佳人 · 丝绸神经版",
+    slot: "integumentary",
+    category: "lifestyle",
+    archetypeId: "intimate_rebuild",
+    exclusiveGroup: "intimateCore",
+    grade: "commercial",
+    powerDraw: 0,
+    rarity: "rare",
+    price: 16000,
+    humanityCost: 0,
+    ability:
+      "采用超柔生物硅胶与高精度分布式触觉纤维的顶配亲密改造，将体表温润度与神经共鸣提升到近乎艺术品的水准，零供电负担。",
+    volumeCost: 1,
+    visibility: "hidden",
+  },
+  {
+    id: "doll-sensory-tuner",
+    name: "云顶同源·感官调谐芯片",
+    slot: "frontalCortex",
+    category: "lifestyle",
+    archetypeId: "neural_translator_chip",
+    grade: "commercial",
+    powerDraw: 0,
+    rarity: "uncommon",
+    price: 7800,
+    humanityCost: 0,
+    ability:
+      "剥离了云顶强制托管锁的纯民用感官调谐插件。随时由本人清醒掌控，可细微放大触觉、呼吸与体温感知，令亲密互动中的每处细节纤毫毕现。",
+    volumeCost: 0.5,
+    visibility: "hidden",
+  },
+  {
+    id: "bd-pleasure-overlay",
+    name: "超梦感官录播叠层",
+    slot: "frontalCortex",
+    category: "lifestyle",
+    archetypeId: "bd_recorder_chip",
+    grade: "commercial",
+    powerDraw: 0,
+    rarity: "uncommon",
+    price: 11500,
+    humanityCost: 0,
+    ability:
+      "在脑机插槽运行的双通道全感官超梦录播叠层。既能私密录制高保真温感与心跳记忆，也能在独处或双人约定下安全回放叠层氛围。",
+    volumeCost: 1,
+    visibility: "hidden",
+  },
+  {
+    id: "threshold-remapper",
+    name: "痛愉神经重映射模块",
+    slot: "nervous",
+    category: "lifestyle",
+    archetypeId: "cosmetic_aux",
+    grade: "commercial",
+    powerDraw: 0,
+    rarity: "uncommon",
+    price: 9200,
+    humanityCost: 0,
+    ability:
+      "仅针对轻度表皮刺激生效的可控神经阈值映射器。在不掩盖真实战伤告警的前提下，把亲密互动中的轻微咬痕、束缚与温差转化为酥麻愉悦回馈。",
+    volumeCost: 0.2,
+    visibility: "subtle",
+  },
+  {
+    id: "holo-tactile-link",
+    name: "远程全息触觉同步链路",
+    slot: "hands",
+    category: "lifestyle",
+    archetypeId: "cosmetic_aux",
+    grade: "commercial",
+    powerDraw: 0,
+    rarity: "uncommon",
+    price: 6800,
+    humanityCost: 0,
+    ability:
+      "配合加密全息通话使用的低延迟触觉同步模组。即使身处夜之城两头，经双方授权配对后也能隔空传递体温、脉搏与指尖轻触的真实触感。",
+    volumeCost: 0.2,
+    visibility: "subtle",
+  },
+  {
+    id: "arousal-chroma-skin",
+    name: "情绪微光表皮",
+    slot: "integumentary",
+    category: "lifestyle",
+    archetypeId: "cosmetic_aux",
+    grade: "civilian",
+    powerDraw: 0,
+    rarity: "common",
+    price: 3800,
+    humanityCost: 0,
+    ability:
+      "与心率、肾上腺素和皮温联动的微光生物色素层。情绪悸动或心跳加速时，锁骨、耳尖与腰背会泛起克制而迷人的微暖光晕，也可一键锁闭隐形。",
+    volumeCost: 0.2,
+    visibility: "subtle",
+  },
+  {
+    id: "vocal-resonance-mod",
+    name: "声带共鸣柔化调谐器",
+    slot: "eyes",
+    category: "lifestyle",
+    archetypeId: "voice_jaw_mod",
+    grade: "civilian",
+    powerDraw: 0,
+    rarity: "common",
+    price: 4200,
+    humanityCost: 0,
+    ability:
+      "精调喉部共鸣腔与气声比例的微创声带饰件。既能让沙哑或带金属杂音的改造嗓音恢复丝绒般的贴耳磁性，也能在低语耳语时营造极强亲和力。",
+    volumeCost: 1,
+    visibility: "hidden",
+  },
+  // —— 《赛博朋克：边缘行者 1》（2076）专属义体 ——
+  {
+    id: "david-militech-sandevistan",
+    name: "军规实验型斯安威斯坦",
+    slot: "os",
+    rarity: "legendary",
+    iconic: true,
+    price: 118000,
+    humanityCost: 18,
+    ability:
+      "从军用科技绝密实验批次流出的狂暴脊柱加速核（《边缘行者》大卫同款原型）。开启瞬间主观时间近乎冻结，残影拖拽成霓虹光谱；但排异电流极其凶暴，普通人一天催动两次便足以烧毁神经中枢。",
+    checks: ["reflexes"],
+    accelerator: true,
+    exclusiveGroup: "spineDrive",
+    archetypeId: "sandevistan_spine",
+    grade: "military",
+    powerDraw: 3,
+    volumeCost: 1,
+    visibility: "overt",
+  },
+  {
+    id: "arasaka-cyberskeleton",
+    name: "荒坂「金刚」反重力外骨骼核",
+    slot: "skeleton",
+    rarity: "legendary",
+    iconic: true,
+    price: 165000,
+    humanityCost: 20,
+    armor: true,
+    exclusiveGroup: "fullBorg",
+    carryBonus: 1,
+    chassisProfile: {
+      hardCap: 95,
+      safeCap: 16,
+      constantOverload: true,
+      torsoBonus: 2,
+      extremityBonus: 1,
+    },
+    ability:
+      "荒坂秘密研发的反重力战斗外骨骼核心（代号“金刚”）。挂载便携重力场发生器与重火力阵列接口，足以单人碾碎装甲车队；代价是常人一旦接入，神经系统几乎立刻坠入不可逆的疯狂与崩溃。",
+    checks: ["body"],
+    archetypeId: "fbc_heavy_chassis",
+    grade: "military",
+    powerDraw: 3,
+    volumeCost: 2,
+    visibility: "overt",
+  },
+  {
+    id: "maine-heavy-pls",
+    name: "曼因特装重型腕部炮",
+    slot: "arms",
+    defaultArmSide: "left",
+    rarity: "epic",
+    iconic: true,
+    price: 38000,
+    humanityCost: 10,
+    ability:
+      "曼因在军用科技退役后私下加装的超口径射弹发射系统。翻开前臂装甲即可轰出撕裂重型掩体与防暴盾阵的高爆弹头，威力凶暴，但剧烈后坐与液压热量同样沉重。",
+    checks: ["tech", "body"],
+    archetypeId: "forearm_weapon_module",
+    grade: "military",
+    powerDraw: 2,
+    volumeCost: 1,
+    visibility: "overt",
+  },
+  {
+    id: "kiwi-respirator-mask",
+    name: "琪薇级气阀过滤面罩",
+    slot: "eyes",
+    category: "lifestyle",
+    archetypeId: "voice_jaw_mod",
+    grade: "military",
+    powerDraw: 1,
+    rarity: "epic",
+    price: 36000,
+    humanityCost: 5,
+    ability:
+      "替代下颌与唇部的冷硬金属呼吸过滤面罩。内置加密声纹调制、微毒与催泪烟隔绝滤芯，还可接驳电子烟气阀，说话时自带疏离的金属共鸣质感。",
+    volumeCost: 1,
+    visibility: "overt",
+  },
+  {
+    id: "katsuo-tutor-chip",
+    name: "荒坂学院神经教学协处理器",
+    slot: "frontalCortex",
+    rarity: "rare",
+    price: 16500,
+    humanityCost: 3,
+    ability:
+      "荒坂学院富家子弟标配的民用高阶协处理芯片。可在上课、战术推演与基础格斗训练时加速肌肉记忆与资料检索，让人轻而易举在起跑线上压倒底层奖学金生。",
+    checks: ["intelligence"],
+    archetypeId: "neural_coprocessor",
+    grade: "commercial",
+    powerDraw: 1,
+    volumeCost: 0.5,
+    visibility: "subtle",
   },
 ]);

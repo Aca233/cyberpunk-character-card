@@ -1,4 +1,10 @@
 import { z } from "zod";
+import {
+  ActiveDriveKindSchema,
+  BodyRigSchema,
+  CyberwareGradeSchema,
+  VisibilityLevelSchema,
+} from "../../schemas/body-rig";
 import { RaritySchema } from "../economy/schema";
 
 /** 义体部位，按原作分类；每个部位能装几件见 SLOT_CAPACITY */
@@ -108,16 +114,6 @@ export const CYBERWARE_CATEGORY_LABELS: Readonly<Record<CyberwareCategoryId, str
   legDrive: "腿部驱动",
   skinArmor: "表皮主甲",
   ...EXTENSION_ZONE_LABELS,
-};
-
-/** 兼容旧引用：保留 CyberwareSectionId 指向新版分区 */
-export const CYBERWARE_SECTION_IDS = [...CYBERWARE_SLOTS, "lifestyle", "fbc"] as const;
-export type CyberwareSectionId = (typeof CYBERWARE_SECTION_IDS)[number];
-
-export const SECTION_LABELS: Readonly<Record<CyberwareSectionId, string>> = {
-  ...SLOT_LABELS,
-  lifestyle: "外观与生活",
-  fbc: "躯体底盘",
 };
 
 /** 义体主动提供的专项防护能力（替代按固定 ID 判断的电磁/热能/防黑冰集合） */
@@ -289,14 +285,6 @@ export function extensionZoneLimit(
     case "lifestyle":
       return null;
   }
-}
-
-/** 兼容旧调用：按旧分区 id 返回归属 */
-export function cyberwareSectionOf(def: ExclusiveProbe): CyberwareSectionId {
-  const group = cyberwareExclusiveGroup(def);
-  if (group === "fullBorg") return "fbc";
-  if (isLifestyleCyberware(def)) return "lifestyle";
-  return def.slot;
 }
 
 export type CyberwareConflictResult<T extends ExclusiveProbe = ExclusiveProbe> =
@@ -563,237 +551,30 @@ export function cyberwareConflicts<T extends ExclusiveProbe>(
 }
 
 export interface LoadProbe extends ExclusiveProbe {
-  readonly humanityCost: number;
+  readonly humanityCost?: number | undefined;
   readonly iconic?: boolean | undefined;
   readonly capacityBonus?: number | undefined;
   readonly safeLineBonus?: number | undefined;
   readonly chassisProfile?: ChassisProfile | undefined;
 }
 
-/** 计算单件义体在当前装配侧别下的实际神经承载 */
-export function effectiveCyberwareLoad(
-  item: Pick<
-    LoadProbe,
-    "id" | "slot" | "humanityCost" | "exclusiveGroup" | "category" | "armSide" | "defaultArmSide"
-  >,
-  resolvedArmSide?: ArmSide,
-): number {
-  if (item.humanityCost <= 0 || isLifestyleCyberware({ ...item, name: item.id })) return 0;
-  const group = cyberwareExclusiveGroup({ ...item, name: item.id });
-  if (group === "armMount") {
-    const side = resolvedArmSide ?? item.armSide ?? defaultArmSideFor(item);
-    if (side === "left" || side === "right") {
-      return Math.max(1, Math.round(item.humanityCost * 0.6));
-    }
-  }
-  return item.humanityCost;
-}
-
-export const DUAL_CORE_LOAD_PENALTY = 12;
-
-export interface CyberwareLoadProfile {
-  readonly totalCount: number;
-  readonly zeroLoadCount: number;
-  readonly activeLoadScore: number;
-  readonly safeCap: number;
-  readonly hardCap: number;
-  readonly overloaded: boolean;
-  readonly dualCore: boolean;
-  readonly dualCorePenalty: number;
-  readonly hasCapacityCore: boolean;
-  readonly stabilizerBonus: number;
-  readonly fullBorg: string | null;
-  readonly fullBorgId: string | null;
-  readonly chassisLabel: string;
-  readonly zoneCounts: Readonly<Record<ExtensionZoneId, number>>;
-  readonly zoneLimits: Readonly<Record<ExtensionZoneId, number | null>>;
-  readonly heavyNames: readonly string[];
-  readonly tier: "light" | "standard" | "heavy" | "extreme";
-  readonly label: string;
-  readonly tone: "ok" | "warn" | "bad";
-  /** 仅当存在高负荷/超载风险（双中枢 / FBC / 超安全线）时给出直白原因，平常为 null */
-  readonly alertReason: string | null;
-  readonly summary: string;
-}
-
-/**
- * 纯事实三段式神经承载分析（全数据驱动）：
- * - 外观与生活件永远 0 承载、不占功能空间；
- * - 单臂 60%、双臂同款 100%、左右异构混搭 120%；
- * - 双中枢并行（接入仓 + 脊柱主驱）额外吃 +12 承载；
- * - 神经扩容件由 capacityBonus / safeLineBonus 驱动；稳定件由 safeLineBonus 驱动；
- * - FBC 全身躯壳由 chassisProfile 驱动（未填时采用标准双子星档位 48/70）。
- */
-export function cyberwareLoadProfile(installed: readonly LoadProbe[]): CyberwareLoadProfile {
-  let zeroLoadCount = 0;
-  let score = 0;
-  let hasDeck = false;
-  let hasSpine = false;
-  let hasCapacityCore = false;
-  let capacityBonus = 0;
-  let capacitySafeBonus = 0;
-  let stabilizerBonus = 0;
-  let fullBorg: string | null = null;
-  let fullBorgId: string | null = null;
-  let fbcProfile: ChassisProfile | null = null;
-  const heavyNames: string[] = [];
-  const armSides = resolveArmSides(installed);
-  const zoneCounts: Record<ExtensionZoneId, number> = {
-    neural: 0,
-    sensory: 0,
-    torso: 0,
-    extremities: 0,
-    lifestyle: 0,
-  };
-
-  for (const item of installed) {
-    const group = cyberwareExclusiveGroup(item);
-    if (group === "cyberdeck") hasDeck = true;
-    if (group === "spineDrive") hasSpine = true;
-    if (group === "capacityCore") {
-      hasCapacityCore = true;
-      capacityBonus += item.capacityBonus ?? 20;
-      capacitySafeBonus += item.safeLineBonus ?? 18;
-    } else {
-      if (item.capacityBonus) capacityBonus += item.capacityBonus;
-      if (item.safeLineBonus) stabilizerBonus += item.safeLineBonus;
-    }
-    if (group === "fullBorg") {
-      fullBorg = item.name;
-      fullBorgId = item.id;
-      fbcProfile = item.chassisProfile ?? DEFAULT_FBC_CHASSIS_PROFILE;
-    }
-    const zone = cyberwareExtensionZone(item);
-    if (zone) zoneCounts[zone] += 1;
-
-    const itemLoad = effectiveCyberwareLoad(item, armSides.get(item.id));
-    if (itemLoad <= 0) {
-      zeroLoadCount += 1;
-    } else {
-      score += itemLoad;
-    }
-    if (itemLoad >= 10 || item.iconic || group === "fullBorg") {
-      heavyNames.push(item.name);
-    }
-  }
-
-  const dualCore = hasDeck && hasSpine;
-  const dualCorePenalty = dualCore ? DUAL_CORE_LOAD_PENALTY : 0;
-  const effectiveScore = score + dualCorePenalty;
-
-  const constantOverload = Boolean(fbcProfile?.constantOverload);
-  const hardCap = fbcProfile ? fbcProfile.hardCap : 50 + capacityBonus;
-  const baseSafe = fbcProfile ? fbcProfile.safeCap : 38 + capacitySafeBonus;
-  const safeCap = Math.min(hardCap, baseSafe + stabilizerBonus);
-  const overloaded = effectiveScore > safeCap || constantOverload;
-
-  const hasFbc = fbcProfile !== null;
-  const zoneLimits: Record<ExtensionZoneId, number | null> = {
-    neural: extensionZoneLimit("neural", fbcProfile),
-    sensory: extensionZoneLimit("sensory", fbcProfile),
-    torso: extensionZoneLimit("torso", fbcProfile),
-    extremities: extensionZoneLimit("extremities", fbcProfile),
-    lifestyle: null,
-  };
-
-  const tier: CyberwareLoadProfile["tier"] =
-    constantOverload ||
-    effectiveScore >= hardCap ||
-    (hasFbc && effectiveScore > safeCap) ||
-    (dualCore && effectiveScore > safeCap)
-      ? "extreme"
-      : overloaded || dualCore || hasFbc
-        ? "heavy"
-        : effectiveScore >= 16
-          ? "standard"
-          : "light";
-
-  const label =
-    tier === "extreme"
-      ? "极限红线"
-      : tier === "heavy"
-        ? "超载红线"
-        : tier === "standard"
-          ? "平稳"
-          : "轻载";
-
-  const tone: CyberwareLoadProfile["tone"] =
-    tier === "extreme" ? "bad" : tier === "heavy" ? "warn" : "ok";
-
-  const reasons: string[] = [];
-  if (fullBorg) reasons.push(`全身义体化「${fullBorg}」`);
-  if (dualCore) reasons.push("双中枢并行");
-  if (effectiveScore > safeCap && !constantOverload) {
-    reasons.push(`超出安全线（${effectiveScore}/${safeCap}）`);
-  }
-  const shownHeavy = heavyNames.filter((n) => n !== fullBorg).slice(0, 2);
-  if (shownHeavy.length > 0 && reasons.length === 0 && (tier === "heavy" || tier === "extreme")) {
-    reasons.push(`高压重器（${shownHeavy.join("、")}）`);
-  }
-
-  const alertReason = reasons.length > 0 ? reasons.join(" · ") : null;
-
-  const chassisLabel = fullBorg
-    ? fullBorg
-    : hasCapacityCore
-      ? "原生血肉 · 装植减缩扩容"
-      : "原生血肉";
-
-  const summary =
-    tier === "extreme"
-      ? `${alertReason ?? "神经承载已抵极限"}——连续开加速、重伤、遭黑客攻脑或断药时极易诱发耳鸣、鼻血与失控症状。`
-      : tier === "heavy"
-        ? `${alertReason ?? "进入超载红线"}——高强度行动或压榨神经时可能出现排异反应。`
-        : installed.length === 0
-          ? "纯原生肉身，未安装额外义体。"
-          : "日常同步平稳，无额外神经压迫负担。";
-
-  return {
-    totalCount: installed.length,
-    zeroLoadCount,
-    activeLoadScore: effectiveScore,
-    safeCap,
-    hardCap,
-    overloaded,
-    dualCore,
-    dualCorePenalty,
-    hasCapacityCore,
-    stabilizerBonus,
-    fullBorg,
-    fullBorgId,
-    chassisLabel,
-    zoneCounts,
-    zoneLimits,
-    heavyNames,
-    tier,
-    label,
-    tone,
-    alertReason,
-    summary,
-  };
-}
-
 export type CyberwareInstallCheck<T extends LoadProbe = LoadProbe> =
   | {
       readonly ok: true;
-      readonly nextLoad: CyberwareLoadProfile;
-      readonly entersOverload: boolean;
     }
   | {
       readonly ok: false;
-      readonly kind: "conflict" | "zoneFull" | "capacityFull";
+      readonly kind: "conflict" | "zoneFull";
       readonly reason: string;
       readonly blockers?: readonly T[] | undefined;
       readonly zone?: ExtensionZoneId | undefined;
-      readonly shortfall?: number | undefined;
-      readonly nextLoad?: CyberwareLoadProfile | undefined;
     };
 
 /**
- * 统一三道安装校验（创角、诊所报价、手术安装共用）：
- * 1. 物理互斥（8 核心主位 / 左右臂 / 装植减缩器 / 5 组同类器官）；
+ * 挂点制之外的快速物理校验（创角/NPC/自然语言装拆共用）：
+ * 1. 物理互斥（同类主位 / 左右臂 / 器官互斥组）；
  * 2. 4 个功能扩展区的真实人体空间上限（外观生活区无上限）；
- * 3. 三段式神经承载硬顶（0 承载外观件永远不被硬顶拦截）。
+ * 不再保留旧版神经承载 hardCap 拦截（供电超限由 BodyRig 自动 offline 处理，不拦手术）。
  */
 export function checkCyberwareInstall<T extends LoadProbe>(
   candidate: LoadProbe,
@@ -814,40 +595,28 @@ export function checkCyberwareInstall<T extends LoadProbe>(
   }
 
   const nextList: LoadProbe[] = [...remaining, candidate];
-  const nextLoad = cyberwareLoadProfile(nextList);
+  let fbcProfile: ChassisProfile | null = null;
+  for (const item of nextList) {
+    if (cyberwareExclusiveGroup(item) === "fullBorg") {
+      fbcProfile = item.chassisProfile ?? DEFAULT_FBC_CHASSIS_PROFILE;
+    }
+  }
 
   const zone = cyberwareExtensionZone(candidate);
   if (zone) {
-    const limit = nextLoad.zoneLimits[zone];
-    if (limit !== null && nextLoad.zoneCounts[zone] > limit) {
+    const limit = extensionZoneLimit(zone, fbcProfile);
+    const count = nextList.filter((item) => cyberwareExtensionZone(item) === zone).length;
+    if (limit !== null && count > limit) {
       return {
         ok: false,
         kind: "zoneFull",
         zone,
-        reason: `「${EXTENSION_ZONE_LABELS[zone]}」物理空间已满（${limit}/${limit}），需先卸下同区旧件${nextLoad.fullBorg ? "" : "或换装 FBC 全身躯壳"}`,
-        nextLoad,
+        reason: `「${EXTENSION_ZONE_LABELS[zone]}」物理空间已满（${limit}/${limit}），需先卸下同区旧件${fbcProfile ? "" : "或换装 FBC 全身躯壳"}`,
       };
     }
   }
 
-  const currentLoad = cyberwareLoadProfile(remaining);
-  const addedLoad = nextLoad.activeLoadScore - currentLoad.activeLoadScore;
-  if (addedLoad > 0 && nextLoad.activeLoadScore > nextLoad.hardCap) {
-    const shortfall = nextLoad.activeLoadScore - nextLoad.hardCap;
-    return {
-      ok: false,
-      kind: "capacityFull",
-      shortfall,
-      reason: `神经承载已达生理上限（超出 ${shortfall} 点，上限 ${nextLoad.hardCap}），需先卸下现有组件，或改用装植减缩 / FBC 躯体底盘`,
-      nextLoad,
-    };
-  }
-
-  return {
-    ok: true,
-    nextLoad,
-    entersOverload: nextLoad.overloaded && !currentLoad.overloaded,
-  };
+  return { ok: true };
 }
 
 /** 黑客硬件的定性特化：隐蔽、群控扩散、强攻烧毁、黑墙、网监溯源、防黑冰、散热回复 */
@@ -974,6 +743,22 @@ export const CyberwareDefSchema = z.object({
   deckSlots: z.number().int().min(2).max(8).optional(),
   /** 加速义体（斯安威斯坦）：生死瞬间可以开，按现场时距和设备能力加速行动 */
   accelerator: z.boolean().default(false),
+  /** 主动爆发主驱类型（斯安威斯坦 / 狂暴平权） */
+  activeDrive: ActiveDriveKindSchema.optional(),
+  /** 挂点制三层目录：规则层原型 ID */
+  archetypeId: z.string().min(1).optional(),
+  /** 工业规格（民用廉价 / 商用标准 / 军用特规） */
+  grade: CyberwareGradeSchema.optional(),
+  /** 整数供电消耗（0 无源 / 1 轻载 / 2 中载 / 3 重载） */
+  powerDraw: z.union([z.literal(0), z.literal(1), z.literal(2), z.literal(3)]).optional(),
+  /** 占挂点容积（0.2 / 0.5 / 1 / 1.5 等） */
+  volumeCost: z.number().min(0).max(10).optional(),
+  /** 显式默认目标节点列表（支持单侧或双侧） */
+  defaultNodes: z.array(z.string().min(1)).optional(),
+  /** 社会可见度（隐蔽 / 细微 / 显眼外露） */
+  visibility: VisibilityLevelSchema.optional(),
+  /** 是否属于前臂/肢体机械快拆改件（如热能/电磁/化学武器改件） */
+  isWeaponMod: z.boolean().optional(),
   /** 不朽义体（原作的 Iconic）；稀有标签不替代真实货源与交易意愿 */
   iconic: z.boolean().default(false),
   /**
@@ -1158,6 +943,8 @@ export const CyberwareSupplySchema = z.object({
 });
 
 export const CyberwareStateSchema = z.object({
+  /** 挂点制动态解剖树（唯一事实源：节点树、挂点、实例、配电方案、6 热区、节点工况） */
+  rig: BodyRigSchema.optional(),
   behaviorChips: z.record(z.string(), BehaviorChipStateSchema).optional(),
   installed: z
     .array(

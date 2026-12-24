@@ -13,6 +13,7 @@ import {
 } from "../../assets/customArt";
 import { ASSET_IDS } from "../../assets/ids.gen";
 import { npcPortraitIdOf } from "../../assets/npcPortraits";
+import { type PortraitStyle, portraitStylePref } from "../settings/prefs";
 
 /**
  * 物品和人物的原作图（第八节第 1 条：优先用原作素材）：
@@ -63,8 +64,21 @@ function generatedPortraitOf(key: string): AssetId | undefined {
   return assetUrlIfExists(id) ? id : undefined;
 }
 
+/** 在动画版（*-anime）与写实版之间按偏好选图，缺其中一版时自动回落另一版 */
+export function resolvePortraitVariant(
+  key: string,
+  style: PortraitStyle = portraitStylePref(),
+): AssetId | undefined {
+  const baseKey = key.endsWith("-anime") ? key.slice(0, -"-anime".length) : key;
+  const animeKey = `${baseKey}-anime`;
+  if (style === "anime") {
+    return generatedPortraitOf(animeKey) ?? generatedPortraitOf(baseKey);
+  }
+  return generatedPortraitOf(baseKey) ?? generatedPortraitOf(animeKey);
+}
+
 /**
- * 人物 → 写实立绘。
+ * 人物 → 肖像（默认优先动画版，可在设置或 NPC 名册切换写实版）。
  *
  * 只认独立发布的 portrait.generated.*（864×1152，3:4）；原作 avatars 图集是 450×450 的方形图形纹章，
  * 自带装饰边框、比例也对不上 3:4 头像格，一律不再当头像用（用户 2026-12-04 定的：头像都用写实立绘）。
@@ -82,7 +96,7 @@ export function portraitOf(
   if (!npc) return undefined;
   const portraitId = context?.portraitId ?? npcPortraitIdOf(npc);
   if (portraitId) {
-    const portrait = generatedPortraitOf(portraitId);
+    const portrait = resolvePortraitVariant(portraitId);
     if (portrait) return portrait;
   }
   const moduleName =
@@ -95,7 +109,7 @@ export function portraitOf(
   if (moduleName && context?.name && context.name !== moduleName) return undefined;
   const key =
     npc === "v" && (context?.pronoun === "他" || context?.name === "文森特") ? "v-male" : npc;
-  return generatedPortraitOf(key);
+  return resolvePortraitVariant(key);
 }
 
 const ORIGINAL_CHARACTER_PORTRAIT_KEYS = [

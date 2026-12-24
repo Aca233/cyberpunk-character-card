@@ -122,13 +122,36 @@ function storageGroups({ world, data }: Pick<ViewContext, "world" | "data">): St
   const cyber = CyberwareStateSchema.parse(stateOf(world, "cyberware") ?? {});
   const chrome =
     data.cyberware !== undefined ? cyberwareCatalog(data) : new Map<string, CyberwareDef>();
-  const npcs = (stateOf(world, "npc") as { npcs?: Record<string, { name: string }> } | undefined)
-    ?.npcs;
+  const npcs = (
+    stateOf(world, "npc") as
+      | {
+          npcs?: Record<
+            string,
+            {
+              readonly name: string;
+              readonly location?: string | null;
+              readonly following?: boolean;
+              readonly body?: { readonly gear?: readonly string[] };
+            }
+          >;
+        }
+      | undefined
+  )?.npcs;
   const groups = new Map<string, StorageGroup>(
     ownStorageTargets(world, data).map((target) => [target.key, { ...target, items: [] }]),
   );
+  const npcHeldObjectIds = Object.entries(inventory.objects)
+    .filter(([id, obj]) => {
+      const owner = npcs?.[obj.holder];
+      return Boolean(owner && !owner.following && owner.body?.gear?.includes(id));
+    })
+    .map(([id]) => id);
   const names = weaponDisplayNames(
-    [...Object.keys(inventory.backpack), ...inventory.placed.map((entry) => entry.item)],
+    [
+      ...Object.keys(inventory.backpack),
+      ...inventory.placed.map((entry) => entry.item),
+      ...npcHeldObjectIds,
+    ],
     inventory.objects,
     items,
   );
@@ -196,6 +219,38 @@ function storageGroups({ world, data }: Pick<ViewContext, "world" | "data">): St
       ability: def?.ability ?? null,
       origin: object?.origin ?? null,
       remaining: object?.remaining ?? def?.charges ?? null,
+      charges: def?.charges ?? null,
+    });
+  }
+
+  for (const id of npcHeldObjectIds) {
+    const object = inventory.objects[id];
+    if (!object) continue;
+    const owner = npcs?.[object.holder];
+    if (!owner) continue;
+    const group = ensureGroup("npc", object.holder, owner.location ?? object.location);
+    if (group.items.some((item) => item.id === id)) continue;
+    const def = items.get(id) ?? object.definition;
+    const rarity = def && (def.rarity || def.kind === "weapon") ? rarityOf(def) : null;
+    const baseId = object.weaponState?.baseId ?? object.baseId ?? def?.id ?? null;
+    const neuralGroup = neuralGroupOf(def, bdChipIds);
+    group.items.push({
+      id,
+      name: formatWeaponWithMods(names.get(id) ?? def?.name ?? id, object.weaponState, items),
+      baseId,
+      count: 1,
+      kind: def?.kind ?? "misc",
+      ...itemArtView(def),
+      clothingSlot: def?.clothingSlot ?? null,
+      subLabel: subLabelOf(def, neuralGroup),
+      neuralGroup,
+      rarity,
+      rarityLabel: def?.iconic ? "不朽" : rarity ? RARITY_LABELS[rarity] : null,
+      iconic: Boolean(def?.iconic),
+      carryUnits: def ? itemCarryUnits(def) : 0,
+      ability: def?.ability ?? null,
+      origin: object.origin ?? null,
+      remaining: object.remaining ?? def?.charges ?? null,
       charges: def?.charges ?? null,
     });
   }

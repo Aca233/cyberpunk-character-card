@@ -3,7 +3,8 @@ import { stateOf } from "../../domains";
 import { defineAction } from "../../kernel/system";
 import { CyberwareStateSchema, cyberwareCatalog } from "../cyberware";
 import { HealthStateSchema } from "../health";
-import { InventoryStateSchema } from "../inventory";
+import { InventoryStateSchema, itemCatalog, withWorldObjects } from "../inventory";
+import { isChipSlotted } from "../shards/schema";
 import { WorldClockStateSchema } from "../world";
 import { deathKnown } from "./apply";
 import { onStage } from "./prompt";
@@ -57,12 +58,21 @@ export const npcActions = {
       const stage = { location: clock.location, sceneStartedAt: clock.sceneStartedAt };
       if (!onStage(npc, stage)) return `${npc.name} 不在这里，扫描不到`;
       if (!npc.alive) return `${npc.name} 已经死了`;
-      // 眼部装着义眼才扫得了；打坏的义眼不算（旧存档没有义体时按没装算）
-      const installed = CyberwareStateSchema.parse(stateOf(world, "cyberware") ?? {}).installed;
+      // 眼部装着没坏且在线的义眼才扫得了（旧存档没有义体时按没装算）
+      const cyber = CyberwareStateSchema.parse(stateOf(world, "cyberware") ?? {});
       const catalog = cyberwareCatalog(data);
-      const eyes = installed.filter((c) => c.slot === "eyes" && catalog.has(c.id));
+      const eyes = cyber.installed.filter((c) => c.slot === "eyes" && catalog.has(c.id));
       if (eyes.length === 0) return "没装义眼，扫描不了；去义体医生那里装一副";
       if (eyes.every((c) => c.broken)) return "义眼打坏了，扫描不了；先去修好";
+      if (cyber.rig) {
+        const rigItems = Object.values(cyber.rig.items);
+        const hasOnlineEye = eyes.some((c) => {
+          if (c.broken) return false;
+          const instances = rigItems.filter((item) => item.modelId === c.id);
+          return instances.length === 0 || instances.some((item) => item.online);
+        });
+        if (!hasOnlineEye) return "义眼当前处于离线休眠状态，请先在躯体终端上线后再扫描";
+      }
       return [{ type: "npcScan", id: npc.id }];
     },
   }),
@@ -91,7 +101,7 @@ export const npcActions = {
   }),
   npcExchangeGear: defineAction({
     schema: NpcExchangeGearActionSchema,
-    commands: (action, { world }) => {
+    commands: (action, { world, data }) => {
       const combat = (stateOf(world, "combat") as { active?: unknown } | undefined)?.active;
       if (combat) return "交战中交接装备需要在行动里描述";
       const health = HealthStateSchema.parse(stateOf(world, "health"));
@@ -111,9 +121,7 @@ export const npcActions = {
         if ((inventory.backpack[action.item] ?? 0) < 1) {
           return "背包里没有这件物品（若正穿戴或挂在快捷栏，请先卸下放回背包）";
         }
-        const slotted = (stateOf(world, "shards") as { slotted?: readonly string[] } | undefined)
-          ?.slotted;
-        if (slotted?.includes(action.item)) {
+        if (isChipSlotted(stateOf(world, "shards"), action.item)) {
           return "请先从个人神经芯片槽拔下后再交给同伴";
         }
         if (gear.includes(action.item)) {
@@ -149,6 +157,12 @@ export const npcActions = {
           },
         ];
       }
+      const inCatalog =
+        data.items !== undefined &&
+        itemCatalog(withWorldObjects(data, inventory.objects)).has(action.item);
+      const npcCustomDef = !inCatalog
+        ? npc.body?.itemDefs?.find((def) => def.id === action.item)
+        : undefined;
       return [
         { type: "npcGear", id: npc.id, action: "remove", item: action.item },
         {
@@ -156,6 +170,9 @@ export const npcActions = {
           action: "gain",
           id: action.item,
           reason: `从同行同伴${npc.name}处取回`,
+          ...(npcCustomDef
+            ? { definition: npcCustomDef, origin: `从同行同伴${npc.name}处取回` }
+            : {}),
         },
       ];
     },

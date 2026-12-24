@@ -167,73 +167,126 @@ export function CyberItemCell({
   );
 }
 
-/**
- * 极简三段式神经承载顶栏（局内义体页、创角与义体医生诊所共用）：
- * - 青色安全区 + 琥珀超载红线刻度 + 满载拦截提示；
- * - 零多余药丸与套话，仅在进入超载红线时点明简短原因。
- */
-export function NeuralLoadBar({
-  load,
+/** 挂点制 BodyRig 实时供电与隐患预演顶栏（创角页与 NPC 义体编辑共用） */
+export function BodyRigPowerBar({
+  installed,
+  offers,
   extra,
-  subline,
 }: {
-  readonly load: cyberwareRules.CyberwareLoadProfile;
+  readonly installed: ReadonlyArray<{
+    readonly id: string;
+    readonly slot: CyberSlot;
+    readonly armSide?: cyberwareRules.ArmSide | undefined;
+  }>;
+  readonly offers: ReadonlyArray<{
+    readonly id: string;
+    readonly name: string;
+    readonly slot: string;
+    readonly ability?: string | undefined;
+    readonly price?: number | undefined;
+    readonly humanityCost?: number | undefined;
+    readonly grade?: cyberwareRules.CyberwareGrade | undefined;
+    readonly archetypeId?: string | undefined;
+    readonly powerDraw?: 0 | 1 | 2 | 3 | undefined;
+    readonly volumeCost?: number | undefined;
+    readonly armor?: boolean | undefined;
+    readonly category?: cyberwareRules.CyberwareCategoryId | undefined;
+  }>;
   readonly extra?: ReactNode;
-  readonly subline?: ReactNode;
 }) {
+  const catalog = new Map<string, cyberwareRules.CyberwareDef>();
+  for (const o of offers) {
+    catalog.set(o.id, {
+      id: o.id,
+      name: o.name,
+      slot: o.slot as cyberwareRules.CyberwareSlot,
+      rarity: "common",
+      iconic: false,
+      accelerator: false,
+      price: o.price ?? 0,
+      ability: o.ability ?? "",
+      humanityCost: o.humanityCost ?? 0,
+      ...(o.category ? { category: o.category } : {}),
+      ...(o.grade ? { grade: o.grade } : {}),
+      ...(o.archetypeId ? { archetypeId: o.archetypeId } : {}),
+      ...(o.powerDraw !== undefined ? { powerDraw: o.powerDraw } : {}),
+      ...(o.volumeCost !== undefined ? { volumeCost: o.volumeCost } : {}),
+      armor: Boolean(o.armor),
+    });
+  }
+  const rig = cyberwareRules.buildRigFromInstalled(
+    installed.map((c) => ({
+      id: c.id,
+      slot: c.slot,
+      ...(c.armSide ? { armSide: c.armSide } : {}),
+    })),
+    catalog,
+  );
+  const models = new Map<string, cyberwareRules.ModelLookup>();
+  for (const def of catalog.values()) {
+    models.set(def.id, {
+      id: def.id,
+      name: def.name,
+      ability: def.ability,
+      grade: cyberwareRules.resolveCyberwareGrade(def),
+      archetypeId: cyberwareRules.resolveArchetypeId(def),
+      armor: def.armor,
+    });
+  }
+  const telemetry = cyberwareRules.rigTelemetrySummary(rig, models);
+  const hasCritical = telemetry.hazards.some((h) => h.severity === "critical");
+  const tone: "ok" | "warn" | "bad" = hasCritical
+    ? "bad"
+    : telemetry.hazards.length > 0 || telemetry.power.offlineCount > 0
+      ? "warn"
+      : "ok";
   const fillPct = Math.min(
     100,
-    Math.round((load.activeLoadScore / Math.max(1, load.hardCap)) * 100),
+    Math.round((telemetry.power.onlineDraw / Math.max(1, telemetry.power.maxPower)) * 100),
   );
-  const safePct = Math.min(100, Math.round((load.safeCap / Math.max(1, load.hardCap)) * 100));
+  const firstHazard = telemetry.hazards[0];
+
   return (
     <section
       className={neural.loadBarShell}
-      data-tone={load.tone}
-      aria-label={`神经承载 ${load.activeLoadScore}/${load.hardCap}`}
+      data-tone={tone}
+      aria-label={`义体供电 ${telemetry.power.onlineDraw}/${telemetry.power.maxPower}`}
     >
       <CellFrame />
       <div className={neural.loadBarMain}>
         <div className={neural.loadBarRow}>
           <span className={neural.loadBarLabel}>
-            <span className={neural.loadBarCode}>NEURAL LOAD</span>
-            神经承载
+            <span className={neural.loadBarCode}>BODY-RIG POWER</span>
+            {cyberwareRules.CHASSIS_TYPE_LABELS[rig.chassisType]}
           </span>
           <div
             className={neural.loadTrack}
             role="progressbar"
-            aria-valuenow={load.activeLoadScore}
+            aria-valuenow={telemetry.power.onlineDraw}
             aria-valuemin={0}
-            aria-valuemax={load.hardCap}
+            aria-valuemax={telemetry.power.maxPower}
           >
-            <span className={neural.loadSafeZone} style={{ width: `${safePct}%` }} aria-hidden />
-            <span
-              className={neural.loadFill}
-              data-tone={load.tone}
-              style={{ width: `${fillPct}%` }}
-            />
+            <span className={neural.loadFill} data-tone={tone} style={{ width: `${fillPct}%` }} />
             <span className={neural.loadTicks} aria-hidden />
-            <span
-              className={neural.loadSafeTick}
-              style={{ left: `${safePct}%` }}
-              title={`安全线 ${load.safeCap}`}
-              aria-hidden
-            />
           </div>
-          <span className={neural.loadReadout} data-tone={load.tone}>
+          <span className={neural.loadReadout} data-tone={tone}>
             <span className={neural.loadReadoutVal}>
-              {load.activeLoadScore}
-              <span className={neural.loadReadoutCap}>/{load.hardCap}</span>
+              {telemetry.power.onlineDraw}
+              <span className={neural.loadReadoutCap}>/{telemetry.power.maxPower}</span>
             </span>
-            <span className={neural.loadReadoutState}>{load.label}</span>
+            <span className={neural.loadReadoutState}>
+              {telemetry.power.offlineCount > 0
+                ? `${telemetry.power.offlineCount} 件休眠`
+                : "供电充裕"}
+            </span>
           </span>
-          {load.alertReason && (
-            <span className={neural.loadReason} data-tone={load.tone}>
-              {load.alertReason}
+          {firstHazard && (
+            <span className={neural.loadReason} data-tone={hasCritical ? "bad" : "warn"}>
+              {firstHazard.title}
+              {telemetry.hazards.length > 1 ? ` 等 ${telemetry.hazards.length} 项` : ""}
             </span>
           )}
         </div>
-        {subline}
       </div>
       {extra && <div className={neural.loadBarExtra}>{extra}</div>}
     </section>

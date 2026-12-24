@@ -2,14 +2,27 @@ import type { Rng } from "../kernel/ports";
 import type { ActionRecord } from "../kernel/turnlog";
 import type { TurnInput } from "../schemas/turn";
 import { evidenceMatches, normalizeEvidenceText } from "../shared/evidence";
-import { shopList } from "../systems/inventory/apply";
+import { itemCatalog, shopList, withWorldObjects } from "../systems/inventory/apply";
 import { InventoryStateSchema } from "../systems/inventory/schema";
-import { applyTrade } from "../systems/inventory/trade";
+import { applyTrade, quoteTrade } from "../systems/inventory/trade";
 import { equipmentAliases } from "./equipment-names";
 import { carried } from "./narrative-assets";
 import { verifyDependencies } from "./narrative-dependencies";
 import { NarrativeChangeConflictError, type NarrativeDraft } from "./narrative-draft";
 import { amountOf, currency, resultClauses, verifyDeathCoverage } from "./narrative-evidence";
+import type { NarrativeChangeSet } from "./narrative-schema";
+
+type EquipmentUpdate = Extract<
+  NarrativeChangeSet["updates"][number],
+  { target: { kind: "equipment" } }
+>;
+
+function equipmentUpdateOf(d: NarrativeDraft): EquipmentUpdate["set"] | undefined {
+  const row = d.changes.updates.find(
+    (entry): entry is EquipmentUpdate => entry.target.kind === "equipment",
+  );
+  return row?.set;
+}
 
 /** 回执来自准备时冻结的有效操作，不能用“本轮有过 UI 操作”笼统豁免后续结算。 */
 function receipts(actions: readonly ActionRecord[]) {
@@ -229,7 +242,7 @@ const gain =
 const nonItem =
   /(?:收下|拿到|获得|买下|接过|接住|收起|收好)(?:了)?(?:消息|回复|订单|好处|联系|情绪|报酬|钱|定金|尾款|现金|欧元|情报|线索|地址|机会|许可|委托(?!书)|任务(?!用)|权限|答复|电话|话头|话茬|视线|笑容|目光|拳头|对方的手)|(?:放|塞|揣|收)回|(?:你把|你将)(?:手|双手|左手|右手|自己的|手机)|(?:吃掉|喝掉|喝光|喝干|喝下|用掉|还给|递还|当场使用)/u;
 const loss =
-  /(?:你|玩家)(?:当场|随手|直接|已经|又|刚刚|把|将)?(?:卖掉|卖给|卖出|送给|交出|交给|转交|放进|放入|存进|存入|归还|还给|扔掉|丢弃|丢掉|丢失|失去|喝掉|喝光|喝下|吃掉|吃下|用掉|用完|消耗|注射|服用|服下|销毁|拆解)|(?:你|玩家)(?:把|将).{1,24}(?:交给|还给|递给|丢掉|扔掉|卖掉|塞给|送给|放在|放进|存入|喝光|喝掉|用掉|销毁)|(?:从你.{0,8}(?:拿走|抢走|偷走)|你的.{1,18}被.{0,10}(?:夺走|抢走|拿走|没收|偷走))/u;
+  /(?:你|玩家)(?:当场|随手|直接|已经|又|刚刚|把|将)?(?:卖掉|卖给|卖出|送给|交出|交给|转交|放进|放入|存进|存入|归还|还给|扔掉|丢弃|丢掉|丢失|失去|喝掉|喝光|喝下|饮下|灌下|吃掉|吃下|吞下|吸了|抽了|用掉|用完|消耗|注射|服用|服下|销毁|拆解|甩出|掷出|抛向|投向|推给|留给|涂上|抹上|敷上)|(?:你|玩家)(?:把|将).{1,24}(?:交给|还给|递给|递到|推给|留给|丢掉|扔掉|卖掉|塞给|塞到|送给|放在|放进|存入|喝光|喝掉|饮下|灌下|用掉|甩出|掷出|销毁)|(?:从你.{0,8}(?:拿走|抢走|偷走)|你的.{1,18}被.{0,10}(?:夺走|抢走|拿走|没收|偷走))/u;
 const quantity =
   /([0-9]+|[零一二两三四五六七八九十百千万]+)\s*(?:瓶|支|把|个|张|包|盒|罐|份|件|枚|颗|袋|本|条|套|根|块(?!钱))/u;
 function deliveries(clauses: string[]) {
@@ -270,13 +283,27 @@ function deliveries(clauses: string[]) {
 }
 function itemClaims(d: NarrativeDraft, clauses: string[], ui: Receipts) {
   const results = deliveries(clauses);
-  const before = carried(d.original("inventory"));
+  const beforeInv = d.original("inventory");
+  const before = carried(beforeInv);
   const inventory = d.current("inventory");
   const after = carried(inventory);
   const changes = new Map<string, number>();
   for (const id of new Set([...before.keys(), ...after.keys()])) {
     const delta = (after.get(id) ?? 0) - (before.get(id) ?? 0);
     if (delta) changes.set(id, delta);
+  }
+  // 本轮通过快速破解芯片自动收录进芯片库的物品，计入已核销新增，避免因未留在普通背包触发 SettlementGap
+  const newQuickhacks = inventory.claimedQuickhacks.filter(
+    (qh) => !beforeInv.claimedQuickhacks.includes(qh),
+  );
+  if (newQuickhacks.length) {
+    const catalog = itemCatalog(withWorldObjects(d.data, inventory.objects));
+    for (const qhId of newQuickhacks) {
+      const chipItem = [...catalog.values()].find((def) => def.quickhackId === qhId);
+      if (chipItem && !changes.has(chipItem.id)) {
+        changes.set(chipItem.id, 1);
+      }
+    }
   }
   const models =
     changes.size || ui.items.length || clauses.some((line) => loss.test(line))
@@ -357,9 +384,47 @@ function verifyItems(
         `交接单有得物「${line.slice(0, 64)}」，需核实定稿，不能仅凭交接单增加物品`,
       );
   }
+  const equipSet = equipmentUpdateOf(d);
+  const structuredActionIds = new Set<string>();
+  const currentInv = d.current("inventory");
+  for (const op of equipSet?.consumptions ?? []) {
+    structuredActionIds.add(d.resolve("item", op.item));
+  }
+  for (const op of equipSet?.supplyUses ?? []) {
+    if (op.item) structuredActionIds.add(d.resolve("item", op.item));
+    const slotId = currentInv[op.slot]?.id ?? d.original("inventory")[op.slot]?.id;
+    if (slotId) {
+      structuredActionIds.add(slotId);
+      const baseId =
+        currentInv.objects[slotId]?.baseId ?? d.original("inventory").objects[slotId]?.baseId;
+      if (baseId) structuredActionIds.add(baseId);
+    }
+  }
+  for (const op of equipSet?.weaponMods ?? []) {
+    structuredActionIds.add(d.resolve("item", op.weapon));
+    structuredActionIds.add(d.resolve("item", op.mod));
+  }
+  for (const op of equipSet?.gunsmith ?? []) {
+    structuredActionIds.add(d.resolve("item", op.weapon));
+    if (op.mod) structuredActionIds.add(d.resolve("item", op.mod));
+    if (op.replace) structuredActionIds.add(d.resolve("item", op.replace));
+  }
+  for (const [objId, obj] of Object.entries(currentInv.objects)) {
+    if (
+      obj.kind === "customized" &&
+      obj.weaponState &&
+      structuredActionIds.has(obj.weaponState.baseId)
+    ) {
+      structuredActionIds.add(objId);
+    }
+    if (obj.kind === "supply" && obj.baseId && structuredActionIds.has(obj.baseId)) {
+      structuredActionIds.add(objId);
+    }
+  }
   if (d.narrative === undefined) return;
   const used = new Set<string>();
   for (const [id, delta] of changes) {
+    if (structuredActionIds.has(id)) continue;
     const lines =
       delta > 0
         ? pending.filter((r) => deliveryMatches(id, r))
@@ -405,8 +470,8 @@ function verifyItems(
   }
 }
 
-/** 仅在正文明确指向登记商店的单笔买入时，按按钮的同一规则重算报价及商店账。
- * 只采纳商店账，现金、持有物已由独立候选核过，不重复应用系统命令。 */
+/** 在正文明确指向登记商店的买入/卖出时，按按钮的同一规则核销报价、商店库存与补货单。
+ * 支持同店多件/多品买入、卖货回收与合理议价；现金与随身物品由独立候选核过，不重复扣款。 */
 function verifyShop(
   d: NarrativeDraft,
   clauses: string[],
@@ -415,7 +480,12 @@ function verifyShop(
 ) {
   const [purchase] = claims.pending;
   const stocks = d.changes.updates.filter((row) => row.target.kind === "shopStock");
-  if (d.narrative !== undefined && stocks.length && !purchase) {
+  const boughtItems = [...claims.changes.entries()].filter(([, delta]) => delta > 0);
+  const soldItems = [...claims.changes.entries()].filter(([, delta]) => delta < 0);
+  const paid = entries.filter((e) => e.delta < 0);
+  const received = entries.filter((e) => e.delta > 0);
+
+  if (d.narrative !== undefined && stocks.length && !purchase && !soldItems.length) {
     for (const row of stocks) {
       if (
         !row.evidence?.some(
@@ -433,7 +503,6 @@ function verifyShop(
         );
     }
   }
-  const paid = entries.filter((e) => e.delta < 0);
   if (
     purchase &&
     !paid.length &&
@@ -442,13 +511,15 @@ function verifyShop(
     throw new NarrativeChangeConflictError("已交付物品但未核实本次实付金额，不能仅入货");
   if (purchase && stocks.length && !paid.length)
     throw new NarrativeChangeConflictError("登记商店出货缺少本轮付款依据");
-  if (!purchase || !paid.length || !Array.isArray(d.data.shops)) return;
+  if ((!boughtItems.length || !paid.length) && (!soldItems.length || !received.length)) return;
+  if (!Array.isArray(d.data.shops)) return;
+
   const hereLocation = d.current("world").location;
   const sellers = shopList(d.data).filter((shop) => {
     const byName = clauses.some(
       (line) =>
         line.includes(shop.name) &&
-        /你(?:在|从|向)|玩家(?:在|从|向)|买下|买到|购入|支付|付款|到账|收款|划过去|转给/u.test(
+        /你(?:在|从|向)|玩家(?:在|从|向)|买下|买到|购入|卖给|卖掉|收购|支付|付款|到账|收款|划过去|转给/u.test(
           line,
         ),
     );
@@ -457,7 +528,7 @@ function verifyShop(
     return clauses.some(
       (line) =>
         (line.includes(shop.name) || (!!shop.keeper && line.includes(shop.keeper))) &&
-        /到账|收款|确认|取出|拿出|递给|推给|搁到|放到|柜台|买下|买到|购入|支付|付款|划过去|转给|卖给/u.test(
+        /到账|收款|确认|取出|拿出|递给|推给|搁到|放到|柜台|买下|买到|购入|卖给|卖掉|收购|支付|付款|划过去|转给/u.test(
           line,
         ),
     );
@@ -465,51 +536,161 @@ function verifyShop(
   const [shop] = sellers;
   if (stocks.some((row) => row.target.id !== shop?.id))
     throw new NarrativeChangeConflictError("商店库存变更缺少同一卖方及交易的定稿依据");
-  if (!shop) return;
-  const [item] = claims.changes.keys();
-  const [debit] = paid;
-  if (
-    !item ||
-    !debit ||
-    sellers.length !== 1 ||
-    claims.changes.size !== 1 ||
-    claims.changes.get(item) !== 1 ||
-    paid.length !== 1
-  )
-    throw new NarrativeChangeConflictError(
-      "登记商店交易未能唯一对应货物和付款，不能猜测卖方或分摊价格",
-    );
-  const preview = InventoryStateSchema.parse(d.original("inventory"));
-  const result = applyTrade(
-    preview,
-    {
-      type: "trade",
-      action: "buy",
-      item,
-      with: shop.id,
-      amount: -debit.delta,
-      reason: "定稿交易核销",
-    },
-    d.base,
-    d.data,
-    { inCombat: !!d.original("combat").active },
-  );
-  if (!result.ok) throw new NarrativeChangeConflictError(result.reason);
-  const merchant = preview.merchants[shop.id];
-  if (!merchant) throw new NarrativeChangeConflictError("商店交易未生成库存记录");
-  const inventory = d.edit("inventory");
-  for (const row of d.changes.updates) {
-    if (row.target.kind !== "shopStock" || row.target.id !== shop.id) continue;
-    if (
-      !row.set ||
-      !("item" in row.set) ||
-      !row.set.item ||
-      d.resolve("item", row.set.item) !== item ||
-      inventory.merchants[shop.id]?.stock[item] !== merchant.stock[item]
-    )
-      throw new NarrativeChangeConflictError("商店库存与实际交易不符");
+  if (!shop || sellers.length !== 1) return;
+
+  // 若本轮存在 gunsmith 定制，枪匠已自行处理货架库存与金额，避免重复按普通商品核销
+  const equipSet = equipmentUpdateOf(d);
+  if (equipSet?.gunsmith && equipSet.gunsmith.length > 0) {
+    return;
   }
+
+  const haggled = clauses.some((line) =>
+    /打折|便宜|抹零|优惠|少算|友情价|打包|算你|让价|小费|折价|砍价|还价|成交价|折合/u.test(line),
+  );
+  const preview = InventoryStateSchema.parse(d.original("inventory"));
+  const inCombat = !!d.original("combat").active;
+
+  // 1) 核销买入（支持同店单轮多件/多品）
+  if (boughtItems.length > 0 && paid.length > 0) {
+    const totalPaid = paid.reduce((sum, e) => sum + -e.delta, 0);
+    let expectedTotal = 0;
+    const buyUnits: { item: string; unitQuote: number }[] = [];
+    for (const [item, qty] of boughtItems) {
+      const q = quoteTrade(
+        d.base,
+        d.data,
+        { action: "buy", item, with: shop.id },
+        { checkFunds: false, inCombat },
+      );
+      if (!q.ok) throw new NarrativeChangeConflictError(q.reason);
+      expectedTotal += q.price * qty;
+      for (let i = 0; i < qty; i += 1) buyUnits.push({ item, unitQuote: q.price });
+    }
+    if (totalPaid !== expectedTotal) {
+      if (!haggled) {
+        throw new NarrativeChangeConflictError(
+          `${shop.name}本轮标准总价为 ${expectedTotal} 欧元，与实付 ${totalPaid} 欧元不符（若存在议价折扣请在定稿写明）`,
+        );
+      }
+      if (totalPaid < Math.floor(expectedTotal * 0.5)) {
+        throw new NarrativeChangeConflictError(
+          `${shop.name}实付 ${totalPaid} 欧元过低（低于标准总价 ${expectedTotal} 欧元的五折），请核对议价依据`,
+        );
+      }
+    }
+    const perUnitPrices = buyUnits.map((u, idx) =>
+      totalPaid === expectedTotal
+        ? u.unitQuote
+        : idx === buyUnits.length - 1
+          ? Math.max(
+              1,
+              totalPaid -
+                buyUnits
+                  .slice(0, -1)
+                  .reduce(
+                    (s, row) =>
+                      s + Math.max(1, Math.round((row.unitQuote * totalPaid) / expectedTotal)),
+                    0,
+                  ),
+            )
+          : Math.max(1, Math.round((u.unitQuote * totalPaid) / expectedTotal)),
+    );
+    for (let i = 0; i < buyUnits.length; i += 1) {
+      const unit = buyUnits[i];
+      const unitAmount = perUnitPrices[i];
+      if (!unit || unitAmount === undefined) continue;
+      const result = applyTrade(
+        preview,
+        {
+          type: "trade",
+          action: "buy",
+          item: unit.item,
+          with: shop.id,
+          amount: unitAmount,
+          reason: "定稿交易核销",
+        },
+        d.base,
+        d.data,
+        {
+          inCombat,
+          ...(totalPaid !== expectedTotal
+            ? { tradeNarrative: d.narrative ?? "", tradeQuote: unitAmount }
+            : {}),
+        },
+      );
+      if (!result.ok) throw new NarrativeChangeConflictError(result.reason);
+    }
+  }
+
+  // 2) 核销向商店卖出（支持单轮卖出多件/多品，同步货架库存与独立物件 holder）
+  if (soldItems.length > 0 && received.length > 0) {
+    const totalReceived = received.reduce((sum, e) => sum + e.delta, 0);
+    let expectedSell = 0;
+    const sellUnits: { item: string; unitQuote: number }[] = [];
+    for (const [item, negQty] of soldItems) {
+      const qty = -negQty;
+      const q = quoteTrade(
+        d.base,
+        d.data,
+        { action: "sell", item, with: shop.id },
+        { checkFunds: false, inCombat },
+      );
+      if (!q.ok) throw new NarrativeChangeConflictError(q.reason);
+      expectedSell += q.price * qty;
+      for (let i = 0; i < qty; i += 1) sellUnits.push({ item, unitQuote: q.price });
+    }
+    if (totalReceived !== expectedSell && !haggled) {
+      throw new NarrativeChangeConflictError(
+        `${shop.name}回收总价应为 ${expectedSell} 欧元，与实收 ${totalReceived} 欧元不符`,
+      );
+    }
+    for (let i = 0; i < sellUnits.length; i += 1) {
+      const unit = sellUnits[i];
+      if (!unit) continue;
+      const unitAmount =
+        totalReceived === expectedSell
+          ? unit.unitQuote
+          : Math.max(1, Math.round((unit.unitQuote * totalReceived) / Math.max(1, expectedSell)));
+      const result = applyTrade(
+        preview,
+        {
+          type: "trade",
+          action: "sell",
+          item: unit.item,
+          with: shop.id,
+          amount: unitAmount,
+          reason: "定稿回收核销",
+        },
+        d.base,
+        d.data,
+        {
+          inCombat,
+          ...(totalReceived !== expectedSell
+            ? { tradeNarrative: d.narrative ?? "", tradeQuote: unitAmount }
+            : {}),
+        },
+      );
+      if (!result.ok) throw new NarrativeChangeConflictError(result.reason);
+    }
+  }
+
+  const merchant = preview.merchants[shop.id];
+  if (!merchant) return;
+  const inventory = d.edit("inventory");
   inventory.merchants[shop.id] = merchant;
+  inventory.supplyOrders = preview.supplyOrders;
+  inventory.nextSupply = preview.nextSupply;
+  for (const qh of preview.claimedQuickhacks) {
+    if (!inventory.claimedQuickhacks.includes(qh)) {
+      inventory.claimedQuickhacks.push(qh);
+    }
+  }
+  for (const [id, soldObj] of Object.entries(preview.objects)) {
+    if (soldObj.holder === `shop:${shop.id}` && inventory.objects[id]) {
+      inventory.objects[id].holder = soldObj.holder;
+      inventory.objects[id].location = null;
+    }
+  }
 }
 
 const damage =

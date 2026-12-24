@@ -44,8 +44,8 @@ function stageRules(fields: ExtractSelection, lookup = false): string {
     fields.cash &&
       "- 只询价、报价、承诺不算成交。实付与实收（含服务、路费和委托）在 cash.deltas 逐笔记负数与正数；明确写出余额时只填 balance，金额与余额矛盾列入 hard_conflict。钱与交付物分开记，不能漏掉一边。",
     fields.items &&
-      "- items.holdings 记随身总量（含穿戴和快捷栏），常规物品用目录 id；已有独立物件转手只用 itemUpdates.holder；首次取得的独立剧情道具才用 newItems，附含原名的定稿引文；不在此创建装备型号。装备变动记 equipment 最终态。",
-    fields.items === true &&
+      "- items.holdings 记随身总量（含穿戴和快捷栏），常规物品用目录 id；已有独立物件转手只用 itemUpdates.holder；首次取得的独立剧情道具才用 newItems，附含原名的定稿引文；不在此创建装备型号。装备变动记 equipment 最终态；治疗品/手雷按次消耗记 supplyUses，饮食/药物/现场急救记 consumptions，改装与枪匠记 weaponMods / gunsmith，不重复另扣 holdings。",
+    (fields.items === true || fields.items?.includes("parts")) &&
       "- 义体拆件的持有、状况、新增和移除分别记入 items.parts、newParts 和 removeParts。",
     fields.people &&
       "- 逐人核对当面出场，含无台词到场与重逢。已有卡在 people.presence 写 met=true；仅电话、消息、录像、回忆和他人提及时省略。区分实际位置与 lastKnownLocation。核对关系、穿着、近况和扫描；得知死讯在 records.known 标 death，人情与仇怨用 ledgerAdd/ledgerSettle，行为芯片用 behavior。人物间新关系记 ties，标清向玩家揭露的方向并引原句。",

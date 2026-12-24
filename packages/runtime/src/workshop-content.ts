@@ -8,6 +8,7 @@ import {
   items,
   locations,
   npcs,
+  openings,
   ripperdocs,
   shops,
 } from "@cp/content";
@@ -79,14 +80,18 @@ function withRipperdocListings(
   });
 }
 
-/** 每份新存档基于自己冻结的内容包快照建立运行时目录（并注入角色自包含自定义义体、自建武器/物品与 NPC 卡面内嵌的自建装备定义）。 */
+/** 每份新存档基于自己冻结的内容包快照与所选剧本建立运行时目录（并注入角色自包含自定义义体、自建武器/物品与 NPC 卡面内嵌的自建装备定义）。 */
 export function workshopRuntime(
   packs: readonly WorkshopPack[],
   extraCyberware?: readonly StartCyberware[],
   extraItems?: readonly inventoryRules.ItemDef[],
   /** 建档时写进世界的 NPC 卡面（覆写卡、自建人物、模块带出的人）：身体里内嵌的自建装备/义体定义随卡面进目录 */
   extraNpcCards: readonly { body?: npcRules.NpcBodyCard | undefined }[] = [],
+  /** 剧本 id（meta.opening）：提供时合并该剧本专属 NPC、关系网、时间线与个人线 */
+  openingId?: string,
 ) {
+  const scenario = openingId ? openings.find((o) => o.id === openingId) : undefined;
+  const scenarioNpcs = scenario?.npcs ?? [];
   const expanded = packs.map(namespaceWorkshopPack);
   const modules = expanded.flatMap((pack) => pack.modules);
   const acquaintances = expanded.flatMap((pack) => pack.acquaintances);
@@ -100,7 +105,7 @@ export function workshopRuntime(
   const snapshotCyberware = customCyberwareDefs(extraCyberware, existingCwIds);
   const customCyberware = [...packCyberware, ...snapshotCyberware];
   // NPC 卡面内嵌的自建武器/物品与义体定义（改写过装备的原作/自建人物）：已存在于目录的按目录为准
-  const npcCards = [...customNpcs, ...extraNpcCards];
+  const npcCards = [...scenarioNpcs, ...customNpcs, ...extraNpcCards];
   const seenItemIds = new Set(customItems.map((i) => i.id));
   for (const id of existingItemIds) seenItemIds.add(id);
   for (const def of npcCards.flatMap((c) => c.body?.itemDefs ?? [])) {
@@ -148,7 +153,34 @@ export function workshopRuntime(
     })),
   );
   const mergedRipperdocs = withRipperdocListings(ripperdocs, ripperdocListings);
-  const mergedNpcs = [...npcs, ...customNpcs];
+  const mergedNpcMap = new Map(npcs.map((n) => [n.id, n] as const));
+  if (scenario?.npcOverrides) {
+    for (const [id, patch] of Object.entries(scenario.npcOverrides)) {
+      const existing = mergedNpcMap.get(id);
+      if (existing) mergedNpcMap.set(id, { ...existing, ...patch });
+    }
+  }
+  for (const n of scenarioNpcs) mergedNpcMap.set(n.id, n);
+  for (const n of customNpcs) mergedNpcMap.set(n.id, n);
+  const mergedNpcs = [...mergedNpcMap.values()];
+  // 剧本静态目录仅暴露该剧本活跃卡司与工坊人物，避免世界索引把未进档的 2077 人物写进提示词
+  const scenarioCastSet =
+    scenario?.cast !== undefined
+      ? new Set([
+          ...scenario.cast,
+          ...scenarioNpcs.map((n) => n.id),
+          ...customNpcs.map((n) => n.id),
+          ...seededNpcIds,
+        ])
+      : null;
+  const catalogNpcs = scenarioCastSet
+    ? mergedNpcs.filter((n) => scenarioCastSet.has(n.id))
+    : mergedNpcs;
+  const mergedNpcTies = scenario?.npcTies
+    ? [...(gameContent.npcTies ?? []), ...scenario.npcTies]
+    : gameContent.npcTies;
+  // 若剧本自带个人线种子表，直接替换默认 2077 心事表，杜绝 V/杰克/艾芙琳等跨时代心事混入
+  const mergedArcs = scenario?.arcs ?? gameData.arcs;
   const mergedItems = [...items, ...customItems];
   const mergedCyberware = [...cyberware, ...customCyberware];
   const mergedOpenings = (gameContent.openings ?? []).map((opening) => ({
@@ -158,6 +190,7 @@ export function workshopRuntime(
   const content = {
     ...gameContent,
     npcs: mergedNpcs,
+    ...(mergedNpcTies ? { npcTies: mergedNpcTies } : {}),
     items: mergedItems,
     cyberware: mergedCyberware,
     shops: mergedShops,
@@ -166,7 +199,7 @@ export function workshopRuntime(
   };
   const data = {
     ...gameData,
-    npcs: mergedNpcs,
+    npcs: catalogNpcs,
     items: mergedItems,
     cyberware: mergedCyberware,
     shops: mergedShops,
@@ -174,6 +207,9 @@ export function workshopRuntime(
     braindances: [...braindances, ...customBraindances],
     chipContents: [...chipContents, ...customChipContents],
     modules,
+    ...(scenario?.canonTitle ? { canonTitle: scenario.canonTitle } : {}),
+    ...(scenario?.canonTimeline ? { canon: scenario.canonTimeline } : {}),
+    ...(mergedArcs ? { arcs: mergedArcs } : {}),
   };
   const names = Object.fromEntries([
     ...customItems.map((item) => [item.id, item.name] as const),

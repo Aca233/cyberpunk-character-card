@@ -150,6 +150,7 @@ export function npcsView({ world, data }: ViewContext) {
         kind: e.kind,
         label: LEDGER_KIND_LABELS[e.kind],
         text: e.text,
+        amount: e.amount ?? null,
         at: formatGameTime(e.at),
         settled: e.settledAt === null ? null : formatGameTime(e.settledAt),
         how: e.how ?? null,

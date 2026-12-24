@@ -78,8 +78,10 @@ export function useStoryPanels({
   const [atDoc, setAtDoc] = useState(false);
   const [docFocus, setDocFocus] = useState<
     | {
-        readonly category?: cyberwareRules.CyberwareCategoryId | "installed";
-        readonly installedId?: string;
+        readonly category?: cyberwareRules.CyberwareCategoryId | "installed" | "parts" | undefined;
+        readonly installedId?: string | undefined;
+        readonly nodeId?: string | undefined;
+        readonly mountId?: string | undefined;
       }
     | undefined
   >(undefined);
@@ -150,17 +152,32 @@ export function useStoryPanels({
   useEffect(() => {
     if (!narrow && expand === "scene") closePinned();
   }, [narrow, expand, closePinned]);
-  const intactEye = view?.cyberware.find((c) => c.slot === "eyes" && !c.broken);
+  const eyeParts = useMemo(
+    () => view?.cyberware.filter((c) => c.slot === "eyes") ?? [],
+    [view?.cyberware],
+  );
+  const intactEye = useMemo(() => {
+    const rigItems = view?.bodyRig?.rig ? Object.values(view.bodyRig.rig.items) : null;
+    return eyeParts.find((c) => {
+      if (c.broken) return false;
+      if (!rigItems) return true;
+      const instances = rigItems.filter((item) => item.modelId === c.id);
+      return instances.length === 0 || instances.some((item) => item.online);
+    });
+  }, [eyeParts, view?.bodyRig?.rig]);
   const checkOptics = useCallback(() => {
     if (intactEye) return true;
+    const hasOffline = eyeParts.some((c) => !c.broken);
     warn(
       "scan",
-      view?.cyberware.some((c) => c.slot === "eyes" && c.broken)
-        ? "义眼打坏了，扫描不了；先去义体医生处修好"
-        : "没装义眼，扫描不了；去义体医生那里装一副",
+      hasOffline
+        ? "义眼当前处于离线休眠状态，请先在躯体终端上线后再扫描"
+        : eyeParts.some((c) => c.broken)
+          ? "义眼打坏了，扫描不了；先去义体医生处修好"
+          : "没装义眼，扫描不了；去义体医生那里装一副",
     );
     return false;
-  }, [intactEye, view, warn]);
+  }, [intactEye, eyeParts, warn]);
   // 逐个扫描在场未扫目标：串联每次返回的最新 version，避免并发/旧版本 409
   const scanBusyRef = useRef(false);
   const scanAllPresent = useCallback(async () => {

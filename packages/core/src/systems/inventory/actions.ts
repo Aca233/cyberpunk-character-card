@@ -5,9 +5,14 @@ import type { WorldState } from "../../kernel/world";
 import { HealthStateSchema } from "../health";
 import { currentVitals, deathKnown, NpcStateSchema, onStage } from "../npc";
 import { WorldClockStateSchema } from "../world";
-import { itemCatalog } from "./apply";
+import { itemCatalog, withWorldObjects } from "./apply";
 import { GunsmithActionSchema, type GunsmithCommand, quoteGunsmith } from "./gunsmith";
-import { availableQuickSupply, InventoryStateSchema } from "./schema";
+import {
+  availableQuickSupply,
+  evaluateFieldAidUse,
+  evaluateHealingUse,
+  InventoryStateSchema,
+} from "./schema";
 import { quoteTrade } from "./trade";
 
 /** 从背包装上一件：治疗品和手雷进快捷栏，服装穿到对应的格子；武器进背包即可直接使用 */
@@ -44,11 +49,17 @@ export const OutfitPresetActionSchema = z.strictObject({
   name: z.string().min(1).max(20).optional(),
 });
 
-/** 非战斗使用急救绷带包（处理浅伤）或战地止血凝露（处理浅/轻伤），可选 targetNpc 为在场受伤同伴处理 */
+/** 非战斗使用带现场急救能力的物品（按 ItemDef.consumableEffect.type === "field-aid" 驱动），可选 targetNpc 为在场受伤同伴处理 */
 export const UseFieldAidActionSchema = z.strictObject({
   type: z.literal("useFieldAid"),
-  id: z.enum(["med-kit", "hemostatic-gel"]),
+  id: z.string().min(1).max(64),
   targetNpc: z.string().min(1).max(64).optional(),
+});
+
+/** 非战斗直接服用带结构化效果的常规消耗品（饮料、食物、兴奋剂等） */
+export const UseConsumableActionSchema = z.strictObject({
+  type: z.literal("useConsumable"),
+  id: z.string().min(1).max(64),
 });
 
 /** 在商店买一件，放进背包；传 forNpc 时直接为身边同行搭档购入配装 */
@@ -115,7 +126,9 @@ export const inventoryActions = {
     commands: (action, { world, data }) => {
       if (inCombat(world)) return "交战中治疗需要结合掩护和当前处境，请在行动里描述";
       const inventory = InventoryStateSchema.parse(stateOf(world, "inventory"));
-      const def = inventory.objects[action.id]?.definition ?? itemCatalog(data).get(action.id);
+      const def =
+        inventory.objects[action.id]?.definition ??
+        itemCatalog(withWorldObjects(data, inventory.objects)).get(action.id);
       if (def?.kind !== "healing") return "这件物品不是治疗品";
       const held = inventory.healing;
       const current = held?.id === action.id;
@@ -127,9 +140,11 @@ export const inventoryActions = {
         : (inventory.objects[action.id]?.remaining ?? def.charges ?? 1) > 0;
       if (!available) return "这份补给已经耗尽，需要实际取得补充品";
       const health = HealthStateSchema.parse(stateOf(world, "health"));
-      if (health.condition !== "up") return "当前无法自行治疗，需要别人救治";
-      if (health.injuries.length === 0 || health.painSuppressed)
-        return "当前不需要再次使用急救药剂";
+      const healBlocked = evaluateHealingUse(health, {
+        name: def.name,
+        healPercent: def.healPercent,
+      });
+      if (healBlocked) return healBlocked;
       const commands: Command[] = [];
       if (!current) {
         commands.push({
@@ -213,11 +228,15 @@ export const inventoryActions = {
       const health = HealthStateSchema.parse(stateOf(world, "health"));
       if (health.condition !== "up") return "当前伤势过重，无法自行包扎";
       const inventory = InventoryStateSchema.parse(stateOf(world, "inventory"));
+      const catalog = itemCatalog(withWorldObjects(data, inventory.objects));
+      const def = inventory.objects[action.id]?.definition ?? catalog.get(action.id);
+      const effect = def?.consumableEffect;
+      if (!def || effect?.type !== "field-aid") return "这件物品不能用于现场包扎处理";
       if ((inventory.backpack[action.id] ?? 0) < 1) {
-        return action.id === "med-kit" ? "背包里没有急救绷带包" : "背包里没有战地止血凝露";
+        return `背包里没有${def.name}`;
       }
-      const allowedTiers = action.id === "hemostatic-gel" ? ["graze", "heavy"] : ["graze"];
       if (action.targetNpc) {
+        if (!effect.allowCompanion) return `${def.name}不支持直接替同伴使用`;
         const npcState = NpcStateSchema.parse(stateOf(world, "npc"));
         const npc = npcState.npcs[action.targetNpc];
         if (!npc) return "对方不在现场，无法当场包扎";
@@ -227,45 +246,62 @@ export const inventoryActions = {
           return `${npc.name}不在现场，无法当场包扎`;
         }
         if (!npc.alive) return `${npc.name}已经死亡，无法包扎`;
-        const injuries = currentVitals(npc, data, world.time).injuries;
-        const target = injuries.find((i) => !i.treated && allowedTiers.includes(i.tier));
-        if (!target) {
-          return action.id === "med-kit"
-            ? `${npc.name}当前没有未处理的表皮擦伤（重创需用止血凝露应急或送医清创）`
-            : `${npc.name}当前没有可用止血凝露处理的擦伤或重创（致命伤仍需送医）`;
-        }
-        const label = action.id === "med-kit" ? "急救绷带包" : "战地止血凝露";
+        const vitals = currentVitals(npc, data, world.time);
+        const check = evaluateFieldAidUse(
+          { condition: vitals.condition, injuries: vitals.injuries },
+          effect,
+          npc.name,
+        );
+        if (!check.ok) return check.reason;
         return [
           {
             type: "item",
             action: "use",
             id: action.id,
-            reason: `用${label}替${npc.name}处理伤口`,
+            reason: `用${def.name}替${npc.name}处理伤口`,
           },
           {
             type: "npcHeal",
             id: npc.id,
             how: "maxdoc",
-            reason: `使用${label}现场处理伤口`,
+            reason: `使用${def.name}现场处理伤口`,
           },
         ];
       }
-      const target = health.injuries.find((i) => !i.treated && allowedTiers.includes(i.tier));
-      if (!target) {
-        return action.id === "med-kit"
-          ? "当前没有未处理的表皮擦伤（重创需用止血凝露应急或去诊所清创）"
-          : "当前没有可自行封口的擦伤或重创（致命伤仍需找医生救治）";
-      }
+      const check = evaluateFieldAidUse(health, effect);
+      if (!check.ok) return check.reason;
+      const target = health.injuries[check.injuryIndex];
+      if (!target) return "当前没有可处理的伤口";
       return [
         {
           type: "item",
           action: "use",
           id: action.id,
-          reason:
-            action.id === "med-kit" ? "使用急救绷带包处理表皮伤口" : "使用战地止血凝露封口止血",
+          reason: `使用${def.name}处理伤口`,
         },
         { type: "health.treat", id: target.id },
       ];
+    },
+  }),
+  useConsumable: defineAction({
+    schema: UseConsumableActionSchema,
+    commands: (action, { world, data }) => {
+      if (inCombat(world)) return "交战中使用消耗品需要结合现场空当，请在行动里描述";
+      const health = HealthStateSchema.parse(stateOf(world, "health"));
+      if (health.condition !== "up") return "当前伤势过重，无法自行服用消耗品";
+      const inventory = InventoryStateSchema.parse(stateOf(world, "inventory"));
+      const catalog = itemCatalog(withWorldObjects(data, inventory.objects));
+      const def = inventory.objects[action.id]?.definition ?? catalog.get(action.id);
+      if (def?.kind !== "consumable") return "这件物品不是常规消耗品";
+      if (def.suppressant) return "神经压制剂请走压制剂注射入口";
+      const effect = def.consumableEffect;
+      if (!effect || effect.type === "field-aid") {
+        return "这件消耗品需要结合当前情境使用，请在行动里描述";
+      }
+      if ((inventory.backpack[action.id] ?? 0) < 1) {
+        return `背包里没有${def.name}`;
+      }
+      return [{ type: "item", action: "use", id: action.id, reason: `在物品栏使用${def.name}` }];
     },
   }),
   buyItem: defineAction({

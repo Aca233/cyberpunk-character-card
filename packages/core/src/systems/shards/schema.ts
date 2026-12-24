@@ -38,6 +38,19 @@ export const CHIP_HAZARD_LABELS: Readonly<Record<ChipHazard, string>> = {
 
 export const ShardKindSchema = z.enum(["recording", "email", "diary", "data"]);
 export type ShardKind = z.infer<typeof ShardKindSchema>;
+
+/** 统一判断指定实体芯片是否正插在个人神经芯片槽中（禁止隔空转交、出售或存箱） */
+export function isChipSlotted(shardsSlice: unknown, carrierId: string): boolean {
+  if (typeof shardsSlice !== "object" || shardsSlice === null) return false;
+  const slots = (shardsSlice as { readonly slots?: unknown }).slots;
+  if (!Array.isArray(slots)) return false;
+  return slots.some(
+    (entry) =>
+      typeof entry === "object" &&
+      entry !== null &&
+      (entry as { readonly carrier?: unknown }).carrier === carrierId,
+  );
+}
 export const SHARD_KIND_LABELS: Readonly<Record<ShardKind, string>> = {
   recording: "录音",
   email: "邮件",

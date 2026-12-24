@@ -3707,6 +3707,552 @@
           "sha256": "efcdcfbb517ae8fe10913299acd0a957fdf391cd608dac3a26eb5dcb1df95df2"
         }
       }
+    },
+    "er-david": {
+      "name": "大卫·马丁内斯",
+      "file": "er-david.webp",
+      "width": 864,
+      "height": 1152,
+      "sha256": "016898e6ba01d0a501bb3b8790c33c7cad4c03b60c028e5ce0a0df5d0367f5a5",
+      "thumbs": {
+        "sm": {
+          "file": "thumb/sm/er-david.webp",
+          "width": 192,
+          "height": 256,
+          "sha256": "430b36ff2ff88ef25c1fbf2e875a310602add43c21e23d92245e3db59305b62c"
+        },
+        "lg": {
+          "file": "thumb/lg/er-david.webp",
+          "width": 384,
+          "height": 512,
+          "sha256": "eb1ad6513f0c64aac771e2ee4b2f03a5737394afec9bea57c0aabd2ebf1f220c"
+        }
+      }
+    },
+    "er-lucy": {
+      "name": "露西娜·库希纳达",
+      "file": "er-lucy.webp",
+      "width": 864,
+      "height": 1152,
+      "sha256": "5fdfb85d5c76efc940d9026c692f37c3b04287d36c863b1a1da24fb686486218",
+      "thumbs": {
+        "sm": {
+          "file": "thumb/sm/er-lucy.webp",
+          "width": 192,
+          "height": 256,
+          "sha256": "fc10a8e42b5def95ff2c8c413028298e4bd29a93829d73a721bb4b83e71013fb"
+        },
+        "lg": {
+          "file": "thumb/lg/er-lucy.webp",
+          "width": 384,
+          "height": 512,
+          "sha256": "390df4de33941aef9435f20a6731d278fb556a3bebf238450163c2084f816cda"
+        }
+      }
+    },
+    "er-maine": {
+      "name": "曼因",
+      "file": "er-maine.webp",
+      "width": 864,
+      "height": 1152,
+      "sha256": "94ce8c2926e4554a217c430b6f4e0f7bde03e2f407ec140ffa4d8e1047d065e2",
+      "thumbs": {
+        "sm": {
+          "file": "thumb/sm/er-maine.webp",
+          "width": 192,
+          "height": 256,
+          "sha256": "c104e354231ef06d238b73f785e46242a486475bb5854779a1d9eac6802a85aa"
+        },
+        "lg": {
+          "file": "thumb/lg/er-maine.webp",
+          "width": 384,
+          "height": 512,
+          "sha256": "aa02050c619c0b9b5f075e3f1fba4492fd3e96415863c0832d632a2d3b1c0555"
+        }
+      }
+    },
+    "er-dorio": {
+      "name": "多莉欧",
+      "file": "er-dorio.webp",
+      "width": 864,
+      "height": 1152,
+      "sha256": "a807ec8344c7ea74c5ab36bb9c8a1d0a880caa1d933c17fb436cc39b16d52a1b",
+      "thumbs": {
+        "sm": {
+          "file": "thumb/sm/er-dorio.webp",
+          "width": 192,
+          "height": 256,
+          "sha256": "64b55c8b6f29042c4c09a15290d8f6bb39c63fb83e2aacb62e562a9371a588b7"
+        },
+        "lg": {
+          "file": "thumb/lg/er-dorio.webp",
+          "width": 384,
+          "height": 512,
+          "sha256": "9fdea7b51bdf56fa5a221af22275c2af7c7e14397aed051a03db6fd93194c433"
+        }
+      }
+    },
+    "er-rebecca": {
+      "name": "丽贝卡",
+      "file": "er-rebecca.webp",
+      "width": 864,
+      "height": 1152,
+      "sha256": "b2cbcb5bffca2b300beb326d4e4cbe6f5f2fdcd5e13dcc3839b7e66ebf5a1d26",
+      "thumbs": {
+        "sm": {
+          "file": "thumb/sm/er-rebecca.webp",
+          "width": 192,
+          "height": 256,
+          "sha256": "88d82435a8906c2152e0a85cdf921f9b126a1f5dcaeaa9392b8591bee459fa7d"
+        },
+        "lg": {
+          "file": "thumb/lg/er-rebecca.webp",
+          "width": 384,
+          "height": 512,
+          "sha256": "51aab7195fb762726d3d1df52df77ce8c33db0a03df4423f3ad845dc34b69553"
+        }
+      }
+    },
+    "er-pilar": {
+      "name": "皮拉",
+      "file": "er-pilar.webp",
+      "width": 864,
+      "height": 1152,
+      "sha256": "ed4c2a7521ad682ceb63b267c6c6df6bdfbf46bdb290c562d13cb56a9c2e864a",
+      "thumbs": {
+        "sm": {
+          "file": "thumb/sm/er-pilar.webp",
+          "width": 192,
+          "height": 256,
+          "sha256": "545fac02412ea22efddcff4395f9a6e2eff29d5fc47e8e6dc6379d27a33ee188"
+        },
+        "lg": {
+          "file": "thumb/lg/er-pilar.webp",
+          "width": 384,
+          "height": 512,
+          "sha256": "f4ce5bf19d7de5b92dcd43e5a467d8a5a95fdfcd614a2614afbf03abe55a842d"
+        }
+      }
+    },
+    "er-kiwi": {
+      "name": "琪薇",
+      "file": "er-kiwi.webp",
+      "width": 864,
+      "height": 1152,
+      "sha256": "f7ee7adc0f717c4790088589bf89d26b53ce625fb3cf03fd00895ef01d72114a",
+      "thumbs": {
+        "sm": {
+          "file": "thumb/sm/er-kiwi.webp",
+          "width": 192,
+          "height": 256,
+          "sha256": "48772107bdbd057ed3ba2c0a479dccf2b96badc94fd0fff1e08d79255706f570"
+        },
+        "lg": {
+          "file": "thumb/lg/er-kiwi.webp",
+          "width": 384,
+          "height": 512,
+          "sha256": "841b09ab1cbf690bd3291039518a54175ed45e13097464ca8978cb90e2be8ad2"
+        }
+      }
+    },
+    "er-faraday": {
+      "name": "法拉第",
+      "file": "er-faraday.webp",
+      "width": 864,
+      "height": 1152,
+      "sha256": "087dcccb11a5c17f18009afc14cad0ebccd1fa4a4a4b1fc31d4c56840823b4ea",
+      "thumbs": {
+        "sm": {
+          "file": "thumb/sm/er-faraday.webp",
+          "width": 192,
+          "height": 256,
+          "sha256": "45f00f470489b85231249980513184e184e2515f4a7226893661ce3cc5dc7af1"
+        },
+        "lg": {
+          "file": "thumb/lg/er-faraday.webp",
+          "width": 384,
+          "height": 512,
+          "sha256": "ab710533875883f4419e4cf8155cc51d5e72df315c109c6e09a9c978f37c131b"
+        }
+      }
+    },
+    "er-doc": {
+      "name": "医生",
+      "file": "er-doc.webp",
+      "width": 864,
+      "height": 1152,
+      "sha256": "6da8cb9c081b319a4b181396e2b9079e248dc56b60df3636694bdb85171f6bdc",
+      "thumbs": {
+        "sm": {
+          "file": "thumb/sm/er-doc.webp",
+          "width": 192,
+          "height": 256,
+          "sha256": "b98dc14d4783c61534cc1cf3a3c2cdf425f409e45e6e92894cfc4380f0985af0"
+        },
+        "lg": {
+          "file": "thumb/lg/er-doc.webp",
+          "width": 384,
+          "height": 512,
+          "sha256": "371909fcfeb3357dc1eff10171483eff60376392faf1a8295e71caedaab93561"
+        }
+      }
+    },
+    "er-katsuo": {
+      "name": "胜尾田中",
+      "file": "er-katsuo.webp",
+      "width": 864,
+      "height": 1152,
+      "sha256": "0ecb1142f475c54d6c1b6398f8f284a3cf987857fc7aeb93ea7f18b70d4faae4",
+      "thumbs": {
+        "sm": {
+          "file": "thumb/sm/er-katsuo.webp",
+          "width": 192,
+          "height": 256,
+          "sha256": "97b3d6653e48442345643047784e6017b1dfd9397d2712ee52ee89f8c3d30dc8"
+        },
+        "lg": {
+          "file": "thumb/lg/er-katsuo.webp",
+          "width": 384,
+          "height": 512,
+          "sha256": "20a8bd73dd5fdc21daf8f49c337b0f3b3633e8e80db9c63753b74a3e2c36f9a2"
+        }
+      }
+    },
+    "er-tanaka": {
+      "name": "荒坂田中",
+      "file": "er-tanaka.webp",
+      "width": 864,
+      "height": 1152,
+      "sha256": "c7e127c8e4e4e562787569327629f3ed22cedf5d244f990c3b33cd3a8b407035",
+      "thumbs": {
+        "sm": {
+          "file": "thumb/sm/er-tanaka.webp",
+          "width": 192,
+          "height": 256,
+          "sha256": "1da6860329ab8e3e85897245c30875a45cc791bdda4dca8b832a08d371c75267"
+        },
+        "lg": {
+          "file": "thumb/lg/er-tanaka.webp",
+          "width": 384,
+          "height": 512,
+          "sha256": "744873982837133650a886244e39d00424fcef6891d1726e4b44ef4173ca4100"
+        }
+      }
+    },
+    "er-gloria": {
+      "name": "格洛丽亚·马丁内斯",
+      "file": "er-gloria.webp",
+      "width": 864,
+      "height": 1152,
+      "sha256": "dd58f89874cd24a3c1ebeededd8eecd4b4db4aa4bc51d94b0dfaae09a3e1309e",
+      "thumbs": {
+        "sm": {
+          "file": "thumb/sm/er-gloria.webp",
+          "width": 192,
+          "height": 256,
+          "sha256": "fa96ab3eac5835adf8ac3c87e4f07c43f82508740bc81c079699dfe5e4fbc1c6"
+        },
+        "lg": {
+          "file": "thumb/lg/er-gloria.webp",
+          "width": 384,
+          "height": 512,
+          "sha256": "2e7d625c154ffa86fe3f70c77bb6479bbd395b11845d2bb97c7b194ead611e82"
+        }
+      }
+    },
+    "er-david-anime": {
+      "name": "大卫·马丁内斯（动画）",
+      "file": "er-david-anime.webp",
+      "width": 864,
+      "height": 1152,
+      "sha256": "8e954b0949fda96fa66965edf375514280f3d569aece267e19107748e020f073",
+      "thumbs": {
+        "sm": {
+          "file": "thumb/sm/er-david-anime.webp",
+          "width": 192,
+          "height": 256,
+          "sha256": "3777f9c9fde81d60aca6d8d57b790c1f504265b64f8885598935943c861f0472"
+        },
+        "lg": {
+          "file": "thumb/lg/er-david-anime.webp",
+          "width": 384,
+          "height": 512,
+          "sha256": "a8921a1759ca19180de91d7d1c4e3c038f4cf03245bcc564c77cf183ff339dcc"
+        }
+      }
+    },
+    "er-lucy-anime": {
+      "name": "露西娜·库希纳达（动画）",
+      "file": "er-lucy-anime.webp",
+      "width": 864,
+      "height": 1152,
+      "sha256": "d5cefe481457ddb0e3a963ab1b3269e5c8e21f25f5ebce1358f397f4162c0315",
+      "thumbs": {
+        "sm": {
+          "file": "thumb/sm/er-lucy-anime.webp",
+          "width": 192,
+          "height": 256,
+          "sha256": "f049410bf2ebb7867d10c57e20b0b9b3805ce0241dbd6325722b04ff59f45b90"
+        },
+        "lg": {
+          "file": "thumb/lg/er-lucy-anime.webp",
+          "width": 384,
+          "height": 512,
+          "sha256": "fe17fc210ac74ea4d3ee6143b1dbb97de0f149cb924a441428d9dc4820fec7e3"
+        }
+      }
+    },
+    "er-maine-anime": {
+      "name": "曼因（动画）",
+      "file": "er-maine-anime.webp",
+      "width": 864,
+      "height": 1152,
+      "sha256": "65fc4d2567b8e43ad1e70347e76bb4acb25be166ccc2fa1fdf57b1b0da41190b",
+      "thumbs": {
+        "sm": {
+          "file": "thumb/sm/er-maine-anime.webp",
+          "width": 192,
+          "height": 256,
+          "sha256": "3a9a50090896e42de52a6446e96c9fc479fe12181a0f7529971db06e41d1d362"
+        },
+        "lg": {
+          "file": "thumb/lg/er-maine-anime.webp",
+          "width": 384,
+          "height": 512,
+          "sha256": "fbbc5c20ace0f5289d808c054a552d27a7b4883a1d786966ca5a84c4d19b64fb"
+        }
+      }
+    },
+    "er-dorio-anime": {
+      "name": "多莉欧（动画）",
+      "file": "er-dorio-anime.webp",
+      "width": 864,
+      "height": 1152,
+      "sha256": "73c3b0713ea0e203b6aa38ab824536f0ef270d577fbacaa4a1a6199b67991127",
+      "thumbs": {
+        "sm": {
+          "file": "thumb/sm/er-dorio-anime.webp",
+          "width": 192,
+          "height": 256,
+          "sha256": "e1e091921f96e61275982c91dbf77de259a992b20bb51995300c2fcc912175d3"
+        },
+        "lg": {
+          "file": "thumb/lg/er-dorio-anime.webp",
+          "width": 384,
+          "height": 512,
+          "sha256": "c2661565e1f80069415c46906c58d94210ca1bd5b3192625002114ca61d4b5e3"
+        }
+      }
+    },
+    "er-rebecca-anime": {
+      "name": "丽贝卡（动画）",
+      "file": "er-rebecca-anime.webp",
+      "width": 864,
+      "height": 1152,
+      "sha256": "05ccbd8a9538218d5b1db19cef03475043fc919391efa5212cbba7040a09bf2a",
+      "thumbs": {
+        "sm": {
+          "file": "thumb/sm/er-rebecca-anime.webp",
+          "width": 192,
+          "height": 256,
+          "sha256": "8ad4f7a67b73228b82e0950cbc7455d7dd56e6da55b91b481643b89726df3e22"
+        },
+        "lg": {
+          "file": "thumb/lg/er-rebecca-anime.webp",
+          "width": 384,
+          "height": 512,
+          "sha256": "883e9ad903f3174b203982b3a2f4ad0528a7e7b620c5fc8c4fb7d1a2534f337b"
+        }
+      }
+    },
+    "er-pilar-anime": {
+      "name": "皮拉（动画）",
+      "file": "er-pilar-anime.webp",
+      "width": 864,
+      "height": 1152,
+      "sha256": "e64cc7e4a0320935894317b0aba73ba0a60752805185ef1064659ae7122ba307",
+      "thumbs": {
+        "sm": {
+          "file": "thumb/sm/er-pilar-anime.webp",
+          "width": 192,
+          "height": 256,
+          "sha256": "a022b5aaa62edec95b1840777bca554f6232eaac592caec887c8381c0c616c5c"
+        },
+        "lg": {
+          "file": "thumb/lg/er-pilar-anime.webp",
+          "width": 384,
+          "height": 512,
+          "sha256": "011ffbcb1d236139aff6ec90c66b5a2e8e1f8812bb2e5e4b7228c53a3ff103cc"
+        }
+      }
+    },
+    "er-kiwi-anime": {
+      "name": "琪薇（动画）",
+      "file": "er-kiwi-anime.webp",
+      "width": 864,
+      "height": 1152,
+      "sha256": "4dbda5fb15be32839d3dbcb92a6cda492126112478f4c8246f458e4df6b05bb0",
+      "thumbs": {
+        "sm": {
+          "file": "thumb/sm/er-kiwi-anime.webp",
+          "width": 192,
+          "height": 256,
+          "sha256": "ce47e710ab2fd334accb25fc20ff89ead57bd4ca5bc8ea35c0313c927b80a920"
+        },
+        "lg": {
+          "file": "thumb/lg/er-kiwi-anime.webp",
+          "width": 384,
+          "height": 512,
+          "sha256": "0e9540486508e8bf79a4f2f97b53ca25a6646033c2244a4cf8c864e510195c7b"
+        }
+      }
+    },
+    "er-falco-anime": {
+      "name": "法尔科（动画）",
+      "file": "er-falco-anime.webp",
+      "width": 864,
+      "height": 1152,
+      "sha256": "d7cde3adc603f392dbcb31f0f835ce83206b5b181ab34d6e79ee34d60dbdf500",
+      "thumbs": {
+        "sm": {
+          "file": "thumb/sm/er-falco-anime.webp",
+          "width": 192,
+          "height": 256,
+          "sha256": "956604ba0b30625a776e11b14cf7e70de15f2b2a93aedf12cbfbb58d0bd52106"
+        },
+        "lg": {
+          "file": "thumb/lg/er-falco-anime.webp",
+          "width": 384,
+          "height": 512,
+          "sha256": "2fb862afc2b9a8cb747008a90c949c746d1f739c570bd2af3304975804005e86"
+        }
+      }
+    },
+    "er-faraday-anime": {
+      "name": "法拉第（动画）",
+      "file": "er-faraday-anime.webp",
+      "width": 864,
+      "height": 1152,
+      "sha256": "6653fff0298377191b1b9ddb878831b98e785534e46318b69709edd96e94f214",
+      "thumbs": {
+        "sm": {
+          "file": "thumb/sm/er-faraday-anime.webp",
+          "width": 192,
+          "height": 256,
+          "sha256": "a42687c23d861ddc2ce72986388918d7abcc99aab01b2457f458ff25da60f653"
+        },
+        "lg": {
+          "file": "thumb/lg/er-faraday-anime.webp",
+          "width": 384,
+          "height": 512,
+          "sha256": "43453841a2e8e0e039fff2f7cc5428b279b5f024079cd6bd4db72a34b1741844"
+        }
+      }
+    },
+    "er-gloria-anime": {
+      "name": "格洛丽亚·马丁内斯（动画）",
+      "file": "er-gloria-anime.webp",
+      "width": 864,
+      "height": 1152,
+      "sha256": "b4def8b66668416a7b3784c6c26d40a03b857d181dd9c5768088848c95d121b4",
+      "thumbs": {
+        "sm": {
+          "file": "thumb/sm/er-gloria-anime.webp",
+          "width": 192,
+          "height": 256,
+          "sha256": "f4a9db0fa3d6a7961552dd855cc93eb966eb610b28377018eed66cf4022e0ac1"
+        },
+        "lg": {
+          "file": "thumb/lg/er-gloria-anime.webp",
+          "width": 384,
+          "height": 512,
+          "sha256": "c4f0f633ff4ec7893e8e6204d0d949bf034611fd23685d5694639c71fe9819b8"
+        }
+      }
+    },
+    "er-doc-anime": {
+      "name": "医生（动画）",
+      "file": "er-doc-anime.webp",
+      "width": 864,
+      "height": 1152,
+      "sha256": "324deaa4e87c26c858c46a4f8a2684ce5f49484aa090182491c3a16737d4ca04",
+      "thumbs": {
+        "sm": {
+          "file": "thumb/sm/er-doc-anime.webp",
+          "width": 192,
+          "height": 256,
+          "sha256": "19b6032a212b38fb9edb0b68f649e2117c126cefe69d0e6c2b8ad3bd619f1e47"
+        },
+        "lg": {
+          "file": "thumb/lg/er-doc-anime.webp",
+          "width": 384,
+          "height": 512,
+          "sha256": "ec64544e5612f850d70ee05750753843b312936aa39d69fca21f7da2ab414ddd"
+        }
+      }
+    },
+    "er-katsuo-anime": {
+      "name": "胜尾田中（动画）",
+      "file": "er-katsuo-anime.webp",
+      "width": 864,
+      "height": 1152,
+      "sha256": "7abd33ce0e8fe46a88533bc59278bf6fdb30af1313b1f58b97c73e1a51b2b27c",
+      "thumbs": {
+        "sm": {
+          "file": "thumb/sm/er-katsuo-anime.webp",
+          "width": 192,
+          "height": 256,
+          "sha256": "a2c91e425b876d8d4206523882ec48b98d25b8d972254ab704220dca1fa89c7e"
+        },
+        "lg": {
+          "file": "thumb/lg/er-katsuo-anime.webp",
+          "width": 384,
+          "height": 512,
+          "sha256": "06c160dac76faa7bfdfdaee6155ed614d0c77656d49be8ec99616da8b39bbaec"
+        }
+      }
+    },
+    "er-tanaka-anime": {
+      "name": "荒坂田中（动画）",
+      "file": "er-tanaka-anime.webp",
+      "width": 864,
+      "height": 1152,
+      "sha256": "939cf608f32ddfa2da7d706cb426d1b0f1957be3b31b824284d91f2b0d07f98a",
+      "thumbs": {
+        "sm": {
+          "file": "thumb/sm/er-tanaka-anime.webp",
+          "width": 192,
+          "height": 256,
+          "sha256": "8e205454fc162435a267b61652e6a6adc6bb6b16b6924b95c6dfa12fd999d0ba"
+        },
+        "lg": {
+          "file": "thumb/lg/er-tanaka-anime.webp",
+          "width": 384,
+          "height": 512,
+          "sha256": "3befaf832b42e471a5c1bc7f5e68d33c6ccda6eb450812a2035374f2c70f9724"
+        }
+      }
+    },
+    "er-jk-anime": {
+      "name": "吉米·黑崎（动画）",
+      "file": "er-jk-anime.webp",
+      "width": 864,
+      "height": 1152,
+      "sha256": "bd81df5b636c5251a1c0e46441bd4a902f94bda43e316676e8695cb61a373a5a",
+      "thumbs": {
+        "sm": {
+          "file": "thumb/sm/er-jk-anime.webp",
+          "width": 192,
+          "height": 256,
+          "sha256": "05edbac5578e8103d513f30dc0063f2296cb06c323c25f661188e5fc73b6fd16"
+        },
+        "lg": {
+          "file": "thumb/lg/er-jk-anime.webp",
+          "width": 384,
+          "height": 512,
+          "sha256": "03230410336f2fc8a82e1ed00ea6c1c11ed986777583096a46c3d6ddfde202ab"
+        }
+      }
     }
   },
   "updatedAt": "2026-12-04T02:41:47.536Z",

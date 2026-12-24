@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { BodyRigSchema, ChassisTypeSchema, NetworkModeSchema } from "../../schemas/body-rig";
 import { NpcPortraitIdSchema } from "../../shared/npc-portraits";
 import { DamageTierSchema } from "../../shared/physical";
 import {
@@ -123,7 +124,7 @@ const ExistingNpcIdSchema = z
 
 /** 装备与植入物记录上限。 */
 export const NPC_GEAR_MAX = 12;
-export const NPC_CHROME_MAX = 14;
+export const NPC_CHROME_MAX = 18;
 /** 具体装备、义体与已确认的初始症状，不含阶层、HP 或人性点数。 */
 export const NpcBodyCardSchema = z
   .object({
@@ -401,6 +402,22 @@ const BondSourceSchema = z.union([
 ]);
 export type BondSource = z.infer<typeof BondSourceSchema>;
 
+/** 义眼扫描时固化的 BodyRig 工况摘要（不暴露完整底层树，仅给玩家展示关键战术状态） */
+export const NpcRigSummarySchema = z.object({
+  chassisType: ChassisTypeSchema,
+  chassisLabel: z.string(),
+  networkMode: NetworkModeSchema,
+  networkLabel: z.string(),
+  onlinePower: z.number().int().min(0),
+  maxPower: z.number().int().min(0),
+  offlineCount: z.number().int().min(0),
+  hotZones: z.array(z.string()).default([]),
+  damagedCount: z.number().int().min(0),
+  hazardCount: z.number().int().min(0),
+  hazards: z.array(z.string()).default([]),
+});
+export type NpcRigSummary = z.infer<typeof NpcRigSummarySchema>;
+
 const BaseNpcSchema = NpcCardSchema.extend({
   behaviorChips: z.record(z.string(), BehaviorChipStateSchema).optional(),
   /** 兼容 v1.2.1 既有存档中的遗留可选字段（新卡不再写入） */
@@ -477,6 +494,8 @@ const BaseNpcSchema = NpcCardSchema.extend({
   ties: z.array(NpcTieSchema).default([]),
   /** 是否正与玩家同行（随行搭档）：随玩家转场、计入载具座位数、不在屏幕外擅自活动或暴毙 */
   following: z.boolean().default(false),
+  /** 挂点制动态解剖树（与玩家共用同一套 BodyRig；未显式持久化时按 body.cyberware 惰性构建） */
+  rig: BodyRigSchema.optional(),
   /** 已经发生的身体与神经事实；可惰性计算已治疗创口的恢复。 */
   vitals: z
     .object({
@@ -495,6 +514,7 @@ const BaseNpcSchema = NpcCardSchema.extend({
           netStatus: z.enum(["unchromed", "open", "selfIce", "netrunner"]),
           netLabel: z.string(),
           tips: z.array(z.string()).default([]),
+          rigSummary: NpcRigSummarySchema.optional(),
         })
         .nullable()
         .optional(),
@@ -828,7 +848,7 @@ export const NpcChromeSchema = z
     cyberware: z.string().min(1).describe("义体表里的 id"),
   })
   .describe(
-    `有卡的人装上或拆掉一件义体；最多 ${NPC_CHROME_MAX} 件，仅按物理互斥组约束（主接入仓限 1、脊柱加速/狂暴限 1 二者可双装、主义眼限 1、重型臂部武装限 2 可左右混搭、腿部主驱/全覆表皮主甲/全身义体 FBC/核心亲密义体各限 1，其余感官/时尚/暗格/工具等不限件数）；触发物理互斥时会换下同组最早装的那件；安装本身不自动生成神经症状。玩家角色出钱装的，同时写 money 扣钱`,
+    `有卡的人装上或拆掉一件义体；最多 ${NPC_CHROME_MAX} 件，按 BodyRig 挂点、物理互斥组与解剖空间校验（与玩家同套规则）；触发物理互斥时会换下同组冲突件；安装本身不自动生成神经症状。玩家角色出钱装的，同时写 money 扣钱`,
   );
 export type NpcChrome = z.infer<typeof NpcChromeSchema>;
 

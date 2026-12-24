@@ -3,6 +3,7 @@ import {
   DEFAULT_OPENING,
   type OpeningContext,
   openingPremise,
+  openings,
   RADAR_ANCHORS,
 } from "@cp/content";
 import {
@@ -151,8 +152,10 @@ export const DEFAULT_START = "2077-04-12 21:00";
 export const CreateSaveSchema = z.strictObject({
   title: z.string().trim().min(1, "存档名不能为空").max(80, "存档名最多 80 字"),
   characterId: z.string().min(1),
-  /** 开场时间，格式 YYYY-MM-DD HH:mm；没给时用 DEFAULT_START（prefault 先填默认文本再解析） */
-  startTime: worldRules.GameTimeSchema.prefault(DEFAULT_START),
+  /** 开场时间，格式 YYYY-MM-DD HH:mm；没给时优先用所选剧本默认时间，再退回 DEFAULT_START */
+  startTime: worldRules.GameTimeSchema.optional(),
+  /** 所选剧本 / 开场 id；不传时默认 DEFAULT_OPENING（2077 自由沙盘） */
+  opening: z.string().trim().min(1).max(80).optional(),
   /**
    * 开局地点：原作固定地点 id，或原作地标 ft:、服务点 poi:（用户定的，2026-10-30："可以选择地点开局"，"在地图上选择"）。
    * 不给时照旧用开场自带的丽姿酒吧；建档时按地图数据校验，对不上的拒收
@@ -357,6 +360,7 @@ export class GameService {
       meta.board?.kit?.customItems,
       // 进档的覆写/自建人物卡：身体里内嵌的自建装备与义体定义一并进目录
       [...(meta.board?.npcOverrides ?? []), ...(meta.board?.people ?? [])],
+      meta.opening,
     );
   }
 
@@ -474,6 +478,16 @@ export class GameService {
         npcOverrides: [...mergedOverridesMap.values()].slice(0, NPC_OVERRIDES_MAX),
       };
     })();
+    const requestedOpeningId = input.opening ?? DEFAULT_OPENING;
+    const chosenOpening = openings.find((o) => o.id === requestedOpeningId && !o.hidden);
+    if (!chosenOpening) {
+      return { status: 400, body: { error: `没有可用的剧本 ${requestedOpeningId}` } };
+    }
+    const startTime =
+      input.startTime ??
+      (chosenOpening.startTime
+        ? worldRules.GameTimeSchema.parse(chosenOpening.startTime)
+        : worldRules.GameTimeSchema.parse(DEFAULT_START));
     const runtime = workshopRuntime(
       workshopPacks,
       start?.customCyberware,
@@ -485,22 +499,26 @@ export class GameService {
         ...(start?.npcOverrides ?? []),
         ...(start?.people ?? []),
       ],
+      chosenOpening.id,
     );
     const matchInput = loadoutText(entry.card);
     const cardStart = entry.card.board?.startLocation;
     const startLocation =
       input.startLocation ??
-      (cardStart && RADAR_ANCHORS.some((anchor) => anchor.id === cardStart)
-        ? cardStart
-        : pickStartLocation(matchInput, runtime.content.loadouts ?? []));
-    const { npcOverrides: _o, customNpcs: _c, ...saveInput } = input;
+      (chosenOpening.id !== DEFAULT_OPENING
+        ? chosenOpening.location
+        : cardStart && RADAR_ANCHORS.some((anchor) => anchor.id === cardStart)
+          ? cardStart
+          : pickStartLocation(matchInput, runtime.content.loadouts ?? []));
+    const { npcOverrides: _o, customNpcs: _c, opening: _op, startTime: _st, ...saveInput } = input;
     const meta: SaveMeta = {
       schemaVersion: 3,
       ...saveInput,
+      startTime,
       startLocation,
       createdAt: this.deps.clock.now().toISOString(),
       character: saveCharacter(entry.card),
-      opening: DEFAULT_OPENING,
+      opening: chosenOpening.id,
       loadouts: pickLoadouts(matchInput, runtime.content.loadouts ?? [], DEFAULT_LOADOUT),
       workshopPacks,
       ...(start ? { board: start } : {}),

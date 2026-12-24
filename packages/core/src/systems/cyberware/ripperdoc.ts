@@ -2,7 +2,10 @@ import { stateOf } from "../../domains";
 import type { ViewContext } from "../../kernel/system";
 import { RARITY_LABELS } from "../economy";
 import { formatGameTime, merchantAt, WorldClockStateSchema } from "../world";
+import { CYBERWARE_GRADE_LABELS } from "./anatomy/schema";
+import { resolveArchetypeId, resolveCyberwareGrade, resolveDefaultNodes } from "./anatomy/sync";
 import { repairCost, ripperdocList, ripperdocShelf, tradeInValue } from "./apply";
+import { archetypeOf } from "./catalog/archetypes";
 import { clinicMoodLabel, clinicMoodLock, prepareClinicQuotes, quoteAtClinic } from "./quote";
 import {
   brokenChromeIds,
@@ -11,11 +14,9 @@ import {
   cyberwareCategoryOf,
   cyberwareExclusiveGroup,
   cyberwareExtensionZone,
-  cyberwareSectionOf,
   DECK_TRAIT_LABELS,
   defaultArmSideFor,
   EXCLUSIVE_GROUP_LABELS,
-  SECTION_LABELS,
   SLOT_LABELS,
 } from "./schema";
 import { bonusText } from "./view";
@@ -59,9 +60,14 @@ export function ripperdocView({ world, data }: ViewContext) {
           lock: moodLock,
         }
       : null,
-    /** 最多肯赊多少；0 是不赊账 */
-    credit: doc.credit,
-    creditDays: doc.creditDays,
+    /** 最多肯赊多少；友好或本帮医生自动开放 10,000 欧元赊账额度 */
+    credit:
+      doc.credit > 0
+        ? doc.credit
+        : mood && (mood.member || (mood.factor !== null && mood.factor < 1))
+          ? 10_000
+          : 0,
+    creditDays: doc.creditDays ?? 7,
     /** 欠这位医生的钱 */
     debt: owed.length
       ? {
@@ -112,7 +118,6 @@ export function ripperdocView({ world, data }: ViewContext) {
       installed,
       context.installedProbes,
     ).map((item) => {
-      const section = cyberwareSectionOf(item.def);
       const category = cyberwareCategoryOf(item.def);
       const extensionZone = cyberwareExtensionZone(item.def);
       const fallbackPrice = Math.round((item.def.price * doc.priceFactor * moodFactor) / 100) * 100;
@@ -145,16 +150,27 @@ export function ripperdocView({ world, data }: ViewContext) {
             both: quoteFor(item.armOptions.both),
           }
         : null;
+      const archId = resolveArchetypeId(item.def);
+      const arch = archetypeOf(archId);
+      const grade = resolveCyberwareGrade(item.def);
       return {
         id: item.def.id,
         name: item.def.name,
         slot: item.def.slot,
         slotLabel: SLOT_LABELS[item.def.slot],
-        section,
-        sectionLabel: SECTION_LABELS[section],
         category,
         categoryLabel: CYBERWARE_CATEGORY_LABELS[category],
         extensionZone,
+        archetypeId: archId,
+        archetypeGroup: arch?.group ?? "cosmetic",
+        allowedNodes: arch?.allowedNodes ?? ["torso"],
+        defaultNodes: resolveDefaultNodes(item.def),
+        mountId: arch?.mountId ?? "aux",
+        powerDraw: item.def.powerDraw ?? arch?.defaultPower ?? 0,
+        volumeCost: item.def.volumeCost ?? arch?.defaultVolume ?? 1,
+        grade,
+        gradeLabel: CYBERWARE_GRADE_LABELS[grade],
+        isWeaponMod: Boolean(item.def.isWeaponMod),
         rarity: item.def.rarity,
         rarityLabel: RARITY_LABELS[item.def.rarity],
         iconic: item.def.iconic,

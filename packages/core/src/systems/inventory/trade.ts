@@ -17,6 +17,7 @@ import { type EconomyState, MONEY_CAP, type Rarity, SERVICES, type Service } fro
 import { LogisticsStateSchema } from "../logistics";
 // NPC 入口经 perceived 反向初始化 inventory，读取独立 schema 避免循环。
 import { NPC_GEAR_MAX, NPC_NOTE_CHARS, type NpcState } from "../npc/schema";
+import { isChipSlotted } from "../shards/schema";
 import { merchantAt, merchantServices, merchantSites, type WorldClockState } from "../world";
 import { applyItem, itemCatalog, shopList, syncWeaponModCustody, withWorldObjects } from "./apply";
 import {
@@ -165,7 +166,7 @@ function shopBuybackBlockReason(
                 item.kind === "weapon" ||
                 item.kind === "mod" ||
                 item.kind === "grenade" ||
-                item.kind === "clothing" ||
+                (item.kind === "clothing" && item.protection !== undefined) ||
                 item.kind === "misc";
   if (!accepts) {
     const hint =
@@ -534,6 +535,10 @@ export function quoteTrade(
     } else if (request.action === "sell") {
       if (item.untradable === true) {
         return fail(`${item.name}属于非流通物件，不能直接出售`);
+      }
+      const shardsSlice = "kind" in world ? world.inputs.shards : stateOf(world, "shards");
+      if (isChipSlotted(shardsSlice, item.id)) {
+        return fail(`请先从个人神经芯片槽拔下${item.name}后再出售`);
       }
       const carried = carriedItemCounts(inventory).get(item.id) ?? 0;
       if (carried < 1 || (object && object.holder !== "player"))

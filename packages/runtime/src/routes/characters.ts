@@ -6,6 +6,7 @@ import {
   loadouts,
   locations,
   npcs,
+  openings,
   quickhacks,
   vehicles,
   vMaleNpcVariant,
@@ -15,9 +16,11 @@ import {
   BoardSlotSchema,
   CharacterCardSchema,
   type Clock,
+  CyberwareGenerateRequestSchema,
   cyberwareRules,
   EquipmentGenerateRequestSchema,
   EquipmentSetGenerateRequestSchema,
+  generateCyberwareDraft,
   generateEquipmentDraft,
   generateEquipmentSetDraft,
   interpretModule,
@@ -52,9 +55,13 @@ async function readCard(c: Context, workshop?: WorkshopStore) {
       .filter((entry) => entry.enabled || required.has(entry.pack.id))
       .map((entry) => entry.pack);
     const runtime = workshopRuntime(packs);
+    const scenarioNpcs = openings.flatMap((o) => o.npcs ?? []);
     // 按内容表重算开局义体快照并校验部位容量，再检查角色卡结构。
-    // 旧识只认原作人物表和模块带出的人，对不上的去掉（用户定的，2026-10-30：15 个原作人物全部能选）
-    const board = pruneAcquaintances(parsed.data.board, runtime.content.npcs ?? npcs);
+    // 旧识只认原作人物表、剧本人物表和模块带出的人，对不上的去掉（用户定的，2026-10-30：15 个原作人物全部能选）
+    const board = pruneAcquaintances(parsed.data.board, [
+      ...(runtime.content.npcs ?? npcs),
+      ...scenarioNpcs,
+    ]);
     const fixed = normalizeBoard(board, { cyberware: runtime.content.cyberware ?? cyberware });
     if (!fixed.ok) return { ok: false as const, error: fixed.error };
     return readCardAgain({ ...parsed.data, board: fixed.board });
@@ -95,6 +102,11 @@ const KNOWN_TAGS = [...new Set(boardModules.flatMap((m) => m.tags))];
 function mapCyberwareOffer(def: (typeof cyberware)[number], packId: string | undefined) {
   const category = cyberwareRules.cyberwareCategoryOf(def);
   const exclusiveGroup = cyberwareRules.cyberwareExclusiveGroup(def);
+  const archetypeId = cyberwareRules.resolveArchetypeId(def);
+  const arch = cyberwareRules.archetypeOf(archetypeId);
+  const grade = cyberwareRules.resolveCyberwareGrade(def);
+  const powerDraw = def.powerDraw ?? arch?.minPower ?? 0;
+  const volumeCost = def.volumeCost ?? arch?.minVolume ?? 1;
   return {
     id: def.id,
     name: def.name,
@@ -113,6 +125,13 @@ function mapCyberwareOffer(def: (typeof cyberware)[number], packId: string | und
       : {}),
     ...(def.armor ? { armor: true } : {}),
     ...(def.accelerator ? { accelerator: true } : {}),
+    ...(def.activeDrive ? { activeDrive: def.activeDrive } : {}),
+    archetypeId,
+    grade,
+    gradeLabel: cyberwareRules.CYBERWARE_GRADE_LABELS[grade],
+    powerDraw,
+    volumeCost,
+    ...(def.visibility ? { visibility: def.visibility } : {}),
     ...(def.defaultArmSide ? { defaultArmSide: def.defaultArmSide } : {}),
     ...(def.capacityBonus !== undefined ? { capacityBonus: def.capacityBonus } : {}),
     ...(def.safeLineBonus !== undefined ? { safeLineBonus: def.safeLineBonus } : {}),
@@ -148,26 +167,42 @@ export function characterRoutes(
     const allItems = runtime.content.items ?? items;
     const allCyberware = runtime.content.cyberware ?? cyberware;
     const allNpcs = runtime.content.npcs ?? npcs;
+    const scenarioMeta = new Map<string, { readonly id: string; readonly title: string }>();
+    const rosterNpcMap = new Map(allNpcs.map((n) => [n.id, n] as const));
+    for (const o of openings) {
+      if (o.hidden || !o.npcs) continue;
+      for (const n of o.npcs) {
+        if (!rosterNpcMap.has(n.id)) {
+          rosterNpcMap.set(n.id, n);
+          scenarioMeta.set(n.id, { id: o.id, title: o.title });
+        }
+      }
+    }
+    const rosterNpcs = [...rosterNpcMap.values()];
     const allVehicles = runtime.content.vehicles ?? vehicles;
     const customPackId = workshopEntityPackId;
     return c.json({
       modules: [...boardModules, ...runtime.modules],
       acquaintances: runtime.acquaintances,
-      // 捏人能选的 2077 预制人物：只给名片上公开的几项，秘密不下发；附带装备/义体件数供角色档案库展示
-      npcs: allNpcs.map((n) => ({
-        id: n.id,
-        name: n.name,
-        ...(n.alias ? { alias: n.alias } : {}),
-        pronoun: n.pronoun,
-        ...(n.portraitId ? { portraitId: n.portraitId } : {}),
-        role: n.role,
-        look: n.look,
-        ...(n.faction && n.faction !== "none" ? { faction: n.faction } : {}),
-        circle: npcRules.inferNpcCircle(n),
-        gearCount: n.body?.gear.length ?? 0,
-        cyberwareCount: n.body?.cyberware.length ?? 0,
-        ...(customPackId(n.id) ? { packId: customPackId(n.id) } : {}),
-      })),
+      // 捏人能选的 2077 预制人物与剧本人物：只给名片上公开的几项，秘密不下发；附带装备/义体件数供角色档案库展示
+      npcs: rosterNpcs.map((n) => {
+        const sc = scenarioMeta.get(n.id);
+        return {
+          id: n.id,
+          name: n.name,
+          ...(n.alias ? { alias: n.alias } : {}),
+          pronoun: n.pronoun,
+          ...(n.portraitId ? { portraitId: n.portraitId } : {}),
+          role: n.role,
+          look: n.look,
+          ...(n.faction && n.faction !== "none" ? { faction: n.faction } : {}),
+          circle: npcRules.inferNpcCircle(n),
+          gearCount: n.body?.gear.length ?? 0,
+          cyberwareCount: n.body?.cyberware.length ?? 0,
+          ...(sc ? { scenario: sc.id, scenarioTitle: sc.title } : {}),
+          ...(customPackId(n.id) ? { packId: customPackId(n.id) } : {}),
+        };
+      }),
       cyberware: allCyberware.flatMap((def) =>
         def.iconic || !START_CYBERWARE_RARITIES.has(def.rarity)
           ? []
@@ -256,7 +291,7 @@ export function characterRoutes(
       .filter((entry) => entry.enabled)
       .map((entry) => entry.pack);
     const runtime = workshopRuntime(packs);
-    const allNpcs = runtime.content.npcs ?? npcs;
+    const allNpcs = [...(runtime.content.npcs ?? npcs), ...openings.flatMap((o) => o.npcs ?? [])];
     const found = allNpcs.find((n) => n.id === npcId);
     if (!found) return c.json({ error: `找不到人物 ${npcId}` }, 404);
     return c.json({ npc: found });
@@ -341,6 +376,31 @@ export function characterRoutes(
       if (error instanceof AbortedError) return c.json({ error: "已停止装备生成" }, 408);
       if (error instanceof UpstreamError) return c.json({ error: error.message }, 502);
       return c.json({ error: error instanceof Error ? error.message : "装备生成失败" }, 500);
+    }
+  });
+  app.post("/generate-cyberware", async (c) => {
+    let raw: unknown;
+    try {
+      raw = await c.req.json();
+    } catch {
+      return c.json({ error: "请求体不是合法的 JSON" }, 400);
+    }
+    const input = CyberwareGenerateRequestSchema.safeParse(raw);
+    if (!input.success)
+      return c.json({ error: input.error.issues[0]?.message ?? "生成参数不合法" }, 400);
+    try {
+      const result = await generateCyberwareDraft(llm, input.data, c.req.raw.signal);
+      if (!result.ok) {
+        return c.json(
+          { error: result.error, blocked: Boolean(result.blocked) },
+          result.blocked ? 422 : 400,
+        );
+      }
+      return c.json({ cyberware: result.cyberware });
+    } catch (error) {
+      if (error instanceof AbortedError) return c.json({ error: "已停止义体生成" }, 408);
+      if (error instanceof UpstreamError) return c.json({ error: error.message }, 502);
+      return c.json({ error: error instanceof Error ? error.message : "义体生成失败" }, 500);
     }
   });
   app.post("/generate-equipment-set", async (c) => {

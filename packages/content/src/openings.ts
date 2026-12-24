@@ -1,11 +1,21 @@
 import type { GameOpening } from "@cp/core";
+import {
+  EDGERUNNERS_OPENING_ID,
+  EDGERUNNERS_START_TIME,
+  edgerunnersArcs,
+  edgerunnersCarryOverIds,
+  edgerunnersCarryOverOverrides,
+  edgerunnersNpcTies,
+  edgerunnersTimeline,
+} from "./edgerunners";
+import { edgerunnersNpcs } from "./edgerunnersNpcs";
 import { locations } from "./locations";
 import { DISTRICT_SHAPES } from "./mapShapes.gen";
 import { npcs } from "./npcs";
 import { RADAR_ANCHORS } from "./radar";
 import { DISTRICT_LAWS, NIGHT_CITY_SLICES } from "./slices";
 
-/** 新存档唯一使用的 2077 自由沙盘开场 */
+/** 新存档默认使用的 2077 自由沙盘开场 */
 export const DEFAULT_OPENING = "sandbox-2077";
 
 export const openings: readonly GameOpening[] = [
@@ -13,12 +23,46 @@ export const openings: readonly GameOpening[] = [
     // 2077 年 4 月中旬自由沙盘开局：主线序章前夕的暗流窗口，不强加芯片死线或必接任务
     id: DEFAULT_OPENING,
     title: "夜之城 2077 自由沙盘",
+    tagline: "主线前夕 · 103 位原作人物 · 全城自由演化",
+    era: "2077-04",
+    startTime: "2077-04-12 21:00",
+    description:
+      "2077 年 4 月中旬，绀碧大厦劫案尚未发生。荒坂赖宣刚抵城下榻，军用科技丢了原型货，各区中间人与帮派暗流涌动。没有预设芯片死线，你爱怎么活就怎么活。",
+    tags: ["自由沙盘", "2077", "全城生态"],
     location: "megabuilding-h10",
     cast: npcs.map((person) => person.id),
     premise: `这是一场 2077 年 4 月中旬的夜之城自由沙盘开局：无论主角是原创人物还是原作角色 V，都没有强塞给玩家的预设芯片死线或必接主线，整座城市照着自己的利益与时间线运转。
 此时荒坂赖宣刚携机密抵城下榻绀碧大厦、荒坂三郎与华子尚在东京；军用科技在沃森丢了原型货、漩涡帮刚易主；德克斯特低调回城、各路中间人与帮派暗流涌动。去年《边缘行者》（大卫、曼因、丽贝卡、法拉第）的事已经落幕，只作为街头旧闻存在，他们不会出场。
 第一轮直接从玩家当前所在地点的一个具体瞬间切进去：感官噪音、气味、街角摊贩/过路人或旧识的动静。绝不写干巴巴的背景综述，不要列选项，也不要反问玩家想做什么；玩家的第一句话已经写了在做什么或说什么，就顺着它接着往下推。
 如玩家主动打听活计、联系中间人或撞上现场麻烦，可通过正常的委托/人际机制自然生出差事（jobOffer），不要硬塞线性剧本。`,
+    gear: [],
+    eddies: 0,
+    cyberware: [],
+    deadlines: [],
+    jobs: [],
+  },
+  {
+    // 2076 年 2 月《赛博朋克：边缘行者 1》剧本开局
+    id: EDGERUNNERS_OPENING_ID,
+    title: "赛博朋克：边缘行者",
+    tagline: "2076 剧本 · 曼因小队全员 · 改写月球之梦",
+    era: "2076-02",
+    startTime: EDGERUNNERS_START_TIME,
+    description:
+      "时间拨回 2076 年 2 月。大卫·马丁内斯还在荒坂学院硬撑，曼因小队活跃于圣多明戈与来生之间，法拉第已嗅到军用科技与荒坂的血腥味。你将以自己的身份切入这股风暴——救人、并肩、背叛，还是亲手改写命运，全由你决定。",
+    tags: ["剧本", "2076", "边缘行者"],
+    location: "afterlife",
+    cast: [...edgerunnersNpcs.map((person) => person.id), ...edgerunnersCarryOverIds],
+    canonTitle: "边缘行者 2076 剧本时间线",
+    canonTimeline: edgerunnersTimeline,
+    arcs: edgerunnersArcs,
+    npcs: edgerunnersNpcs,
+    npcOverrides: edgerunnersCarryOverOverrides,
+    npcTies: edgerunnersNpcTies,
+    premise: `这是一场 2076 年 2 月《赛博朋克：边缘行者》（第一季）时代的剧本开局。夜之城距离一年多以后那场席卷巨企的更大风暴还有一段时日，此时街头的焦点在圣多明戈与曼因小队。
+主角不是大卫也不是露西，而是玩家自己的角色；大卫·马丁内斯目前还是在荒坂学院被富家子胜尾欺负、心疼母亲格洛丽亚的十七岁少年，尚未装上那件军用斯安威斯坦；曼因小队（曼因、多莉欧、丽贝卡、皮拉、琪薇、露西、法尔科）正活跃在圣多明戈与来生酒吧一带，中间人法拉第暗中盘算着涉及荒坂田中与“金刚”的大交易。
+剧本节点只是无人插手时的世界大势：玩家完全可以主动介入、提前警告、拉帮结派、救下原本会死去的人，或走出一条截然不同的路。严禁强塞“必须按动画演”的死板桥段，也不要剧透未来谁会死。
+第一轮直接从玩家当前所在地点的一个具体瞬间切进去：感官噪音、霓虹气味、来生酒客或圣多明戈街头的动静，自然带出一丝 2076 年的街头气息。绝不写干巴巴的背景综述，不要列选项，也不要反问玩家想做什么；玩家的第一句话已经写了在做什么或说什么，就顺着它接着往下推。`,
     gear: [],
     eddies: 0,
     cyberware: [],

@@ -1,13 +1,11 @@
-import { characterRules, cyberwareRules, type PlayerAction } from "@cp/core";
-import { type CSSProperties, useMemo, useState } from "react";
-import { cssUrl } from "../../ui/Asset";
+import { characterRules, type cyberwareRules, type PlayerAction } from "@cp/core";
+import { useState } from "react";
 import { Button } from "../../ui/Button";
 import { CellFrame } from "../../ui/FrameBox";
 import { BiomonitorPanel, HostDossierCard } from "./BiomonitorPanel";
+import { BodyRigTerminal } from "./BodyRigTerminal";
 import { ContentMediaList, InlineContentText } from "./ContentMedia";
-import { type BodyFocusKey, CyberBodySilhouette, CyberItemCell, NeuralLoadBar } from "./CyberDoll";
 import mediaStyles from "./content-media.module.css";
-import { CYBER_SLOT_ICON, type CyberSlot, rarityLabelOf, rarityTintOf } from "./cyberwareMeta";
 import { type HabitAction, Habits } from "./Habits";
 import { NewsBody } from "./NewsPanel";
 import neural from "./neural.module.css";
@@ -172,198 +170,42 @@ export function CharacterPage({
   );
 }
 
-type CyberPart = View["cyberware"][number];
-
-interface CoreSlotEntry {
-  readonly id: cyberwareRules.CoreSlotId;
-  readonly label: string;
-  readonly iconSlot: CyberSlot;
-  readonly ripperCategory: cyberwareRules.CyberwareCategoryId;
-  readonly part: CyberPart | null;
-  readonly mirrorOf?: CyberPart | null;
-  readonly emptyHint: string;
-  readonly lockedNote?: string | null;
-}
-
-/** 义体 v2：顶部极简三段神经承载条 + 左 30% 纯净联动人体剪影 + 右 70%（上 4×2 核心主位 + 下 5 标签扩展区） */
+/** 义体诊断终端（挂点制 BodyRig：三合一遥测 + 三图层解剖图 + 挂点挂载树 + 隐患抽屉 + AI 简报透视窗） */
 export function CyberwarePage({
   view,
   busy = false,
   onRipperdoc,
   onOpenDeck,
   onActionDraft,
+  onRigConfig,
+  onRigInstall,
+  onRigRemove,
   onUseSuppressant,
 }: {
   readonly view: View;
   readonly busy?: boolean | undefined;
   readonly onRipperdoc: (focus?: {
-    readonly category?: cyberwareRules.CyberwareCategoryId | "installed";
-    readonly installedId?: string;
+    readonly category?: cyberwareRules.CyberwareCategoryId | "installed" | "parts" | undefined;
+    readonly installedId?: string | undefined;
+    readonly nodeId?: string | undefined;
+    readonly mountId?: string | undefined;
   }) => void;
   readonly onOpenDeck?: (() => void) | undefined;
   readonly onActionDraft?: ((text: string) => void) | undefined;
+  readonly onRigConfig?:
+    | ((action: Extract<PlayerAction, { type: "cyberwareRigConfig" }>) => Promise<void>)
+    | undefined;
+  readonly onRigInstall?:
+    | ((action: Extract<PlayerAction, { type: "cyberwareRigInstall" }>) => Promise<void>)
+    | undefined;
+  readonly onRigRemove?:
+    | ((action: Extract<PlayerAction, { type: "cyberwareRigRemove" }>) => Promise<void>)
+    | undefined;
   readonly onUseSuppressant?: (() => Promise<void>) | undefined;
 }) {
-  const [activeZone, setActiveZone] = useState<cyberwareRules.ExtensionZoneId>("neural");
-  const [expandedCore, setExpandedCore] = useState<cyberwareRules.CoreSlotId | null>(null);
-  const [hoveredFocus, setHoveredFocus] = useState<BodyFocusKey>(null);
   const [dosing, setDosing] = useState(false);
-
-  const brokenItems = useMemo(() => view.cyberware.filter((c) => c.broken), [view.cyberware]);
-  const firstBroken = brokenItems[0];
   const suppressantCount = view.inventory.suppressantCount;
-
-  const load = useMemo(
-    () =>
-      cyberwareRules.cyberwareLoadProfile(
-        view.cyberware
-          .filter((c) => !c.broken)
-          .map((c) => ({
-            id: c.id,
-            name: c.name,
-            slot: c.slot,
-            category: c.category,
-            humanityCost: c.humanityCost,
-            iconic: c.iconic,
-            armor: c.armor,
-            accelerator: c.accelerator,
-            ...(c.armSide ? { armSide: c.armSide } : {}),
-            ...(c.defaultArmSide ? { defaultArmSide: c.defaultArmSide } : {}),
-            ...(c.capacityBonus !== undefined ? { capacityBonus: c.capacityBonus } : {}),
-            ...(c.safeLineBonus !== undefined ? { safeLineBonus: c.safeLineBonus } : {}),
-            ...(c.chassisProfile ? { chassisProfile: c.chassisProfile } : {}),
-            ...(c.deckProfile ? { deckProfile: c.deckProfile } : {}),
-            ...(c.deckTraits ? { deckTraits: c.deckTraits } : {}),
-            ...(c.exclusiveGroup ? { exclusiveGroup: c.exclusiveGroup } : {}),
-          })),
-      ),
-    [view.cyberware],
-  );
-
-  const { coreSlots, byZone } = useMemo(() => {
-    const zones: Record<cyberwareRules.ExtensionZoneId, CyberPart[]> = {
-      neural: [],
-      sensory: [],
-      torso: [],
-      extremities: [],
-      lifestyle: [],
-    };
-    let chassis: CyberPart | null = null;
-    let cyberdeck: CyberPart | null = null;
-    let spineDrive: CyberPart | null = null;
-    let capacityCore: CyberPart | null = null;
-    let optics: CyberPart | null = null;
-    let leftArm: CyberPart | null = null;
-    let rightArm: CyberPart | null = null;
-    let rightMirror: CyberPart | null = null;
-    let legDrive: CyberPart | null = null;
-    let skinArmor: CyberPart | null = null;
-
-    for (const part of view.cyberware) {
-      const cat = part.category;
-      if (cat === "chassis") {
-        chassis = part;
-      } else if (cat === "cyberdeck") {
-        cyberdeck = part;
-      } else if (cat === "spineDrive") {
-        if (part.exclusiveGroup === "capacityCore") capacityCore = part;
-        else spineDrive = part;
-      } else if (cat === "optics") {
-        optics = part;
-      } else if (cat === "arms") {
-        const side = part.armSide ?? cyberwareRules.defaultArmSideFor(part);
-        if (side === "both") {
-          leftArm = part;
-          rightMirror = part;
-        } else if (side === "left") {
-          leftArm = part;
-        } else {
-          rightArm = part;
-        }
-      } else if (cat === "legDrive") {
-        legDrive = part;
-      } else if (cat === "skinArmor") {
-        skinArmor = part;
-      } else {
-        zones[cat].push(part);
-      }
-    }
-
-    const slots: readonly CoreSlotEntry[] = [
-      {
-        id: "chassis",
-        label: cyberwareRules.CORE_SLOT_LABELS.chassis,
-        iconSlot: "skeleton",
-        ripperCategory: "chassis",
-        part: chassis,
-        emptyHint: "原生血肉",
-      },
-      {
-        id: "cyberdeck",
-        label: cyberwareRules.CORE_SLOT_LABELS.cyberdeck,
-        iconSlot: "frontalCortex",
-        ripperCategory: "cyberdeck",
-        part: cyberdeck,
-        emptyHint: "未安装",
-        lockedNote: capacityCore ? `由「${capacityCore.name}」接管` : null,
-      },
-      {
-        id: "spineDrive",
-        label: cyberwareRules.CORE_SLOT_LABELS.spineDrive,
-        iconSlot: "os",
-        ripperCategory: "spineDrive",
-        part: spineDrive ?? capacityCore,
-        emptyHint: "未安装",
-      },
-      {
-        id: "optics",
-        label: cyberwareRules.CORE_SLOT_LABELS.optics,
-        iconSlot: "eyes",
-        ripperCategory: "optics",
-        part: optics,
-        emptyHint: "原生双眼",
-      },
-      {
-        id: "leftArm",
-        label: cyberwareRules.CORE_SLOT_LABELS.leftArm,
-        iconSlot: "arms",
-        ripperCategory: "arms",
-        part: leftArm,
-        emptyHint: "原生左臂",
-      },
-      {
-        id: "rightArm",
-        label: cyberwareRules.CORE_SLOT_LABELS.rightArm,
-        iconSlot: "arms",
-        ripperCategory: "arms",
-        part: rightArm,
-        mirrorOf: rightArm ? null : rightMirror,
-        emptyHint: "原生右臂",
-      },
-      {
-        id: "legDrive",
-        label: cyberwareRules.CORE_SLOT_LABELS.legDrive,
-        iconSlot: "legs",
-        ripperCategory: "legDrive",
-        part: legDrive,
-        emptyHint: "原生双腿",
-      },
-      {
-        id: "skinArmor",
-        label: cyberwareRules.CORE_SLOT_LABELS.skinArmor,
-        iconSlot: "integumentary",
-        ripperCategory: "skinArmor",
-        part: skinArmor,
-        emptyHint: "无表皮主甲",
-      },
-    ];
-    return { coreSlots: slots, byZone: zones };
-  }, [view.cyberware]);
-
   const neuralBad = !view.humanity.suppressed && view.humanity.stage !== "stable";
-  const zoneItems = byZone[activeZone];
-  const expandedSlot = expandedCore ? (coreSlots.find((s) => s.id === expandedCore) ?? null) : null;
-  const expandedPart = expandedSlot ? (expandedSlot.part ?? expandedSlot.mirrorOf ?? null) : null;
 
   const handleSuppressant = async () => {
     if (!onUseSuppressant || busy || dosing) return;
@@ -375,522 +217,76 @@ export function CyberwarePage({
     }
   };
 
-  const quickUseLabel = (
-    part: CyberPart,
-  ): { readonly label: string; readonly draft: string } | null => {
-    if (part.broken) return null;
-    if (part.accelerator) {
-      return {
-        label: "开启加速",
-        draft: `启动${part.name}进入神经加速时间，抢占先手观察周围局势并采取行动。`,
-      };
-    }
-    if (part.exclusiveGroup === "optics") {
-      return {
-        label: "光学扫描",
-        draft: `启动${part.name}扫描周围环境与目标，排查义体配置、弱点、监控探头与潜在埋伏。`,
-      };
-    }
-    if (part.exclusiveGroup === "skinStealth") {
-      return {
-        label: "开启迷彩",
-        draft: `启动${part.name}隐去身形轮廓，借掩体与视线死角悄然移动。`,
-      };
-    }
-    if (part.slot === "arms") {
-      const sidePrefix = part.armSideLabel ? `${part.armSideLabel}` : "";
-      return {
-        label: "展开武装",
-        draft: `亮出${sidePrefix}${part.name}做好近身压制与破防准备。`,
-      };
-    }
-    return null;
-  };
-
-  const silhouetteFocus: BodyFocusKey = hoveredFocus ?? expandedCore ?? activeZone;
-
-  const subline =
-    view.humanity.symptoms.length > 0 || firstBroken || view.health.lostLimbs.length > 0 ? (
-      <div className={neural.loadAlertStrip}>
-        {firstBroken && (
-          <button
-            type="button"
-            className={neural.cyberPillBtn}
-            data-tone="bad"
-            onClick={() => onRipperdoc({ category: "installed", installedId: firstBroken.id })}
-          >
-            损毁待修 {brokenItems.length} 件 →
-          </button>
-        )}
-        {view.health.lostLimbs.length > 0 && (
-          <span className={neural.cyberStatusFlag} data-tone="bad">
-            断肢：{view.health.lostLimbs.map((l) => l.label).join("、")}
-          </span>
-        )}
-        {view.humanity.symptoms.length > 0 && (
-          <span className={neural.loadSymptomText}>
-            活跃症状：
-            {view.humanity.symptoms.map((s) => `${s.description}（${s.cause}）`).join("；")}
-          </span>
-        )}
-      </div>
-    ) : null;
-
   return (
-    <div className={neural.cyberPage} data-tone={load.tone}>
-      <NeuralLoadBar
-        load={load}
-        subline={subline}
-        extra={
-          <>
-            {suppressantCount > 0 && (load.overloaded || neuralBad) && onUseSuppressant && (
-              <Button
-                small
-                disabled={busy || dosing || view.humanity.suppressed}
-                reason={view.humanity.suppressed ? "神经压制剂正在起效中" : undefined}
-                onClick={() => void handleSuppressant()}
-              >
-                {view.humanity.suppressed
-                  ? "压制剂生效中"
-                  : dosing
-                    ? "注射中…"
-                    : `压制剂 (${suppressantCount})`}
-              </Button>
-            )}
-            {view.ripperdoc && (
-              <Button small primary onClick={() => onRipperdoc({ category: activeZone })}>
-                诊所 · {view.ripperdoc.name}
-              </Button>
-            )}
-          </>
-        }
+    <div className={neural.cyberPage}>
+      {neuralBad && suppressantCount > 0 && onUseSuppressant && (
+        <div className={neural.loadAlertStrip}>
+          <Button small disabled={busy || dosing} onClick={() => void handleSuppressant()}>
+            {dosing ? "注射中…" : `注射神经压制剂（余 ${suppressantCount}）`}
+          </Button>
+        </div>
+      )}
+
+      <BodyRigTerminal
+        view={view}
+        busy={busy}
+        onRipperdoc={onRipperdoc}
+        onOpenDeck={onOpenDeck}
+        onActionDraft={onActionDraft}
+        onRigConfig={onRigConfig}
+        onRigInstall={onRigInstall}
+        onRigRemove={onRigRemove}
       />
 
-      <div className={neural.v2Split}>
-        <section className={neural.v2Left} aria-label="人体改造联动剪影">
-          <CyberBodySilhouette
-            focus={silhouetteFocus}
-            chassisLabel={load.chassisLabel}
-            hasFbc={load.fullBorg !== null}
-            installedCount={view.cyberware.length}
-            tone={load.tone}
-          />
-        </section>
-
-        <section className={neural.v2Right} aria-label="核心主位与扩展插件">
-          <CellFrame />
-          <div className={neural.v2RightScroll}>
-            {/* 上区：2×4 宽裕核心主位网格（全名完整展示，绝不截断） */}
-            <div className={neural.v2Block}>
-              <div className={neural.v2BlockHead}>
-                <div className={neural.v2BlockTitleWrap}>
-                  <span className={neural.v2BlockCode}>{"CORE // 08"}</span>
-                  <span className={neural.v2BlockTitle}>核心主位</span>
-                </div>
-                {load.dualCore && (
-                  <span className={neural.v2HeadWarn}>
-                    双中枢并行 · 额外 +{load.dualCorePenalty} 承载
-                  </span>
-                )}
-              </div>
-              <div className={neural.coreGrid}>
-                {coreSlots.map((entry) => {
-                  const shown = entry.part ?? entry.mirrorOf ?? null;
-                  const isMirror = entry.part === null && entry.mirrorOf != null;
-                  const tint = shown
-                    ? shown.broken
-                      ? "var(--cp-danger)"
-                      : rarityTintOf(shown.rarity, shown.iconic)
-                    : undefined;
-                  const rarityLabel = shown ? rarityLabelOf(shown.rarity, shown.iconic) : null;
-                  const active = expandedCore === entry.id;
-                  return (
-                    <button
-                      key={entry.id}
-                      type="button"
-                      className={neural.coreCard}
-                      data-filled={shown ? true : undefined}
-                      data-rarity={shown?.rarity ?? undefined}
-                      data-iconic={shown?.iconic || undefined}
-                      data-mirror={isMirror || undefined}
-                      data-broken={shown?.broken || undefined}
-                      data-active={active || undefined}
-                      style={tint ? ({ "--card-tint": tint } as CSSProperties) : undefined}
-                      onMouseEnter={() => setHoveredFocus(entry.id)}
-                      onMouseLeave={() => setHoveredFocus(null)}
-                      onFocus={() => setHoveredFocus(entry.id)}
-                      onBlur={() => setHoveredFocus(null)}
-                      onClick={() => {
-                        if (shown) {
-                          setExpandedCore((prev) => (prev === entry.id ? null : entry.id));
-                        } else if (view.ripperdoc) {
-                          onRipperdoc({ category: entry.ripperCategory });
-                        }
-                      }}
-                    >
-                      <CellFrame />
-                      <div className={neural.coreCardBody}>
-                        {shown ? (
-                          <CyberItemCell
-                            id={shown.id}
-                            name={shown.name}
-                            slot={shown.slot}
-                            rarity={shown.rarity ?? undefined}
-                            iconic={shown.iconic}
-                            broken={shown.broken}
-                            on={!shown.broken}
-                            size={42}
-                          />
-                        ) : (
-                          <span className={neural.coreEmptyIcon} aria-hidden>
-                            <span
-                              className={neural.coreEmptyGlyph}
-                              style={{
-                                maskImage: cssUrl(CYBER_SLOT_ICON[entry.iconSlot]),
-                                WebkitMaskImage: cssUrl(CYBER_SLOT_ICON[entry.iconSlot]),
-                              }}
-                            />
-                          </span>
-                        )}
-                        <div className={neural.coreInfo}>
-                          <div className={neural.coreCardHead}>
-                            <span className={neural.coreSlotLabel}>{entry.label}</span>
-                            {shown && !isMirror && shown.effectiveLoad > 0 && (
-                              <span className={neural.loadNum} title="神经承载">
-                                承载 {shown.effectiveLoad}
-                              </span>
-                            )}
-                            {isMirror && <span className={neural.coreMirrorTag}>双臂同款</span>}
-                          </div>
-                          {shown ? (
-                            <div className={neural.coreNameRow}>
-                              <strong
-                                className={neural.coreItemName}
-                                style={tint ? { color: tint } : undefined}
-                              >
-                                {shown.name}
-                              </strong>
-                              {shown.broken ? (
-                                <span className={neural.coreBrokenTag}>受损</span>
-                              ) : (
-                                rarityLabel && (
-                                  <span className={neural.coreRarityDot} style={{ color: tint }}>
-                                    {rarityLabel}
-                                  </span>
-                                )
-                              )}
-                            </div>
-                          ) : (
-                            <span className={neural.coreEmpty}>
-                              {entry.lockedNote ?? entry.emptyHint}
-                            </span>
-                          )}
-                        </div>
-                      </div>
-                    </button>
-                  );
-                })}
-              </div>
-
-              {expandedSlot && expandedPart && (
-                <div
-                  className={neural.coreDrawer}
-                  data-broken={expandedPart.broken || undefined}
-                  style={
-                    {
-                      "--card-tint": expandedPart.broken
-                        ? "var(--cp-danger)"
-                        : rarityTintOf(expandedPart.rarity, expandedPart.iconic),
-                    } as CSSProperties
-                  }
-                >
-                  <div className={neural.coreDrawerHead}>
-                    <div className={neural.coreDrawerTitle}>
-                      <span className={neural.coreDrawerSlot}>{expandedSlot.label}</span>
-                      <strong>{expandedPart.name}</strong>
-                      {rarityLabelOf(expandedPart.rarity, expandedPart.iconic) && (
-                        <span
-                          className={neural.coreDrawerRarity}
-                          style={{
-                            color: rarityTintOf(expandedPart.rarity, expandedPart.iconic),
-                          }}
-                        >
-                          {rarityLabelOf(expandedPart.rarity, expandedPart.iconic)}
-                        </span>
-                      )}
-                      {expandedPart.armSideLabel && (
-                        <span className={neural.coreDrawerRarity}>{expandedPart.armSideLabel}</span>
-                      )}
-                    </div>
-                    <button
-                      type="button"
-                      className={neural.coreDrawerClose}
-                      aria-label="收起详情"
-                      onClick={() => setExpandedCore(null)}
-                    >
-                      ×
-                    </button>
-                  </div>
-                  {expandedPart.ability && (
-                    <p className={neural.coreDrawerDesc}>{expandedPart.ability}</p>
-                  )}
-                  {!expandedPart.broken &&
-                    (expandedPart.deckProfile ||
-                      (expandedPart.deckTraits && expandedPart.deckTraits.length > 0)) && (
-                      <p className={neural.cyberDetailSub}>
-                        接入仓特化：
-                        {[expandedPart.deckTraits?.join(" · "), expandedPart.deckProfile]
-                          .filter(Boolean)
-                          .join(" — ")}
-                      </p>
-                    )}
-                  <div className={neural.cyberCardActions}>
-                    {!expandedPart.broken &&
-                      (expandedPart.deckProfile || expandedPart.exclusiveGroup === "cyberdeck") &&
-                      onOpenDeck && (
-                        <button
-                          type="button"
-                          className={neural.cyberActBtn}
-                          data-tone="cyan"
-                          onClick={onOpenDeck}
-                        >
-                          管理接入仓插槽
-                        </button>
-                      )}
-                    {quickUseLabel(expandedPart) && onActionDraft && (
-                      <button
-                        type="button"
-                        className={neural.cyberActBtn}
-                        data-tone="warn"
-                        disabled={busy}
-                        onClick={() => {
-                          const q = quickUseLabel(expandedPart);
-                          if (q) onActionDraft(q.draft);
-                        }}
-                      >
-                        {quickUseLabel(expandedPart)?.label}
-                      </button>
-                    )}
-                    {view.ripperdoc && (
-                      <button
-                        type="button"
-                        className={neural.cyberActBtn}
-                        data-tone={expandedPart.broken ? "bad" : undefined}
-                        onClick={() =>
-                          onRipperdoc({ category: "installed", installedId: expandedPart.id })
-                        }
-                      >
-                        {expandedPart.broken ? "去诊所维修" : "诊所拆换"}
-                      </button>
-                    )}
-                  </div>
-                </div>
-              )}
-            </div>
-
-            {/* 下区：5 标签扩展与外观区 */}
-            <div className={neural.v2ZoneBlock}>
-              <nav className={neural.zoneTabs} aria-label="扩展与外观分区">
-                {cyberwareRules.EXTENSION_ZONE_IDS.map((zone) => {
-                  const count = byZone[zone].length;
-                  const limit = load.zoneLimits[zone];
-                  const active = activeZone === zone;
-                  return (
-                    <button
-                      key={zone}
-                      type="button"
-                      className={neural.zoneTab}
-                      aria-pressed={active}
-                      onMouseEnter={() => setHoveredFocus(zone)}
-                      onMouseLeave={() => setHoveredFocus(null)}
-                      onClick={() => setActiveZone(zone)}
-                    >
-                      <span>{cyberwareRules.EXTENSION_ZONE_LABELS[zone]}</span>
-                      <span className={neural.zoneTabCount}>
-                        {limit === null ? count : `${count}/${limit}`}
-                      </span>
-                    </button>
-                  );
-                })}
-              </nav>
-
-              <div className={neural.zoneScroll}>
-                {zoneItems.length === 0 ? (
-                  <div className={neural.cyberEmptyBox}>
-                    <strong>尚未装配{cyberwareRules.EXTENSION_ZONE_LABELS[activeZone]}</strong>
-                    <p>
-                      {activeZone === "lifestyle"
-                        ? "变色皮肤、光纹纹身、变色虹膜与日常外观改造不占神经承载，也不占功能空间。"
-                        : view.ripperdoc
-                          ? `可在「${view.ripperdoc.name}」的诊所挑选加装。`
-                          : "前往任意义体医生诊所即可挑选加装。"}
-                    </p>
-                    {view.ripperdoc && (
-                      <Button small primary onClick={() => onRipperdoc({ category: activeZone })}>
-                        前往 {view.ripperdoc.name} 诊所
-                      </Button>
-                    )}
-                  </div>
-                ) : (
-                  <ul className={neural.v2List}>
-                    {zoneItems.map((part) => {
-                      const tint = part.broken
-                        ? "var(--cp-danger)"
-                        : rarityTintOf(part.rarity, part.iconic);
-                      const rarityLabel = rarityLabelOf(part.rarity, part.iconic);
-                      const quickUse = quickUseLabel(part);
-                      return (
-                        <li
-                          key={part.id}
-                          className={neural.v2Row}
-                          data-rarity={part.rarity ?? undefined}
-                          data-iconic={part.iconic || undefined}
-                          data-broken={part.broken || undefined}
-                          style={{ "--card-tint": tint } as CSSProperties}
-                          onMouseEnter={() => setHoveredFocus(activeZone)}
-                          onMouseLeave={() => setHoveredFocus(null)}
-                        >
-                          <CellFrame />
-                          <div className={neural.v2RowInner}>
-                            <div className={neural.v2RowTop}>
-                              <CyberItemCell
-                                id={part.id}
-                                name={part.name}
-                                slot={part.slot}
-                                rarity={part.rarity ?? undefined}
-                                iconic={part.iconic}
-                                broken={part.broken}
-                                on={!part.broken}
-                                size={42}
-                              />
-                              <div className={neural.v2RowHeadMeta}>
-                                <div className={neural.v2RowTitleLine}>
-                                  <strong className={neural.v2RowName} style={{ color: tint }}>
-                                    {part.name}
-                                  </strong>
-                                  {part.broken && (
-                                    <span className={neural.coreBrokenTag}>受损</span>
-                                  )}
-                                </div>
-                                <div className={neural.v2RowSubLine}>
-                                  {rarityLabel && (
-                                    <span className={neural.v2RowRarity} style={{ color: tint }}>
-                                      {rarityLabel}
-                                    </span>
-                                  )}
-                                  {part.effectiveLoad > 0 && (
-                                    <span className={neural.v2RowLoad} title="神经承载">
-                                      承载 {part.effectiveLoad}
-                                    </span>
-                                  )}
-                                </div>
-                              </div>
-                            </div>
-                            {part.ability && <p className={neural.v2RowDesc}>{part.ability}</p>}
-                            {part.behaviorChip && (
-                              <p className={neural.cyberDetailSub}>
-                                {[
-                                  `行为芯片：${part.behaviorChip.label}`,
-                                  part.behaviorChip.protocol
-                                    ? `协议：${part.behaviorChip.protocol}`
-                                    : null,
-                                  part.behaviorChip.memoryGap ? "存在托管记忆断层" : null,
-                                ]
-                                  .filter(Boolean)
-                                  .join(" · ")}
-                              </p>
-                            )}
-                            {(quickUse || view.ripperdoc) && (
-                              <div className={neural.cyberCardActions}>
-                                {quickUse && onActionDraft && (
-                                  <button
-                                    type="button"
-                                    className={neural.cyberActBtn}
-                                    data-tone="warn"
-                                    disabled={busy}
-                                    onClick={() => onActionDraft(quickUse.draft)}
-                                  >
-                                    {quickUse.label}
-                                  </button>
-                                )}
-                                {view.ripperdoc && (
-                                  <button
-                                    type="button"
-                                    className={neural.cyberActBtn}
-                                    data-tone={part.broken ? "bad" : undefined}
-                                    onClick={() =>
-                                      onRipperdoc({ category: "installed", installedId: part.id })
-                                    }
-                                  >
-                                    {part.broken ? "去诊所维修" : "诊所拆换"}
-                                  </button>
-                                )}
-                              </div>
-                            )}
-                          </div>
-                        </li>
-                      );
-                    })}
-                  </ul>
-                )}
-              </div>
-            </div>
-
-            {view.ripperdocDebts.length > 0 && (
-              <section className={neural.cyberExtraBlock} aria-label="义体诊所欠款">
-                <div className={neural.cyberExtraHead}>
-                  <span className={neural.v2BlockCode}>{"DEBT // 义体赊账"}</span>
-                  <span className={neural.cyberExtraHint}>
-                    共 {view.ripperdocDebts.length} 笔，总计{" "}
-                    {view.ripperdocDebts
-                      .reduce((sum, d) => sum + d.amount, 0)
-                      .toLocaleString("en-US")}{" "}
-                    €
-                  </span>
-                </div>
-                <ul className={neural.cyberExtraList}>
-                  {view.ripperdocDebts.map((debt) => (
-                    <li
-                      key={`${debt.docId}-${debt.due}`}
-                      className={neural.cyberExtraItem}
-                      data-warn={debt.overdue || undefined}
-                    >
-                      <strong>{debt.docName}</strong>
-                      <span>{debt.amount.toLocaleString("en-US")} €</span>
-                      <small>{debt.overdue ? `已逾期 · ${debt.due}` : `期限：${debt.due}`}</small>
-                    </li>
-                  ))}
-                </ul>
-              </section>
-            )}
-
-            {view.cyberwareParts.length > 0 && (
-              <section className={neural.cyberExtraBlock} aria-label="未安装随身义体实物">
-                <div className={neural.cyberExtraHead}>
-                  <span className={neural.v2BlockCode}>{"LOOSE // 未装义体实物"}</span>
-                  <span className={neural.cyberExtraHint}>
-                    共 {view.cyberwareParts.length} 件，可带去义体医生诊所安装或折抵
-                  </span>
-                </div>
-                <ul className={neural.cyberExtraList}>
-                  {view.cyberwareParts.map((part) => (
-                    <li
-                      key={part.id}
-                      className={neural.cyberExtraItem}
-                      data-warn={part.condition === "damaged" || undefined}
-                      title={part.ability ?? part.source}
-                    >
-                      <strong>{part.name}</strong>
-                      <span>{part.condition === "damaged" ? "受损需修" : "完好未装"}</span>
-                      <small>{part.source}</small>
-                    </li>
-                  ))}
-                </ul>
-              </section>
-            )}
+      {view.ripperdocDebts.length > 0 && (
+        <section className={neural.cyberExtraBlock} aria-label="义体诊所欠款">
+          <div className={neural.cyberExtraHead}>
+            <span className={neural.v2BlockCode}>{"DEBT // 义体赊账"}</span>
+            <span className={neural.cyberExtraHint}>
+              共 {view.ripperdocDebts.length} 笔，总计{" "}
+              {view.ripperdocDebts.reduce((sum, d) => sum + d.amount, 0).toLocaleString("en-US")} €
+            </span>
           </div>
+          <ul className={neural.cyberExtraList}>
+            {view.ripperdocDebts.map((debt) => (
+              <li
+                key={`${debt.docId}-${debt.due}`}
+                className={neural.cyberExtraItem}
+                data-warn={debt.overdue || undefined}
+              >
+                <strong>{debt.docName}</strong>
+                <span>{debt.amount.toLocaleString("en-US")} €</span>
+                <small>{debt.overdue ? `已逾期 · ${debt.due}` : `期限：${debt.due}`}</small>
+              </li>
+            ))}
+          </ul>
         </section>
-      </div>
+      )}
+
+      {view.cyberwareParts.length > 0 && (
+        <section className={neural.cyberExtraBlock} aria-label="未安装随身义体实物">
+          <div className={neural.cyberExtraHead}>
+            <span className={neural.v2BlockCode}>{"LOOSE // 未装义体实物"}</span>
+            <span className={neural.cyberExtraHint}>
+              共 {view.cyberwareParts.length} 件，可带去义体医生诊所安装或快拆直装
+            </span>
+          </div>
+          <ul className={neural.cyberExtraList}>
+            {view.cyberwareParts.map((part) => (
+              <li
+                key={part.id}
+                className={neural.cyberExtraItem}
+                data-warn={part.condition === "damaged" || undefined}
+                title={part.ability ?? part.source}
+              >
+                <strong>{part.name}</strong>
+                <span>{part.condition === "damaged" ? "受损需修" : "完好未装"}</span>
+                <small>{part.source}</small>
+              </li>
+            ))}
+          </ul>
+        </section>
+      )}
     </div>
   );
 }

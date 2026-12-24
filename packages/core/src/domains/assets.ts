@@ -179,14 +179,8 @@ function holderOf(container: ContainerId): string {
   return containerHolderId(container);
 }
 
-function custodyOf(
-  holder: string,
-  location: string | null,
-  placements: readonly PlacedItem[] = [],
-): AssetCustody {
-  // Only an explicit NPC placement can disambiguate a bare person id from a doctor/custodian.
-  const placed = placements.find((entry) => entry.kind === "npc" && entry.target === holder);
-  const container = placed ? placedContainer(placed) : containerIdFromHolder(holder);
+function custodyOf(holder: string, location: string | null): AssetCustody {
+  const container = containerIdFromHolder(holder);
   return container
     ? { kind: "container", container, recordedLocation: location }
     : { kind: "external", holder, recordedLocation: location };
@@ -216,11 +210,7 @@ export function inventoryAssetFields(state: InventoryState): {
     assets[`item:${id}`] = {
       kind: "item",
       value,
-      custody: custodyOf(
-        holder,
-        location,
-        state.placed.filter((entry) => entry.item === id),
-      ),
+      custody: custodyOf(holder, location),
     };
   }
   for (const [item, count] of Object.entries(state.backpack))
@@ -326,7 +316,8 @@ export function inventoryAssetState(ledger: AssetLedger, order: InventoryAssetOr
       if (row.kind !== "placed") throw new Error("物理资产留置类型错误");
       const { position, recordedLocation, ...value } = row.value;
       const container = containerOf(ledger, position);
-      if (container.kind === "player") throw new Error("玩家随身容器不能作为留置地点");
+      if (container.kind === "player" || container.kind === "npc")
+        throw new Error("玩家随身容器或人物不能作为场景留置地点");
       return {
         ...value,
         kind: container.kind === "site" ? "place" : container.kind,

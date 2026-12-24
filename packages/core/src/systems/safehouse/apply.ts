@@ -15,9 +15,9 @@ import {
   type InventoryState,
   itemCarryUnits,
   itemCatalog,
-  loadoutSummary,
   type PlacedKind,
   placedHolderTag,
+  playerLoadout,
 } from "../inventory";
 import type { NpcState } from "../npc";
 import { type TravelState, vehicleCatalog } from "../travel";
@@ -151,11 +151,9 @@ function resolveWhere(
         }
         const car =
           match.kind === "vehicle" ? travel.vehicles.find((v) => v.id === match.target) : null;
-        const npc = match.kind === "npc" ? npcs[match.target] : null;
         const label =
           home?.name ??
           (car ? (models.get(car.model)?.name ?? car.model) : undefined) ??
-          npc?.name ??
           placeName(ctx.data, match.target);
         return { kind: match.kind, target: match.target, location: match.location, label };
       }
@@ -225,10 +223,7 @@ function resolveWhere(
 
   const npc = !container && Object.values(npcs).find((n) => n.id === where || n.name === where);
   if (npc) {
-    if (npc.location !== null && !reachable(npc.location, false)) {
-      return `${npc.name}不在这里`;
-    }
-    return { kind: "npc", target: npc.id, location: npc.location ?? here, label: npc.name };
+    return `交给或取回${npc.name}携带的物品请使用人物交接，不能登记为场景留置`;
   }
 
   const locEntry =
@@ -336,10 +331,7 @@ export function applyItemPlace(
     const def = object?.definition ?? itemCatalog(ctx.data).get(command.item);
     const incomingUnits = def ? itemCarryUnits(def) * count : 0;
     if (incomingUnits > 0) {
-      const loadout = loadoutSummary(inv, itemCatalog(ctx.data), {
-        installed: cyber.installed,
-        catalog: cyberwareCatalog(ctx.data),
-      });
+      const loadout = playerLoadout(inv, cyber, ctx.data);
       if (loadout.carryUnits + incomingUnits > loadout.carryMax + 8) {
         return fail(
           `随身携带已严重超载（当前 ${loadout.carryUnits}/${loadout.carryMax} 携带单位），实在拿不下更多大件（${itemName}${count > 1 ? `×${count}` : ""}），请先放回部分装备`,

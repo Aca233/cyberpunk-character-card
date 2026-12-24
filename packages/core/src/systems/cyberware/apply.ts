@@ -1,7 +1,16 @@
 import type { Draft } from "immer";
 import type { ApplyOutcome, Command, SystemContext } from "../../kernel/system";
 import type { WorldClockState } from "../world";
+import {
+  convertRigToFbc,
+  installOnRig,
+  previewInstallOnRig,
+  removeFromRig,
+} from "./anatomy/engine";
+import type { ChassisType } from "./anatomy/schema";
+import { ensureBodyRig, resolveArchetypeId, resolveDefaultNodes } from "./anatomy/sync";
 import { stopBehaviorChip } from "./behavior";
+import { archetypeOf } from "./catalog/archetypes";
 import { quoteCyberware } from "./quote";
 import {
   ARM_SIDE_LABELS,
@@ -24,6 +33,7 @@ import {
   TRADE_IN_RATE,
 } from "./schema";
 import { beginService, finishService, serviceWorld } from "./service";
+import { isItemEffective, stepThermal } from "./telemetry";
 
 const catalogs = new WeakMap<object, ReadonlyMap<string, CyberwareDef>>();
 
@@ -219,6 +229,68 @@ export function install(
     ...(armSide ? { armSide } : {}),
     installedAt: now,
   });
+  // 增量同步到 BodyRig（保留已有热区、暗伤、配电方案、断网、愈合期与自定义节点分布，不再整棵重建）
+  // 开局预设预装件（purchase 为空）属于角色原本就已长好的义体，不触发新手术愈合期
+  const surgeryNow = purchase ? now : 0;
+  if (!draft.rig) draft.rig = ensureBodyRig(draft, catalog);
+  const rig = draft.rig;
+  const archId = resolveArchetypeId(def);
+  const arch = archetypeOf(archId);
+  if (arch?.fbcChassis && arch.fbcChassis !== "human") {
+    convertRigToFbc(rig, arch.fbcChassis as Exclude<ChassisType, "human">, new Set(), surgeryNow);
+    const torso = rig.nodes.torso;
+    const chassisMount = torso?.mounts.chassis_frame;
+    if (torso && chassisMount) {
+      const instId = `inst:${def.id}:${now}`;
+      rig.items[instId] = {
+        instanceId: instId,
+        modelId: def.id,
+        archetypeId: archId,
+        nodeId: "torso",
+        mountId: "chassis_frame",
+        provenance: "factory",
+        firmware: "stock",
+        volumeCost: 1,
+        powerDraw: 0,
+        online: true,
+        integrity: "intact",
+        installedAt: now,
+        defects: [],
+      };
+      chassisMount.installedItemIds = [instId];
+    }
+  } else if (arch) {
+    const targetNodes = resolveDefaultNodes(def, resolvedArmSide ?? armSide);
+    for (const nodeId of targetNodes) {
+      const alreadyOnNode = Object.values(rig.items).some(
+        (item) => item.modelId === def.id && item.nodeId === nodeId,
+      );
+      if (alreadyOnNode) continue;
+      const preview = previewInstallOnRig(rig, {
+        modelId: def.id,
+        archetypeId: archId,
+        nodeId,
+        mountId: arch.mountId,
+        volumeCost: def.volumeCost,
+        powerDraw: def.powerDraw,
+      });
+      installOnRig(
+        rig,
+        {
+          modelId: def.id,
+          archetypeId: archId,
+          nodeId,
+          mountId: arch.mountId,
+          volumeCost: def.volumeCost,
+          powerDraw: def.powerDraw,
+          ...(preview.blockers.length > 0
+            ? { replaceInstanceIds: preview.blockers.map((b) => b.instanceId) }
+            : {}),
+        },
+        surgeryNow,
+      );
+    }
+  }
   const physical = purchase?.part ? draft.parts[purchase.part] : undefined;
   if (physical) {
     physical.holder = "installed";
@@ -275,6 +347,15 @@ export function remove(
     }
   }
   draft.installed.splice(i, 1);
+  if (draft.rig) {
+    // 增量从 BodyRig 拆除对应型号实例，保留其他节点全部动态工况
+    const toRemove = Object.values(draft.rig.items)
+      .filter((item) => item.modelId === id)
+      .map((item) => item.instanceId);
+    for (const instId of toRemove) {
+      removeFromRig(draft.rig, instId);
+    }
+  }
   const control = draft.behaviorChips?.[id];
   if (control && control.mode !== "off") {
     stopBehaviorChip(control, catalog.get(id), now);
@@ -291,7 +372,7 @@ export function remove(
 
 const BOOST_STRAIN_WINDOW = 60;
 
-/** 开启可用加速义体：记录实际启动事件，短时间内连续高频启动会触发神经炙烤反噬 */
+/** 开启可用主动爆发主驱（斯安威斯坦 / 狂暴）：同时推高核心热区，短时间连开触发反噬 */
 export function applyBoost(
   draft: Draft<CyberwareState>,
   id: string,
@@ -300,16 +381,53 @@ export function applyBoost(
   broken: readonly string[],
 ): ApplyOutcome {
   const def = catalog.get(id);
-  if (!def?.accelerator) return { ok: false, reason: `${def?.name ?? id}不是加速义体` };
+  const arch = def ? archetypeOf(resolveArchetypeId(def)) : undefined;
+  const driveKind =
+    def?.activeDrive ?? arch?.activeDrive ?? (def?.accelerator ? "sandevistan" : null);
+  if (!def || !driveKind)
+    return { ok: false, reason: `${def?.name ?? id}不是可主动开启的主驱义体` };
   if (!draft.installed.some((c) => c.id === id))
     return { ok: false, reason: `没有装着${def.name}` };
   if (broken.includes(id)) return { ok: false, reason: `${def.name}打坏了，修好前开不了` };
+  if (!draft.rig) draft.rig = ensureBodyRig(draft, catalog);
+  const rig = draft.rig;
+  const rigInstances = Object.values(rig.items).filter((i) => i.modelId === id);
+  if (rigInstances.length > 0 && !rigInstances.some((i) => isItemEffective(rig, i))) {
+    const first = rigInstances[0];
+    const node = first ? rig.nodes[first.nodeId] : undefined;
+    if (first && !first.online) {
+      return { ok: false, reason: `${def.name}当前处于供电休眠状态，请先在义体终端切换上线` };
+    }
+    if (node && rig.thermal[node.thermalZone] === "throttled") {
+      return { ok: false, reason: `${def.name}所在热区处于热保护降频，须冷却后才能再次开启` };
+    }
+    return { ok: false, reason: `${def.name}当前不可用（受损或上级干线瘫痪）` };
+  }
+  rig.thermal.core = stepThermal(rig.thermal.core, 1);
   const prevRecent = (draft.boost?.recentAt ?? (draft.boost ? [draft.boost.lastAt] : [])).filter(
     (t) => now - t < BOOST_STRAIN_WINDOW && t <= now,
   );
   const recentAt = [...prevRecent, now];
   draft.boost = { id, lastAt: now, recentAt };
   if (recentAt.length >= 3) {
+    if (driveKind === "berserk") {
+      return {
+        ok: true,
+        notes: [
+          `一小时内第 ${recentAt.length} 次强开${def.name}：肾上腺素与痛觉阻断反扑，肌肉痉挛、眼前发黑且核心热区升温`,
+        ],
+        emit: [
+          {
+            type: "humanity.sync",
+            id: "berserk-crash",
+            action: "set",
+            stage: recentAt.length >= 4 ? "edge" : "unstable",
+            symptom: "短时间内连续压榨狂暴中枢，出现脱力、肌肉震颤与暴躁失控前兆",
+            reason: `短时间内连续开启${def.name}`,
+          },
+        ],
+      };
+    }
     return {
       ok: true,
       notes: [
@@ -330,10 +448,19 @@ export function applyBoost(
   if (recentAt.length === 2) {
     return {
       ok: true,
-      notes: [`开启${def.name}（短时间内再次超频，太阳穴发烫、神经发紧，继续连开易诱发反噬）`],
+      notes: [
+        `开启${def.name}（短时间内再次超频，${driveKind === "berserk" ? "胸口发烫、脉搏狂跳" : "太阳穴发烫、神经发紧"}，继续连开易诱发反噬）`,
+      ],
     };
   }
-  return { ok: true, notes: [`开启${def.name}；持续使用的实际反应按设备、身体状态与现场条件记录`] };
+  return {
+    ok: true,
+    notes: [
+      driveKind === "berserk"
+        ? `开启${def.name}；进入狂暴近战压制与痛觉阻断，期间无法精细举枪瞄准`
+        : `开启${def.name}；持续使用的实际反应按设备、身体状态与现场条件记录`,
+    ],
+  };
 }
 
 /** 模型的 cyberware 指令 */

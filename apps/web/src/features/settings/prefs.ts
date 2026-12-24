@@ -14,6 +14,7 @@ import { useSyncExternalStore } from "react";
 import { ensureImportedFontLoaded, importedFontFamilyName } from "./fontStore";
 
 export type ImageBatchCount = 1 | 2 | 3 | 4;
+export type PortraitStyle = "anime" | "realistic";
 
 export const STORY_FONT_SIZE_MIN = 14;
 export const STORY_FONT_SIZE_MAX = 26;
@@ -40,6 +41,8 @@ export interface NarrativePrefs {
   readonly dialogueCards: boolean;
   /** 剧透调试视图：上下文查看器、存为测评用例；打开时屏幕顶部常驻「剧透」 */
   readonly spoilers: boolean;
+  /** 剧本人物肖像风格偏好：默认优先动画肖像，可随时切换写实立绘 */
+  readonly portraitStyle: PortraitStyle;
   /** 城里的动静（场外生态推演）多久跑一次；每轮随请求带给后端 */
   readonly offscreen: OffscreenPace;
   /** 当前启用的本地导入字体 ID；null 表示使用内置默认字体 */
@@ -95,6 +98,7 @@ export type ImagePromptField =
   | "imageAuxSystemPrompt";
 
 const PACES: readonly OffscreenPace[] = ["off", "slow", "normal", "fast"];
+const PORTRAIT_STYLES: readonly PortraitStyle[] = ["anime", "realistic"];
 const LANGUAGES: readonly ImagePromptLanguage[] = ["en", "en-tags", "zh"];
 const BATCH_COUNTS: readonly ImageBatchCount[] = [1, 2, 3, 4];
 
@@ -106,6 +110,7 @@ const DEFAULTS: NarrativePrefs = {
   choiceFillOnly: false,
   dialogueCards: true,
   spoilers: false,
+  portraitStyle: "anime",
   offscreen: "normal",
   importedFontId: null,
   importedFontName: "",
@@ -216,6 +221,7 @@ function read(): NarrativePrefs {
         // 没存过这一项时默认开卡片
         dialogueCards: parsed.dialogueCards !== false,
         spoilers: parsed.spoilers === true,
+        portraitStyle: PORTRAIT_STYLES.find((s) => s === parsed.portraitStyle) ?? "anime",
         offscreen: PACES.find((p) => p === parsed.offscreen) ?? "normal",
         importedFontId,
         importedFontName: importedFontId ? strField(parsed.importedFontName, "").slice(0, 48) : "",
@@ -276,6 +282,11 @@ export function spoilersOn(): boolean {
   return read().spoilers;
 }
 
+/** 给纯函数用：当前偏好的剧本人物肖像风格（默认动画优先） */
+export function portraitStylePref(): PortraitStyle {
+  return read().portraitStyle;
+}
+
 /** 给接口层用：城里的动静多久跑一次 */
 export function offscreenPace(): OffscreenPace {
   return read().offscreen;
@@ -304,6 +315,10 @@ function save(next: NarrativePrefs): void {
 
 export function setNarrativePref(key: NarrativeToggle, on: boolean): void {
   save({ ...read(), [key]: on });
+}
+
+export function setPortraitStyle(style: PortraitStyle): void {
+  save({ ...read(), portraitStyle: style });
 }
 
 export function setOffscreenPace(pace: OffscreenPace): void {

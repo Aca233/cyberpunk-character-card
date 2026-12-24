@@ -199,16 +199,17 @@ export function loot(draft: Combat, command: CombatCommand, ctx: SystemContext):
     name = left.name;
     npc = left.npc;
   }
+  const npcCard = npc !== null ? ctx.read<NpcState>("npc").npcs[npc] : undefined;
   if (npc !== null) {
-    const card = ctx.read<NpcState>("npc").npcs[npc];
-    if (!card?.body?.gear.includes(item)) return fail(`${name}已经不再带着 ${item}，不能重复取得`);
-    if (card.location !== null && card.location !== here)
+    if (!npcCard?.body?.gear.includes(item))
+      return fail(`${name}已经不再带着 ${item}，不能重复取得`);
+    if (npcCard.location !== null && npcCard.location !== here)
       return fail(`${name}已经带着物件离开这里`);
     if (
       !foe &&
-      card.alive &&
-      card.vitals?.condition !== "down" &&
-      card.vitals?.condition !== "dying"
+      npcCard.alive &&
+      npcCard.vitals?.condition !== "down" &&
+      npcCard.vitals?.condition !== "dying"
     ) {
       return fail(`${name}已经恢复行动，不能直接搜刮身上的物件`);
     }
@@ -220,13 +221,19 @@ export function loot(draft: Combat, command: CombatCommand, ctx: SystemContext):
   Reflect.deleteProperty(bagSpecs, item);
   const trackedObject = ctx.read<InventoryState>("inventory")?.objects[item];
   const inCatalog = ctx.data.items !== undefined && itemCatalog(ctx.data).has(item);
+  const npcCustomDef =
+    !trackedObject && !inCatalog && !spec?.definition
+      ? npcCard?.body?.itemDefs?.find((def) => def.id === item)
+      : undefined;
   const specGain =
-    !trackedObject && spec
+    !trackedObject && (spec || npcCustomDef)
       ? {
-          ...(!inCatalog && spec.definition ? { definition: spec.definition } : {}),
-          ...(spec.weaponState ? { weaponState: spec.weaponState } : {}),
-          ...((!inCatalog && spec.definition) || spec.weaponState
-            ? { origin: spec.origin ?? `从${name}身上缴获` }
+          ...(!inCatalog && (spec?.definition ?? npcCustomDef)
+            ? { definition: spec?.definition ?? npcCustomDef }
+            : {}),
+          ...(spec?.weaponState ? { weaponState: spec.weaponState } : {}),
+          ...((!inCatalog && (spec?.definition ?? npcCustomDef)) || spec?.weaponState
+            ? { origin: spec?.origin ?? `从${name}身上缴获` }
             : {}),
         }
       : {};

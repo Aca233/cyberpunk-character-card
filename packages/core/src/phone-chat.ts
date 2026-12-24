@@ -399,7 +399,10 @@ export function buildPhoneChatPrompt(
     npc.ledger.filter((e) => e.settledAt === null).length > 0
       ? `未结人情与仇：\n${npc.ledger
           .filter((e) => e.settledAt === null)
-          .map((e) => `- ${LEDGER_KIND_LABELS[e.kind]}：${e.text}`)
+          .map(
+            (e) =>
+              `- ${LEDGER_KIND_LABELS[e.kind]}${e.amount ? `（${e.amount} 欧元）` : ""}：${e.text}`,
+          )
           .join("\n")}`
       : "",
     npc.known.length > 0

@@ -83,7 +83,7 @@ export const inventoryStatus: readonly SystemStatus[] = [
           }
         | undefined;
       if (clockView?.districtLaw?.forbidsOpenLongArms) {
-        const hasCoatCover = inv.clothing.some((c) => c.effectTags.includes("风衣暗袋"));
+        const hasCoatCover = inv.gearEffects.concealsCoatWeapon;
         const exposed = inv.carriedWeapons.filter(
           (w) =>
             w.concealment === "open" ||

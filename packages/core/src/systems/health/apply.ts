@@ -3,7 +3,12 @@ import type { ApplyOutcome, Command, SystemContext, TimeSpan } from "../../kerne
 import { type DamageTier, rulingFact } from "../../shared/physical";
 import { cyberwareCatalog } from "../cyberware";
 import type { CyberwareState } from "../cyberware/schema";
-import { availableQuickSupply, type InventoryState } from "../inventory/schema";
+import {
+  availableQuickSupply,
+  evaluateHealingUse,
+  healingTierOf,
+  type InventoryState,
+} from "../inventory/schema";
 import { INJURY_HEAL_MINUTES, injuryOf, injuryRecovered } from "./injuries";
 import {
   BODY_PART_LABELS,
@@ -306,7 +311,11 @@ function atMedicalVenue(location: string | null, data: Readonly<Record<string, u
 function equippedHealingProfile(
   inventory: InventoryState,
   data: Readonly<Record<string, unknown>>,
-): { readonly name: string; readonly tier: "light" | "heavy" | "trauma" } {
+): {
+  readonly name: string;
+  readonly tier: "light" | "heavy" | "trauma";
+  readonly healPercent?: number | undefined;
+} {
   const rawId = inventory.healing?.id;
   if (!rawId) return { name: "医疗针", tier: "light" };
   const objDef = inventory.objects[rawId]?.definition;
@@ -323,9 +332,8 @@ function equippedHealingProfile(
       }
     }
   }
-  const pct = healPercent ?? 30;
-  const tier = pct >= 70 ? "trauma" : pct >= 40 ? "heavy" : "light";
-  return { name, tier };
+  const tier = healingTierOf(healPercent);
+  return { name, tier, healPercent };
 }
 
 export function applyHeal(
@@ -339,19 +347,8 @@ export function applyHeal(
     const inventory = ctx.read<InventoryState>("inventory");
     if (!availableQuickSupply(inventory, "healing")) return fail("没有可用医疗针，需要实际补给");
     const med = equippedHealingProfile(inventory, ctx.data);
-    if (draft.condition === "dying") {
-      return fail("已经濒死失能，无法自行注射急救针，需要他人或创伤小组抢救");
-    }
-    if (draft.condition === "down" && med.tier !== "trauma") {
-      return fail(`当前已倒下，基础药剂（${med.name}）不足以自行稳住体征，需高阶急救剂或他人救助`);
-    }
-    if (!draft.injuries.length) return fail("当前没有需要急救处理的伤势");
-    if (
-      draft.painSuppressed &&
-      !draft.injuries.some((i) => !i.treated && (i.tier === "heavy" || i.tier === "lethal"))
-    ) {
-      return fail("当前没有需要再次镇痛或应急稳伤的伤势");
-    }
+    const blocked = evaluateHealingUse(draft, med);
+    if (blocked) return fail(blocked);
     const suppressMinutes = med.tier === "trauma" ? 240 : med.tier === "heavy" ? 180 : 120;
     draft.painSuppressed = true;
     draft.painSuppressedUntil = Math.max(draft.painSuppressedUntil ?? 0, ctx.now + suppressMinutes);

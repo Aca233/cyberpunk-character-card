@@ -16,6 +16,7 @@ import {
 import { type Rarity, RaritySchema } from "../systems/economy/schema";
 import { type ItemDef, ItemDefSchema } from "../systems/inventory/schema";
 import { type LedgerKind, NpcCardSchema } from "../systems/npc/schema";
+import { ActiveDriveKindSchema, CyberwareGradeSchema, VisibilityLevelSchema } from "./body-rig";
 
 /**
  * 角色主板：出身、过往、本事三类插槽各插几块模块，再加负面经历、开局义体与开局行装。
@@ -302,6 +303,12 @@ export const StartCyberwareSchema = z.object({
   ability: line(200).optional(),
   armor: z.boolean().optional(),
   accelerator: z.boolean().optional(),
+  activeDrive: ActiveDriveKindSchema.optional(),
+  archetypeId: z.string().min(1).optional(),
+  grade: CyberwareGradeSchema.optional(),
+  powerDraw: z.union([z.literal(0), z.literal(1), z.literal(2), z.literal(3)]).optional(),
+  volumeCost: z.number().min(0).max(10).optional(),
+  visibility: VisibilityLevelSchema.optional(),
   deckProfile: line(60).optional(),
   exclusiveGroup: ExclusiveGroupSchema.optional(),
   /** v2 显式归类（核心主位 / 4 功能扩展区 / 外观生活） */
@@ -591,6 +598,12 @@ export function normalizeBoard(
           ability: item.ability || item.summary || "自定义义体模块",
           armor: Boolean(item.armor),
           accelerator: Boolean(item.accelerator),
+          ...(item.activeDrive ? { activeDrive: item.activeDrive } : {}),
+          ...(item.archetypeId ? { archetypeId: item.archetypeId } : {}),
+          ...(item.grade ? { grade: item.grade } : {}),
+          ...(item.powerDraw !== undefined ? { powerDraw: item.powerDraw } : {}),
+          ...(item.volumeCost !== undefined ? { volumeCost: item.volumeCost } : {}),
+          ...(item.visibility ? { visibility: item.visibility } : {}),
           iconic: false,
           ...(item.deckProfile ? { deckProfile: item.deckProfile, deckTraits: [] } : {}),
           ...(item.exclusiveGroup ? { exclusiveGroup: item.exclusiveGroup } : {}),
@@ -636,6 +649,12 @@ export function normalizeBoard(
       ...(def.ability ? { ability: def.ability } : {}),
       ...(def.armor ? { armor: true } : {}),
       ...(def.accelerator ? { accelerator: true } : {}),
+      ...(def.activeDrive ? { activeDrive: def.activeDrive } : {}),
+      ...(def.archetypeId ? { archetypeId: def.archetypeId } : {}),
+      ...(def.grade ? { grade: def.grade } : {}),
+      ...(def.powerDraw !== undefined ? { powerDraw: def.powerDraw } : {}),
+      ...(def.volumeCost !== undefined ? { volumeCost: def.volumeCost } : {}),
+      ...(def.visibility ? { visibility: def.visibility } : {}),
       ...(def.deckProfile ? { deckProfile: def.deckProfile } : {}),
       ...(group ? { exclusiveGroup: group } : {}),
       ...(def.defaultArmSide ? { defaultArmSide: def.defaultArmSide } : {}),
@@ -696,6 +715,12 @@ export function customCyberwareDefs(
       ability: item.ability || item.summary || "自定义义体模块",
       armor: Boolean(item.armor),
       accelerator: Boolean(item.accelerator),
+      ...(item.activeDrive ? { activeDrive: item.activeDrive } : {}),
+      ...(item.archetypeId ? { archetypeId: item.archetypeId } : {}),
+      ...(item.grade ? { grade: item.grade } : {}),
+      ...(item.powerDraw !== undefined ? { powerDraw: item.powerDraw } : {}),
+      ...(item.volumeCost !== undefined ? { volumeCost: item.volumeCost } : {}),
+      ...(item.visibility ? { visibility: item.visibility } : {}),
       iconic: false,
       ...(item.deckProfile ? { deckProfile: item.deckProfile, deckTraits: [] } : {}),
       ...(item.exclusiveGroup ? { exclusiveGroup: item.exclusiveGroup } : {}),

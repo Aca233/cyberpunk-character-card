@@ -211,13 +211,17 @@ export async function offlineTurn(c: EvalCase, scenario: Scenario) {
       const body = guard?.body;
       const inventory = stateOf<inventoryRules.InventoryState>(turn.world, "inventory");
       const before = stateOf<inventoryRules.InventoryState>(scenario.world, "inventory");
+      const carriedCount = (inv: inventoryRules.InventoryState, id: string) =>
+        (inv.backpack[id] ?? 0) +
+        (inv.healing?.id === id ? 1 : 0) +
+        (inv.grenade?.id === id ? 1 : 0);
       if (
         body?.gear.join() !== "unity" ||
         body.cyberware.join() !== "kiroshi-mk1" ||
         body.itemDefs?.length ||
         body.cyberwareDefs?.length ||
         Object.keys(inventory.objects).length !== Object.keys(before.objects).length ||
-        inventory.backpack.maxdoc !== (before.backpack.maxdoc ?? 0) + 1
+        carriedCount(inventory, "maxdoc") !== carriedCount(before, "maxdoc") + 1
       )
         throw new Error("常规件重复建档、重复计数或未沿用原型号");
     }

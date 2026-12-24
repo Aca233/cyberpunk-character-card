@@ -1,7 +1,6 @@
 import type { Draft } from "immer";
 import type { ApplyOutcome, Command, SystemContext } from "../../kernel/system";
 import type { CyberwareState } from "../cyberware";
-import type { HealthState } from "../health";
 import { HumanityStateSchema, neuralStage, STAGE_LABELS } from "../humanity";
 import { type InventoryState, InventoryStateSchema, itemCatalog } from "../inventory";
 import { PsychosisStateSchema, suppressantStatus } from "../psychosis";
@@ -89,7 +88,6 @@ export function braindanceSources(
         p.item === id &&
         here !== null &&
         p.location === here &&
-        p.kind !== "npc" &&
         (!obj || obj.holder === `${p.kind}:${p.target}`),
     );
   };

@@ -2,7 +2,8 @@ import { useQuery } from "@tanstack/react-query";
 import type { CSSProperties, ReactNode } from "react";
 import { useState } from "react";
 import { api } from "../api/client";
-import { type AssetId, portraitUrl } from "../assets";
+import { type AssetId, assetUrlIfExists, portraitUrl } from "../assets";
+import { useNarrativePrefs } from "../features/settings/prefs";
 import { cssUrl, NineSlice } from "./Asset";
 import styles from "./portrait.module.css";
 
@@ -128,9 +129,31 @@ export function Portrait({
     </b>
   );
 
+  const { portraitStyle } = useNarrativePrefs();
+  const resolvedAssetId = (() => {
+    if (!assetId?.startsWith("portrait.generated.")) return assetId;
+    const rawKey = assetId.slice("portrait.generated.".length);
+    const baseKey = rawKey.endsWith("-anime") ? rawKey.slice(0, -"-anime".length) : rawKey;
+    const preferred: AssetId =
+      portraitStyle === "anime"
+        ? `portrait.generated.${baseKey}-anime`
+        : `portrait.generated.${baseKey}`;
+    const fallback: AssetId =
+      portraitStyle === "anime"
+        ? `portrait.generated.${baseKey}`
+        : `portrait.generated.${baseKey}-anime`;
+    return assetUrlIfExists(preferred)
+      ? preferred
+      : assetUrlIfExists(fallback)
+        ? fallback
+        : assetId;
+  })();
+
   // assetId 不在索引里时 portraitUrl 返回 undefined，直接当这一级坏了，别等 <img> 报错
   const assetReady =
-    assetId !== undefined && !broken.has(assetId) && portraitUrl(assetId, tier) !== undefined;
+    resolvedAssetId !== undefined &&
+    !broken.has(resolvedAssetId) &&
+    portraitUrl(resolvedAssetId, tier) !== undefined;
 
   let art: ReactNode;
   if (storedData && !broken.has(storedId as string)) {
@@ -147,10 +170,10 @@ export function Portrait({
   } else if (assetReady) {
     art = (
       <AssetArt
-        id={assetId as AssetId}
+        id={resolvedAssetId as AssetId}
         alt={name}
         tier={tier}
-        onBroken={() => markBroken(assetId as AssetId)}
+        onBroken={() => markBroken(resolvedAssetId as AssetId)}
       />
     );
   } else if (storedPending) {

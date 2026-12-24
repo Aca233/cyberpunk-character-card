@@ -348,69 +348,190 @@ export function inherentCyberware(
   return out;
 }
 
-/** 汇总角色当前已装配义体（含未被顶替的出身标配）的纯事实三段式神经承载 */
-export function boardLoadProfile(
+export interface BoardRigSummary {
+  readonly chassisLabel: string;
+  readonly hasFbc: boolean;
+  readonly onlineDraw: number;
+  readonly maxPower: number;
+  readonly offlineCount: number;
+  readonly hazardCount: number;
+  readonly criticalCount: number;
+  readonly tone: "ok" | "warn" | "bad";
+  readonly label: string;
+  readonly summary: string;
+  readonly zoneCounts: Readonly<Record<cyberwareRules.ExtensionZoneId, number>>;
+  readonly zoneLimits: Readonly<Record<cyberwareRules.ExtensionZoneId, number | null>>;
+}
+
+/** 汇总角色当前已装配义体（含未被顶替的出身标配）的 BodyRig 挂点供电与物理隐患摘要 */
+export function boardRigSummary(
   card: CharacterCard,
   data?: Pick<BoardData, "cyberware" | "loadouts" | "names">,
-): cyberwareRules.CyberwareLoadProfile {
+): BoardRigSummary {
   const board = card.board;
   const defOf = (id: string) => data?.cyberware.find((c) => c.id === id);
-  const probes: cyberwareRules.LoadProbe[] = [];
+  const catalog = new Map<string, cyberwareRules.CyberwareDef>();
+  const models = new Map<string, cyberwareRules.ModelLookup>();
+  const installed: Array<{
+    readonly id: string;
+    readonly slot: cyberwareRules.CyberwareSlot;
+    readonly armSide?: cyberwareRules.ArmSide | undefined;
+  }> = [];
+  const zoneCounts: Record<cyberwareRules.ExtensionZoneId, number> = {
+    neural: 0,
+    sensory: 0,
+    torso: 0,
+    extremities: 0,
+    lifestyle: 0,
+  };
+  let fbcProfile: boolean | cyberwareRules.ChassisProfile | null = null;
+  let fullBorgName: string | null = null;
+
+  const register = (entry: {
+    id: string;
+    name: string;
+    slot: cyberwareRules.CyberwareSlot;
+    armSide?: cyberwareRules.ArmSide | undefined;
+    def?: BoardData["cyberware"][number] | undefined;
+    raw?: {
+      category?: cyberwareRules.CyberwareCategoryId | undefined;
+      grade?: cyberwareRules.CyberwareGrade | undefined;
+      archetypeId?: string | undefined;
+      powerDraw?: 0 | 1 | 2 | 3 | undefined;
+      volumeCost?: number | undefined;
+      armor?: boolean | undefined;
+      chassisProfile?: cyberwareRules.ChassisProfile | undefined;
+      exclusiveGroup?: cyberwareRules.ExclusiveGroup | undefined;
+      ability?: string | undefined;
+    };
+  }) => {
+    const def = entry.def;
+    const category = def?.category ?? entry.raw?.category;
+    const exclusiveGroup = def?.exclusiveGroup ?? entry.raw?.exclusiveGroup;
+    const chassisProfile = def?.chassisProfile ?? entry.raw?.chassisProfile;
+    const probe: cyberwareRules.ExclusiveProbe = {
+      id: entry.id,
+      name: entry.name,
+      slot: entry.slot,
+      ...(category ? { category } : {}),
+      ...(exclusiveGroup ? { exclusiveGroup } : {}),
+      ...(entry.armSide ? { armSide: entry.armSide } : {}),
+    };
+    const zone = cyberwareRules.cyberwareExtensionZone(probe);
+    if (zone) zoneCounts[zone] += 1;
+    if (cyberwareRules.cyberwareExclusiveGroup(probe) === "fullBorg") {
+      fullBorgName = entry.name;
+      fbcProfile = chassisProfile ?? true;
+    }
+    const cwDef: cyberwareRules.CyberwareDef = {
+      id: entry.id,
+      name: entry.name,
+      slot: entry.slot,
+      rarity: "common",
+      iconic: false,
+      accelerator: Boolean(def?.accelerator),
+      armor: Boolean(def?.armor ?? entry.raw?.armor),
+      price: 0,
+      ability: def?.ability ?? entry.raw?.ability ?? "",
+      humanityCost: 0,
+      ...(category ? { category } : {}),
+      ...((def?.grade ?? entry.raw?.grade) ? { grade: def?.grade ?? entry.raw?.grade } : {}),
+      ...((def?.archetypeId ?? entry.raw?.archetypeId)
+        ? { archetypeId: def?.archetypeId ?? entry.raw?.archetypeId }
+        : {}),
+      ...(def?.powerDraw !== undefined
+        ? { powerDraw: def.powerDraw }
+        : entry.raw?.powerDraw !== undefined
+          ? { powerDraw: entry.raw.powerDraw }
+          : {}),
+      ...(def?.volumeCost !== undefined
+        ? { volumeCost: def.volumeCost }
+        : entry.raw?.volumeCost !== undefined
+          ? { volumeCost: entry.raw.volumeCost }
+          : {}),
+      ...(exclusiveGroup ? { exclusiveGroup } : {}),
+    };
+    catalog.set(entry.id, cwDef);
+    models.set(entry.id, {
+      id: cwDef.id,
+      name: cwDef.name,
+      ability: cwDef.ability,
+      grade: cyberwareRules.resolveCyberwareGrade(cwDef),
+      archetypeId: cyberwareRules.resolveArchetypeId(cwDef),
+      armor: cwDef.armor,
+    });
+    installed.push({
+      id: entry.id,
+      slot: entry.slot,
+      ...(entry.armSide ? { armSide: entry.armSide } : {}),
+    });
+  };
+
   for (const c of board?.cyberware ?? []) {
     const def = defOf(c.id);
     const slot = (def?.slot ?? c.slot) as cyberwareRules.CyberwareSlot | undefined;
     if (!slot) continue;
-    probes.push({
-      id: c.id,
-      name: c.name,
-      slot,
-      humanityCost: def?.humanityCost ?? c.humanityCost,
-      ...(def?.category || c.category ? { category: def?.category ?? c.category } : {}),
-      ...(c.armSide ? { armSide: c.armSide } : {}),
-      ...(def?.defaultArmSide || c.defaultArmSide
-        ? { defaultArmSide: def?.defaultArmSide ?? c.defaultArmSide }
-        : {}),
-      ...(def?.capacityBonus !== undefined || c.capacityBonus !== undefined
-        ? { capacityBonus: def?.capacityBonus ?? c.capacityBonus }
-        : {}),
-      ...(def?.safeLineBonus !== undefined || c.safeLineBonus !== undefined
-        ? { safeLineBonus: def?.safeLineBonus ?? c.safeLineBonus }
-        : {}),
-      ...(def?.chassisProfile || c.chassisProfile
-        ? { chassisProfile: def?.chassisProfile ?? c.chassisProfile }
-        : {}),
-      ...(def?.armor || c.armor ? { armor: true } : {}),
-      ...(def?.accelerator || c.accelerator ? { accelerator: true } : {}),
-      ...(def?.deckProfile || c.deckProfile
-        ? { deckProfile: def?.deckProfile ?? c.deckProfile }
-        : {}),
-      ...(def?.deckTraits ? { deckTraits: def.deckTraits } : {}),
-      ...(def?.exclusiveGroup || c.exclusiveGroup
-        ? { exclusiveGroup: def?.exclusiveGroup ?? c.exclusiveGroup }
-        : {}),
-    });
+    register({ id: c.id, name: c.name, slot, armSide: c.armSide, def, raw: c });
   }
   for (const item of inherentCyberware(card, data)) {
     if (item.replaced) continue;
     const def = defOf(item.id);
-    probes.push({
+    register({
       id: item.id,
       name: item.name,
       slot: item.slot as cyberwareRules.CyberwareSlot,
-      humanityCost: item.humanityCost,
-      ...(def?.category ? { category: def.category } : {}),
-      ...(def?.defaultArmSide ? { defaultArmSide: def.defaultArmSide } : {}),
-      ...(def?.capacityBonus !== undefined ? { capacityBonus: def.capacityBonus } : {}),
-      ...(def?.safeLineBonus !== undefined ? { safeLineBonus: def.safeLineBonus } : {}),
-      ...(def?.chassisProfile ? { chassisProfile: def.chassisProfile } : {}),
-      ...(def?.armor ? { armor: true } : {}),
-      ...(def?.accelerator ? { accelerator: true } : {}),
-      ...(def?.deckProfile ? { deckProfile: def.deckProfile } : {}),
-      ...(def?.deckTraits ? { deckTraits: def.deckTraits } : {}),
-      ...(def?.exclusiveGroup ? { exclusiveGroup: def.exclusiveGroup } : {}),
+      def,
     });
   }
-  return cyberwareRules.cyberwareLoadProfile(probes);
+
+  const rig = cyberwareRules.buildRigFromInstalled(installed, catalog);
+  const telemetry = cyberwareRules.rigTelemetrySummary(rig, models);
+  const { onlineDraw, maxPower, offlineCount } = telemetry.power;
+  const criticalCount = telemetry.hazards.filter((h) => h.severity === "critical").length;
+  const hazardCount = telemetry.hazards.length;
+  const hasFbc = rig.chassisType !== "human" || fullBorgName !== null;
+  const chassisLabel = fullBorgName ?? cyberwareRules.CHASSIS_TYPE_LABELS[rig.chassisType];
+  const tone: "ok" | "warn" | "bad" =
+    criticalCount > 0 ? "bad" : hazardCount > 0 || offlineCount > 0 ? "warn" : "ok";
+  const label =
+    installed.length === 0
+      ? "原生肉身"
+      : criticalCount > 0
+        ? `⚡${onlineDraw}/${maxPower} · ${criticalCount} 隐患`
+        : offlineCount > 0
+          ? `⚡${onlineDraw}/${maxPower} · ${offlineCount} 休眠`
+          : `⚡${onlineDraw}/${maxPower} · 稳态`;
+  const summary =
+    installed.length === 0
+      ? "纯原生肉身，未安装额外义体。"
+      : criticalCount > 0
+        ? `${telemetry.hazards.find((h) => h.severity === "critical")?.title ?? "存在结构承重隐患"}——实战重发力易伤接口，可在诊所补装锚点消除。`
+        : offlineCount > 0
+          ? `供电已满（${onlineDraw}/${maxPower}），${offlineCount} 件义体开局将待机休眠，可随时切换配电方案或加装储能电池。`
+          : `供电充裕（${onlineDraw}/${maxPower}），各解剖挂点力学与供电运行平稳。`;
+
+  const zoneLimits: Record<cyberwareRules.ExtensionZoneId, number | null> = {
+    neural: cyberwareRules.extensionZoneLimit("neural", fbcProfile),
+    sensory: cyberwareRules.extensionZoneLimit("sensory", fbcProfile),
+    torso: cyberwareRules.extensionZoneLimit("torso", fbcProfile),
+    extremities: cyberwareRules.extensionZoneLimit("extremities", fbcProfile),
+    lifestyle: null,
+  };
+
+  return {
+    chassisLabel,
+    hasFbc,
+    onlineDraw,
+    maxPower,
+    offlineCount,
+    hazardCount,
+    criticalCount,
+    tone,
+    label,
+    summary,
+    zoneCounts,
+    zoneLimits,
+  };
 }
 
 // ———— 创意工坊底座：本地自定义模块池 & 本地自创义体池 & 本地自创武器/物品池 & 目录合并管线 ————
@@ -1256,8 +1377,8 @@ export const CREATOR_STEPS: readonly CreatorStepMeta[] = [
     index: 3,
     code: "03",
     label: "义体与行装",
-    title: "义体拓扑装配、神经耐受与开局行装",
-    lead: "在身体部位装配义体并调控神经负荷，同时自由敲定启动资金、随身武器、随身物品与专属座驾。",
+    title: "义体挂点装配、供电规划与开局行装",
+    lead: "在解剖挂点装配义体并规划供电与承重锚点，同时自由敲定启动资金、随身武器、随身物品与专属座驾。",
   },
   {
     id: "connections",
@@ -1316,7 +1437,7 @@ export function stepProgress(
 
   const inherentCount = inherentCyberware(card, data).filter((c) => !c.replaced).length;
   const chromeCount = board.cyberware.length + inherentCount;
-  const load = boardLoadProfile(card, data);
+  const rigInfo = boardRigSummary(card, data);
   const kitTouched =
     board.kit.cashTier !== "standard" ||
     board.kit.customEddies !== null ||
@@ -1347,7 +1468,7 @@ export function stepProgress(
       id: "cyberware",
       ready: issueCounts.cyberware === 0,
       filled: board.cyberware.length > 0 || kitTouched,
-      badge: chromeCount > 0 ? `${load.label} · ${chromeCount}件` : "可选",
+      badge: chromeCount > 0 ? `${rigInfo.label} · ${chromeCount}件` : "可选",
       issueCount: issueCounts.cyberware,
     },
     connections: {

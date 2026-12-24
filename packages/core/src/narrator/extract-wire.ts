@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { BodyPatchSchema } from "../schemas/body-rig";
 import { DamageTierSchema } from "../shared/physical";
 import { ConcernFateSchema } from "../systems/arcs/schema";
 import { BdLayerSchema, BdModeSchema } from "../systems/braindance/schema";
@@ -9,7 +10,7 @@ import { BreachGainSchema } from "../systems/hacking/schema";
 import { BodyPartSchema, ConditionSchema, LimbSchema } from "../systems/health/schema";
 import { BountyResolutionSchema, WarrantSeveritySchema } from "../systems/heat/schema";
 import { NeuralSymptomSchema } from "../systems/humanity/schema";
-import { ClothingSlotSchema, ItemDefSchema } from "../systems/inventory/schema";
+import { ClothingSlotSchema, ItemDefSchema, ModSlotSchema } from "../systems/inventory/schema";
 import { JobStatusSchema } from "../systems/jobs/schema";
 import {
   MemoryAnchorFieldsSchema,
@@ -444,6 +445,17 @@ const BodyBucketSchema = z
         }),
       )
       .optional(),
+    bodyPatches: z
+      .array(
+        z.strictObject({
+          patch: BodyPatchSchema.describe(
+            "挂点制躯体工况原子增量：战损分级(damage)、局部热区升温/冷却(heatZone/coolZone)、战斗截肢(amputate)、黑市暗伤触发暴露(revealDefect)、战地土法急救(juryRig)或新增急症(addCondition)",
+          ),
+          evidence,
+        }),
+      )
+      .optional()
+      .describe("仅在定稿明确发生义体战损分级、局部过热/降温、断肢、暗伤暴露或战地强启时填写"),
     psychosis: z
       .strictObject({
         action: z
@@ -508,8 +520,6 @@ const ItemsBucketSchema = z
         healing: id.optional(),
         grenade: id.optional(),
         clearQuick: z.array(z.enum(["healing", "grenade"])).optional(),
-        parts: count.optional(),
-        partsDelta: amount.optional(),
         evidence,
       })
       .optional(),
@@ -552,6 +562,74 @@ const ItemsBucketSchema = z
         }),
       )
       .optional(),
+    supplyUses: z
+      .array(
+        z.strictObject({
+          slot: z.enum(["healing", "grenade"]),
+          item: id.optional().describe("若从背包拆用指定治疗品或手雷而非当前快捷栏，填其 id"),
+          uses: z.number().int().min(1).max(5).optional().describe("消耗次数，默认 1"),
+          evidence,
+        }),
+      )
+      .optional()
+      .describe("按次消耗治疗品或手雷（自动拆封扣次，不另扣 holdings 整盒数量）"),
+    consumptions: z
+      .array(
+        z.strictObject({
+          item: id.describe("消耗品或现场急救品 id"),
+          count: z.number().int().min(1).max(5).optional().describe("消耗份数，默认 1"),
+          targetNpc: person.optional().describe("替在场同伴包扎急救时填对方 id"),
+          evidence,
+        }),
+      )
+      .optional()
+      .describe("饮用/食用/注射常规消耗品或使用现场急救包（自动扣减并触发效果，不另扣 holdings）"),
+    weaponMods: z
+      .array(
+        z.strictObject({
+          action: z.enum(["attach", "detach"]),
+          weapon: id.describe("随身武器 id"),
+          mod: id.describe("常规改装件 id"),
+          evidence,
+        }),
+      )
+      .optional()
+      .describe("随身自行装卸未锁定武器改装件（不另扣 holdings）"),
+    gunsmith: z
+      .array(
+        z.strictObject({
+          shop: id.describe("提供枪匠工坊服务的商店 id"),
+          action: z.enum(["install", "detach", "convert"]),
+          weapon: id.describe("随身武器 id"),
+          mod: id.optional().describe("install/detach 改装件 id"),
+          slot: ModSlotSchema.optional().describe("detach 或 precision-lock 指定的槽位"),
+          source: z.enum(["shelf", "backpack"]).optional().describe("install 配件来源，默认 shelf"),
+          replace: id.optional().describe("替换同槽位旧件 id"),
+          lock: z.boolean().optional().describe("是否精工固锁"),
+          conversion: z.enum(["smart-link", "precision-lock"]).optional(),
+          evidence,
+        }),
+      )
+      .optional()
+      .describe("枪匠工坊定制改装服务（自动物化武器并扣货架，实付金额仍记在 cash.deltas）"),
+    merchantOps: z
+      .array(
+        z.strictObject({
+          kind: z.enum(["business", "order"]).describe("business 开关店/换人，order 玩家订货/取消"),
+          shop: id.describe("商店 id"),
+          action: z.enum(["open", "close", "staff", "place", "cancel"]),
+          orderId: id.optional().describe("订货单 id（order 必填）"),
+          item: id.optional().describe("订购商品 id（order place 必填）"),
+          quantity: z.number().int().min(1).max(50).optional().describe("订购数量"),
+          keeperNpc: person.optional().describe("接替店主的人物 id"),
+          serviceNpcs: z.array(person).max(12).optional().describe("代班店员 id 列表"),
+          reason: text.max(240).optional().describe("营业变更原因"),
+          sourceEvent: id.optional().describe("关联的城市事件 id"),
+          evidence,
+        }),
+      )
+      .optional()
+      .describe("商店停业/恢复、人员接替或店方同意的玩家订货/取消"),
     parts: z
       .array(
         z.strictObject({
@@ -1302,6 +1380,16 @@ export function wireDocToNarrativeExtract(doc: ExtractWireDoc): {
       const { id: targetId, evidence: rowEv, ...rest } = row;
       pushUpdate("cyberware", targetId, rest, undefined, rowEv);
     }
+    for (const row of doc.body.bodyPatches ?? []) {
+      const p = row.patch;
+      const targetId =
+        ("modelId" in p && p.modelId) ||
+        ("nodeId" in p && p.nodeId) ||
+        ("zone" in p && p.zone) ||
+        ("instanceId" in p && p.instanceId) ||
+        "bodyrig";
+      pushUpdate("cyberware", targetId, { bodyPatch: p }, undefined, row.evidence);
+    }
     if (doc.body.psychosis) {
       const { evidence: rowEv, ...rest } = doc.body.psychosis;
       pushUpdate("psychosis", "player", rest, undefined, rowEv);
@@ -1327,9 +1415,39 @@ export function wireDocToNarrativeExtract(doc: ExtractWireDoc): {
     for (const row of doc.items.removeHoldings ?? []) {
       pushRemoval("holding", row.id, row.evidence);
     }
-    if (doc.items.equipment) {
-      const { partsDelta, evidence: rowEv, ...rest } = doc.items.equipment;
-      pushUpdate("equipment", "player", rest, { parts: partsDelta }, rowEv);
+    if (
+      doc.items.equipment ||
+      doc.items.supplyUses?.length ||
+      doc.items.consumptions?.length ||
+      doc.items.weaponMods?.length ||
+      doc.items.gunsmith?.length ||
+      doc.items.merchantOps?.length
+    ) {
+      const ev = [
+        ...(doc.items.equipment?.evidence ?? []),
+        ...(doc.items.supplyUses ?? []).flatMap((r) => r.evidence ?? []),
+        ...(doc.items.consumptions ?? []).flatMap((r) => r.evidence ?? []),
+        ...(doc.items.weaponMods ?? []).flatMap((r) => r.evidence ?? []),
+        ...(doc.items.gunsmith ?? []).flatMap((r) => r.evidence ?? []),
+        ...(doc.items.merchantOps ?? []).flatMap((r) => r.evidence ?? []),
+      ];
+      const { evidence: _eqEv, ...eqRest } = doc.items.equipment ?? {};
+      const stripEv = <T extends { evidence?: string[] | undefined }>(rows?: readonly T[]) =>
+        rows?.length ? rows.map(({ evidence: _e, ...rest }) => rest) : undefined;
+      pushUpdate(
+        "equipment",
+        "player",
+        {
+          ...eqRest,
+          supplyUses: stripEv(doc.items.supplyUses),
+          consumptions: stripEv(doc.items.consumptions),
+          weaponMods: stripEv(doc.items.weaponMods),
+          gunsmith: stripEv(doc.items.gunsmith),
+          merchantOps: stripEv(doc.items.merchantOps),
+        },
+        undefined,
+        ev.length ? ev : undefined,
+      );
     }
     for (const row of doc.items.itemUpdates ?? []) {
       const { id: targetId, remainingDelta, evidence: rowEv, ...rest } = row;
@@ -1622,6 +1740,7 @@ export function normalizeBucketedWireInput(
       "newSymptoms",
       "removeSymptoms",
       "cyberware",
+      "bodyPatches",
     ]) {
       if (b[k] !== undefined) b[k] = normArr(b[k]);
     }
@@ -1639,6 +1758,11 @@ export function normalizeBucketedWireInput(
       "newItems",
       "placements",
       "shopStock",
+      "supplyUses",
+      "consumptions",
+      "weaponMods",
+      "gunsmith",
+      "merchantOps",
       "parts",
       "newParts",
       "removeParts",

@@ -523,7 +523,6 @@ function settlementFacts(
       heldWeapons: inventory.heldWeapons !== null ? inventory.heldWeapons : undefined,
       healing: inventory.healing ?? undefined,
       grenade: inventory.grenade ?? undefined,
-      parts: inventory.parts > 0 ? inventory.parts : undefined,
     }).filter(([, v]) => v !== undefined),
   );
   const chromeLive = Object.fromEntries(

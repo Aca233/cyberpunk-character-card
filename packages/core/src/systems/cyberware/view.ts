@@ -1,7 +1,12 @@
 import { stateOf } from "../../domains";
 import type { ViewContext } from "../../kernel/system";
 import { RARITY_LABELS } from "../economy";
+import { HumanityStateSchema, neuralStage, STAGE_LABELS } from "../humanity";
+import { ACTIVE_DRIVE_LABELS, CYBERWARE_GRADE_LABELS } from "./anatomy/schema";
+import { ensureBodyRig, resolveArchetypeId, resolveCyberwareGrade } from "./anatomy/sync";
 import { cyberwareCatalog } from "./apply";
+import { archetypeOf } from "./catalog/archetypes";
+import { compileBodyBriefing } from "./projector";
 import {
   ARM_SIDE_LABELS,
   BEHAVIOR_CHIP_MODE_LABELS,
@@ -12,39 +17,89 @@ import {
   cyberwareCategoryOf,
   cyberwareExclusiveGroup,
   cyberwareExtensionZone,
-  cyberwareSectionOf,
   DECK_TRAIT_LABELS,
   EXCLUSIVE_GROUP_LABELS,
-  effectiveCyberwareLoad,
   resolveArmSides,
-  SECTION_LABELS,
   SLOT_LABELS,
 } from "./schema";
+import { type ModelLookup, rigTelemetrySummary } from "./telemetry";
+
+export function cyberwareModelLookup(
+  catalog: ReadonlyMap<string, CyberwareDef>,
+): ReadonlyMap<string, ModelLookup> {
+  const out = new Map<string, ModelLookup>();
+  for (const def of catalog.values()) {
+    const archId = resolveArchetypeId(def);
+    out.set(def.id, {
+      id: def.id,
+      name: def.name,
+      ability: def.ability,
+      grade: resolveCyberwareGrade(def),
+      archetypeId: archId,
+      armor: def.armor,
+      visibility: def.visibility ?? archetypeOf(archId)?.visibility,
+    });
+  }
+  return out;
+}
+
+/** 挂点制动态解剖树视图：完整节点树 + 遥测三图层摘要 + AI 裁决《躯体工况简报》 */
+export function bodyRigView({ world, data }: ViewContext) {
+  const state = CyberwareStateSchema.parse(stateOf(world, "cyberware") ?? {});
+  const catalog = cyberwareCatalog(data);
+  const rig = ensureBodyRig(state, catalog);
+  const models = cyberwareModelLookup(catalog);
+  const humanityRaw = stateOf(world, "humanity");
+  const humanityStageLabel = humanityRaw
+    ? STAGE_LABELS[neuralStage(HumanityStateSchema.parse(humanityRaw))]
+    : undefined;
+  const telemetry = rigTelemetrySummary(rig, models);
+  const briefing = compileBodyBriefing(rig, {
+    models,
+    humanityStageLabel,
+    now: world.time,
+  });
+  return { rig, telemetry, briefing };
+}
 
 export function cyberwarePartsView({ world, data }: ViewContext) {
   const state = CyberwareStateSchema.parse(stateOf(world, "cyberware") ?? {});
   const catalog = cyberwareCatalog(data);
   return Object.values(state.parts)
     .filter((part) => part.holder === "player")
-    .map((part) => ({
-      id: part.id,
-      model: part.model,
-      name: catalog.get(part.model)?.name ?? part.model,
-      condition: part.condition,
-      source: part.source,
-      location: part.location,
-      rarity: catalog.get(part.model)?.rarity ?? null,
-      ability: catalog.get(part.model)?.ability ?? null,
-      art: catalog.get(part.model)?.art ?? null,
-      customImage: catalog.get(part.model)?.customImage ?? null,
-    }));
+    .map((part) => {
+      const def = catalog.get(part.model);
+      const archId = def ? resolveArchetypeId(def) : null;
+      const arch = archId ? archetypeOf(archId) : undefined;
+      const grade = def ? resolveCyberwareGrade(def) : null;
+      return {
+        id: part.id,
+        model: part.model,
+        name: def?.name ?? part.model,
+        condition: part.condition,
+        source: part.source,
+        location: part.location,
+        price: def?.price ?? 0,
+        rarity: def?.rarity ?? null,
+        grade,
+        gradeLabel: grade ? CYBERWARE_GRADE_LABELS[grade] : null,
+        archetypeId: archId,
+        powerDraw: def?.powerDraw ?? arch?.defaultPower ?? 0,
+        volumeCost: def?.volumeCost ?? arch?.defaultVolume ?? 1,
+        ability: def?.ability ?? null,
+        art: def?.art ?? null,
+        customImage: def?.customImage ?? null,
+      };
+    });
 }
 
-/** 义体的特殊机制效果，例如护甲或斯安威斯坦动作格；没有时是空字符串 */
+/** 义体的特殊机制效果，例如护甲或斯安威斯坦/狂暴动作格；没有时是空字符串 */
 export function bonusText(def: CyberwareDef): string {
+  const drive = def.activeDrive ?? (def.accelerator ? "sandevistan" : null);
   return [
     ...(def.armor ? ["保护范围与承受能力按现场伤害判断"] : []),
-    ...(def.accelerator ? ["加速行动，受设备与现实空间条件约束"] : []),
+    ...(drive === "sandevistan" ? ["神经加速爆发，受设备与现实空间条件约束"] : []),
+    ...(drive === "berserk" ? ["近战狂化与痛觉阻断，期间无法精细举枪"] : []),
   ].join("、");
 }
 
@@ -68,38 +123,31 @@ export function cyberwareView({ world, data }: ViewContext) {
     const chipState = def?.behaviorChip ? behaviorChips?.[c.id] : undefined;
     const chipMode: BehaviorChipMode | null = def?.behaviorChip ? (chipState?.mode ?? "off") : null;
     const probe = def ?? { id: c.id, name: c.id, slot: c.slot };
-    const section = cyberwareSectionOf(probe);
     const category = cyberwareCategoryOf(probe);
     const extensionZone = cyberwareExtensionZone(probe);
+    const archId = def ? resolveArchetypeId(def) : "cosmetic_aux";
+    const arch = archetypeOf(archId);
+    const grade = def ? resolveCyberwareGrade(def) : "civilian";
+    const activeDrive =
+      def?.activeDrive ?? arch?.activeDrive ?? (def?.accelerator ? "sandevistan" : null);
     const armSide = armSideMap.get(c.id) ?? null;
-    const effectiveLoad = effectiveCyberwareLoad(
-      {
-        id: c.id,
-        slot: c.slot,
-        humanityCost: def?.humanityCost ?? 0,
-        ...(def?.exclusiveGroup ? { exclusiveGroup: def.exclusiveGroup } : {}),
-        ...(def?.category ? { category: def.category } : {}),
-        ...(def?.defaultArmSide ? { defaultArmSide: def.defaultArmSide } : {}),
-        ...(armSide ? { armSide } : {}),
-      },
-      armSide ?? undefined,
-    );
     return {
       id: c.id,
       name: def?.name ?? c.id,
       slot: c.slot,
       slotLabel: SLOT_LABELS[c.slot],
-      section,
-      sectionLabel: SECTION_LABELS[section],
       category,
       categoryLabel: CYBERWARE_CATEGORY_LABELS[category],
       extensionZone,
+      archetypeId: archId,
+      grade,
+      gradeLabel: CYBERWARE_GRADE_LABELS[grade],
+      powerDraw: def?.powerDraw ?? arch?.defaultPower ?? 0,
+      volumeCost: def?.volumeCost ?? arch?.defaultVolume ?? 1,
       armSide,
       armSideLabel: armSide ? ARM_SIDE_LABELS[armSide] : null,
       defaultArmSide: def?.defaultArmSide,
-      effectiveLoad,
       rarityLabel: def ? RARITY_LABELS[def.rarity] : null,
-      // 稀有度和标志性给义体页格子左边竖条染色（用户 2026-10-31："怎么没有稀有度颜色区分"）
       rarity: def?.rarity ?? null,
       iconic: def?.iconic ?? false,
       humanityCost: def?.humanityCost ?? 0,
@@ -119,7 +167,9 @@ export function cyberwareView({ world, data }: ViewContext) {
       ability: def?.ability ?? null,
       bonusText: def ? bonusText(def) : "",
       armor: def?.armor ?? false,
-      accelerator: def?.accelerator ?? false,
+      accelerator: activeDrive === "sandevistan",
+      activeDrive,
+      activeDriveLabel: activeDrive ? ACTIVE_DRIVE_LABELS[activeDrive] : null,
       deckProfile: def?.deckProfile,
       deckTraits: def?.deckTraits?.map((t) => DECK_TRAIT_LABELS[t]),
       behaviorChip:
@@ -131,7 +181,6 @@ export function cyberwareView({ world, data }: ViewContext) {
               memoryGap: chipState?.memoryGap ?? false,
             }
           : null,
-      /** 被打坏了：修好前失去能力 */
       broken: c.broken === true,
       art: def?.art ?? null,
       customImage: def?.customImage ?? null,

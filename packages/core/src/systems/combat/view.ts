@@ -106,26 +106,37 @@ export function combatView({ world, data }: ViewContext) {
           const vitals = currentVitals(n, data, now);
           const wound = bodyView(n, data, now).wound;
           const gearIds = n.body?.gear ?? [];
+          const allyItems = n.body?.itemDefs?.length
+            ? new Map([
+                ...(catalog?.entries() ?? []),
+                ...n.body.itemDefs.map((def) => [def.id, def] as const),
+              ])
+            : catalog;
+          const allyChrome = n.body?.cyberwareDefs?.length
+            ? new Map([
+                ...(chromeCatalog?.entries() ?? []),
+                ...n.body.cyberwareDefs.map((def) => [def.id, def] as const),
+              ])
+            : chromeCatalog;
           const weapons = gearIds
-            .filter((id) => catalog?.get(id)?.kind === "weapon")
-            .map((id) => catalog?.get(id)?.name ?? id);
-          const chromes =
+            .filter((id) => allyItems?.get(id)?.kind === "weapon")
+            .map((id) => allyItems?.get(id)?.name ?? id);
+          const scannedChromeIds =
             n.vitals?.scannedAt != null
-              ? (n.body?.cyberware ?? [])
-                  .slice(0, 3)
-                  .map((id) => chromeCatalog?.get(id)?.name ?? id)
+              ? (n.vitals.scannedSnapshot?.cyberware ?? n.body?.cyberware ?? [])
               : [];
+          const chromes = scannedChromeIds.slice(0, 3).map((id) => allyChrome?.get(id)?.name ?? id);
           const npcClothing: Partial<Record<ClothingSlot, string>> = {};
-          if (catalog) {
+          if (allyItems) {
             for (const id of gearIds) {
-              const def = catalog.get(id);
+              const def = allyItems.get(id);
               if (def?.kind === "clothing" && def.clothingSlot && !npcClothing[def.clothingSlot]) {
                 npcClothing[def.clothingSlot] = id;
               }
             }
           }
-          const npcEffects = catalog
-            ? summarizeGearEffects({ clothing: npcClothing, backpack: {}, objects }, catalog)
+          const npcEffects = allyItems
+            ? summarizeGearEffects({ clothing: npcClothing, backpack: {}, objects }, allyItems)
             : null;
           const armorSummary = npcEffects
             ? (["torso", "head", "limbs"] as const).flatMap((part) => {

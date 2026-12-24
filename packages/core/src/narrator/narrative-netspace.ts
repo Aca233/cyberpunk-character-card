@@ -1,4 +1,7 @@
+import { ensureBodyRig } from "../systems/cyberware/anatomy/sync";
+import { cyberwareCatalog } from "../systems/cyberware/apply";
 import { brokenChromeIds } from "../systems/cyberware/schema";
+import { isItemEffective } from "../systems/cyberware/telemetry";
 import { deckOf, quickhackCatalog } from "../systems/hacking/apply";
 import {
   ACTIVE_HACK_KEEP,
@@ -20,6 +23,26 @@ function applyHacking(d: NarrativeDraft) {
       const cyberware = d.current("cyberware");
       const deckInfo = deckOf(cyberware.installed, d.data, brokenChromeIds(cyberware));
       state.deck = deckInfo?.deck ?? state.deck;
+      const attemptingWireless = Boolean(
+        set.breaches?.length ||
+          set.footholds?.length ||
+          set.effects?.length ||
+          set.dive?.action === "start",
+      );
+      if (attemptingWireless && deckInfo?.deck) {
+        const rig = ensureBodyRig(cyberware, cyberwareCatalog(d.data));
+        if (rig.networkMode === "air_gapped") {
+          throw new NarrativeChangeConflictError(
+            "当前已开启物理断网(air_gapped)，无法发起无线快速破解或潜网接入",
+          );
+        }
+        const deckInsts = Object.values(rig.items).filter((i) => i.modelId === deckInfo.deck);
+        if (deckInsts.length > 0 && !deckInsts.some((i) => isItemEffective(rig, i))) {
+          throw new NarrativeChangeConflictError(
+            "网络接入仓当前处于供电休眠或瘫痪状态，无法发起快速破解或潜网接入",
+          );
+        }
+      }
       if (set.breaches) {
         for (const b of set.breaches) {
           const existing = state.breachedNetworks.find(

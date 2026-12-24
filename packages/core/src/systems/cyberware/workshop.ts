@@ -9,6 +9,7 @@ import { cyberwareCatalog, ripperdocList } from "./apply";
 import type { CyberwareState } from "./schema";
 import { applyService } from "./service";
 import { ensureClinic, visitClinics } from "./stock";
+import { coolThermalZones, expireBodyConditions } from "./telemetry";
 import type { WorkshopCommand } from "./workshop-schema";
 
 export function advanceSupplies(draft: Draft<CyberwareState>, now: number, ctx: SystemContext) {
@@ -214,7 +215,44 @@ export function applyWorkshop(
   return { ok: true };
 }
 
-export function tickWorkshop(draft: Draft<CyberwareState>, now: number, ctx: SystemContext) {
+const RESTOCK_INTERVAL_MINUTES = 3 * 1440;
+
+/** 确定性周期补货：每过 3 个游戏日，营业中诊所的非不朽原货架缺货项恢复 1 件现货（零 LLM 开销、持久化写入 stock） */
+function restockClinics(draft: Draft<CyberwareState>, now: number, ctx: SystemContext) {
+  const catalog = cyberwareCatalog(ctx.data);
+  for (const clinic of Object.values(draft.clinics)) {
+    if (!clinic.open) continue;
+    const elapsed = now - clinic.initializedAt;
+    if (elapsed < RESTOCK_INTERVAL_MINUTES) continue;
+    let changed = false;
+    for (const modelId of clinic.definition.shelf) {
+      const def = catalog.get(modelId);
+      if (!def || def.iconic) continue;
+      const target = clinic.definition.initialStock?.[modelId] ?? 1;
+      if ((clinic.stock[modelId] ?? 0) < target) {
+        clinic.stock[modelId] = target;
+        changed = true;
+      }
+    }
+    if (changed) {
+      clinic.initializedAt = now;
+      clinic.revision += 1;
+    }
+  }
+}
+
+export function tickWorkshop(
+  draft: Draft<CyberwareState>,
+  now: number,
+  elapsedMinutes: number,
+  ctx: SystemContext,
+) {
   visitClinics(draft, ctx);
   advanceSupplies(draft, now, ctx);
+  restockClinics(draft, now, ctx);
+  if (draft.rig) {
+    const inCombat = Boolean((ctx.read("combat") as { active?: unknown } | undefined)?.active);
+    coolThermalZones(draft.rig, elapsedMinutes, inCombat);
+    expireBodyConditions(draft.rig, now);
+  }
 }

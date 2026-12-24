@@ -13,12 +13,12 @@ import { cssUrl } from "../../ui/Asset";
 import { CellFrame } from "../../ui/FrameBox";
 import {
   type BodyFocusKey,
+  BodyRigPowerBar,
   CyberBodySilhouette,
   type CyberSlot,
-  NeuralLoadBar,
 } from "../story/CyberDoll";
 import { CyberwareShelf, LoadoutPicker } from "./CreatorSteps";
-import { boardLoadProfile, emptyBoard } from "./creator";
+import { boardRigSummary, emptyBoard } from "./creator";
 import wb from "./workbench.module.css";
 
 const { NPC_CHROME_MAX, NPC_GEAR_MAX } = npcRules;
@@ -47,7 +47,7 @@ export interface NpcGearPanelProps {
 
 /**
  * NPC 装备与义体装配面板：
- * 直接复用角色创建 Step 03 的同一套组件（NeuralLoadBar / CyberBodySilhouette / CyberwareShelf / LoadoutPicker），
+ * 直接复用角色创建 Step 03 的同一套组件（BodyRigPowerBar / CyberBodySilhouette / CyberwareShelf / LoadoutPicker），
  * 保持完全一致的人体剪影、部位分区、三段承载、不朽/传说全量目录与武器/物品大图预览交互。
  */
 export function NpcGearPanel({
@@ -165,10 +165,7 @@ export function NpcGearPanel({
     [syntheticBoard],
   );
 
-  const loadInfo = useMemo(
-    () => boardLoadProfile(syntheticCard, npcData),
-    [syntheticCard, npcData],
-  );
+  const rigInfo = useMemo(() => boardRigSummary(syntheticCard, npcData), [syntheticCard, npcData]);
 
   const mountedByCore = useMemo(() => {
     const allProbes: cyberwareRules.ExclusiveProbe[] = [];
@@ -290,7 +287,7 @@ export function NpcGearPanel({
           onClick={() => setSubTab("topology")}
         >
           <span>
-            义体装配 ({cyberware.length}/{NPC_CHROME_MAX} 件 · {loadInfo.label})
+            义体装配 ({cyberware.length}/{NPC_CHROME_MAX} 件 · {rigInfo.label})
           </span>
           <span
             className={wb.subTabLine}
@@ -339,8 +336,19 @@ export function NpcGearPanel({
 
       {subTab === "topology" && (
         <div className={wb.v2ChromeStack}>
-          <NeuralLoadBar
-            load={loadInfo}
+          <BodyRigPowerBar
+            installed={syntheticBoard.cyberware.flatMap((c) =>
+              c.slot
+                ? [
+                    {
+                      id: c.id,
+                      slot: c.slot as CyberSlot,
+                      ...(c.armSide ? { armSide: c.armSide } : {}),
+                    },
+                  ]
+                : [],
+            )}
+            offers={data.cyberware}
             extra={
               cyberware.length > 0 ? (
                 <ActionButton
@@ -358,10 +366,10 @@ export function NpcGearPanel({
             <div className={wb.chromeLeft}>
               <CyberBodySilhouette
                 focus={silhouetteFocus}
-                chassisLabel={loadInfo.chassisLabel}
-                hasFbc={loadInfo.fullBorg !== null}
+                chassisLabel={rigInfo.chassisLabel}
+                hasFbc={rigInfo.hasFbc}
                 installedCount={cyberware.length}
-                tone={loadInfo.tone}
+                tone={rigInfo.tone}
               />
             </div>
 
@@ -370,7 +378,7 @@ export function NpcGearPanel({
                 <CellFrame />
                 <nav className={wb.catNav} aria-label="义体分类切换">
                   <div className={wb.catGroup}>
-                    <span className={wb.catGroupLabel}>核心主位</span>
+                    <span className={wb.catGroupLabel}>主干与核心部件</span>
                     <div className={wb.catRow}>
                       {CORE_CYBER_CATEGORIES.map((cat) => {
                         const mounted =
@@ -396,11 +404,11 @@ export function NpcGearPanel({
                     </div>
                   </div>
                   <div className={wb.catGroup}>
-                    <span className={wb.catGroupLabel}>扩展与外观</span>
+                    <span className={wb.catGroupLabel}>外围与功能模块</span>
                     <div className={wb.catRow}>
                       {cyberwareRules.EXTENSION_ZONE_IDS.map((zone) => {
-                        const count = loadInfo.zoneCounts[zone];
-                        const limit = loadInfo.zoneLimits[zone];
+                        const count = rigInfo.zoneCounts[zone];
+                        const limit = rigInfo.zoneLimits[zone];
                         return (
                           <button
                             key={zone}

@@ -17,9 +17,10 @@ import { currentOffers } from "./narrator/pending";
 import { verifyChoices } from "./narrator/pipeline/extract-validation";
 import { customCyberwareDefs, customItemDefs, resolveStartEddies } from "./schemas/board";
 import { replacedNpcIdOf } from "./schemas/character";
+import type { CanonNode } from "./schemas/lore";
 import type { SaveMeta } from "./schemas/save";
 import { type TurnInput, TurnInputSchema } from "./schemas/turn";
-import type { arcCardsView } from "./systems/arcs";
+import type { ArcSeed, arcCardsView } from "./systems/arcs";
 import type { braindanceView } from "./systems/braindance";
 import type { characterView } from "./systems/character";
 import type { chronicleView, endedView } from "./systems/chronicle";
@@ -27,6 +28,7 @@ import type { bulletinsView } from "./systems/city";
 import type { combatView } from "./systems/combat";
 import {
   type ArmSide,
+  type bodyRigView,
   type CyberwareDef,
   CyberwareStateSchema,
   checkCyberwareInstall,
@@ -128,10 +130,20 @@ export interface GameContent {
   readonly mapData?: Readonly<Record<string, unknown>>;
 }
 
-/** 开场：从哪里开始、身上带什么、眼下有什么活 */
+/** 开场 / 剧本：从哪里开始、什么年代、身上带什么、眼下有什么活，以及可选的剧本专属数据 */
 export interface GameOpening {
   readonly id: string;
   readonly title: string;
+  /** 一句话副标题，供剧本选择界面展示 */
+  readonly tagline?: string;
+  /** 年代标识（如 "2077-04" / "2076-02"） */
+  readonly era?: string;
+  /** 默认开局游戏时间（YYYY-MM-DD HH:mm），建档未显式传 startTime 时采用 */
+  readonly startTime?: string;
+  /** 面向玩家、不含剧透的剧本简介 */
+  readonly description?: string;
+  /** 展示用标签（如 ["自由沙盘", "2077"] / ["剧本", "边缘行者"]） */
+  readonly tags?: readonly string[];
   /** 开场地点 id */
   readonly location: string;
   /** 只给模型看的开场处境和钩子；故事还没开始时放进提示词 */
@@ -158,6 +170,23 @@ export interface GameOpening {
   readonly jobs?: readonly OpeningJob[];
   /** 这个开场种哪些人物卡和中间人（id）；没写就用内容包的 defaultCast */
   readonly cast?: readonly string[];
+  /** 剧本专属时间线标题（提示词里展示，默认「2077 世界时间线」） */
+  readonly canonTitle?: string;
+  /** 剧本专属世界时间线节点；提供时覆盖全局默认时间线 */
+  readonly canonTimeline?: readonly CanonNode[];
+  /** 剧本专属人物个人线（心事）种子；提供时与全局或按人物 id 合并/覆盖 */
+  readonly arcs?: readonly ArcSeed[];
+  /** 剧本专属人物卡；仅在选用该剧本的存档中加载，不污染默认 2077 人物表 */
+  readonly npcs?: readonly NpcCard[];
+  /** 剧本专属的同期人物覆写（如 2076 剧本中去除 2077 剧透后的重锤/朱迪/罗格/克莱尔档案） */
+  readonly npcOverrides?: Readonly<
+    Record<
+      string,
+      Partial<Pick<NpcCard, "role" | "bio" | "want" | "limit" | "secret" | "initialDoing">>
+    >
+  >;
+  /** 剧本专属双向关系网；仅在选用该剧本的存档中加载 */
+  readonly npcTies?: readonly InitialNpcTie[];
 }
 
 /** 开局行装：按出身发一整套，再按经历补几样；有行装的存档不再用开场自带的装备、欧元和义体 */
@@ -978,7 +1007,9 @@ function computePlayerView(
         })
       : [],
     offers: projectOffers(world, records, data),
-    /** 能用的加速义体；没装或打坏了是 null */
+    /** 挂点制动态解剖树、三图层遥测与《躯体工况简报》 */
+    bodyRig: views.bodyRig as ReturnType<typeof bodyRigView>,
+    /** 能用的主动主驱（斯安威斯坦/狂暴）；没装、离线或打坏了是 null */
     sandevistan: views.sandevistan as ReturnType<typeof sandevistanView>,
     /** 全息电话：正在响的那通和通话记录；打来的用意只给叙事模型，不在这里 */
     calls: views.calls as ReturnType<typeof phoneCallsView>,
@@ -1015,6 +1046,7 @@ export type NarrativeView = Pick<
   | "inventory"
   | "humanity"
   | "cyberware"
+  | "bodyRig"
   | "ripperdoc"
   | "shops"
   | "money"
@@ -1080,6 +1112,9 @@ export function projectNarrativeState(
     },
     get cyberware() {
       return views.cyberware as PlayerView["cyberware"];
+    },
+    get bodyRig() {
+      return views.bodyRig as PlayerView["bodyRig"];
     },
     get ripperdoc() {
       return views.ripperdoc as PlayerView["ripperdoc"];

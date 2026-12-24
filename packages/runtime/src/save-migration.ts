@@ -48,6 +48,7 @@ export function saveInitialWorld(meta: SaveMeta): WorldState {
     meta.board?.customCyberware,
     meta.board?.kit?.customItems,
     [...(meta.board?.npcOverrides ?? []), ...(meta.board?.people ?? [])],
+    meta.opening,
   );
   return newGameWorld(meta, runtime.content);
 }

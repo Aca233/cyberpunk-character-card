@@ -408,13 +408,19 @@ export function quoteAtClinic(
   let cash = total;
   let credit = 0;
   let blocked: string | null = null;
+  const effectiveCredit =
+    doc.credit > 0
+      ? doc.credit
+      : mood && (mood.member || (mood.factor !== null && mood.factor < 1))
+        ? 10_000
+        : 0;
   if (total > eddies && options.checkFunds !== false) {
     if (!["install", "buy"].includes(request.action) || !request.credit)
       blocked = `欧元不够：${def.name}要 ${total}，身上只有 ${eddies}`;
-    else if (doc.credit === 0) blocked = `${doc.name}不赊账`;
+    else if (effectiveCredit === 0) blocked = `${doc.name}不赊账`;
     else if (hasOverdueDebt) blocked = `在${doc.name}有逾期未还欠款，须先还清才能继续赊账`;
-    else if (total - eddies + debtAmount > doc.credit)
-      blocked = `${doc.name}剩余可赊额度 ${Math.max(0, doc.credit - debtAmount)} 欧元，还差 ${total - eddies}`;
+    else if (total - eddies + debtAmount > effectiveCredit)
+      blocked = `${doc.name}剩余可赊额度 ${Math.max(0, effectiveCredit - debtAmount)} 欧元，还差 ${total - eddies}`;
     else {
       cash = eddies;
       credit = total - eddies;

@@ -6,6 +6,7 @@ import {
   type MapPoiKind,
   SUBDISTRICT_SHAPES,
 } from "@cp/content/mapShapes";
+import { RADAR_ANCHORS } from "@cp/content/radar";
 import {
   type CSSProperties,
   type ReactNode,
@@ -26,6 +27,7 @@ import {
   FOCUS_ZOOM,
   iconStyle,
   MAP,
+  mapZoomTier,
   onOverlay,
   POI_ZOOM,
   pinVars,
@@ -37,6 +39,16 @@ import {
   useMapCamera,
   useMapTiles,
 } from "./mapCamera";
+import {
+  type Box,
+  clusterExpandTarget,
+  clusterMapItems,
+  districtNameBox,
+  landmarkScore,
+  placeMapLabels,
+  readRootFontPx,
+  selectSpatialLandmarks,
+} from "./mapLayout";
 import styles from "./story.module.css";
 import { vehicleArtOf } from "./vehicle-art";
 import { districtIcon, type MapAreaTarget, type MapFocus, type View } from "./view";
@@ -229,9 +241,32 @@ function riskToneOf(risk: string): "low" | "mid" | "high" {
   return "low";
 }
 
-/** 未访问过的非地铁站快速移动终端：低缩放时不铺满全图，放大或搜索时再显示 */
+/** 真实 NCART 地铁站 id 集合（区别于 d.metro 的“500 米内可乘地铁”含义） */
+const METRO_STATION_IDS: ReadonlySet<string> = new Set(
+  RADAR_ANCHORS.filter((a) => a.kind === "地铁站").map((a) => a.id),
+);
+/** 低倍聚类时的区域代表偏好：日本街、丽姿酒吧等标志地标优先代表所属聚合簇 */
+const HUB_DEST_IDS: ReadonlySet<string> = new Set([
+  "megabuilding-h10",
+  "lizzies-bar",
+  "afterlife",
+  "kabuki-market",
+  "japantown",
+  "corpo-plaza",
+  "coyote-cojo",
+  "grand-imperial-mall",
+  "dogtown",
+  "badlands",
+  "kerry-estate",
+]);
+
+function isMetroStation(d: MapDestination): boolean {
+  return d.layer === "ft" && METRO_STATION_IDS.has(d.id);
+}
+
+/** 未访问过的非地铁站快速移动数据终端：低缩放时不铺满全图，放大或搜索时再显示 */
 function isUnvisitedTerminal(d: MapDestination): boolean {
-  return d.firstVisit && d.layer === "ft" && !d.metro;
+  return d.firstVisit && d.layer === "ft" && !isMetroStation(d);
 }
 
 function isLegendKey(v: unknown): v is LegendKey {
@@ -271,7 +306,8 @@ const PANEL_SLICE = [20, 20, 30, 30] as const;
 /** 地点图钉的悬停说明：名字、城区/街区，当前位置再标一下 */
 function destTitle(d: MapDestination): string {
   const area = d.sub ? `${d.district} · ${d.sub}` : d.district;
-  return `${d.name} · ${area}${d.metro ? " · NCART 地铁站" : ""}${d.here ? "（当前位置）" : ""}`;
+  const metroTag = isMetroStation(d) ? " · NCART 地铁站" : "";
+  return `${d.name} · ${area}${metroTag}${d.here ? "（当前位置）" : ""}`;
 }
 
 /** 格式化出行耗时：超过 60 分钟转为「X 小时 Y 分钟」 */
@@ -289,69 +325,6 @@ function formatEta(nowMinutes: number, addMinutes: number): string {
   const hhmm = new Date(arrive * 60000).toISOString().slice(11, 16);
   const dayDiff = Math.floor(arrive / 1440) - Math.floor(nowMinutes / 1440);
   return dayDiff > 0 ? `次日 ${hhmm}` : hhmm;
-}
-
-interface Box {
-  readonly x0: number;
-  readonly y0: number;
-  readonly x1: number;
-  readonly y1: number;
-}
-
-function overlaps(a: Box, list: readonly Box[]): boolean {
-  return list.some((b) => a.x0 < b.x1 && a.x1 > b.x0 && a.y0 < b.y1 && a.y1 > b.y0);
-}
-
-/*
- * 地点名牌的占位尺寸，必须和 story.module.css 的 .mapDestLabel 对齐：
- * font-size 0.78rem、padding 0.06rem 0.42rem、border 2px、left/right 0.85rem。
- * 之前按「13px/字 + 12px 内边距、高 18px」估算，比实际矮且窄，
- * 上下相邻的标签被判成不重叠却实际压在一起。
- * 这里统一按 rem 换算成像素，和渲染结果一致。
- */
-const LABEL_FONT_REM = 0.78;
-const LABEL_PAD_X_REM = 0.42;
-const LABEL_PAD_Y_REM = 0.06;
-const LABEL_BORDER_PX = 2;
-const LABEL_OFFSET_REM = 0.85;
-const LABEL_LINE_HEIGHT = 1.35;
-/** 相邻名牌之间额外留的空隙，避免「不重叠但贴死」看着仍然糊 */
-const LABEL_GAP_PX = 3;
-
-function labelMetrics(rootFontPx: number) {
-  const fontPx = LABEL_FONT_REM * rootFontPx;
-  return {
-    /** 每个汉字的宽度（中文等宽，英文数字偏窄，这里按最宽的汉字估，偏保守） */
-    charPx: fontPx,
-    padX: LABEL_PAD_X_REM * rootFontPx + LABEL_BORDER_PX,
-    padY: LABEL_PAD_Y_REM * rootFontPx,
-    height: fontPx * LABEL_LINE_HEIGHT + LABEL_PAD_Y_REM * rootFontPx * 2,
-    offset: LABEL_OFFSET_REM * rootFontPx,
-  };
-}
-
-function labelBox(
-  name: string,
-  anchorLeft: number,
-  anchorTop: number,
-  side: "right" | "left",
-  m: ReturnType<typeof labelMetrics>,
-): Box {
-  const w = name.length * m.charPx + m.padX;
-  const half = m.height / 2 + LABEL_GAP_PX;
-  return side === "right"
-    ? {
-        x0: anchorLeft + m.offset,
-        y0: anchorTop - half,
-        x1: anchorLeft + m.offset + w,
-        y1: anchorTop + half,
-      }
-    : {
-        x0: anchorLeft - m.offset - w,
-        y0: anchorTop - half,
-        x1: anchorLeft - m.offset,
-        y1: anchorTop + half,
-      };
 }
 
 /** 神经界面的地图页：铺满页面主体，滚轮缩放、拖动平移；耗时、路费和风险由代码按路线表算，不调用模型 */
@@ -681,23 +654,27 @@ export function MapBody({
   const shapesBox = shapesViewBox(cam, size);
 
   // 图例里关掉的地点不画；选中的那个照样画，免得路线卡指着一个看不见的点。
-  // 信噪比分级：
-  // - 1.0x 全城总览（zoom < SUB_ZOOM）：仅展示核心地标、当前位置、已选目标，以及挂有委托/住处/车辆的点位，
-  //   避免几十枚街头快速移动终端（ft）与地铁站糊成一片、盖住城区名称；
-  // - 放大至 SUB_ZOOM（1.35×）以上：展开全部已解锁传送点与 NCART 地铁站；
-  // - 放大至 POI_ZOOM（1.6×）以上：展开未到访的数据终端。
+  // 空间均衡分级：
+  // - overview（zoom < 1.35× 全城总览）：先聚合核心地点（fixed/已访问/重点点位），再用两轮空间抽稀（最小间距 64px）
+  //   在全城所有空缺街区与空白区域补齐代表性地标，让沃森、威斯特布鲁克、市政中心、海伍德、圣多明戈、太平洲、狗镇与恶土分布均衡；
+  // - district（1.35×–1.89× 城区视图）：展开 19 座真实 NCART 地铁站、街区名与商铺，同时把抽稀间距收紧至 46px；
+  // - detail（>= 1.9× 街头细节）：铺开全部未到访数据终端与商铺，关闭聚合。
+  const zoomTier = mapZoomTier(zoom);
+  const baseK = zoom > 0 ? cam.k / zoom : cam.k;
   const priorityDestIds = new Set<string>([
     ...jobsAt.keys(),
     ...view.safehouse.homes.map((h) => h.location),
     ...view.travel.vehicles.map((v) => v.location).filter((l): l is string => Boolean(l)),
+    ...openSidegigs.map((g) => g.location),
+    ...view.ncpd.alerts.map((a) => a.location),
   ]);
-  const visibleDests = destinations.filter((d) => {
+  const baseVisibleDests = destinations.filter((d) => {
     if (d.id === picked) return true;
     if (d.here) return !hidden.has("here");
     const isPriority = priorityDestIds.has(d.id);
     if (d.firstVisit) {
       if (d.layer !== "ft") return false;
-      if (d.metro) return !hidden.has("dest") && (isPriority || zoom >= SUB_ZOOM);
+      if (isMetroStation(d)) return !hidden.has("dest") && (isPriority || zoom >= SUB_ZOOM);
       return !hidden.has("terminals") && zoom >= POI_ZOOM;
     }
     if (d.layer === "ft" && !isPriority && zoom < SUB_ZOOM) return false;
@@ -706,58 +683,237 @@ export function MapBody({
   const firstVisits = new Map(destinations.filter((d) => d.firstVisit).map((d) => [d.id, d]));
   const terminalCount = destinations.filter((d) => isUnvisitedTerminal(d)).length;
 
+  // 低倍总览下，贴在玩家当前位置准星环内部（< 20px）的普通非重点地点先退让，免得被绿色圆环压扁；放大即展开
+  const hereScreen = size.w > 0 && here && !hidden.has("here") ? toScreen(here.x, here.y) : null;
+  const nearbyHereHidden: MapDestination[] = [];
+  const clusterRadius = zoomTier === "overview" ? 28 : zoomTier === "district" ? 24 : 0;
+  const destPriority = (d: MapDestination): number => {
+    if (d.here) return 1000;
+    if (d.id === picked) return 950;
+    if (jobsAt.has(d.id) || homesAt.has(d.id) || vehiclesAt.has(d.id)) return 720;
+    if (priorityDestIds.has(d.id) || npcsAt.has(d.id)) return 640;
+    if (d.layer === "fixed") return HUB_DEST_IDS.has(d.id) ? 540 : 500;
+    if (d.layer === "place" || !d.firstVisit) return 440;
+    if (isMetroStation(d)) return 320;
+    return landmarkScore(d.name, false);
+  };
+  const baseIds = new Set<string>();
+  const clusterInputs =
+    size.w > 0
+      ? baseVisibleDests.flatMap((d) => {
+          baseIds.add(d.id);
+          const at = toScreen(d.x, d.y);
+          if (!onScreen(at)) return [];
+          if (
+            zoomTier === "overview" &&
+            hereScreen &&
+            !d.here &&
+            d.id !== picked &&
+            !priorityDestIds.has(d.id) &&
+            Math.hypot(at.left - hereScreen.left, at.top - hereScreen.top) < 20
+          ) {
+            nearbyHereHidden.push(d);
+            return [];
+          }
+          return [
+            {
+              id: d.id,
+              item: d,
+              x: d.x,
+              y: d.y,
+              left: at.left,
+              top: at.top,
+              priority: destPriority(d),
+              pinned: d.here || d.id === picked,
+            },
+          ];
+        })
+      : [];
+  const baseClusters = clusterMapItems(clusterInputs, clusterRadius);
+
+  // 低/中倍下按空间均匀抽稀补齐空缺街区与空白区域的代表性地标，避免所有地点都扎堆在沃森和日本街
+  const destClusters = (() => {
+    if (size.w === 0 || zoomTier === "detail") return baseClusters;
+    const minSpacing = zoomTier === "overview" ? 72 : 50;
+    const regionKeyOf = (d: MapDestination) => (d.sub ? `${d.district}:${d.sub}` : d.district);
+    const anchors = baseClusters.map((c) => ({
+      left: c.left,
+      top: c.top,
+      regionKey: regionKeyOf(c.primary.item),
+    }));
+    const candidates = destinations.flatMap((d) => {
+      if (baseIds.has(d.id) || d.layer !== "ft") return [];
+      const metro = isMetroStation(d);
+      if (metro ? hidden.has("dest") : hidden.has("terminals")) return [];
+      const at = toScreen(d.x, d.y);
+      if (at.left < 14 || at.left > size.w - 14 || at.top < 14 || at.top > size.h - 38) return [];
+      return [
+        {
+          id: d.id,
+          item: { d, at },
+          left: at.left,
+          top: at.top,
+          score: landmarkScore(d.name, metro),
+          regionKey: regionKeyOf(d),
+        },
+      ];
+    });
+    const extras = selectSpatialLandmarks(candidates, anchors, minSpacing).map(({ d, at }) => {
+      const entry = {
+        id: d.id,
+        item: d,
+        x: d.x,
+        y: d.y,
+        left: at.left,
+        top: at.top,
+        priority: destPriority(d),
+        pinned: false,
+      };
+      return {
+        key: d.id,
+        primary: entry,
+        members: [entry],
+        x: d.x,
+        y: d.y,
+        left: at.left,
+        top: at.top,
+      };
+    });
+    return [...baseClusters, ...extras];
+  })();
+
   // 路线连线：选中非当前位置的目标且当前位置在地图上时，在底图与图钉之间画一条战术虚线
   const routeLine =
     size.w > 0 && here && dest && !dest.here
       ? { from: toScreen(here.x, here.y), to: toScreen(dest.x, dest.y) }
       : null;
 
-  // 地点名字：当前位置和选中的先摆，右边放不下放左边，再放不下就只在悬停时显示
-  const sides = new Map<string, "right" | "left" | "hidden">();
-  {
-    // 按真实根字号换算，设置页调过字号时估算也不会失准
-    const rootFontPx =
-      typeof document === "undefined"
-        ? 16
-        : Number.parseFloat(getComputedStyle(document.documentElement).fontSize) || 16;
-    const m = labelMetrics(rootFontPx);
-    // 先把所有图钉本身与城区大名占的位置记进障碍表，地标名字不压住图钉也不遮挡城区名称
-    const boxes: Box[] = [];
-    if (shapes && size.w > 0) {
+  // 四向（右 → 左 → 下 → 上）名牌避让：把所有图钉、当前位置准星与浮动标、城区大字、附属角标和底栏都记入障碍表
+  const sides = (() => {
+    if (size.w === 0 || size.h === 0)
+      return new Map<
+        string,
+        ReturnType<typeof placeMapLabels> extends Map<string, infer V> ? V : never
+      >();
+    const rootFontPx = readRootFontPx();
+    const obstacles: Box[] = [];
+    const pinHalf = zoomTier === "overview" ? 10 : 13;
+    const hereHalf = zoomTier === "overview" ? 16 : 21;
+
+    // 总览态保护城区大字不被地点名牌盖住；放大后城区名半透明淡出，让位给街区与地标名
+    if (shapes && zoomTier === "overview") {
       for (const ds of DISTRICT_SHAPES) {
         const at = toScreen(ds.label[0], ds.label[1]);
-        const halfW = Math.max(26, ds.name.length * 10);
-        boxes.push({ x0: at.left - halfW, y0: at.top - 12, x1: at.left + halfW, y1: at.top + 12 });
+        if (onScreen(at)) obstacles.push(districtNameBox(ds.name, at.left, at.top, rootFontPx));
       }
     }
-    for (const d of visibleDests) {
-      const at = toScreen(d.x, d.y);
-      boxes.push({ x0: at.left - 12, y0: at.top - 12, x1: at.left + 12, y1: at.top + 12 });
-    }
-    const order = [...visibleDests].sort(
-      (a, b) =>
-        Number(b.here) - Number(a.here) || Number(b.id === picked) - Number(a.id === picked),
-    );
-    for (const d of order) {
-      const at = toScreen(d.x, d.y);
-      const right = labelBox(d.name, at.left, at.top, "right", m);
-      const left = labelBox(d.name, at.left, at.top, "left", m);
-      if (!overlaps(right, boxes)) {
-        boxes.push(right);
-        sides.set(d.id, "right");
-      } else if (!overlaps(left, boxes)) {
-        boxes.push(left);
-        sides.set(d.id, "left");
-      } else {
-        sides.set(d.id, "hidden");
-      }
-    }
-  }
 
-  // 服务点：低倍总览仅展示义体医生与好车终端并放大聚类格，保持城区轮廓清爽；放大至 SUB_ZOOM 以上铺开全部商铺
+    // 底部居中状态栏与右下角“图层筛选”按钮安全区（不裁掉左右底角地标）
+    obstacles.push({
+      x0: size.w / 2 - 220,
+      y0: size.h - 36,
+      x1: size.w / 2 + 220,
+      y1: size.h,
+    });
+    obstacles.push({ x0: size.w - 138, y0: size.h - 48, x1: size.w, y1: size.h });
+
+    for (const c of destClusters) {
+      const d = c.primary.item;
+      const r = d.here ? hereHalf : pinHalf;
+      obstacles.push({ x0: c.left - r, y0: c.top - r, x1: c.left + r, y1: c.top + r });
+      if (d.here) {
+        // “● 当前位置”浮动标签占用的顶部区域
+        const tagHalfW = zoomTier === "overview" ? 42 : 48;
+        const tagTop = zoomTier === "overview" ? 38 : 48;
+        const tagBot = zoomTier === "overview" ? 14 : 19;
+        obstacles.push({
+          x0: c.left - tagHalfW,
+          y0: c.top - tagTop,
+          x1: c.left + tagHalfW,
+          y1: c.top - tagBot,
+        });
+      }
+    }
+
+    // 附属标记占位（住处、载具、委托、人物、拳赛赛车、警情），避免名牌压在这些图标上
+    const pushSatellite = (left: number, top: number, half: number) => {
+      obstacles.push({ x0: left - half, y0: top - half, x1: left + half, y1: top + half });
+    };
+    const satScale = zoomTier === "overview" ? 0.8 : 1;
+    if (!hidden.has("homes")) {
+      for (const id of homesAt.keys()) {
+        const d = destById.get(id);
+        if (!d) continue;
+        const at = toScreen(d.x, d.y);
+        if (onScreen(at)) pushSatellite(at.left - 22 * satScale, at.top - 20 * satScale, 11);
+      }
+    }
+    if (!hidden.has("vehicles")) {
+      for (const id of vehiclesAt.keys()) {
+        const d = destById.get(id);
+        if (!d) continue;
+        const at = toScreen(d.x, d.y);
+        if (onScreen(at)) pushSatellite(at.left, at.top - 26 * satScale, 11);
+      }
+    }
+    if (!hidden.has("jobs")) {
+      for (const id of jobsAt.keys()) {
+        const d = destById.get(id);
+        if (!d) continue;
+        const at = toScreen(d.x, d.y);
+        if (onScreen(at)) pushSatellite(at.left - 30 * satScale, at.top + 28 * satScale, 14);
+      }
+    }
+    if (!hidden.has("npcs")) {
+      for (const id of npcsAt.keys()) {
+        const d = destById.get(id);
+        if (!d) continue;
+        const at = toScreen(d.x, d.y);
+        if (onScreen(at)) pushSatellite(at.left + 12, at.top - 12, 10);
+      }
+    }
+    if (!hidden.has("sidegigs")) {
+      for (const g of openSidegigs) {
+        if (g.x === null || g.y === null) continue;
+        const at = toScreen(g.x, g.y);
+        if (onScreen(at)) pushSatellite(at.left, at.top - 28 * satScale, 11);
+      }
+    }
+    if (!hidden.has("police")) {
+      for (const a of view.ncpd.alerts) {
+        if (a.x === null || a.y === null) continue;
+        const at = toScreen(a.x, a.y);
+        if (onScreen(at)) pushSatellite(at.left + 26 * satScale, at.top + 24 * satScale, 12);
+      }
+    }
+
+    return placeMapLabels(
+      destClusters.map((c) => {
+        const d = c.primary.item;
+        const isCluster = c.members.length > 1;
+        return {
+          id: c.key,
+          text: d.name,
+          left: c.left,
+          top: c.top,
+          priority: c.primary.priority + (isCluster ? 15 : 0),
+          isHere: d.here,
+          extraWidthPx: isCluster ? 26 : 0,
+          skipTop: d.here,
+          forceVisible: d.here,
+        };
+      }),
+      obstacles,
+      { w: size.w, h: size.h, padTop: 10, padRight: 10, padBottom: 10, padLeft: 10 },
+      zoomTier,
+      rootFontPx,
+    );
+  })();
+
+  // 服务点：总览态默认收起未访问商铺（若玩家主动隐藏“地点”专门查商铺则放行）；放大至 SUB_ZOOM 以上铺开并避开图钉
   const pois: { readonly poi: MapPoi; readonly style: CSSProperties; extra: number }[] = [];
-  {
-    const cellSize = zoom < SUB_ZOOM ? 56 : zoom < POI_ZOOM ? 34 : 24;
+  if (zoom >= SUB_ZOOM || hidden.has("dest")) {
+    const cellSize = zoom < SUB_ZOOM ? 52 : zoom < POI_ZOOM ? 36 : 24;
     const cellEntry = new Map<string, (typeof pois)[number]>();
     // 已经去过、记下的原作店作为目的地图钉画，装饰图标不再重复画
     const booked = new Set(destinations.filter((d) => !d.firstVisit).map((d) => d.id));
@@ -765,9 +921,10 @@ export function MapBody({
       // 选中的第一次去的店已经当图钉画了
       if (hidden.has(poi.kind) || booked.has(`poi:${poi.id}`) || picked === `poi:${poi.id}`)
         continue;
-      if (zoom < SUB_ZOOM && poi.kind !== "ripperdoc" && poi.kind !== "autofixer") continue;
       const at = toScreen(poi.x, poi.y);
       if (!onScreen(at)) continue;
+      // 避免商铺图标叠到可见地点或聚合图钉上
+      if (destClusters.some((c) => Math.hypot(at.left - c.left, at.top - c.top) < 18)) continue;
       const cell = `${Math.round(at.left / cellSize)}:${Math.round(at.top / cellSize)}`;
       const existing = cellEntry.get(cell);
       if (existing) {
@@ -798,8 +955,7 @@ export function MapBody({
       key: "dest",
       name: "地点",
       icon: <i className={styles.legendDest} />,
-      count: destinations.filter((d) => !d.here && (!d.firstVisit || (d.layer === "ft" && d.metro)))
-        .length,
+      count: destinations.filter((d) => !d.here && (!d.firstVisit || isMetroStation(d))).length,
     },
     {
       key: "terminals",
@@ -1015,7 +1171,7 @@ export function MapBody({
                                 当前
                               </em>
                             )}
-                            {!d.here && d.metro && (
+                            {!d.here && isMetroStation(d) && (
                               <em className={styles.mapSearchBadge} data-tone="metro">
                                 NCART
                               </em>
@@ -1121,6 +1277,7 @@ export function MapBody({
         ref={viewport}
         className={styles.mapViewport}
         data-dragging={dragging || undefined}
+        data-zoom-tier={zoomTier}
         role="application"
         aria-label="地图：滚轮或加减号缩放，拖动或方向键平移"
         // biome-ignore lint/a11y/noNoninteractiveTabindex: 地图要能用键盘平移和缩放
@@ -1315,56 +1472,94 @@ export function MapBody({
               </div>
             )}
 
-            {visibleDests.map((d) => (
-              <div
-                key={d.id}
-                className={styles.mapDest}
-                data-here={d.here || undefined}
-                data-picked={d.id === picked || undefined}
-                data-layer={d.layer}
-                data-terminal={isUnvisitedTerminal(d) || undefined}
-                data-metro={d.metro || undefined}
-                style={toScreen(d.x, d.y)}
-              >
-                {d.here && <span className={styles.mapHereTag}>当前位置</span>}
-                {d.here && <span className={styles.mapHereBeacon} aria-hidden="true" />}
-                {d.here && herePing > 0 && (
-                  <span key={herePing} className={styles.mapHereBurst} aria-hidden="true" />
-                )}
-                {/* 原作 mappin 的 shadow2 / iconBlack：图标下垫一块黑影，压住底图 */}
-                <i className={styles.mapPinShadow} aria-hidden="true" />
-                <button
-                  type="button"
-                  className={styles.mapDestPin}
-                  // 记下的原作店照原作图标画
-                  style={d.kind ? iconStyle(poiIcon(d.kind as MapPoiKind)) : undefined}
-                  title={destTitle(d)}
-                  aria-label={d.name}
-                  aria-pressed={d.id === picked}
-                  onClick={() => {
-                    setFocusedArea(null);
-                    if (d.here) {
-                      setPicked((cur) => (cur === d.id ? null : d.id));
-                      focusHere();
-                    } else {
-                      setPicked(d.id);
-                    }
-                  }}
-                />
-                <span
-                  className={styles.mapDestLabel}
-                  data-side={
-                    d.here
-                      ? sides.get(d.id) === "left"
-                        ? "left"
-                        : "right"
-                      : (sides.get(d.id) ?? "hidden")
-                  }
+            {destClusters.map((cluster) => {
+              const d = cluster.primary.item;
+              const isCluster = cluster.members.length > 1;
+              const extraCount = cluster.members.length - 1;
+              const memberNames = cluster.members.map((m) => m.item.name);
+              const labelSide = sides.get(cluster.key) ?? "hidden";
+              const hereNearbyNote =
+                d.here && nearbyHereHidden.length > 0
+                  ? `（周边另有 ${nearbyHereHidden.map((x) => x.name).join("、")}，放大可查看）`
+                  : "";
+              const pinTitle = isCluster
+                ? `${d.name} 等 ${cluster.members.length} 处：${memberNames.join("、")}（点击放大展开）`
+                : `${destTitle(d)}${hereNearbyNote}`;
+              return (
+                <div
+                  key={cluster.key}
+                  className={styles.mapDest}
+                  data-here={d.here || undefined}
+                  data-picked={(!isCluster && d.id === picked) || undefined}
+                  data-cluster={isCluster || undefined}
+                  data-layer={d.layer}
+                  data-terminal={(!isCluster && isUnvisitedTerminal(d)) || undefined}
+                  data-metro-station={(!isCluster && isMetroStation(d)) || undefined}
+                  data-metro={d.metro || undefined}
+                  style={{ left: cluster.left, top: cluster.top }}
                 >
-                  {d.name}
-                </span>
-              </div>
-            ))}
+                  {d.here && <span className={styles.mapHereTag}>当前位置</span>}
+                  {d.here && <span className={styles.mapHereBeacon} aria-hidden="true" />}
+                  {d.here && herePing > 0 && (
+                    <span key={herePing} className={styles.mapHereBurst} aria-hidden="true" />
+                  )}
+                  {/* 原作 mappin 的 shadow2 / iconBlack：图标下垫一块黑影，压住底图 */}
+                  <i className={styles.mapPinShadow} aria-hidden="true" />
+                  {isCluster && <span className={styles.mapClusterRing} aria-hidden="true" />}
+                  <button
+                    type="button"
+                    className={styles.mapDestPin}
+                    // 记下的原作店照原作图标画
+                    style={
+                      !isCluster && d.kind ? iconStyle(poiIcon(d.kind as MapPoiKind)) : undefined
+                    }
+                    title={pinTitle}
+                    aria-label={
+                      isCluster ? `${d.name} 等 ${cluster.members.length} 处，点击放大展开` : d.name
+                    }
+                    aria-pressed={!isCluster && d.id === picked}
+                    onClick={() => {
+                      setFocusedArea(null);
+                      if (isCluster) {
+                        const target = clusterExpandTarget(cluster, baseK, zoom);
+                        lookAt(target.x, target.y, target.zoom);
+                        return;
+                      }
+                      if (d.here) {
+                        setPicked((cur) => (cur === d.id ? null : d.id));
+                        focusHere();
+                      } else {
+                        setPicked(d.id);
+                      }
+                    }}
+                  />
+                  {isCluster && (
+                    <span className={styles.mapClusterBadge} aria-hidden="true">
+                      +{extraCount}
+                    </span>
+                  )}
+                  <span
+                    className={styles.mapDestLabel}
+                    data-side={d.here && labelSide === "hidden" ? "right" : labelSide}
+                  >
+                    {d.name}
+                    {isCluster && <em className={styles.mapClusterLabelCount}>+{extraCount}</em>}
+                  </span>
+                  {isCluster && (
+                    <span className={styles.mapClusterPreview} aria-hidden="true">
+                      <b className={styles.mapClusterPreviewHead}>
+                        {`${d.district} · ${cluster.members.length} 处地点`}
+                      </b>
+                      <span className={styles.mapClusterPreviewNames}>
+                        {memberNames.slice(0, 5).join(" / ")}
+                        {memberNames.length > 5 ? " 等" : ""}
+                      </span>
+                      <small className={styles.mapClusterPreviewHint}>点击放大展开</small>
+                    </span>
+                  )}
+                </div>
+              );
+            })}
           </>
         )}
 
@@ -1645,10 +1840,16 @@ export function MapBody({
                         当前位置
                       </span>
                     )}
-                    {dest.metro && (
+                    {isMetroStation(dest) ? (
                       <span className={styles.mapRoutePill} data-tone="metro">
                         NCART 站台
                       </span>
+                    ) : (
+                      dest.metro && (
+                        <span className={styles.mapRoutePill} data-tone="metro">
+                          可乘地铁
+                        </span>
+                      )
                     )}
                     {dest.firstVisit && (
                       <span className={styles.mapRoutePill} data-tone="dim">
@@ -1896,8 +2097,8 @@ export function MapBody({
                             title={
                               l.key === "terminals"
                                 ? on
-                                  ? `在地图上隐藏${l.name}（放大至 ${POI_ZOOM}× 以上显示）`
-                                  : `在地图上显示${l.name}（放大至 ${POI_ZOOM}× 以上显示）`
+                                  ? `在地图上隐藏${l.name}（总览态按区域均匀抽稀，放大至 ${POI_ZOOM}× 展开全部）`
+                                  : `在地图上显示${l.name}（总览态按区域均匀抽稀，放大至 ${POI_ZOOM}× 展开全部）`
                                 : on
                                   ? `在地图上隐藏${l.name}`
                                   : `在地图上显示${l.name}`
@@ -2017,14 +2218,16 @@ export function MapBody({
 
         <p className={styles.mapStatusBar}>
           <span>
-            {zoom < SUB_ZOOM
-              ? "滚轮放大至 1.4× 展开全部传送点与商铺 · 拖拽平移 · Esc 取消"
-              : "滚轮缩放 · 拖拽平移 · Esc 取消"}
+            {zoomTier === "overview"
+              ? "放大至 1.4× 展开地铁站与商铺 · 点击聚合点展开 · 拖拽平移"
+              : zoomTier === "district"
+                ? "放大至 2.0× 展开数据终端 · 拖拽平移 · Esc 取消"
+                : "滚轮缩放 · 拖拽平移 · Esc 取消"}
           </span>
           <span className={styles.mapStatusSep} aria-hidden="true">
             /
           </span>
-          <span>底图和图标取自原作</span>
+          <span>底图取自原作</span>
         </p>
       </div>
     </section>

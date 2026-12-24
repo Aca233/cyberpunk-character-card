@@ -1,5 +1,11 @@
-import { cyberwareRules, economyRules, type StartCyberware, StartCyberwareSchema } from "@cp/core";
+import {
+  cyberwareRules,
+  type economyRules,
+  type StartCyberware,
+  StartCyberwareSchema,
+} from "@cp/core";
 import { useState } from "react";
+import { api } from "../../api/client";
 import { ActionButton } from "../../ui/ActionButton";
 import { Button } from "../../ui/Button";
 import { CellFrame, FrameBox } from "../../ui/FrameBox";
@@ -24,20 +30,49 @@ const CORE_CATEGORIES: readonly CategoryId[] = [
 
 const EXTENSION_CATEGORIES: readonly CategoryId[] = cyberwareRules.EXTENSION_ZONE_IDS;
 
-const RARITY_OPTIONS: readonly economyRules.Rarity[] = [
-  "common",
-  "uncommon",
-  "rare",
-  "epic",
-  "legendary",
+const GRADE_OPTIONS: readonly {
+  readonly grade: cyberwareRules.CyberwareGrade;
+  readonly label: string;
+  readonly rarity: economyRules.Rarity;
+}[] = [
+  { grade: "civilian", label: "民用廉价", rarity: "common" },
+  { grade: "commercial", label: "商用标准", rarity: "rare" },
+  { grade: "military", label: "军用特规", rarity: "legendary" },
 ];
 
-const LOAD_PRESETS: readonly { readonly label: string; readonly cost: number }[] = [
-  { label: "轻型（2）", cost: 2 },
-  { label: "常规（5）", cost: 5 },
-  { label: "重型（9）", cost: 9 },
-  { label: "军用重器（14）", cost: 14 },
+const POWER_OPTIONS: readonly { readonly value: 0 | 1 | 2 | 3; readonly label: string }[] = [
+  { value: 0, label: "无源 (0)" },
+  { value: 1, label: "低功耗 (⚡1)" },
+  { value: 2, label: "中功耗 (⚡2)" },
+  { value: 3, label: "高功耗 (⚡3)" },
 ];
+
+const VOLUME_OPTIONS: readonly { readonly value: number; readonly label: string }[] = [
+  { value: 0.5, label: "微型 (0.5)" },
+  { value: 1, label: "标准 (1)" },
+  { value: 2, label: "大型 (2)" },
+  { value: 3, label: "重型 (3)" },
+];
+
+function gradeForRarity(rarity: economyRules.Rarity): cyberwareRules.CyberwareGrade {
+  if (rarity === "legendary" || rarity === "epic") return "military";
+  if (rarity === "rare" || rarity === "uncommon") return "commercial";
+  return "civilian";
+}
+
+function defaultPowerForCategory(category: CategoryId): 0 | 1 | 2 | 3 {
+  switch (category) {
+    case "lifestyle":
+    case "skinArmor":
+    case "chassis":
+      return 0;
+    case "spineDrive":
+    case "cyberdeck":
+      return 2;
+    default:
+      return 1;
+  }
+}
 
 function slotForCategory(category: CategoryId): CyberSlot {
   switch (category) {
@@ -62,26 +97,6 @@ function slotForCategory(category: CategoryId): CyberSlot {
       return "circulatory";
     case "extremities":
       return "hands";
-  }
-}
-
-function defaultLoadForCategory(category: CategoryId): number {
-  switch (category) {
-    case "lifestyle":
-      return 0;
-    case "chassis":
-      return 15;
-    case "spineDrive":
-    case "arms":
-      return 8;
-    case "cyberdeck":
-    case "skinArmor":
-      return 5;
-    case "optics":
-    case "legDrive":
-      return 3;
-    default:
-      return 4;
   }
 }
 
@@ -120,9 +135,9 @@ const EXTENSION_ORGAN_OPTIONS: Readonly<
 };
 
 /**
- * 自建义体 v2 表单（一屏 4 行，与「8 核心主位 + 5 扩展区」完全对齐，零后台黑话）：
- * - 选定归属定位后自动推导底层部位、主位规则与对应能力；
- * - 选「外观与生活」自动锁 0 承载、不占功能空间。
+ * 自建义体表单（对齐 BodyRig 挂点制：工业规格 + 供电消耗 + 挂点容积，支持 AI 一键编译）：
+ * - 选定解剖分类后自动推导底层原型与默认功耗；
+ * - 选「外观与生活」自动锁无源（0 功耗）。
  */
 export function CustomCyberwareForm({
   category: initialCategory,
@@ -141,13 +156,12 @@ export function CustomCyberwareForm({
   );
   const [name, setName] = useState(() => initial?.name ?? "");
   const [ability, setAbility] = useState(() => initial?.ability ?? initial?.summary ?? "");
-  const [rarity, setRarity] = useState<economyRules.Rarity>(() => initial?.rarity ?? "rare");
+  const [grade, setGrade] = useState<cyberwareRules.CyberwareGrade>(
+    () => initial?.grade ?? (initial?.rarity ? gradeForRarity(initial.rarity) : "commercial"),
+  );
   // 「登场」开关：默认登场——查尔斯·巴克斯的地下诊所有售、可能被 NPC 装着；关掉则只随卡面与开局义体存在
   const [worldSpawn, setWorldSpawn] = useState(() =>
     initial ? initial.worldSpawn === true : true,
-  );
-  const [loadCost, setLoadCost] = useState<number>(() =>
-    initial ? initial.humanityCost : defaultLoadForCategory(initialCategory),
   );
   const [extraArmor, setExtraArmor] = useState(() => Boolean(initial?.armor));
   const [activeBoost, setActiveBoost] = useState(() =>
@@ -165,13 +179,56 @@ export function CustomCyberwareForm({
   );
   const [art, setArt] = useState<string | undefined>(() => initial?.art);
   const [customImage, setCustomImage] = useState<string | undefined>(() => initial?.customImage);
+  const [archetypeId, setArchetypeId] = useState<string | undefined>(() => initial?.archetypeId);
+  const [powerDraw, setPowerDraw] = useState<0 | 1 | 2 | 3>(() =>
+    initial?.powerDraw !== undefined ? initial.powerDraw : defaultPowerForCategory(initialCategory),
+  );
+  const [volumeCost, setVolumeCost] = useState<number>(() => initial?.volumeCost ?? 1);
+  const [inspiration, setInspiration] = useState("");
+  const [generating, setGenerating] = useState(false);
+  const [genError, setGenError] = useState<string | null>(null);
+
+  const runAiCompile = async () => {
+    const text = inspiration.trim();
+    if (text.length < 4 || generating) return;
+    setGenerating(true);
+    setGenError(null);
+    try {
+      const { cyberware: draft } = await api.generateCyberwareDraft({
+        inspiration: text,
+        ...(name.trim() ? { existingName: name.trim() } : {}),
+      });
+      setName(draft.name);
+      if (draft.category) setCategory(draft.category);
+      if (draft.grade) setGrade(draft.grade);
+      else if (draft.rarity) setGrade(gradeForRarity(draft.rarity));
+      setAbility(draft.ability ?? "");
+      setExtraArmor(Boolean(draft.armor));
+      setActiveBoost(Boolean(draft.accelerator || draft.activeDrive));
+      setArchetypeId(draft.archetypeId);
+      if (draft.powerDraw !== undefined) setPowerDraw(draft.powerDraw);
+      if (draft.volumeCost !== undefined) setVolumeCost(draft.volumeCost);
+    } catch (err) {
+      setGenError(err instanceof Error ? err.message : "AI 义体编译失败，请重试");
+    } finally {
+      setGenerating(false);
+    }
+  };
+
+  const applyIntimatePreset = () => {
+    setCategory("lifestyle");
+    setPowerDraw(0);
+    setVolumeCost(0.5);
+    setArchetypeId("intimate_rebuild");
+    setOrganGroup("intimateCore");
+  };
 
   const handleCategoryChange = (next: CategoryId) => {
     setCategory(next);
     if (!editing) {
-      setLoadCost(defaultLoadForCategory(next));
+      setPowerDraw(defaultPowerForCategory(next));
     } else if (next === "lifestyle") {
-      setLoadCost(0);
+      setPowerDraw(0);
     }
     if (next === "spineDrive") {
       setActiveBoost(true);
@@ -187,8 +244,10 @@ export function CustomCyberwareForm({
   };
 
   const isLifestyle = category === "lifestyle";
-  const effectiveLoad = isLifestyle || capacityCore ? 0 : Math.max(0, Math.min(18, loadCost));
   const slot = slotForCategory(category);
+  const mappedRarity: economyRules.Rarity =
+    GRADE_OPTIONS.find((g) => g.grade === grade)?.rarity ?? "rare";
+  const effectivePower: 0 | 1 | 2 | 3 = isLifestyle ? 0 : powerDraw;
 
   const exclusiveGroup: cyberwareRules.ExclusiveGroup | undefined =
     category === "chassis"
@@ -220,15 +279,19 @@ export function CustomCyberwareForm({
     name: name.trim(),
     slot,
     category,
-    rarity,
+    rarity: mappedRarity,
+    grade,
     worldSpawn,
-    humanityCost: effectiveLoad,
+    humanityCost: 0,
     ability: ability.trim() || "自定义义体模块",
     ...(isArmor ? { armor: true } : {}),
     ...(isAccelerator ? { accelerator: true } : {}),
     ...(isDeck ? { deckProfile: "自定义网络接入仓" } : {}),
     ...(exclusiveGroup ? { exclusiveGroup } : {}),
     ...(category === "arms" ? { armSide } : {}),
+    ...(archetypeId ? { archetypeId } : {}),
+    powerDraw: effectivePower,
+    volumeCost,
     ...(art ? { art } : {}),
     ...(customImage ? { customImage } : {}),
     custom: true,
@@ -251,7 +314,35 @@ export function CustomCyberwareForm({
           {editing ? "编辑自创义体" : "新建自创义体"} ·{" "}
           {cyberwareRules.CYBERWARE_CATEGORY_LABELS[category]}
         </strong>
-        <ActionButton onClick={onCancel}>返回货架</ActionButton>
+        <div style={{ display: "flex", gap: 6 }}>
+          <ActionButton onClick={applyIntimatePreset}>私密 / 感官预设</ActionButton>
+          <ActionButton onClick={onCancel}>返回货架</ActionButton>
+        </div>
+      </div>
+
+      {/* AI 灵感起草（挂点编译器 + 物理守恒 Clamp 护栏） */}
+      <div className={styles.field}>
+        <span>AI 灵感起草（自动匹配挂点原型并锁定供电/容积物理下限）</span>
+        <div style={{ display: "flex", gap: 6, alignItems: "center" }}>
+          <div style={{ flex: 1 }}>
+            <FrameBox className={styles.compactBox}>
+              <input
+                value={inspiration}
+                placeholder="一句脑洞：如“带热能剪线爪的机械尾巴”“黑市双人感官同步亲密改造”…"
+                onChange={(e) => setInspiration(e.target.value)}
+              />
+            </FrameBox>
+          </div>
+          <Button
+            small
+            primary
+            disabled={generating || inspiration.trim().length < 4}
+            onClick={() => void runAiCompile()}
+          >
+            {generating ? "编译中…" : "AI 编译起草"}
+          </Button>
+        </div>
+        {genError && <small style={{ color: "var(--cp-red)" }}>{genError}</small>}
       </div>
 
       {/* 第一行：义体名称 + 归属定位 */}
@@ -279,18 +370,18 @@ export function CustomCyberwareForm({
               aria-label="选择义体归属定位"
               onChange={(e) => handleCategoryChange(e.target.value as CategoryId)}
             >
-              <optgroup label="核心主位（一坑一物）">
+              <optgroup label="主干与核心部件">
                 {CORE_CATEGORIES.map((id) => (
                   <option key={id} value={id}>
                     {cyberwareRules.CYBERWARE_CATEGORY_LABELS[id]}
                   </option>
                 ))}
               </optgroup>
-              <optgroup label="扩展与生活">
+              <optgroup label="外围与功能模块">
                 {EXTENSION_CATEGORIES.map((id) => (
                   <option key={id} value={id}>
                     {cyberwareRules.CYBERWARE_CATEGORY_LABELS[id]}
-                    {id === "lifestyle" ? "（零承载）" : ""}
+                    {id === "lifestyle" ? "（无源）" : ""}
                   </option>
                 ))}
               </optgroup>
@@ -299,20 +390,20 @@ export function CustomCyberwareForm({
         </label>
       </div>
 
-      {/* 第二行：稀有度 + 神经承载 + 登场开关 */}
+      {/* 第二行：工业规格 + 供电消耗 + 挂点容积 */}
       <div className={styles.field}>
-        <span>稀有度品级</span>
-        <fieldset className={styles.shelfFilter} aria-label="自创义体稀有度">
-          {RARITY_OPTIONS.map((r) => (
+        <span>工业规格</span>
+        <fieldset className={styles.shelfFilter} aria-label="自创义体工业规格">
+          {GRADE_OPTIONS.map((opt) => (
             <button
-              key={r}
+              key={opt.grade}
               type="button"
               className={styles.rarityPickBtn}
-              data-rarity={r}
-              aria-pressed={rarity === r}
-              onClick={() => setRarity(r)}
+              data-rarity={opt.rarity}
+              aria-pressed={grade === opt.grade}
+              onClick={() => setGrade(opt.grade)}
             >
-              {economyRules.RARITY_LABELS[r]}
+              {opt.label}
             </button>
           ))}
         </fieldset>
@@ -323,48 +414,54 @@ export function CustomCyberwareForm({
         <span>
           登场：夜之城流通
           <small>
-            ——黑市义体医生处有售（按稀有度计黑市价）、可能被 NPC 装着；关掉则只随卡面与开局义体存在
+            ——黑市义体医生处有售（按工业规格计黑市价）、可能被 NPC
+            装着；关掉则只随卡面与开局义体存在
           </small>
         </span>
       </div>
 
       <div className={styles.field}>
         <span>
-          神经承载
+          供电消耗
           <small>
             {isLifestyle
-              ? "外观与生活件固定 0 承载、不占功能空间"
-              : capacityCore
-                ? "神经扩容主控固定 0 承载，并将上限由 50 扩至 70"
-                : `当前 ${effectiveLoad} 点（可点档位或微调 0–18）`}
+              ? "外观与生活件固定无源（0 功耗）"
+              : `当前 ${effectivePower > 0 ? `⚡${effectivePower}` : "无源（0）"}（超限不拦手术，自动待机休眠）`}
           </small>
         </span>
-        {!isLifestyle && !capacityCore && (
+        {!isLifestyle && (
           <div className={styles.shelfFilter}>
-            {LOAD_PRESETS.map((preset) => (
+            {POWER_OPTIONS.map((opt) => (
               <Button
-                key={preset.cost}
+                key={opt.value}
                 small
-                pressed={effectiveLoad === preset.cost}
-                onClick={() => setLoadCost(preset.cost)}
+                pressed={effectivePower === opt.value}
+                onClick={() => setPowerDraw(opt.value)}
               >
-                {preset.label}
+                {opt.label}
               </Button>
             ))}
-            <input
-              type="number"
-              min={0}
-              max={18}
-              value={effectiveLoad}
-              aria-label="微调神经承载数值"
-              style={{ width: 64, padding: "4px 8px" }}
-              onChange={(e) => {
-                const n = Number.parseInt(e.target.value, 10);
-                setLoadCost(Number.isNaN(n) ? 0 : Math.max(0, Math.min(18, n)));
-              }}
-            />
           </div>
         )}
+      </div>
+
+      <div className={styles.field}>
+        <span>
+          挂点容积
+          <small>占用解剖挂点仓室空间（当前 {volumeCost}）</small>
+        </span>
+        <div className={styles.shelfFilter}>
+          {VOLUME_OPTIONS.map((opt) => (
+            <Button
+              key={opt.value}
+              small
+              pressed={volumeCost === opt.value}
+              onClick={() => setVolumeCost(opt.value)}
+            >
+              {opt.label}
+            </Button>
+          ))}
+        </div>
       </div>
 
       <GearArtPicker

@@ -1,6 +1,8 @@
 import type { RuleModule } from "../../kernel/system";
-import { RARITY_LABELS } from "../economy";
+import { CYBERWARE_GRADE_LABELS } from "./anatomy/schema";
+import { resolveArchetypeId, resolveCyberwareGrade } from "./anatomy/sync";
 import { cyberwareCatalog } from "./apply";
+import { archetypeOf } from "./catalog";
 import { type CyberwareState, SLOT_LABELS } from "./schema";
 
 export const cyberwareRules: RuleModule<CyberwareState> = {
@@ -15,22 +17,23 @@ export const cyberwareRules: RuleModule<CyberwareState> = {
     "cyberware.behavior",
   ],
   when: () => true,
-  judge: `- 【当前状态】里的「义体」是角色身上真的装着的硬实力，写着的能力、稀有度与「义体武装度」就是真实的物理与战术代差：满身中高配/传说义体的人面对街头混混、普通帮派杂兵和常规轻武器，在反应速度、力量、抗击打和输出上应当干脆利落地碾压或轻松压制，不要为了凑“惊险感”把满义体写成跟小兵五五开或动不动就挂彩（costly/受伤）。
-- 【义眼光学扫描与情报先手】：装着完好义眼时，玩家主动扫描或已扫过目标（见【人物】里「玩家已用义眼扫描此人」）会带来真实的信息与战术优势——按所装义眼型号兑现能力（如“千里目”隔墙透视伏兵、“神谕”标出敌人/监控/炮塔/陷阱、“祸兆”排爆、“2 型”夜视与识破伪装、“追猎”解算穿甲弹道、“石化鸡蛇”锁定护甲弱点）。利用扫出的弱点、监控死角、无自我 ICE 缺口或提前识破埋伏出手，应明显降低阻力、直接裁为 possible 或免于中伏。
-- 只有对手确实具备匹配硬件（精英特勤、重装义体人、高阶黑客、重口径/穿甲/爆炸火力）、明显人数火力压制，或玩家自身失误/重伤/中埋伏时，才构成对等威胁；没装的义体做不到，也不算硬件优势。
-- 坏着的义体修好前用不了，无法提供任何能力或硬件支持。
-- 物理改造事实与真实代价：生活/时尚/感官/亲密/暗格类义体几乎不占神经负荷；若角色装了双中枢（接入仓 + 斯安威斯坦/狂暴并行）、军用重器或全身义体化（FBC），连开加速并发骇入、重伤失血、情感重创或长期断药会真实引发过热、排异与神经症状，公司安检与日常维修成本也按实际全身镀铬程度如实呈现。
+  judge: `- 【当前状态】里的《躯体工况简报》是角色全身挂点制义体的唯一物理事实：
+  1. **在线与休眠红线**：标注 \`[不可用·供电休眠(offline)]\`、重损（\`disabled/destroyed\`）或父节点级联断电的义体**完全失效**，绝不可当作可用能力；只有标明在线的义体才真正生效，并严格区分左右侧（如仅左臂装螳螂刀时右臂不能伸刀）。
+  2. **硬件代差与义眼先手**：在线的中高规（商用/军用特规）战斗义体与 FBC 机架面对街头混混与常规轻武器应干脆碾压或明显压制，不强行凑五五开；在线义眼扫描按型号兑现真实先手与弱点优势。
+  3. **力学承重与局部热区底线**：《躯体工况简报》列出的「缺失肩部/骨盆承力锚点」「缺乏地面锚定」「局部过热/降频」「术后愈合期」属于硬物理约束——未补齐锚点却全力爆发重击/破门最高裁为需要代价且必伴脱臼拉伤/缝线崩裂；过热热区继续连开必触发降频或跳电。
+  4. **物理断网与战地强启**：处于 \`air_gapped\` 物理断网时免疫远程网络黑入，但同时失去智能武器网络联动与视野共享；经 \`juryRigged\` 土法强启的损坏件随时可能冒烟熄火。
 - 读到行为芯片协议或买下未安装实物都不会启用身体接管；玩家与 NPC 均可在义体医生处安装 doll-behavior-chip。行为芯片统一四态（off 清醒 / doll 玩偶托管 / protocol 改装协议 / glitch 故障被骇）：改装协议提供真实动作/表现条件，高强度或长时间运行可能引发自我抽离类神经症状且易遭敌方黑客干扰。`,
-  narrate: `- 把已装义体与硬件代差写实写硬：高配战斗义体收拾普通杂兵就该干脆碾压，不强行凑苦战；义眼扫描在 HUD 给出具体植入体、弱点与盲区读数并兑现先手优势。
-- 处于高压重改或极限超载（未在压制剂药效内）且叠装、连开加速、高烈度战斗或重伤时，如实写出脊柱灼痛、耳鸣、视野色散、鼻血或情绪抽离等负荷反噬。
-- 买卖实物、手术预约/实施与行为芯片状态（安全词退回 off 后保留记忆断层）一律按【当前状态】与【本轮操作与条件】自然衔接，不重复收费或凭空生效。`,
-  text: `- 【当前状态】里的「义体」是角色身上真的装着的东西，写着的能力角色真的做得到：装着螳螂刀就能爬墙，装着义眼就能扫描，不用再问；没装的义体角色做不到。
+  narrate: `- 把《躯体工况简报》里的硬件代差与物理工况写实写硬：在线军用/商用重器收拾街头杂兵干脆利落；在线义眼扫描在 HUD 给出具体植入体、弱点与盲区读数。
+- 触发缺锚硬发力、局部热区过热、连开斯安威斯坦/狂暴、二手暗伤或未服压制剂的神经排异时，如实写出肩胛/脊柱剧痛、接口灼烫冒烟、视野色散、跳电卡滞或情绪抽离等具体生理与机械反馈。
+- 买卖实物、手术预约/实施与行为芯片状态一律按【当前状态】与【本轮操作与条件】自然衔接，不重复收费或凭空生效。`,
+  text: `- 【当前状态】里的《躯体工况简报》是角色身上真实在线的挂点制义体能力；标注 offline 休眠或损毁的部件不可用。
 - cyberware：buy 只买下实物；install 购买并安装，或 part 指定自己实际持有的零件；remove 拆下；repair 修复已损坏的装机或自带件；repay 还清指定医生欠款。doc、id 和授权时间来自共同报价，不写任意 price，不另发 money/trade 重复收费。议价引用双方已确认的 offer。
 - 满位必须指定 replace；拆卸或替换必须明确 disposition:keep（旧件带走）、sell（出售回诊所）、scrap（报废），不能自行选最早旧件或出售。tradeIn:true 也是出售旧件授权，不能与 keep/scrap 同写。未安装实物记录在「未安装义体」里，不能当作身体能力。
+- 战斗或行动中若发生义体三级战损（degraded/disabled/destroyed）、局部热区升温/冷却、断肢（amputate）、二手暗伤暴露（revealDefect）或战地急救（juryRig），在 body.bodyPatches 中发对应原子增量同步到挂点树。
 - 预约与复杂手术使用 cyberware.service：book 只预约；start 才付款并交接实物/拆旧；complete 按原结束时刻完成。中断只在真实事件发生时 interrupt，resume 继续剩余时间，cancel 保留已付款和实际实物去向，不自动退款或复原身体。开始、继续和取消须有玩家意图，不能靠抽取擅自替玩家接受手术。
 - cyberware.part 记录有来源的捡拾、赠与、转交和检测：从诊所批量现货实际取走用 takeStock 并写 from 诊所，扣同一库存；已有独立实物用 transfer，不能 record 复制同一件。已安装或进行中手术的实物不能直接拿走；取消/中断后仍须实际交回。
 - cyberware.clinic 只记真实营业、人员、设备变化；cyberware.supply 只登记已确认供货方、物件、路线和到达时刻，正常到货由本地时间结算。未到货不能先卖，重访不补满，封路只影响途经的订单。
-- 缺钱且玩家明确接受欠款才写 credit:true；多笔欠款合计不超过医生实际信用额度。只有约定期限才生成到期事项，不自行统一七天。安装零负荷义体不引发症状；但若角色处于高压/极限神经负荷且正文实际写出了排异、耳鸣色散、鼻血过载、失真或解离等症状，必须同步发 humanity affect 记账。
+- 缺钱且玩家明确接受欠款才写 credit:true；多笔欠款合计不超过医生实际信用额度。只有约定期限才生成到期事项，不自行统一七天。
 - 玩家本人已安装的行为芯片用 cyberware.behavior 切换四态：mode 写 off / doll / protocol（须写 protocol 协议名）/ glitch；log 记非清醒态下设备留下的摘要，review 记清醒态下本人查阅。NPC 对应 npcBehavior。`,
 };
 
@@ -52,7 +55,10 @@ export function cyberwareSection(
   for (const p of parts) {
     const group = SLOT_LABELS[p.slot];
     if (includeAbilities) {
-      const notes = [RARITY_LABELS[p.rarity], p.iconic ? "不朽" : String(p.price)];
+      const arch = archetypeOf(resolveArchetypeId(p));
+      const grade = CYBERWARE_GRADE_LABELS[resolveCyberwareGrade(p)];
+      const power = p.powerDraw ?? arch?.defaultPower ?? 0;
+      const notes = [grade, power > 0 ? `⚡${power}` : "无源", p.iconic ? "不朽" : String(p.price)];
       groups.set(group, [
         ...(groups.get(group) ?? []),
         `- ${p.id} ${p.name}｜${notes.join("｜")}：${p.ability}`,
@@ -68,7 +74,7 @@ export function cyberwareSection(
 cyberware 指令的 id 只能用下面这些，正文里用名称。
 ${
   includeAbilities
-    ? "每行是：id 名称｜稀有度｜参考价（欧元）：能力。这是设备目录，不代表眼前诊所有货；成交以指定医生的货架与已确认报价为准，不能按标签或参考价直接生成交易。"
+    ? "每行是：id 名称｜工业规格｜功耗｜参考价（欧元）：能力。这是设备目录，不代表眼前诊所有货；成交以指定医生的货架与已确认报价为准，不能按标签或参考价直接生成交易。"
     : "以下按部位以「id 名称」列出完整目录索引；本轮相关义体的详细能力与报价另列在用户消息与交易条件里。这是设备目录，不代表眼前诊所有货；成交以指定医生的货架与已确认报价为准。"
 }
 ${body}`;

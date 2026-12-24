@@ -15,6 +15,7 @@ import {
   GUNSMITH_SERVICE_RATE,
   gunsmithAvailability,
   isGunsmithShop,
+  previewGunsmithImpact,
   quoteGunsmith,
 } from "./gunsmith";
 import { merchantState, withMerchants } from "./merchants";
@@ -157,6 +158,12 @@ function projectGunsmithShop(
             serviceFee: smartRes?.ok ? smartRes.quote.serviceFee : null,
             total: smartRes?.ok ? smartRes.quote.total : null,
             locked: smartRes ? (smartRes.ok ? smartRes.quote.blocked : smartRes.reason) : null,
+            preview: previewGunsmithImpact(
+              def,
+              ws,
+              { action: "convert", conversion: "smart-link" },
+              catalog,
+            ),
           },
           slots: defaultWeaponSlots(def).map((slot) => {
             const installedId = ws?.mods[slot];
@@ -220,6 +227,12 @@ function projectGunsmithShop(
                     total: res.ok ? res.quote.total : null,
                     left: stock[modDef.id] ?? 0,
                     locked: res.ok ? res.quote.blocked : res.reason,
+                    preview: previewGunsmithImpact(
+                      def,
+                      ws,
+                      { action: "install", mod: modDef.id, slot },
+                      catalog,
+                    ),
                   };
                 }),
               ...(lockedSlot
@@ -255,6 +268,12 @@ function projectGunsmithShop(
                         total: res.ok ? res.quote.total : null,
                         left: sellCounts.get(modDef.id) ?? 0,
                         locked: res.ok ? res.quote.blocked : res.reason,
+                        preview: previewGunsmithImpact(
+                          def,
+                          ws,
+                          { action: "install", mod: modDef.id, slot },
+                          catalog,
+                        ),
                       };
                     })
                 : []),
@@ -277,12 +296,24 @@ function projectGunsmithShop(
                         ? detachRes.quote.blocked
                         : detachRes.reason
                       : null,
+                    detachPreview: previewGunsmithImpact(
+                      def,
+                      ws,
+                      { action: "detach", mod: installedId, slot },
+                      catalog,
+                    ),
                     lockFee: lockRes?.ok ? lockRes.quote.total : null,
                     lockLocked: lockRes
                       ? lockRes.ok
                         ? lockRes.quote.blocked
                         : lockRes.reason
                       : null,
+                    lockPreview: previewGunsmithImpact(
+                      def,
+                      ws,
+                      { action: "convert", conversion: "precision-lock", slot },
+                      catalog,
+                    ),
                   }
                 : null,
               options,
@@ -358,6 +389,15 @@ export function shopsView({ world, data }: ViewContext) {
           { action: "buy", item: id, with: shop.id },
           { checkFunds: false },
         );
+        const companionQuote =
+          def.quickhackId && !quote.ok
+            ? quoteTrade(
+                world,
+                data,
+                { action: "buy", item: id, with: shop.id },
+                { checkFunds: false, forNpc: true },
+              )
+            : quote;
         const left = merchant.stock[id] ?? 0;
         return [
           {
@@ -366,8 +406,9 @@ export function shopsView({ world, data }: ViewContext) {
             ...itemMeta(def, obj?.weaponState),
             charges: def.charges ?? null,
             healPercent: def.healPercent ?? null,
-            price: quote.price ?? 0,
+            price: quote.price ?? null,
             locked: quote.ok ? null : quote.reason,
+            companionLocked: companionQuote.ok ? null : companionQuote.reason,
             left,
           },
         ];

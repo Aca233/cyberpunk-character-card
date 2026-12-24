@@ -10,7 +10,7 @@ import { SafehouseStateSchema } from "./schema";
 
 export interface StorageTarget {
   readonly key: string;
-  readonly kind: PlacedKind;
+  readonly kind: PlacedKind | "npc";
   readonly target: string;
   readonly name: string;
   readonly locationName: string;

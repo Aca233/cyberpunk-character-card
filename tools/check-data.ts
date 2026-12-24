@@ -200,6 +200,29 @@ for (const c of cyberware) {
     errors.push(`义体 ${c.id}：只有操作系统或额叶皮质义体能带黑客硬件特化（deckTraits）`);
   if (c.deckTraits !== undefined && c.deckProfile === undefined)
     errors.push(`义体 ${c.id}：带 deckTraits 的黑客义体要写定性定位 deckProfile`);
+  if (!c.archetypeId) {
+    errors.push(`义体 ${c.id}：缺少 BodyRig 规则层原型 archetypeId`);
+  } else {
+    const arch = cyberwareRules.archetypeOf(c.archetypeId);
+    if (!arch) {
+      errors.push(`义体 ${c.id}：archetypeId「${c.archetypeId}」不在原型目录中`);
+    } else {
+      if (c.powerDraw !== undefined && c.powerDraw < arch.minPower) {
+        errors.push(
+          `义体 ${c.id}：powerDraw(${c.powerDraw}) 低于原型 ${arch.id} 下限(${arch.minPower})`,
+        );
+      }
+      if (c.volumeCost !== undefined && c.volumeCost < arch.minVolume) {
+        errors.push(
+          `义体 ${c.id}：volumeCost(${c.volumeCost}) 低于原型 ${arch.id} 下限(${arch.minVolume})`,
+        );
+      }
+    }
+  }
+  if (!c.grade) errors.push(`义体 ${c.id}：缺少工业规格 grade`);
+  if (c.powerDraw === undefined) errors.push(`义体 ${c.id}：缺少供电消耗 powerDraw`);
+  if (c.volumeCost === undefined) errors.push(`义体 ${c.id}：缺少挂点容积 volumeCost`);
+  if (!c.visibility) errors.push(`义体 ${c.id}：缺少社会可见度 visibility`);
 }
 const locationIds = unique(
   "地点",
@@ -295,8 +318,49 @@ const castIds = new Set<string>([
   ...(npcs as readonly { id: string }[]).map((n) => n.id),
   ...fixers.map((f) => f.id),
 ]);
+const scenarioFactionIds = new Set(factions.map((f) => f.id));
+const scenarioCyberwareIds = new Set(cyberware.map((c) => c.id));
 for (const o of openings) {
-  if (o.cast) refs(`开场 ${o.id} 的 cast`, o.cast, castIds, "人物卡或中间人");
+  const openingCastIds = new Set<string>([
+    ...castIds,
+    ...((o.npcs ?? []) as readonly { id: string }[]).map((n) => n.id),
+  ]);
+  if (o.cast) refs(`开场 ${o.id} 的 cast`, o.cast, openingCastIds, "人物卡或中间人");
+  if (o.npcs) {
+    schema(`剧本 ${o.id} 的 npcs`, npcRules.NpcCardSchema.array(), o.npcs);
+    for (const n of o.npcs) {
+      if (n.home) refs(`剧本 ${o.id} 人物 ${n.id} 的 home`, [n.home], locationIds, "地点");
+      if (n.hangouts)
+        refs(`剧本 ${o.id} 人物 ${n.id} 的 hangouts`, n.hangouts, locationIds, "地点");
+      if (n.faction && n.faction !== "none") {
+        refs(`剧本 ${o.id} 人物 ${n.id} 的 faction`, [n.faction], scenarioFactionIds, "势力");
+      }
+      if (n.body?.gear) refs(`剧本 ${o.id} 人物 ${n.id} 的 gear`, n.body.gear, itemIds, "物品");
+      if (n.body?.cyberware) {
+        refs(
+          `剧本 ${o.id} 人物 ${n.id} 的 cyberware`,
+          n.body.cyberware,
+          scenarioCyberwareIds,
+          "义体",
+        );
+      }
+    }
+  }
+  if (o.npcTies) {
+    schema(`剧本 ${o.id} 的 npcTies`, npcRules.InitialNpcTieSchema.array(), o.npcTies);
+    for (const tie of o.npcTies) {
+      refs(`剧本 ${o.id} 关系网`, [tie.a, tie.b], openingCastIds, "人物卡");
+    }
+  }
+  if (o.canonTimeline) {
+    schema(`剧本 ${o.id} 的 canonTimeline`, CanonTimelineSchema, o.canonTimeline);
+  }
+  if (o.arcs) {
+    schema(`剧本 ${o.id} 的 arcs`, arcRules.ArcCatalogSchema, o.arcs);
+    for (const arc of o.arcs) {
+      refs(`剧本 ${o.id} 心事 ${arc.npc}`, [arc.npc], openingCastIds, "人物卡");
+    }
+  }
   for (const j of o.jobs ?? []) {
     if (o.cast && j.fixer && !o.cast.includes(j.fixer))
       errors.push(`开场 ${o.id} 的委托 ${j.id}：中间人 ${j.fixer} 不在这个开场的 cast 里`);

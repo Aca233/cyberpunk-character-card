@@ -1,65 +1,38 @@
-import { type inventoryRules, npcRules } from "@cp/core";
-import { type CSSProperties, type ReactNode, useEffect, useMemo, useRef, useState } from "react";
+import { npcRules } from "@cp/core";
+import { type CSSProperties, useEffect, useMemo, useRef, useState } from "react";
 import type { AssetId } from "../../assets";
-import type { GearArtId } from "../../assets/customArt";
-import { Asset, cssUrl } from "../../ui/Asset";
+import { Asset } from "../../ui/Asset";
 import { Button } from "../../ui/Button";
 import { Dialog } from "../../ui/Dialog";
 import { CellFrame } from "../../ui/FrameBox";
 import { useLayer } from "../../ui/layers";
 import { Panel } from "../../ui/Panel";
 import { Portrait } from "../../ui/Portrait";
-import { useCardTilt } from "../../ui/useCardTilt";
 import { useSaveImages } from "../images/SaveImagesContext";
-import {
-  baseWeaponIdOf,
-  itemArtIsFallback,
-  itemArtOf,
-  portraitOf,
-  shopPoiIconOf,
-  weaponHudIconOf,
-} from "./art";
+import { baseWeaponIdOf, itemArtOf, portraitOf, shopPoiIconOf, weaponHudIconOf } from "./art";
 import { RARITY_ORDER, rarityLabelOf, rarityTintOf } from "./cyberwareMeta";
-import shopCss from "./shop.module.css";
 import {
-  CONCEALMENT_LABELS,
-  NOISE_LABELS,
-  summarizeWeaponState,
-  type View,
-  type WeaponConcealment,
-  type WeaponNoise,
-  type WeaponStateSummary,
-} from "./view";
+  type GunsmithConfirm,
+  GunsmithInspector,
+  type GunsmithPayload,
+} from "./shop/GunsmithWorkbench";
+import {
+  CARD_FOCUS_BTN_STYLE,
+  type InspectorMetaRow,
+  money,
+  resolveArtOrIcon,
+  ShopCatalogCard,
+  ShopInspector,
+  type ViewLayout,
+} from "./shop/ShopCatalogCard";
+import shopCss from "./shop.module.css";
+import { CONCEALMENT_LABELS, NOISE_LABELS, summarizeWeaponState, type View } from "./view";
 
 type ShopView = View["shops"][number];
 type ShelfItem = ShopView["shelf"][number];
 type SaleItem = ShopView["sell"][number];
-type GunsmithView = NonNullable<ShopView["gunsmith"]>;
-type GunsmithWeapon = GunsmithView["weapons"][number];
-type GunsmithPayload = Omit<inventoryRules.GunsmithAction, "type" | "shop">;
 type ShopMode = "buy" | "sell" | "gunsmith";
 type SortMode = "default" | "priceAsc" | "priceDesc" | "rarityDesc";
-type ViewLayout = "grid" | "list";
-
-interface GunsmithPreview {
-  readonly concealment: WeaponConcealment;
-  readonly noise: WeaponNoise;
-  readonly smartLink: boolean;
-}
-
-interface GunsmithConfirm {
-  readonly kind: "gunsmith";
-  readonly weapon: GunsmithWeapon;
-  readonly title: string;
-  readonly description: string;
-  readonly payload: GunsmithPayload;
-  readonly partsFee: number;
-  readonly serviceFee: number;
-  readonly total: number;
-  readonly preview: GunsmithPreview;
-}
-
-const CONCEAL_ORDER: readonly WeaponConcealment[] = ["pocket", "coat", "open", "heavy"];
 
 const SHOP_KIND_KICKER: Readonly<Record<string, string>> = {
   gun: "WEAPON VENDOR // 军火商贩终端",
@@ -93,86 +66,6 @@ function rarityScore(rarity: string | null, iconic: boolean): number {
   return iconic ? base + 10 : base;
 }
 
-function modConcealmentShift(modId: string, slot: inventoryRules.ModSlot): number {
-  if (slot === "muzzle") return 1;
-  if (modId === "saika-scope" || modId === "gaki-scope") return 1;
-  return 0;
-}
-
-function baseConcealmentRank(weapon: GunsmithWeapon, currentRank: number): number {
-  const { subLabel } = weapon;
-  if (subLabel.includes("狙击步枪") || subLabel.includes("轻机枪")) return 3;
-  if (
-    subLabel.includes("突击步枪") ||
-    subLabel.includes("霰弹枪") ||
-    subLabel.includes("精准步枪")
-  ) {
-    return 2;
-  }
-  if (subLabel.includes("左轮手枪") || subLabel.includes("冲锋枪")) return 1;
-  if (subLabel.includes("手枪")) return 0;
-  return currentRank;
-}
-
-function previewGunsmithImpact(
-  weapon: GunsmithWeapon,
-  payload: GunsmithPayload,
-  slot?: inventoryRules.ModSlot,
-): GunsmithPreview {
-  const currentRank = CONCEAL_ORDER.indexOf(weapon.concealment);
-  const baseRank = baseConcealmentRank(weapon, currentRank);
-  const maxRank = baseRank === 3 ? 3 : 2;
-  let nextConceal = weapon.concealment;
-  let nextNoise = weapon.noise;
-  let nextSmartLink = weapon.grantsSmartLink;
-
-  if ((payload.action === "install" || payload.action === "detach") && payload.mod && slot) {
-    const afterMods: Partial<Record<inventoryRules.ModSlot, string>> = {
-      ...(weapon.weaponState?.mods ?? {}),
-    };
-    if (payload.action === "install") {
-      afterMods[slot] = payload.mod;
-      if (slot === "muzzle") nextNoise = "silent";
-      if (payload.mod === "smart-link-module") nextSmartLink = true;
-    } else {
-      Reflect.deleteProperty(afterMods, slot);
-      if (slot === "muzzle") nextNoise = "loud";
-      if (payload.mod === "smart-link-module" && !weapon.weaponState?.smartLink) {
-        nextSmartLink = false;
-      }
-    }
-    let totalShift = 0;
-    for (const [s, modId] of Object.entries(afterMods)) {
-      if (modId) totalShift += modConcealmentShift(modId, s as inventoryRules.ModSlot);
-    }
-    const nextRank = Math.max(baseRank, Math.min(maxRank, baseRank + totalShift));
-    nextConceal = CONCEAL_ORDER[nextRank] ?? weapon.concealment;
-  } else if (payload.action === "convert" && payload.conversion === "smart-link") {
-    nextSmartLink = true;
-  }
-
-  return {
-    concealment: nextConceal,
-    noise: nextNoise,
-    smartLink: nextSmartLink,
-  };
-}
-
-const CARD_FOCUS_BTN_STYLE: CSSProperties = {
-  display: "flex",
-  alignItems: "center",
-  gap: 10,
-  flex: "1 1 12rem",
-  minWidth: 0,
-  padding: 0,
-  border: 0,
-  background: "transparent",
-  color: "inherit",
-  font: "inherit",
-  textAlign: "left",
-  cursor: "inherit",
-};
-
 /** 按品类分组，保持原列表顺序 */
 function byGroup<T extends { readonly group: string }>(items: readonly T[]): [string, T[]][] {
   const groups = new Map<string, T[]>();
@@ -182,10 +75,6 @@ function byGroup<T extends { readonly group: string }>(items: readonly T[]): [st
     else groups.set(item.group, [item]);
   }
   return [...groups];
-}
-
-function money(n: number): string {
-  return n.toLocaleString("en-US");
 }
 
 function sellPriceLabel(item: { readonly value: number; readonly locked: string | null }): string {
@@ -216,802 +105,6 @@ function matchesQuery(
   return `${item.name} ${item.group} ${item.subLabel} ${item.rarityLabel ?? ""} ${item.ability ?? ""}`
     .toLowerCase()
     .includes(q);
-}
-
-function resolveArtOrIcon(
-  id: string,
-  baseId: string | undefined,
-  kind: string | undefined,
-  subLabel: string,
-  fallbackIcon: AssetId,
-): { readonly asset: GearArtId; readonly isArtwork: boolean } {
-  const art = itemArtOf(id);
-  if (art) return { asset: art, isArtwork: art !== "notify.inventory" };
-  if (kind === "weapon") {
-    return { asset: weaponHudIconOf(baseId ?? id, subLabel), isArtwork: false };
-  }
-  return { asset: fallbackIcon, isArtwork: false };
-}
-
-function ShowcaseStage({
-  asset,
-  isArtwork,
-  alt,
-  rarityTint,
-  rarityText,
-  cornerBadge,
-}: {
-  readonly asset: GearArtId;
-  readonly isArtwork: boolean;
-  readonly alt: string;
-  readonly rarityTint: string;
-  readonly rarityText: string | null;
-  readonly cornerBadge?: ReactNode;
-}) {
-  const tilt = useCardTilt<HTMLDivElement>({ maxRotate: 5.5, shadowShift: 4 });
-
-  return (
-    <div className={shopCss.inspectShowcase} {...tilt}>
-      <CellFrame />
-      <span
-        className={shopCss.inspectGrid}
-        style={{ backgroundImage: cssUrl("fx.grid") }}
-        aria-hidden
-      />
-      <span
-        className={shopCss.inspectScanlines}
-        style={{ backgroundImage: cssUrl("fx.scanlines") }}
-        aria-hidden
-      />
-      <span className={shopCss.inspectGlare} aria-hidden />
-      <div className={shopCss.inspectStageTop}>
-        {rarityText ? <span className={shopCss.gridRarityTag}>{rarityText}</span> : <span />}
-        {cornerBadge}
-      </div>
-      {isArtwork ? (
-        <Asset id={asset} alt={alt} className={shopCss.inspectArt} />
-      ) : (
-        <Asset id={asset} height={54} tint={rarityTint} className={shopCss.inspectArt} />
-      )}
-      <span className={shopCss.inspectStageCode} aria-hidden>
-        <Asset id="fluff.code" height={12} tint={rarityTint} />
-      </span>
-    </div>
-  );
-}
-
-function ShopCatalogCard({
-  layout,
-  id,
-  baseId,
-  kind,
-  name,
-  group,
-  subLabel,
-  rarity,
-  rarityLabel,
-  iconic,
-  bulky,
-  selected,
-  locked,
-  statusText,
-  weaponSummary,
-  pills,
-  fallbackIcon,
-  priceText,
-  priceTone,
-  actionLabel,
-  actionDisabled,
-  actionReason,
-  onFocus,
-  onAction,
-}: {
-  readonly layout: ViewLayout;
-  readonly id: string;
-  readonly baseId?: string | undefined;
-  readonly kind?: string | undefined;
-  readonly name: string;
-  readonly group: string;
-  readonly subLabel: string;
-  readonly rarity: string | null;
-  readonly rarityLabel: string | null;
-  readonly iconic: boolean;
-  readonly bulky: boolean;
-  readonly selected: boolean;
-  readonly locked: boolean;
-  readonly statusText?: string | null;
-  readonly weaponSummary?: WeaponStateSummary | null | undefined;
-  readonly pills?: ReactNode;
-  readonly fallbackIcon: AssetId;
-  readonly priceText: string;
-  readonly priceTone?: "short" | "sell" | "bad";
-  readonly actionLabel: string;
-  readonly actionDisabled: boolean;
-  readonly actionReason?: string | undefined;
-  readonly onFocus: () => void;
-  readonly onAction: () => void;
-}) {
-  const rarityTint = rarityTintOf(rarity, iconic);
-  const rarityText = rarityLabelOf(rarity, iconic) ?? rarityLabel;
-  const visual = resolveArtOrIcon(id, baseId, kind, subLabel, fallbackIcon);
-  const metaText = [
-    subLabel && subLabel !== group ? subLabel : group,
-    bulky ? "占手" : null,
-    statusText,
-  ]
-    .filter(Boolean)
-    .join(" · ");
-
-  if (layout === "grid") {
-    return (
-      <li
-        className={shopCss.gridCard}
-        data-selected={selected || undefined}
-        data-locked={locked || undefined}
-        style={{ "--item-tint": rarityTint } as CSSProperties}
-      >
-        <CellFrame />
-        <button type="button" className={shopCss.gridFocusBtn} onClick={onFocus}>
-          <span className={shopCss.gridStage} aria-hidden>
-            <span
-              className={shopCss.gridStageGrid}
-              style={{ backgroundImage: cssUrl("fx.grid") }}
-            />
-            <span className={shopCss.gridStageTop}>
-              {rarityText ? <span className={shopCss.gridRarityTag}>{rarityText}</span> : <span />}
-              <span className={shopCss.gridCornerPills}>{pills}</span>
-            </span>
-            {visual.isArtwork ? (
-              <Asset id={visual.asset} alt={name} className={shopCss.gridArt} />
-            ) : (
-              <Asset id={visual.asset} height={32} tint={rarityTint} className={shopCss.gridArt} />
-            )}
-          </span>
-
-          <span className={shopCss.gridInfo}>
-            <span className={shopCss.gridNameRow}>
-              <strong className={shopCss.gridName} title={name}>
-                {name}
-              </strong>
-              {weaponSummary && weaponSummary.mods.length > 0 && (
-                <span className={shopCss.ownedPill}>{weaponSummary.mods.length}改</span>
-              )}
-              {weaponSummary?.smartLink && <span className={shopCss.ownedPill}>联锁</span>}
-            </span>
-            <span className={shopCss.gridMeta} title={weaponSummary?.inlineText ?? metaText}>
-              {weaponSummary?.inlineText ? `${metaText} · ${weaponSummary.inlineText}` : metaText}
-            </span>
-          </span>
-        </button>
-
-        <div className={shopCss.gridFooter}>
-          <span
-            className={shopCss.priceTag}
-            data-short={priceTone === "short" || undefined}
-            data-sell={priceTone === "sell" || undefined}
-            data-tone={priceTone === "bad" ? "bad" : priceTone === "sell" ? "cyan" : undefined}
-          >
-            {priceText}
-          </span>
-          <Button small disabled={actionDisabled} reason={actionReason} onClick={onAction}>
-            {actionLabel}
-          </Button>
-        </div>
-      </li>
-    );
-  }
-
-  const listMetaText = [
-    rarityText,
-    subLabel && subLabel !== group ? subLabel : null,
-    bulky ? "占手" : null,
-    statusText,
-  ]
-    .filter(Boolean)
-    .join(" · ");
-
-  return (
-    <li
-      className={shopCss.itemCard}
-      data-selected={selected || undefined}
-      data-locked={locked || undefined}
-      style={{ "--item-tint": rarityTint } as CSSProperties}
-    >
-      <CellFrame />
-      <button type="button" style={CARD_FOCUS_BTN_STYLE} onClick={onFocus}>
-        <span className={shopCss.thumbBox} aria-hidden>
-          {visual.isArtwork ? (
-            <Asset id={visual.asset} alt={name} className={shopCss.thumbImg} />
-          ) : (
-            <Asset id={visual.asset} height={26} tint={rarityTint} className={shopCss.thumbImg} />
-          )}
-        </span>
-
-        <span className={shopCss.itemBody}>
-          <span className={shopCss.itemTitleRow}>
-            <strong className={shopCss.itemName}>{name}</strong>
-            {pills}
-            {weaponSummary && weaponSummary.mods.length > 0 && (
-              <span className={shopCss.ownedPill}>已装 {weaponSummary.mods.length} 改</span>
-            )}
-            {weaponSummary?.smartLink && <span className={shopCss.ownedPill}>智能联锁</span>}
-          </span>
-          {listMetaText && <span className={shopCss.itemMeta}>{listMetaText}</span>}
-          {weaponSummary?.inlineText && (
-            <span className={shopCss.itemModLine}>{weaponSummary.inlineText}</span>
-          )}
-        </span>
-      </button>
-
-      <div className={shopCss.itemAside}>
-        <span
-          className={shopCss.priceTag}
-          data-short={priceTone === "short" || undefined}
-          data-sell={priceTone === "sell" || undefined}
-          data-tone={priceTone === "bad" ? "bad" : priceTone === "sell" ? "cyan" : undefined}
-        >
-          {priceText}
-        </span>
-        <Button small disabled={actionDisabled} reason={actionReason} onClick={onAction}>
-          {actionLabel}
-        </Button>
-      </div>
-    </li>
-  );
-}
-
-interface InspectorMetaRow {
-  readonly label: string;
-  readonly value: string;
-  readonly tone?: "yellow" | "cyan" | "bad";
-}
-
-function ShopInspector({
-  mode,
-  id,
-  baseId,
-  kind,
-  name,
-  group,
-  subLabel,
-  rarity,
-  rarityLabel,
-  iconic,
-  bulky,
-  chargesText,
-  healPercent,
-  ability,
-  weaponSummary,
-  fallbackIcon,
-  stageBadge,
-  primaryLabel,
-  primaryValue,
-  primaryTone,
-  rows,
-  alert,
-  actionLabel,
-  actionDisabled,
-  actionReason,
-  onAction,
-}: {
-  readonly mode: "buy" | "sell";
-  readonly id: string;
-  readonly baseId?: string | undefined;
-  readonly kind?: string | undefined;
-  readonly name: string;
-  readonly group: string;
-  readonly subLabel: string;
-  readonly rarity: string | null;
-  readonly rarityLabel: string | null;
-  readonly iconic: boolean;
-  readonly bulky: boolean;
-  readonly chargesText: string | null;
-  readonly healPercent: number | null;
-  readonly ability: string | null;
-  readonly weaponSummary?: WeaponStateSummary | null | undefined;
-  readonly fallbackIcon: AssetId;
-  readonly stageBadge?: ReactNode;
-  readonly primaryLabel: string;
-  readonly primaryValue: string;
-  readonly primaryTone?: "yellow" | "cyan" | "bad";
-  readonly rows: readonly InspectorMetaRow[];
-  readonly alert: string | null;
-  readonly actionLabel: string;
-  readonly actionDisabled: boolean;
-  readonly actionReason?: string | undefined;
-  readonly onAction: () => void;
-}) {
-  const rarityTint = rarityTintOf(rarity, iconic);
-  const rarityText = rarityLabelOf(rarity, iconic) ?? rarityLabel;
-  const visual = resolveArtOrIcon(id, baseId, kind, subLabel, fallbackIcon);
-
-  return (
-    <aside
-      className={shopCss.inspector}
-      data-split="true"
-      aria-label="商品详情检视"
-      style={{ "--item-tint": rarityTint } as CSSProperties}
-    >
-      <CellFrame />
-      <div className={shopCss.inspectScroll}>
-        <ShowcaseStage
-          asset={visual.asset}
-          isArtwork={visual.isArtwork}
-          alt={name}
-          rarityTint={rarityTint}
-          rarityText={rarityText}
-          cornerBadge={stageBadge}
-        />
-        {itemArtIsFallback(id) && <p className={shopCss.inspectArtCaption}>同类示意图</p>}
-
-        <div className={shopCss.inspectHeader}>
-          <h3>{name}</h3>
-          <p>{subLabel || group}</p>
-        </div>
-
-        <div className={shopCss.inspectTags}>
-          <span className={shopCss.inspectTag}>{group}</span>
-          {subLabel && subLabel !== group && <span className={shopCss.inspectTag}>{subLabel}</span>}
-          {rarityText && (
-            <span
-              className={shopCss.inspectTag}
-              data-rarity={rarity ?? (iconic ? "iconic" : undefined)}
-              data-tone="rarity"
-            >
-              {rarityText}
-            </span>
-          )}
-          {bulky && (
-            <span className={shopCss.inspectTag} data-tone="yellow">
-              占手大件
-            </span>
-          )}
-          {chargesText && <span className={shopCss.inspectTag}>{chargesText}</span>}
-          {healPercent !== null && (
-            <span className={shopCss.inspectTag}>回复 {healPercent}% 生命</span>
-          )}
-        </div>
-
-        <p className={shopCss.inspectAbility}>
-          {ability?.trim() || "尚未记录这件物品的详细描述。"}
-        </p>
-
-        {weaponSummary && (
-          <div className={shopCss.inspectWeaponState}>
-            <span className={shopCss.inspectWeaponTitle}>{"WEAPON CONFIG // 随枪改装"}</span>
-            {weaponSummary.smartLink && (
-              <div className={shopCss.inspectMetaRow}>
-                <span>结构改造</span>
-                <strong data-tone="cyan">智能靶向联锁</strong>
-              </div>
-            )}
-            {weaponSummary.mods.map((m) => (
-              <div key={m.slot} className={shopCss.inspectMetaRow}>
-                <span>{m.slotLabel}改装</span>
-                <strong>
-                  {m.modName}
-                  {m.locked ? "（固锁）" : ""}
-                </strong>
-              </div>
-            ))}
-          </div>
-        )}
-      </div>
-
-      <div className={shopCss.inspectFooter}>
-        <div
-          className={shopCss.ledgerCard}
-          data-mode={mode}
-          data-bad={primaryTone === "bad" || undefined}
-        >
-          <div className={shopCss.ledgerPrimary}>
-            <span>{primaryLabel}</span>
-            <strong className={shopCss.ledgerPrice} data-tone={primaryTone}>
-              {primaryValue}
-            </strong>
-          </div>
-          <div className={shopCss.inspectMetaGrid}>
-            {rows.map((row) => (
-              <div key={row.label} className={shopCss.inspectMetaRow}>
-                <span>{row.label}</span>
-                <strong data-tone={row.tone}>{row.value}</strong>
-              </div>
-            ))}
-          </div>
-        </div>
-
-        {alert && <p className={shopCss.inspectAlert}>{alert}</p>}
-
-        <div className={shopCss.inspectActions}>
-          <Button primary disabled={actionDisabled} reason={actionReason} onClick={onAction}>
-            {actionLabel}
-          </Button>
-        </div>
-      </div>
-    </aside>
-  );
-}
-
-function GunsmithInspector({
-  weapon,
-  eddies,
-  working,
-  blocked,
-  onConfirm,
-}: {
-  readonly weapon: GunsmithWeapon;
-  readonly eddies: number;
-  readonly working: boolean;
-  readonly blocked: string | null;
-  readonly onConfirm: (confirm: GunsmithConfirm) => void;
-}) {
-  const [hoveredPreview, setHoveredPreview] = useState<GunsmithPreview | null>(null);
-  const art = itemArtOf(weapon.id);
-  const hudIcon = weaponHudIconOf(weapon.baseId ?? weapon.id, weapon.subLabel);
-  const rarityTint = rarityTintOf(weapon.rarity, weapon.iconic);
-  const rarityText = rarityLabelOf(weapon.rarity, weapon.iconic) ?? weapon.rarityLabel;
-  const isMelee = weapon.subLabel.includes("刀剑") || weapon.subLabel.includes("钝器");
-
-  const activePreview = hoveredPreview;
-  const concealChanged = Boolean(activePreview && activePreview.concealment !== weapon.concealment);
-  const noiseChanged = Boolean(activePreview && activePreview.noise !== weapon.noise);
-  const smartChanged = Boolean(activePreview && activePreview.smartLink !== weapon.grantsSmartLink);
-  const installedCount = weapon.slots.filter((s) => s.installed !== null).length;
-
-  const previewBind = (preview: GunsmithPreview) => ({
-    onMouseEnter: () => setHoveredPreview(preview),
-    onMouseLeave: () => setHoveredPreview(null),
-    onFocus: () => setHoveredPreview(preview),
-    onBlur: () => setHoveredPreview(null),
-  });
-
-  const smartTotal = weapon.smartLinkConvert.total;
-  const smartShort = smartTotal !== null && smartTotal > eddies;
-  const smartDisabled =
-    working ||
-    Boolean(blocked) ||
-    !weapon.smartLinkConvert.eligible ||
-    weapon.smartLinkConvert.installed ||
-    smartTotal === null ||
-    Boolean(weapon.smartLinkConvert.locked) ||
-    smartShort;
-  const smartReason =
-    blocked ?? weapon.smartLinkConvert.locked ?? (smartShort ? "欧元不够" : undefined);
-
-  return (
-    <aside
-      className={shopCss.inspector}
-      aria-label="枪匠工坊检视台"
-      style={{ "--item-tint": rarityTint } as CSSProperties}
-    >
-      <CellFrame />
-      <ShowcaseStage
-        asset={art ?? hudIcon}
-        isArtwork={Boolean(art)}
-        alt={weapon.name}
-        rarityTint={rarityTint}
-        rarityText={rarityText}
-        cornerBadge={
-          <span className={shopCss.ownedPill}>
-            槽位 {installedCount}/{weapon.slots.length}
-          </span>
-        }
-      />
-
-      <div className={shopCss.inspectHeader}>
-        <h3>{weapon.name}</h3>
-        <p>{weapon.subLabel}</p>
-      </div>
-
-      <div className={shopCss.gsPreviewBox}>
-        <div className={shopCss.gsMetric} data-changed={concealChanged || undefined}>
-          <span className={shopCss.gsMetricLabel}>隐蔽携行</span>
-          <strong className={shopCss.gsMetricValue}>
-            {CONCEALMENT_LABELS[weapon.concealment]}
-            {concealChanged && activePreview
-              ? ` → ${CONCEALMENT_LABELS[activePreview.concealment]}`
-              : ""}
-          </strong>
-        </div>
-        {!isMelee && (
-          <div className={shopCss.gsMetric} data-changed={noiseChanged || undefined}>
-            <span className={shopCss.gsMetricLabel}>声学特征</span>
-            <strong className={shopCss.gsMetricValue}>
-              {NOISE_LABELS[weapon.noise]}
-              {noiseChanged && activePreview ? ` → ${NOISE_LABELS[activePreview.noise]}` : ""}
-            </strong>
-          </div>
-        )}
-        {(weapon.grantsSmartLink || weapon.smartLinkConvert.eligible || smartChanged) && (
-          <div className={shopCss.gsMetric} data-changed={smartChanged || undefined}>
-            <span className={shopCss.gsMetricLabel}>智能联锁</span>
-            <strong className={shopCss.gsMetricValue}>
-              {weapon.grantsSmartLink ? "已激活" : "未激活"}
-              {smartChanged && activePreview
-                ? ` → ${activePreview.smartLink ? "已激活" : "未激活"}`
-                : ""}
-            </strong>
-          </div>
-        )}
-      </div>
-
-      {blocked && <p className={shopCss.inspectAlert}>{blocked}</p>}
-
-      {weapon.smartLinkConvert.eligible && (
-        <section className={shopCss.gsSection} aria-label="结构改造">
-          <h4 className={shopCss.gsSectionTitle}>
-            <Asset id="interaction.engineering" height={13} tint="var(--cp-yellow)" />
-            结构改造
-          </h4>
-          <div className={shopCss.gsServiceCard}>
-            <div className={shopCss.gsServiceInfo}>
-              <strong>智能靶向联锁模块</strong>
-              <small>
-                {weapon.smartLinkConvert.installed
-                  ? "当前武器已具备自主智能自导联锁"
-                  : smartTotal !== null
-                    ? `配件 ${money(weapon.smartLinkConvert.partsFee ?? 0)} + 工时 ${money(weapon.smartLinkConvert.serviceFee ?? 0)} = ${money(smartTotal)} 欧元`
-                    : (weapon.smartLinkConvert.locked ?? "暂不可改造")}
-              </small>
-            </div>
-            {!weapon.smartLinkConvert.installed && smartTotal !== null && (
-              <div
-                className={shopCss.gsActionWrap}
-                {...previewBind(
-                  previewGunsmithImpact(weapon, {
-                    action: "convert",
-                    conversion: "smart-link",
-                    weapon: weapon.id,
-                  }),
-                )}
-              >
-                <Button
-                  small
-                  primary={!smartDisabled}
-                  disabled={smartDisabled}
-                  reason={smartReason}
-                  onClick={() => {
-                    const payload: GunsmithPayload = {
-                      action: "convert",
-                      conversion: "smart-link",
-                      weapon: weapon.id,
-                    };
-                    onConfirm({
-                      kind: "gunsmith",
-                      weapon,
-                      title: "加装智能靶向联锁",
-                      description: `为 ${weapon.name} 加装独立智能校准联锁模块，无需手部智能连接义体亦可激活自导锁定。`,
-                      payload,
-                      partsFee: weapon.smartLinkConvert.partsFee ?? 0,
-                      serviceFee: weapon.smartLinkConvert.serviceFee ?? 0,
-                      total: smartTotal,
-                      preview: previewGunsmithImpact(weapon, payload),
-                    });
-                  }}
-                >
-                  {`加装 ${money(smartTotal)}€`}
-                </Button>
-              </div>
-            )}
-          </div>
-        </section>
-      )}
-
-      <section className={shopCss.gsSection} aria-label="改装槽位与货架直装">
-        <h4 className={shopCss.gsSectionTitle}>
-          <Asset id="interaction.techie" height={13} tint="var(--cp-yellow)" />
-          槽位深改与货架直装
-        </h4>
-        {weapon.slots.map((slotEntry) => {
-          const installed = slotEntry.installed;
-          const detachFee = installed?.detachFee ?? null;
-          const detachShort = detachFee !== null && detachFee > eddies;
-          const detachDisabled =
-            working ||
-            Boolean(blocked) ||
-            detachFee === null ||
-            Boolean(installed?.detachLocked) ||
-            detachShort;
-          const lockFee = installed?.lockFee ?? null;
-          const lockShort = lockFee !== null && lockFee > eddies;
-          const lockDisabled =
-            working ||
-            Boolean(blocked) ||
-            lockFee === null ||
-            Boolean(installed?.lockLocked) ||
-            lockShort;
-
-          return (
-            <div
-              key={slotEntry.slot}
-              className={shopCss.gsSlotCard}
-              data-locked-slot={slotEntry.lockedSlot || undefined}
-            >
-              <div className={shopCss.gsSlotHead}>
-                <strong>{slotEntry.label}</strong>
-                <span className={slotEntry.lockedSlot ? shopCss.stockPill : shopCss.ownedPill}>
-                  {slotEntry.lockedSlot ? "精工固锁" : "常规槽位"}
-                </span>
-              </div>
-
-              {installed ? (
-                <div className={shopCss.gsInstalledRow}>
-                  <div className={shopCss.gsInstalledCopy}>
-                    <b>{installed.name}</b>
-                    {installed.ability && <small>{installed.ability}</small>}
-                  </div>
-                  <div className={shopCss.gsInstalledBtns}>
-                    {slotEntry.lockedSlot && detachFee !== null && (
-                      <div
-                        className={shopCss.gsActionWrap}
-                        {...previewBind(
-                          previewGunsmithImpact(
-                            weapon,
-                            {
-                              action: "detach",
-                              weapon: weapon.id,
-                              mod: installed.id,
-                              slot: slotEntry.slot,
-                            },
-                            slotEntry.slot,
-                          ),
-                        )}
-                      >
-                        <Button
-                          small
-                          disabled={detachDisabled}
-                          reason={
-                            blocked ??
-                            installed.detachLocked ??
-                            (detachShort ? "欧元不够" : undefined)
-                          }
-                          onClick={() => {
-                            const payload: GunsmithPayload = {
-                              action: "detach",
-                              weapon: weapon.id,
-                              mod: installed.id,
-                              slot: slotEntry.slot,
-                            };
-                            onConfirm({
-                              kind: "gunsmith",
-                              weapon,
-                              title: `解锁并拆下 ${installed.name}`,
-                              description: `由枪匠解除 ${weapon.name} 的${slotEntry.label}固锁并将 ${installed.name} 完整拆下退回背包。`,
-                              payload,
-                              partsFee: 0,
-                              serviceFee: detachFee,
-                              total: detachFee,
-                              preview: previewGunsmithImpact(weapon, payload, slotEntry.slot),
-                            });
-                          }}
-                        >
-                          {`解锁拆下 ${money(detachFee)}€`}
-                        </Button>
-                      </div>
-                    )}
-                    {!slotEntry.lockedSlot && lockFee !== null && (
-                      <Button
-                        small
-                        disabled={lockDisabled}
-                        reason={
-                          blocked ?? installed.lockLocked ?? (lockShort ? "欧元不够" : undefined)
-                        }
-                        onClick={() => {
-                          const payload: GunsmithPayload = {
-                            action: "convert",
-                            conversion: "precision-lock",
-                            weapon: weapon.id,
-                            slot: slotEntry.slot,
-                          };
-                          onConfirm({
-                            kind: "gunsmith",
-                            weapon,
-                            title: `精工固锁 ${slotEntry.label}`,
-                            description: `将当前安装在${slotEntry.label}的 ${installed.name} 进行精工校准固锁，避免松动偏移。`,
-                            payload,
-                            partsFee: 0,
-                            serviceFee: lockFee,
-                            total: lockFee,
-                            preview: previewGunsmithImpact(weapon, payload, slotEntry.slot),
-                          });
-                        }}
-                      >
-                        {`固锁 ${money(lockFee)}€`}
-                      </Button>
-                    )}
-                  </div>
-                </div>
-              ) : (
-                <p className={shopCss.gsEmptySlot}>该槽位当前空置</p>
-              )}
-
-              {slotEntry.options.length > 0 ? (
-                <ul className={shopCss.gsOptList}>
-                  {slotEntry.options.map((opt) => {
-                    const total = opt.total;
-                    const optShort = total !== null && total > eddies;
-                    const optDisabled =
-                      working ||
-                      Boolean(blocked) ||
-                      total === null ||
-                      Boolean(opt.locked) ||
-                      optShort;
-                    const optReason = blocked ?? opt.locked ?? (optShort ? "欧元不够" : undefined);
-                    const optArt = itemArtOf(opt.id);
-                    const payload: GunsmithPayload = {
-                      action: "install",
-                      weapon: weapon.id,
-                      mod: opt.id,
-                      source: opt.source,
-                      ...(installed ? { replace: installed.id } : {}),
-                    };
-
-                    return (
-                      <li
-                        key={`${opt.source}:${opt.id}`}
-                        className={shopCss.gsOptItem}
-                        style={{ "--item-tint": rarityTintOf(opt.rarity) } as CSSProperties}
-                        {...previewBind(previewGunsmithImpact(weapon, payload, slotEntry.slot))}
-                      >
-                        {optArt && <Asset id={optArt} className={shopCss.gsOptArt} />}
-                        <div className={shopCss.gsOptCopy}>
-                          <div className={shopCss.gsOptTop}>
-                            <b>{opt.name}</b>
-                            <span className={shopCss.stockPill}>
-                              {opt.source === "shelf"
-                                ? `货架 · 剩 ${opt.left}`
-                                : `背包自带 · ×${opt.left}`}
-                            </span>
-                          </div>
-                          {opt.ability && <small>{opt.ability}</small>}
-                          {total !== null && (
-                            <span className={shopCss.gsOptPrice}>
-                              {opt.partsFee
-                                ? `配件 ${money(opt.partsFee)} + 工时 ${money(opt.serviceFee ?? 0)} = ${money(total)} 欧元`
-                                : `工时 ${money(total)} 欧元`}
-                            </span>
-                          )}
-                        </div>
-                        <Button
-                          small
-                          disabled={optDisabled}
-                          reason={optReason}
-                          onClick={() => {
-                            if (total === null) return;
-                            onConfirm({
-                              kind: "gunsmith",
-                              weapon,
-                              title: `${installed ? "换装" : "安装"} ${opt.name}`,
-                              description: `${
-                                opt.source === "shelf"
-                                  ? "从本店货架购入并由枪匠"
-                                  : "使用背包自带配件并由枪匠"
-                              }为 ${weapon.name} 的${slotEntry.label}${
-                                installed ? `换装（替换下的 ${installed.name} 退回背包）` : "加装"
-                              }。`,
-                              payload,
-                              partsFee: opt.partsFee ?? 0,
-                              serviceFee: opt.serviceFee ?? 0,
-                              total,
-                              preview: previewGunsmithImpact(weapon, payload, slotEntry.slot),
-                            });
-                          }}
-                        >
-                          {installed ? "换装" : "安装"}
-                        </Button>
-                      </li>
-                    );
-                  })}
-                </ul>
-              ) : (
-                <p className={shopCss.gsEmptySlot}>本店货架与背包暂无可装配件</p>
-              )}
-            </div>
-          );
-        })}
-      </section>
-    </aside>
-  );
 }
 
 /** 商店终端：左栏双视图货架/回收/工坊筛选列表，右栏全息检视台；不调用模型，按投影报价即时结算 */
@@ -1178,28 +271,55 @@ export function Shop({
 
   const effectiveRarity = rarityFilter === "iconic" && !hasIconic ? "all" : rarityFilter;
 
+  const buyLockFor = (item: ShelfItem): string | null => {
+    if (!targetCompanion) return item.locked;
+    if (item.companionLocked) return item.companionLocked;
+    const compGear = targetCompanion.body?.gear ?? [];
+    if (compGear.some((g) => g.id === item.id)) {
+      return `${targetCompanion.name}身上已经有这件装备了`;
+    }
+    if (compGear.length >= npcRules.NPC_GEAR_MAX) {
+      return `${targetCompanion.name}的随身装备栏已满（最多 ${npcRules.NPC_GEAR_MAX} 件）`;
+    }
+    return null;
+  };
+
   const filteredShelf = useMemo(() => {
+    const compGear = targetCompanion?.body?.gear ?? [];
     const matched = shop.shelf.filter((item) => {
       if (effectiveCategory !== "all" && item.group !== effectiveCategory) return false;
       if (!matchesRarity(item, effectiveRarity)) return false;
-      if (onlyAvailable && (item.locked !== null || item.left <= 0 || item.price > eddies)) {
+      const effectiveLocked = targetCompanion
+        ? (item.companionLocked ??
+          (compGear.some((g) => g.id === item.id)
+            ? `${targetCompanion.name}身上已经有这件装备了`
+            : compGear.length >= npcRules.NPC_GEAR_MAX
+              ? `${targetCompanion.name}的随身装备栏已满（最多 ${npcRules.NPC_GEAR_MAX} 件）`
+              : null))
+        : item.locked;
+      if (
+        onlyAvailable &&
+        (effectiveLocked !== null || item.left <= 0 || item.price === null || item.price > eddies)
+      ) {
         return false;
       }
       return matchesQuery(item, normalizedQuery);
     });
     if (sortMode === "default") return matched;
     const sorted = [...matched];
-    if (sortMode === "priceAsc") sorted.sort((a, b) => a.price - b.price);
-    else if (sortMode === "priceDesc") sorted.sort((a, b) => b.price - a.price);
+    const priceOf = (item: ShelfItem) => item.price ?? Number.POSITIVE_INFINITY;
+    if (sortMode === "priceAsc") sorted.sort((a, b) => priceOf(a) - priceOf(b));
+    else if (sortMode === "priceDesc") sorted.sort((a, b) => (b.price ?? -1) - (a.price ?? -1));
     else if (sortMode === "rarityDesc") {
       sorted.sort((a, b) => {
         const diff = rarityScore(b.rarity, b.iconic) - rarityScore(a.rarity, a.iconic);
-        return diff !== 0 ? diff : b.price - a.price;
+        return diff !== 0 ? diff : (b.price ?? -1) - (a.price ?? -1);
       });
     }
     return sorted;
   }, [
     shop.shelf,
+    targetCompanion,
     effectiveCategory,
     effectiveRarity,
     onlyAvailable,
@@ -1365,8 +485,10 @@ export function Shop({
       }
 
       const item = inspectedBuy;
-      const short = item.price > eddies;
+      const unpriced = item.price === null;
+      const short = item.price !== null && item.price > eddies;
       const owned = backpack[item.id] ?? 0;
+      const effectiveLocked = buyLockFor(item);
       const weaponSummary = summarizeWeaponState(item.weaponState, resolveModName);
 
       return (
@@ -1398,9 +520,18 @@ export function Shop({
             </span>
           }
           primaryLabel="货架标价"
-          primaryValue={`${money(item.price)} 欧元`}
-          primaryTone={short ? "bad" : "yellow"}
+          primaryValue={item.price !== null ? `${money(item.price)} 欧元` : "非卖 / 议价"}
+          primaryTone={short || unpriced ? "bad" : "yellow"}
           rows={[
+            ...(targetCompanion
+              ? [
+                  {
+                    label: "配装对象",
+                    value: `${targetCompanion.name}（${targetCompanion.body?.gear.length ?? 0}/${npcRules.NPC_GEAR_MAX}）`,
+                    tone: "cyan" as const,
+                  },
+                ]
+              : []),
             {
               label: "店内现货",
               value: item.left > 0 ? `剩 ${item.left} 件` : "售罄",
@@ -1411,21 +542,35 @@ export function Shop({
               value: owned > 0 ? `${owned} 件` : "无",
               ...(owned > 0 ? { tone: "cyan" as const } : {}),
             },
-            {
-              label: "买后余额",
-              value: short
-                ? `还差 ${money(item.price - eddies)} 欧元`
-                : `${money(eddies)} → ${money(eddies - item.price)} 欧元`,
-              ...(short ? { tone: "bad" as const } : {}),
-            },
+            ...(item.price !== null
+              ? [
+                  {
+                    label: "买后余额",
+                    value: short
+                      ? `还差 ${money(item.price - eddies)} 欧元`
+                      : `${money(eddies)} → ${money(eddies - item.price)} 欧元`,
+                    ...(short ? { tone: "bad" as const } : {}),
+                  },
+                ]
+              : []),
           ]}
           alert={
-            item.locked ??
-            (short ? `身上还差 ${money(item.price - eddies)} 欧元，暂无法买下。` : null)
+            effectiveLocked ??
+            (short && item.price !== null
+              ? `身上还差 ${money(item.price - eddies)} 欧元，暂无法买下。`
+              : null)
           }
-          actionLabel={`买下（${money(item.price)} 欧元）`}
-          actionDisabled={!onBuy || working || item.locked !== null || short}
-          actionReason={item.locked ?? (short ? "欧元不够" : undefined)}
+          actionLabel={
+            item.price !== null
+              ? targetCompanion
+                ? `为 ${targetCompanion.name} 买下（${money(item.price)} 欧元）`
+                : `买下（${money(item.price)} 欧元）`
+              : "暂不可买"
+          }
+          actionDisabled={!onBuy || working || effectiveLocked !== null || short || unpriced}
+          actionReason={
+            effectiveLocked ?? (unpriced ? "未标价，需剧情议价" : short ? "欧元不够" : undefined)
+          }
           onAction={() => setConfirming({ kind: "buy", item })}
         />
       );
@@ -1663,7 +808,7 @@ export function Shop({
 
             {/* 两层紧凑控制台 */}
             <nav className={shopCss.toolbar} aria-label="商店模式与货架筛选">
-              {mode === "buy" && companions.length > 0 && (
+              {effectiveMode === "buy" && companions.length > 0 && (
                 <div className={shopCss.toolbarTop} style={{ paddingBottom: 4 }}>
                   <div className={shopCss.modeTabs} role="tablist" aria-label="购买对象">
                     <button
@@ -2038,8 +1183,10 @@ export function Shop({
                         </h3>
                         <ul className={layout === "grid" ? shopCss.cardGrid : shopCss.cardList}>
                           {items.map((item) => {
-                            const short = item.price > eddies;
+                            const unpriced = item.price === null;
+                            const short = item.price !== null && item.price > eddies;
                             const owned = backpack[item.id] ?? 0;
+                            const effectiveLocked = buyLockFor(item);
                             const weaponSummary = summarizeWeaponState(
                               item.weaponState,
                               resolveModName,
@@ -2059,8 +1206,8 @@ export function Shop({
                                 iconic={item.iconic}
                                 bulky={item.bulky}
                                 selected={inspectedBuy?.id === item.id}
-                                locked={item.locked !== null}
-                                statusText={item.locked ? "不可买" : null}
+                                locked={effectiveLocked !== null || unpriced}
+                                statusText={effectiveLocked ? "不可买" : null}
                                 weaponSummary={weaponSummary}
                                 fallbackIcon={poiIcon}
                                 pills={
@@ -2077,11 +1224,16 @@ export function Shop({
                                     </span>
                                   </>
                                 }
-                                priceText={`${money(item.price)} €`}
-                                {...(short ? { priceTone: "short" as const } : {})}
+                                priceText={item.price !== null ? `${money(item.price)} €` : "议价"}
+                                {...(short || unpriced ? { priceTone: "short" as const } : {})}
                                 actionLabel="买"
-                                actionDisabled={!onBuy || working || item.locked !== null || short}
-                                actionReason={item.locked ?? (short ? "欧元不够" : undefined)}
+                                actionDisabled={
+                                  !onBuy || working || effectiveLocked !== null || short || unpriced
+                                }
+                                actionReason={
+                                  effectiveLocked ??
+                                  (unpriced ? "未标价，需剧情议价" : short ? "欧元不够" : undefined)
+                                }
                                 onFocus={() => setFocus({ mode: "buy", id: item.id })}
                                 onAction={() => setConfirming({ kind: "buy", item })}
                               />
@@ -2204,7 +1356,7 @@ export function Shop({
                   : confirming.kind === "gunsmith"
                     ? `支付 ${money(confirming.total)} 欧元并改装`
                     : confirming.kind === "buy"
-                      ? `付 ${money(confirming.item.price)} 欧元`
+                      ? `付 ${money(confirming.item.price ?? 0)} 欧元`
                       : `收 ${money(confirming.item.value)} 欧元`}
               </Button>
               <Button onClick={() => setConfirming(null)}>再想想</Button>
@@ -2291,7 +1443,11 @@ export function Shop({
             </>
           ) : confirming.kind === "buy" ? (
             <>
-              <p className={shopCss.dialogSummary}>买下后直接放入随身背包。</p>
+              <p className={shopCss.dialogSummary}>
+                {targetCompanion
+                  ? `买下后直接交付同行同伴 ${targetCompanion.name} 随身配装。`
+                  : "买下后直接放入随身背包。"}
+              </p>
               {confirming.item.ability && (
                 <p className={shopCss.dialogSummary}>{confirming.item.ability}</p>
               )}
@@ -2303,12 +1459,12 @@ export function Shop({
               <div className={shopCss.dialogMeta}>
                 <div className={shopCss.dialogMetaRow}>
                   <span>商品标价</span>
-                  <strong>-{money(confirming.item.price)} 欧元</strong>
+                  <strong>-{money(confirming.item.price ?? 0)} 欧元</strong>
                 </div>
                 <div className={shopCss.dialogMetaRow}>
                   <span>余额变动</span>
-                  <strong data-tone={eddies - confirming.item.price < 0 ? "bad" : undefined}>
-                    {money(eddies)} → {money(eddies - confirming.item.price)} 欧元
+                  <strong data-tone={eddies - (confirming.item.price ?? 0) < 0 ? "bad" : undefined}>
+                    {money(eddies)} → {money(eddies - (confirming.item.price ?? 0))} 欧元
                   </strong>
                 </div>
               </div>

@@ -208,6 +208,37 @@ export const WEAPON_TYPE_LABELS: Readonly<Record<WeaponType, string>> = {
 
 const MELEE: ReadonlySet<WeaponCategory> = new Set(["blade", "blunt"]);
 
+/** 消耗品或现场急救品的结构化效果；由代码统一结算，不再按物品 ID 硬编码。 */
+export const ConsumableEffectSchema = z.discriminatedUnion("type", [
+  z.strictObject({
+    type: z.literal("rest"),
+    mode: z.enum(["stim", "relief"]),
+    minutes: z.number().int().min(0).max(60).default(0),
+    note: z.string().trim().min(1).max(80).optional(),
+  }),
+  z.strictObject({
+    type: z.literal("drug"),
+    drug: z.enum(["black-lace", "adrenaline-shot", "health-booster", "glitter"]),
+  }),
+  z.strictObject({
+    type: z.literal("field-aid"),
+    tiers: z.array(z.enum(["graze", "heavy"])).min(1),
+    allowCompanion: z.boolean().default(true),
+  }),
+  z.strictObject({
+    type: z.literal("flavor"),
+    note: z.string().trim().min(1).max(120),
+  }),
+]);
+export type ConsumableEffect = z.infer<typeof ConsumableEffectSchema>;
+
+/** 随身工具/物品在面板上的情境行动草稿提示（取代前端硬编码表）。 */
+export const ItemActionHintSchema = z.strictObject({
+  label: z.string().trim().min(1).max(20),
+  draft: z.string().trim().min(1).max(160),
+});
+export type ItemActionHint = z.infer<typeof ItemActionHintSchema>;
+
 /** 物品表的一条；数据在 content 包的 items.ts，结算时通过 ctx.data.items 传入 */
 export const ItemDefSchema = z
   .object({
@@ -239,6 +270,10 @@ export const ItemDefSchema = z
     concealment: WeaponConcealmentSchema.optional(),
     /** 是否属于赛博精神病神经压制剂（允许快捷注射与非战斗直接服用） */
     suppressant: z.boolean().optional(),
+    /** 消耗品或现场急救品的结构化效果（饮食/药物/现场包扎），取代按 ID 硬编码 */
+    consumableEffect: ConsumableEffectSchema.optional().meta({ hideFromModelDoc: true }),
+    /** 随身工具在物品栏显示的快捷行动草稿（填入输入框供玩家确认） */
+    actionHint: ItemActionHintSchema.optional().meta({ hideFromModelDoc: true }),
     /** 显式覆盖该武器开放的改装槽位；未填写时由 defaultWeaponSlots 按类别与体系推导 */
     modSlots: z.array(ModSlotSchema).optional(),
     /** 出厂或剧情自带的预装改装件：槽位 -> 改装件 id */
@@ -384,6 +419,9 @@ export const ItemDefSchema = z
       report("治疗品和手雷必须写明使用次数");
     }
     if (item.kind === "healing" && item.healPercent === undefined) report("治疗品必须写明回复比例");
+    if (item.consumableEffect !== undefined && item.kind !== "consumable" && item.kind !== "misc") {
+      report("结构化消耗/急救效果只能用于消耗品或随身杂物");
+    }
   });
 export type ItemDef = z.infer<typeof ItemDefSchema>;
 
@@ -552,10 +590,10 @@ const QuickSlotSchema = z
   })
   .nullable();
 
-export const PlacedKindSchema = z.enum(["home", "vehicle", "place", "npc"]);
+export const PlacedKindSchema = z.enum(["home", "vehicle", "place"]);
 export type PlacedKind = z.infer<typeof PlacedKindSchema>;
 
-/** 玩家明确留在某处或托人保管的物品/物件记录 */
+/** 玩家明确留在住所、车辆或场景中的物品/物件记录（人物持有统一归属 npc.body.gear） */
 export const PlacedItemSchema = z.object({
   item: z.string().min(1),
   count: z.number().int().min(1).default(1),
@@ -579,7 +617,7 @@ export type OutfitPreset = z.infer<typeof OutfitPresetSchema>;
 
 export const InventoryStateSchema = z.object({
   objects: z.record(z.string(), WorldObjectSchema).default({}),
-  /** 明确留在家中、车里、现场或交由他人保管的物品 */
+  /** 明确留在家中、车里或现场的物品 */
   placed: z.array(PlacedItemSchema).default([]),
   merchants: z.record(z.string(), MerchantStateSchema).default({}),
   supplyOrders: z.record(z.string(), SupplyOrderSchema).default({}),
@@ -588,6 +626,10 @@ export const InventoryStateSchema = z.object({
   nextWeaponSeq: z.number().int().min(1).default(1),
   /** 已拆封补给的独立实物序号（supply:<baseId>:<seq>）。 */
   nextSupplyInstanceSeq: z.number().int().min(1).default(1),
+  /** 实体芯片载体的单调实例序号（chip:<baseId>:<seq>） */
+  nextChipSeq: z.number().int().min(1).default(1),
+  /** 穿搭预设的单调实例序号（outfit-<seq>） */
+  nextOutfitSeq: z.number().int().min(1).default(1),
   healing: QuickSlotSchema,
   grenade: QuickSlotSchema,
   /** 背包：物品 id → 数量 */
@@ -598,8 +640,6 @@ export const InventoryStateSchema = z.object({
   clothing: z.partialRecord(ClothingSlotSchema, z.string().min(1)).default({}),
   /** 玩家保存的一键穿搭方案（最多 4 套） */
   outfits: z.array(OutfitPresetSchema).max(OUTFIT_PRESET_MAX).default([]),
-  /** 拆解得来的零件（保留作可选扩展，默认 0） */
-  parts: z.number().int().min(0).default(0),
   /** 已通过商铺交易购入的快速破解程序芯片 id（由 hacking 监听 inventory.quickhack 同步至芯片库，防止重复购买） */
   claimedQuickhacks: z.array(z.string().min(1)).default([]),
 });
@@ -813,18 +853,6 @@ export type InventoryInternal = z.infer<
 
 /** 卖给商店的回收价：最多按参考价的两成（从店里买来的转卖上限），防低买高卖 */
 export const SELL_RATE = 0.2;
-
-/** 模型使用：剧情里得到或花掉零件 */
-export const PartsCommandSchema = z
-  .object({
-    type: z.literal("parts"),
-    delta: z.number().int().min(-60).max(60),
-    reason: z.string().min(1),
-  })
-  .describe(
-    "零件：搜刮、拆了场景里的设备、别人送的写正数，剧情里花掉写负数；玩家自己拆解和给武器升级在界面上做，不写这个",
-  );
-export type PartsCommand = z.infer<typeof PartsCommandSchema>;
 
 /** 默认从容携带的随身大件上限（长枪、重武器、大号砍刀/长钝器） */
 export const BASE_BULKY_LIMIT = 2;
@@ -1072,7 +1100,10 @@ export function itemCarryUnits(def: ItemDef): number {
     return 0;
   }
   if (def.kind === "grenade") return 1;
-  if (def.id === "med-kit" || BULKY_GEAR_NAME_PATTERN.test(def.name)) return 1;
+  if (def.consumableEffect?.type === "field-aid" && def.kind === "misc") {
+    return 1;
+  }
+  if (BULKY_GEAR_NAME_PATTERN.test(def.name)) return 1;
   return 0;
 }
 
@@ -1331,9 +1362,88 @@ export function summarizeGearEffects(
   };
 }
 
-/** 计算随身携带隐蔽度与大件软超重状态 */
+/** 治疗品分档：基础喷雾（light）、军用急救（heavy，≥40%）、高阶急救剂（trauma，≥70%） */
+export type HealingTier = "light" | "heavy" | "trauma";
+
+export function healingTierOf(healPercent: number | undefined): HealingTier {
+  const pct = healPercent ?? 30;
+  return pct >= 70 ? "trauma" : pct >= 40 ? "heavy" : "light";
+}
+
+/** 唯一治疗品准入校验：health/apply、inventory/actions 与 inventoryView 共用。 */
+export function evaluateHealingUse(
+  health: {
+    readonly condition: "up" | "down" | "dying" | "dead";
+    readonly painSuppressed: boolean;
+    readonly injuries: readonly {
+      readonly tier: "graze" | "heavy" | "lethal";
+      readonly treated: boolean;
+    }[];
+  },
+  med: { readonly name: string; readonly healPercent?: number | undefined },
+): string | null {
+  if (health.condition === "dead") return "角色已经死亡";
+  if (health.condition === "dying") {
+    return "已经濒死失能，无法自行注射急救针，需要他人或创伤小组抢救";
+  }
+  const tier = healingTierOf(med.healPercent);
+  if (health.condition === "down" && tier !== "trauma") {
+    return `当前已倒下，基础药剂（${med.name}）不足以自行稳住体征，需高阶急救剂或他人救助`;
+  }
+  if (health.injuries.length === 0 && health.condition !== "down") {
+    return "当前没有需要急救处理的伤势";
+  }
+  if (health.painSuppressed && health.condition !== "down") {
+    const canStabilizeHeavy =
+      tier === "heavy" && health.injuries.some((i) => !i.treated && i.tier === "heavy");
+    const canStabilizeTrauma =
+      tier === "trauma" &&
+      health.injuries.some((i) => !i.treated && (i.tier === "heavy" || i.tier === "lethal"));
+    if (!canStabilizeHeavy && !canStabilizeTrauma) {
+      return "当前没有需要再次镇痛或应急稳伤的伤势";
+    }
+  }
+  return null;
+}
+
+/** 唯一现场急救品准入校验：inventory/actions 与 inventoryView 共用。 */
+export function evaluateFieldAidUse(
+  health: {
+    readonly condition: "up" | "down" | "dying" | "dead";
+    readonly injuries: readonly {
+      readonly id?: string;
+      readonly tier: "graze" | "heavy" | "lethal";
+      readonly treated: boolean;
+    }[];
+  },
+  effect: Extract<ConsumableEffect, { type: "field-aid" }>,
+  subjectName?: string,
+):
+  | { readonly ok: true; readonly injuryIndex: number }
+  | { readonly ok: false; readonly reason: string } {
+  if (!subjectName && health.condition !== "up") {
+    return { ok: false, reason: "当前伤势过重，无法自行包扎" };
+  }
+  const idx = health.injuries.findIndex(
+    (injury) => !injury.treated && effect.tiers.includes(injury.tier as "graze" | "heavy"),
+  );
+  if (idx < 0) {
+    const prefix = subjectName ? `${subjectName}当前` : "当前";
+    const hasHeavy = effect.tiers.includes("heavy");
+    return {
+      ok: false,
+      reason: hasHeavy
+        ? `${prefix}没有可自行封口的擦伤或重创（致命伤仍需找医生救治）`
+        : `${prefix}没有未处理的表皮擦伤（重创需用止血凝露应急或去诊所清创）`,
+    };
+  }
+  return { ok: true, injuryIndex: idx };
+}
+
+/** 计算随身携带隐蔽度与大件软超重状态（统一计入背包、已穿防具与快捷栏补给） */
 export function loadoutSummary(
-  state: Pick<InventoryState, "backpack" | "objects"> & Partial<Pick<InventoryState, "clothing">>,
+  state: Pick<InventoryState, "backpack" | "objects"> &
+    Partial<Pick<InventoryState, "clothing" | "healing" | "grenade">>,
   catalog: ReadonlyMap<string, ItemDef>,
   cyberware?: {
     readonly installed?: readonly {
@@ -1350,9 +1460,18 @@ export function loadoutSummary(
   let profile: WeaponConcealment = "pocket";
   let carryUnits = 0;
   const carryItems: string[] = [];
-  for (const [weaponId, count] of carriedItemCounts(state)) {
-    const obj = state.objects[weaponId];
-    const def = obj?.definition ?? catalog.get(weaponId);
+  const allCarried = carriedItemCounts(state);
+  for (const id of Object.values(state.clothing ?? {})) {
+    if (id) allCarried.set(id, (allCarried.get(id) ?? 0) + 1);
+  }
+  for (const slot of [state.healing, state.grenade]) {
+    if (slot && slot.charges > 0) {
+      allCarried.set(slot.id, (allCarried.get(slot.id) ?? 0) + 1);
+    }
+  }
+  for (const [itemId, count] of allCarried) {
+    const obj = state.objects[itemId];
+    const def = obj?.definition ?? catalog.get(itemId);
     if (!def) continue;
     const baseDef = obj?.weaponState?.baseId ? catalog.get(obj.weaponState.baseId) : undefined;
     const resolvedDef =

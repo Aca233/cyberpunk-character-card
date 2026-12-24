@@ -11,8 +11,11 @@ import { CombatStateSchema, mentionsCombat } from "../../systems/combat";
 import {
   brokenChromeIds,
   CyberwareStateSchema,
+  computePowerStats,
   cyberwareCatalog,
-  cyberwareLoadProfile,
+  deriveRigHazards,
+  ensureBodyRig,
+  THERMAL_STATE_LABELS,
 } from "../../systems/cyberware";
 import { EconomyStateSchema } from "../../systems/economy/schema";
 import {
@@ -731,7 +734,13 @@ export function situation(
       world.time,
       [hereDistrict, input.text].filter(Boolean).join(" "),
     );
-    if (canon) parts.push(`【2077 世界时间线】\n${canon}`);
+    if (canon) {
+      const canonTitle =
+        typeof extras.data?.canonTitle === "string" && extras.data.canonTitle.trim() !== ""
+          ? extras.data.canonTitle.trim()
+          : "2077 世界时间线";
+      parts.push(`【${canonTitle}】\n${canon}`);
+    }
   }
   if (
     stage !== "extract" &&
@@ -762,35 +771,24 @@ export function situation(
 export function boostNote(view: NarrativeView, plan: NarratorPlan): string | undefined {
   if (plan.input.sandevistan !== true || !view.sandevistan) return undefined;
   const { name } = view.sandevistan;
-  const load = cyberwareLoadProfile(
-    view.cyberware
-      .filter((c) => !c.broken)
-      .map((c) => ({
-        id: c.id,
-        name: c.name,
-        slot: c.slot,
-        category: c.category,
-        humanityCost: c.humanityCost,
-        iconic: c.iconic,
-        armor: c.armor,
-        accelerator: c.accelerator,
-        ...(c.armSide ? { armSide: c.armSide } : {}),
-        ...(c.defaultArmSide ? { defaultArmSide: c.defaultArmSide } : {}),
-        ...(c.capacityBonus !== undefined ? { capacityBonus: c.capacityBonus } : {}),
-        ...(c.safeLineBonus !== undefined ? { safeLineBonus: c.safeLineBonus } : {}),
-        ...(c.chassisProfile ? { chassisProfile: c.chassisProfile } : {}),
-        ...(c.deckProfile ? { deckProfile: c.deckProfile } : {}),
-        ...(c.deckTraits ? { deckTraits: c.deckTraits } : {}),
-        ...(c.exclusiveGroup ? { exclusiveGroup: c.exclusiveGroup } : {}),
-      })),
-  );
-  const loadWarn =
-    load.tier === "extreme"
-      ? `当前全身神经承载已处于「极限红线」（${load.activeLoadScore}/${load.hardCap}）${view.humanity.suppressed ? "，虽有压制剂暂时兜底但脊柱与中枢仍在硬抗高压" : "且未在压制剂药效内"}，强开加速极易直接触发鼻血、耳鸣色散、脊柱过热剧痛或赛博精神病前兆。`
-      : load.overloaded || load.tier === "heavy" || load.dualCore
-        ? `当前神经承载处于「${load.label}」（${load.activeLoadScore}/${load.hardCap}）${load.dualCore ? "（双中枢并行）" : ""}，连续开启或同步并发其他高压硬件易起神经排异与感官失真。`
+  const rig = view.bodyRig?.rig;
+  const telemetry = view.bodyRig?.telemetry;
+  const coreHeat = rig?.thermal.core ?? "normal";
+  const heatWarn =
+    coreHeat === "overheated" || coreHeat === "throttled"
+      ? `脊柱与中枢热区已处于「${THERMAL_STATE_LABELS[coreHeat]}」${view.humanity.suppressed ? "，虽有压制剂兜底但硬件散热已逼近极限" : "且未在压制剂药效内"}，强开加速极易直接触发鼻血、耳鸣色散、脊柱过热剧痛或强制热保护停机。`
+      : coreHeat === "warm" || rig?.chassisType !== "human" || telemetry?.power.overDemand
+        ? `当前躯体处于高压工况（${[
+            rig?.chassisType && rig.chassisType !== "human" ? "FBC 全身机架" : null,
+            coreHeat === "warm" ? "核心热区已温热" : null,
+            telemetry?.power.overDemand
+              ? `供电满载 ${telemetry.power.onlineDraw}/${telemetry.power.maxPower}`
+              : null,
+          ]
+            .filter(Boolean)
+            .join(" · ")}），连续开启或同步并发其他高压硬件易起过热、排异与感官失真。`
         : "";
-  return `【斯安威斯坦时刻】\n玩家要求开启${name}。根据实际距离、身体动作、设备状态和对手反应判断能完成什么，不设固定动作格；快速破解的上传、装填和物体运动各有实际耗时。${loadWarn}写出加速感知和动作的可见结果；高压/极限负荷下出现的过热、鼻血、感官色散或神经症状如实写出并由后续记账，不按固定次数抽象扣点。`;
+  return `【斯安威斯坦时刻】\n玩家要求开启${name}。根据实际距离、身体动作、设备状态和对手反应判断能完成什么，不设固定动作格；快速破解的上传、装填和物体运动各有实际耗时。${heatWarn}写出加速感知和动作的可见结果；高压/过热下出现的鼻血、感官色散、热区升温或神经症状如实写出并由后续记账（可通过 bodyPatches 记入 addHeat），不按固定次数抽象扣点。`;
 }
 
 const NARRATIVE_VEHICLE =
@@ -800,38 +798,25 @@ const NARRATIVE_NEURAL_SYMPTOM =
 const NARRATIVE_SHARD =
   /芯片|资料|档案|卷轴|协议|破译|解密|加密|读写器|查毒|信用芯片|黑冰|病毒|插槽|颈后|日记|录音|邮件/;
 
-/** 计算玩家当前完好义体的纯事实神经负荷（供各阶段规则模块联动使用） */
-function playerChromeLoad(world: WorldState, data: Readonly<Record<string, unknown>> | undefined) {
+/** 计算玩家当前 BodyRig 是否处于高压物理工况（供各阶段规则模块联动使用） */
+function playerRigStress(world: WorldState, data: Readonly<Record<string, unknown>> | undefined) {
   const cyber = CyberwareStateSchema.safeParse(stateOf(world, "cyberware") ?? {});
-  if (!cyber.success || cyber.data.installed.length === 0) return null;
-  const catalog = cyberwareCatalog(data ?? {});
-  const probes = cyber.data.installed
-    .filter((c) => !c.broken)
-    .flatMap((c) => {
-      const def = catalog.get(c.id);
-      if (!def) return [];
-      return [
-        {
-          id: def.id,
-          name: def.name,
-          slot: def.slot,
-          humanityCost: def.humanityCost,
-          iconic: def.iconic,
-          armor: def.armor,
-          accelerator: def.accelerator,
-          ...(c.armSide ? { armSide: c.armSide } : {}),
-          ...(def.defaultArmSide ? { defaultArmSide: def.defaultArmSide } : {}),
-          ...(def.capacityBonus !== undefined ? { capacityBonus: def.capacityBonus } : {}),
-          ...(def.safeLineBonus !== undefined ? { safeLineBonus: def.safeLineBonus } : {}),
-          ...(def.chassisProfile ? { chassisProfile: def.chassisProfile } : {}),
-          ...(def.category ? { category: def.category } : {}),
-          ...(def.deckProfile ? { deckProfile: def.deckProfile } : {}),
-          ...(def.deckTraits ? { deckTraits: def.deckTraits } : {}),
-          ...(def.exclusiveGroup ? { exclusiveGroup: def.exclusiveGroup } : {}),
-        },
-      ];
-    });
-  return cyberwareLoadProfile(probes);
+  if (!cyber.success || (!cyber.data.rig && cyber.data.installed.length === 0)) return null;
+  const rig = ensureBodyRig(cyber.data, cyberwareCatalog(data ?? {}));
+  const power = computePowerStats(rig);
+  const hazards = deriveRigHazards(rig);
+  const hasHotZone = Object.values(rig.thermal).some(
+    (t) => t === "overheated" || t === "throttled",
+  );
+  const hasCriticalHazard = hazards.some((h) => h.severity === "critical");
+  return {
+    isFbc: rig.chassisType !== "human",
+    overDemand: power.overDemand,
+    hasHotZone,
+    hasCriticalHazard,
+    highStress: rig.chassisType !== "human" || power.overDemand || hasHotZone || hasCriticalHazard,
+    installedCount: Object.keys(rig.items).length,
+  };
 }
 
 /** 判断/写正文/抽取三步共用的模块激活：在单切片规则之外，补齐跨系统联动（正文开战、义体高负荷与神经症状、黑客攻防、载具移动）。 */
@@ -882,10 +867,8 @@ export function stageModules(
     }
   }
   if (!base.some((m) => m.id === "cyberpsychosis")) {
-    const load = playerChromeLoad(world, extras.data);
-    const highLoad =
-      load !== null &&
-      (load.tier === "heavy" || load.tier === "extreme" || load.dualCore || load.fullBorg);
+    const stress = playerRigStress(world, extras.data);
+    const highLoad = Boolean(stress?.highStress);
     const cyber = CyberwareStateSchema.safeParse(stateOf(world, "cyberware") ?? {});
     const recentBoost =
       input.sandevistan === true ||
@@ -903,7 +886,7 @@ export function stageModules(
       highLoad ||
       narrativeSymptom ||
       (recentBoost && (inCombat || severeInjury)) ||
-      (load !== null && load.tier === "standard" && severeInjury && inCombat)
+      ((stress?.installedCount ?? 0) >= 4 && severeInjury && inCombat)
     ) {
       extraIds.add("cyberpsychosis");
     }

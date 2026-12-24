@@ -1,4 +1,12 @@
 import { z } from "zod";
+import {
+  BodyPatchSchema,
+  ChassisTypeSchema,
+  FirmwareStateSchema,
+  NetworkModeSchema,
+  ProvenanceSchema,
+  ThermalZoneSchema,
+} from "./anatomy/schema";
 import { CyberwareTermsSchema } from "./schema";
 
 export const ClinicCommandSchema = z.strictObject({
@@ -86,3 +94,61 @@ export const CyberwareConsumeStockSchema = z.strictObject({
   id: z.string().min(1),
 });
 export type CyberwareConsumeStockCommand = z.infer<typeof CyberwareConsumeStockSchema>;
+
+/** 毫秒级本地 BodyRig 配电/联网/散热/战地急救操作（零延迟、零 LLM 开销） */
+export const RigConfigCommandSchema = z.strictObject({
+  type: z.literal("cyberware.rigConfig"),
+  action: z.enum([
+    "switchProfile",
+    "toggleOnline",
+    "setNetworkMode",
+    "useCoolant",
+    "juryRig",
+    "inspectDefects",
+    "fixDefect",
+    "sellPart",
+  ]),
+  profileId: z.string().min(1).optional(),
+  instanceId: z.string().min(1).optional(),
+  online: z.boolean().optional(),
+  mode: NetworkModeSchema.optional(),
+  zone: ThermalZoneSchema.optional(),
+  doc: z.string().min(1).optional(),
+  defectId: z.string().min(1).optional(),
+  part: z.string().min(1).optional(),
+});
+export type RigConfigCommand = z.infer<typeof RigConfigCommandSchema>;
+
+/** 挂点制精确节点安装（支持任意挂点、双侧独立、FBC 换壳三态分流、旧件保留/折抵/报废） */
+export const RigInstallCommandSchema = z.strictObject({
+  type: z.literal("cyberware.rigInstall"),
+  doc: z.string().min(1).optional(),
+  modelId: z.string().min(1),
+  nodeId: z.string().min(1),
+  mountId: z.string().min(1).optional(),
+  part: z.string().min(1).optional(),
+  replaceInstanceIds: z.array(z.string().min(1)).optional(),
+  disposition: z.enum(["keep", "sell", "scrap"]).default("sell"),
+  provenance: ProvenanceSchema.optional(),
+  firmware: FirmwareStateSchema.optional(),
+  fbcChassis: ChassisTypeSchema.optional(),
+  keepModularIds: z.array(z.string().min(1)).optional(),
+  credit: z.boolean().optional(),
+});
+export type RigInstallCommand = z.infer<typeof RigInstallCommandSchema>;
+
+/** 挂点制精确节点拆卸（自动回收派生挂点/节点，支持保留实物/折抵卖出/报废） */
+export const RigRemoveCommandSchema = z.strictObject({
+  type: z.literal("cyberware.rigRemove"),
+  doc: z.string().min(1).optional(),
+  instanceId: z.string().min(1),
+  disposition: z.enum(["keep", "sell", "scrap"]).default("keep"),
+});
+export type RigRemoveCommand = z.infer<typeof RigRemoveCommandSchema>;
+
+/** 原子 BodyPatch 落库指令 */
+export const RigPatchCommandSchema = z.strictObject({
+  type: z.literal("cyberware.patch"),
+  patch: BodyPatchSchema,
+});
+export type RigPatchCommand = z.infer<typeof RigPatchCommandSchema>;

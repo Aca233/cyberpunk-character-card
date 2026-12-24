@@ -1,29 +1,23 @@
 export * from "./actions";
-
+export * from "./anatomy/blueprint";
+export * from "./anatomy/engine";
+export * from "./anatomy/schema";
+export * from "./anatomy/sync";
 export * from "./apply";
-
 export * from "./behavior";
-
+export * from "./catalog/archetypes";
 export * from "./events";
-
+export * from "./projector";
 export * from "./prompt";
-
 export * from "./quote";
-
+export * from "./rig-ops";
 export * from "./ripperdoc";
-
 export * from "./sandevistan";
-
 export * from "./schema";
-
 export * from "./service";
-
 export * from "./status";
-
 export * from "./stock";
-
+export * from "./telemetry";
 export * from "./view";
-
 export * from "./workshop";
-
 export * from "./workshop-schema";

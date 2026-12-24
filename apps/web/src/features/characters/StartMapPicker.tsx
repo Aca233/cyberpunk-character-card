@@ -14,6 +14,7 @@ import { MapShapes } from "../story/MapPanel";
 import {
   iconStyle,
   MAP,
+  mapZoomTier,
   onOverlay,
   POI_ZOOM,
   pinVars,
@@ -24,6 +25,17 @@ import {
   useMapCamera,
   useMapTiles,
 } from "../story/mapCamera";
+import {
+  type Box,
+  clusterExpandTarget,
+  clusterMapItems,
+  districtNameBox,
+  landmarkScore,
+  type MapCluster,
+  placeMapLabels,
+  readRootFontPx,
+  selectSpatialLandmarks,
+} from "../story/mapLayout";
 import story from "../story/story.module.css";
 import styles from "./characters.module.css";
 
@@ -39,6 +51,20 @@ export const DEFAULT_START = "megabuilding-h10";
 const ANCHOR = new Map(RADAR_ANCHORS.map((a) => [a.id, a]));
 /** 服务点锚点 id 是 poi:<原作 id>，图标照原作同类标记 */
 const POI_KIND = new Map<string, MapPoiKind>(MAP_POIS.map((p) => [`poi:${p.id}`, p.kind]));
+/** 低倍聚类代表优先级：核心地标优先代表所属聚合簇 */
+const START_HUB_IDS: ReadonlySet<string> = new Set([
+  "megabuilding-h10",
+  "lizzies-bar",
+  "afterlife",
+  "kabuki-market",
+  "japantown",
+  "corpo-plaza",
+  "coyote-cojo",
+  "grand-imperial-mall",
+  "dogtown",
+  "badlands",
+  "kerry-estate",
+]);
 
 /** 锚点的显示名：服务点没有店名时 name 就是类别名，不再重复 */
 export function anchorLabel(a: RadarAnchor): string {
@@ -48,17 +74,6 @@ export function anchorLabel(a: RadarAnchor): string {
 /** 按 id 找锚点；旧草稿里的地点不在表里时返回 undefined，调用方退回默认 */
 export function startAnchor(id: string | undefined): RadarAnchor | undefined {
   return id === undefined ? undefined : ANCHOR.get(id);
-}
-
-interface Box {
-  readonly x0: number;
-  readonly y0: number;
-  readonly x1: number;
-  readonly y1: number;
-}
-
-function overlaps(a: Box, list: readonly Box[]): boolean {
-  return list.some((b) => a.x0 < b.x1 && a.x1 > b.x0 && a.y0 < b.y1 && a.y1 > b.y0);
 }
 
 export function StartMapPicker({
@@ -124,99 +139,299 @@ export function StartMapPicker({
     if (focus) lookAt(a.x, a.y, POI_ZOOM);
   };
 
-  // 原作固定地点一直画；地标/地铁站与服务点也按屏幕格子抽稀直接展示，放大后再铺开更密的点
-  const pins: RadarAnchor[] = [];
-  const pois: { readonly a: RadarAnchor; readonly style: CSSProperties }[] = [];
-  if (size.w > 0) {
-    const pinStep = zoom >= SUB_ZOOM ? 20 : 34;
-    const poiStep = zoom >= POI_ZOOM ? 22 : 34;
-    const pinCells = new Set<string>();
-    const poiCells = new Set<string>();
+  // 空间均衡三级缩放：
+  // - overview（< 1.35×）：核心地标与已选点先聚合，再按最小间距 64px 在空缺街区/区域补齐标志性地标，全城均衡分布；
+  // - district（1.35×–1.89×）：展开 19 座 NCART 地铁站、稀疏商铺，同时把空间补点间距收紧至 46px；
+  // - detail（>= 1.9×）：展开街头地标与全量商铺，关闭聚合。
+  const zoomTier = mapZoomTier(zoom);
+  const baseK = zoom > 0 ? cam.k / zoom : cam.k;
+  const clusterRadius = zoomTier === "overview" ? 28 : zoomTier === "district" ? 24 : 0;
 
-    // 先把固定地点占格记下来，避免低倍率下地标和服务点叠到主地点上面
+  const anchorPriority = (a: RadarAnchor): number => {
+    if (a.id === value) return 1000;
+    if (a.kind === null) return START_HUB_IDS.has(a.id) ? 540 : 500;
+    if (a.kind === "地铁站") return 320;
+    return landmarkScore(a.name, false);
+  };
+
+  const pickedScreen = size.w > 0 && picked ? toScreen(picked.x, picked.y) : null;
+  const basePinIds = new Set<string>();
+  const pinInputs = (() => {
+    if (size.w === 0) return [];
+    const pinStep = 24;
+    const detailCells = new Set<string>();
+    const out: {
+      readonly id: string;
+      readonly item: RadarAnchor;
+      readonly x: number;
+      readonly y: number;
+      readonly left: number;
+      readonly top: number;
+      readonly priority: number;
+      readonly pinned: boolean;
+    }[] = [];
+
+    // 第一轮：已选点、核心固定地点、以及中倍以上的 NCART 地铁站
     for (const a of RADAR_ANCHORS) {
-      if (a.kind !== null && a.id !== value) continue;
+      if (POI_KIND.has(a.id) && a.id !== value) continue;
+      const isSelected = a.id === value;
+      const isFixed = a.kind === null;
+      const isMetro = a.kind === "地铁站";
+      if (!isSelected && !isFixed && !(isMetro && zoom >= SUB_ZOOM)) continue;
+      basePinIds.add(a.id);
       const at = toScreen(a.x, a.y);
       if (!onScreen(at)) continue;
-      pinCells.add(`${Math.round(at.left / pinStep)}:${Math.round(at.top / pinStep)}`);
-      poiCells.add(`${Math.round(at.left / poiStep)}:${Math.round(at.top / poiStep)}`);
-      if (a.id !== value) pins.push(a);
+      // 总览态避开已选点准星正下方 20px 内的紧邻非选中点，免得被选中光环盖住
+      if (
+        zoomTier === "overview" &&
+        !isSelected &&
+        pickedScreen &&
+        Math.hypot(at.left - pickedScreen.left, at.top - pickedScreen.top) < 20
+      ) {
+        continue;
+      }
+      detailCells.add(`${Math.round(at.left / pinStep)}:${Math.round(at.top / pinStep)}`);
+      out.push({
+        id: a.id,
+        item: a,
+        x: a.x,
+        y: a.y,
+        left: at.left,
+        top: at.top,
+        priority: anchorPriority(a),
+        pinned: isSelected,
+      });
     }
 
-    for (const a of RADAR_ANCHORS) {
-      if (a.id === value || a.kind === null) continue;
-      const at = toScreen(a.x, a.y);
-      if (!onScreen(at)) continue;
-      const kind = POI_KIND.get(a.id);
-      if (kind) {
-        const cell = `${Math.round(at.left / poiStep)}:${Math.round(at.top / poiStep)}`;
-        const style = iconStyle(poiIcon(kind), at);
-        if (poiCells.has(cell) || !style) continue;
-        poiCells.add(cell);
-        pois.push({ a, style });
-      } else {
+    // 第二轮：放大至 detail 级别（>= 1.9×）后再展开街头快速移动地标，并按格去重（避免“来生”与“来生酒吧”叠压）
+    if (zoom >= POI_ZOOM) {
+      for (const a of RADAR_ANCHORS) {
+        if (a.id === value || a.kind === null || a.kind === "地铁站" || POI_KIND.has(a.id)) {
+          continue;
+        }
+        const at = toScreen(a.x, a.y);
+        if (!onScreen(at)) continue;
         const cell = `${Math.round(at.left / pinStep)}:${Math.round(at.top / pinStep)}`;
-        if (zoom < SUB_ZOOM && pinCells.has(cell)) continue;
-        pinCells.add(cell);
-        pins.push(a);
+        if (detailCells.has(cell)) continue;
+        detailCells.add(cell);
+        out.push({
+          id: a.id,
+          item: a,
+          x: a.x,
+          y: a.y,
+          left: at.left,
+          top: at.top,
+          priority: anchorPriority(a),
+          pinned: false,
+        });
       }
     }
-  }
 
-  // 名字：选中的先摆，原作固定地点其次，剩余空位再摆地标/地铁站名；放不下时悬停显示
-  const sides = new Map<string, "right" | "left" | "hidden">();
-  {
-    const boxes: Box[] = [];
-    const order = [
-      ...(picked ? [picked] : []),
-      ...pins.filter((a) => a.kind === null),
-      ...pins.filter((a) => a.kind !== null),
-    ];
-    for (const a of order) {
+    return out;
+  })();
+
+  const basePinClusters = clusterMapItems(pinInputs, clusterRadius);
+  const pinClusters = (() => {
+    if (size.w === 0 || zoomTier === "detail") return basePinClusters;
+    const minSpacing = zoomTier === "overview" ? 72 : 50;
+    const regionKeyOf = (a: RadarAnchor) =>
+      a.sub ? `${a.district ?? ""}:${a.sub}` : (a.district ?? null);
+    const anchors = basePinClusters.map((c) => ({
+      left: c.left,
+      top: c.top,
+      regionKey: regionKeyOf(c.primary.item),
+    }));
+    const candidates = RADAR_ANCHORS.flatMap((a) => {
+      if (basePinIds.has(a.id) || a.kind === null || POI_KIND.has(a.id)) return [];
       const at = toScreen(a.x, a.y);
-      const w = a.name.length * 13 + 12;
-      const right: Box = { x0: at.left + 10, y0: at.top - 9, x1: at.left + 10 + w, y1: at.top + 9 };
-      const left: Box = { x0: at.left - 10 - w, y0: at.top - 9, x1: at.left - 10, y1: at.top + 9 };
-      if (!overlaps(right, boxes)) {
-        boxes.push(right);
-        sides.set(a.id, "right");
-      } else if (!overlaps(left, boxes)) {
-        boxes.push(left);
-        sides.set(a.id, "left");
-      } else {
-        sides.set(a.id, "hidden");
-      }
+      if (at.left < 14 || at.left > size.w - 14 || at.top < 14 || at.top > size.h - 34) return [];
+      return [
+        {
+          id: a.id,
+          item: { a, at },
+          left: at.left,
+          top: at.top,
+          score: landmarkScore(a.name, a.kind === "地铁站"),
+          regionKey: regionKeyOf(a),
+        },
+      ];
+    });
+    const extras = selectSpatialLandmarks(candidates, anchors, minSpacing).map(({ a, at }) => {
+      const entry = {
+        id: a.id,
+        item: a,
+        x: a.x,
+        y: a.y,
+        left: at.left,
+        top: at.top,
+        priority: anchorPriority(a),
+        pinned: false,
+      };
+      return {
+        key: a.id,
+        primary: entry,
+        members: [entry],
+        x: a.x,
+        y: a.y,
+        left: at.left,
+        top: at.top,
+      };
+    });
+    return [...basePinClusters, ...extras];
+  })();
+
+  const pois: { readonly a: RadarAnchor; readonly style: CSSProperties }[] = [];
+  if (size.w > 0 && zoom >= SUB_ZOOM) {
+    const poiStep = zoom >= POI_ZOOM ? 24 : 40;
+    const poiCells = new Set<string>();
+    for (const a of RADAR_ANCHORS) {
+      if (a.id === value) continue;
+      const kind = POI_KIND.get(a.id);
+      if (!kind) continue;
+      const at = toScreen(a.x, a.y);
+      if (!onScreen(at)) continue;
+      if (pinClusters.some((c) => Math.hypot(at.left - c.left, at.top - c.top) < 18)) continue;
+      const cell = `${Math.round(at.left / poiStep)}:${Math.round(at.top / poiStep)}`;
+      const style = iconStyle(poiIcon(kind), at);
+      if (poiCells.has(cell) || !style) continue;
+      poiCells.add(cell);
+      pois.push({ a, style });
     }
   }
 
-  const pin = (a: RadarAnchor) => {
-    const here = a.id === value;
-    const kind = POI_KIND.get(a.id);
+  // 四向名牌避让：计入图钉、已选“开局在这里”角标、总览城区大字与视口边界
+  const sides = (() => {
+    if (size.w === 0 || size.h === 0)
+      return new Map<string, "right" | "left" | "bottom" | "top" | "hidden">();
+    const rootFontPx = readRootFontPx();
+    const obstacles: Box[] = [];
+    const pinHalf = zoomTier === "overview" ? 10 : 13;
+
+    if (zoomTier === "overview") {
+      for (const ds of DISTRICT_SHAPES) {
+        const at = toScreen(ds.label[0], ds.label[1]);
+        if (onScreen(at)) obstacles.push(districtNameBox(ds.name, at.left, at.top, rootFontPx));
+      }
+    }
+
+    for (const c of pinClusters) {
+      const a = c.primary.item;
+      const isSelected = a.id === value;
+      const r = isSelected ? pinHalf + 3 : pinHalf;
+      obstacles.push({ x0: c.left - r, y0: c.top - r, x1: c.left + r, y1: c.top + r });
+      if (isSelected) {
+        obstacles.push({
+          x0: c.left - 48,
+          y0: c.top - 42,
+          x1: c.left + 48,
+          y1: c.top - 14,
+        });
+      }
+    }
+
+    return placeMapLabels(
+      pinClusters.map((c) => {
+        const a = c.primary.item;
+        const isSelected = a.id === value;
+        const isCluster = c.members.length > 1;
+        return {
+          id: c.key,
+          text: a.name,
+          left: c.left,
+          top: c.top,
+          priority: c.primary.priority + (isCluster ? 15 : 0),
+          extraWidthPx: isCluster ? 26 : 0,
+          skipTop: isSelected,
+          forceVisible: isSelected,
+        };
+      }),
+      obstacles,
+      { w: size.w, h: size.h, padTop: 10, padRight: 10, padBottom: 38, padLeft: 10 },
+      zoomTier,
+      rootFontPx,
+    );
+  })();
+
+  const renderCluster = (cluster: MapCluster<RadarAnchor>) => {
+    const a = cluster.primary.item;
+    const isCluster = cluster.members.length > 1;
+    const extraCount = cluster.members.length - 1;
+    const here = !isCluster && a.id === value;
+    const kind = !isCluster ? POI_KIND.get(a.id) : undefined;
+    const memberNames = cluster.members.map((m) => m.item.name);
+    const labelSide = sides.get(cluster.key) ?? "hidden";
+    const title = isCluster
+      ? `${a.name} 等 ${cluster.members.length} 处：${memberNames.join("、")}（点击放大展开）`
+      : anchorLabel(a);
     return (
       <div
-        key={a.id}
+        key={cluster.key}
         className={story.mapDest}
         data-picked={here || undefined}
-        style={toScreen(a.x, a.y)}
+        data-cluster={isCluster || undefined}
+        data-metro-station={(!isCluster && a.kind === "地铁站") || undefined}
+        data-terminal={(!isCluster && a.kind === "地标") || undefined}
+        style={{ left: cluster.left, top: cluster.top }}
       >
         {here && <span className={story.mapHereTag}>开局在这里</span>}
         <i className={story.mapPinShadow} aria-hidden="true" />
+        {isCluster && <span className={story.mapClusterRing} aria-hidden="true" />}
         <button
           type="button"
           className={story.mapDestPin}
           style={kind ? iconStyle(poiIcon(kind)) : undefined}
-          title={anchorLabel(a)}
-          aria-label={`开局地点：${anchorLabel(a)}`}
+          title={title}
+          aria-label={
+            isCluster
+              ? `${a.name} 等 ${cluster.members.length} 处，点击放大展开`
+              : `开局地点：${anchorLabel(a)}`
+          }
           aria-pressed={here}
-          onMouseEnter={() => setHoveredId(a.id)}
-          onMouseLeave={() => setHoveredId((cur) => (cur === a.id ? null : cur))}
-          onFocus={() => setHoveredId(a.id)}
-          onBlur={() => setHoveredId((cur) => (cur === a.id ? null : cur))}
-          onClick={() => choose(a, false)}
+          onMouseEnter={() => {
+            if (!isCluster) setHoveredId(a.id);
+          }}
+          onMouseLeave={() => {
+            if (!isCluster) setHoveredId((cur) => (cur === a.id ? null : cur));
+          }}
+          onFocus={() => {
+            if (!isCluster) setHoveredId(a.id);
+          }}
+          onBlur={() => {
+            if (!isCluster) setHoveredId((cur) => (cur === a.id ? null : cur));
+          }}
+          onClick={() => {
+            if (isCluster) {
+              const target = clusterExpandTarget(cluster, baseK, zoom);
+              lookAt(target.x, target.y, target.zoom);
+              return;
+            }
+            choose(a, false);
+          }}
         />
-        <span className={story.mapDestLabel} data-side={sides.get(a.id) ?? "hidden"}>
+        {isCluster && (
+          <span className={story.mapClusterBadge} aria-hidden="true">
+            +{extraCount}
+          </span>
+        )}
+        <span
+          className={story.mapDestLabel}
+          data-side={here && labelSide === "hidden" ? "right" : labelSide}
+        >
           {a.name}
+          {isCluster && <em className={story.mapClusterLabelCount}>+{extraCount}</em>}
         </span>
+        {isCluster && (
+          <span className={story.mapClusterPreview} aria-hidden="true">
+            <b
+              className={story.mapClusterPreviewHead}
+            >{`${cluster.members.length} 处可选开局点`}</b>
+            <span className={story.mapClusterPreviewNames}>
+              {memberNames.slice(0, 5).join(" / ")}
+              {memberNames.length > 5 ? " 等" : ""}
+            </span>
+            <small className={story.mapClusterPreviewHint}>点击放大展开</small>
+          </span>
+        )}
       </div>
     );
   };
@@ -306,6 +521,7 @@ export function StartMapPicker({
           ref={viewport}
           className={story.mapViewport}
           data-dragging={dragging || undefined}
+          data-zoom-tier={zoomTier}
           role="application"
           aria-label="选开局地点的地图：滚轮或加减号缩放，拖动或方向键平移，点图钉选地点"
           // biome-ignore lint/a11y/noNoninteractiveTabindex: 地图要能用键盘平移和缩放
@@ -400,8 +616,7 @@ export function StartMapPicker({
                   onClick={() => choose(a, false)}
                 />
               ))}
-              {pins.map(pin)}
-              {picked && pin(picked)}
+              {pinClusters.map(renderCluster)}
               {hovered && POI_KIND.has(hovered.id) && hovered.id !== value && (
                 <span className={styles.mapPoiTip} style={toScreen(hovered.x, hovered.y)}>
                   {anchorLabel(hovered)}
@@ -410,8 +625,12 @@ export function StartMapPicker({
             </>
           )}
           <p className={story.mapHint}>
-            {zoom < POI_ZOOM ? "滚轮或放大可展开更密集的店面与地铁站 · " : ""}
-            悬停查看点名 · 底图和图标取自原作
+            {zoomTier === "overview"
+              ? "滚轮放大至 1.4× 展开地铁站与商铺 · 点击聚合点可展开 · "
+              : zoomTier === "district"
+                ? "继续放大至 2.0× 展开街头地标与全部商铺 · "
+                : ""}
+            悬停查看点名 · 支持顶部搜索任意地点
           </p>
         </div>
       </section>

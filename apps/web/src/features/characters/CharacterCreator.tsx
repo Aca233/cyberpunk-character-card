@@ -17,7 +17,7 @@ import {
   TAROT_INFO,
   type TarotCard,
 } from "@cp/core";
-import { useMutation, useQueryClient } from "@tanstack/react-query";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { api, type BoardData } from "../../api/client";
 import { type AssetId, assetUrl } from "../../assets";
@@ -33,9 +33,9 @@ import { ImageGenModal } from "../images/ImageGenModal";
 import { characterPortraitOf } from "../story/art";
 import {
   type BodyFocusKey,
+  BodyRigPowerBar,
   CyberBodySilhouette,
   type CyberSlot,
-  NeuralLoadBar,
 } from "../story/CyberDoll";
 import { PeoplePicker } from "./CreatorLife";
 import {
@@ -49,7 +49,7 @@ import {
 } from "./CreatorSteps";
 import {
   backfillLocalNpcCards,
-  boardLoadProfile,
+  boardRigSummary,
   type CheckTarget,
   CREATOR_STEPS,
   type CreatorStepId,
@@ -188,6 +188,12 @@ export function CharacterCreator({
   const [sidebarOpen, setSidebarOpen] = useState(false);
   const [tarotExpanded, setTarotExpanded] = useState(false);
   const [customPersonalityOpen, setCustomPersonalityOpen] = useState(false);
+  const scenariosQuery = useQuery({
+    queryKey: ["scenarios"],
+    queryFn: api.scenarios,
+    staleTime: Number.POSITIVE_INFINITY,
+  });
+  const [scenarioId, setScenarioId] = useState("sandbox-2077");
   const [saveTitle, setSaveTitle] = useState("");
   const [localSaveError, setLocalSaveError] = useState<string | null>(null);
   const [portraitModalOpen, setPortraitModalOpen] = useState(false);
@@ -312,10 +318,14 @@ export function CharacterCreator({
       }
       const { npcOverrides: globalOverrides, customNpcs: globalCustomNpcs } =
         backfillLocalNpcCards();
+      const activeScenario = scenariosQuery.data?.find((s) => s.id === scenarioId);
       const save = await api.createSave({
         characterId: savedEntry.id,
+        opening: scenarioId,
         title: saveTitle.trim() || `${card.name.trim()}的夜之城传奇`,
-        ...(startLoc ? { startLocation: startLoc } : {}),
+        ...(startLoc && (!activeScenario || activeScenario.id === "sandbox-2077")
+          ? { startLocation: startLoc }
+          : {}),
         ...(globalOverrides.length > 0 ? { npcOverrides: globalOverrides } : {}),
         ...(globalCustomNpcs.length > 0 ? { customNpcs: globalCustomNpcs } : {}),
       });
@@ -349,10 +359,10 @@ export function CharacterCreator({
     }
   };
 
-  // ———— 义体与三段式神经承载 ————
+  // ———— 义体与 BodyRig 供电/隐患汇总 ————
   const inherent = inherentCyberware(card, data);
   const activeInherentCount = inherent.filter((i) => !i.replaced).length;
-  const loadInfo = boardLoadProfile(card, data);
+  const rigInfo = boardRigSummary(card, data);
 
   const mountedByCore = useMemo(() => {
     const defOfChrome = (id: string) => data?.cyberware.find((o) => o.id === id);
@@ -576,7 +586,7 @@ export function CharacterCreator({
 
         <div className={wb.mobileSummaryToggle}>
           <span className={wb.note}>
-            {card.name.trim() || "未命名角色"} · {loadInfo.label} ·{" "}
+            {card.name.trim() || "未命名角色"} · {rigInfo.label} ·{" "}
             {checks.length === 0 ? "✓ 已就绪" : `待完善 ${checks.length} 项`}
           </span>
           <Button small pressed={sidebarOpen} onClick={() => setSidebarOpen((open) => !open)}>
@@ -1122,8 +1132,7 @@ export function CharacterCreator({
                     onClick={() => setCyberTab("topology")}
                   >
                     <span>
-                      义体装配 ({board.cyberware.length + activeInherentCount} 件 · {loadInfo.label}
-                      )
+                      义体装配 ({board.cyberware.length + activeInherentCount} 件 · {rigInfo.label})
                     </span>
                     <span
                       className={wb.subTabLine}
@@ -1189,8 +1198,24 @@ export function CharacterCreator({
 
                 {cyberTab === "topology" && (
                   <div className={wb.v2ChromeStack}>
-                    <NeuralLoadBar
-                      load={loadInfo}
+                    <BodyRigPowerBar
+                      installed={[
+                        ...inherent
+                          .filter((i) => !i.replaced)
+                          .map((i) => ({
+                            id: i.id,
+                            slot: (data?.cyberware.find((o) => o.id === i.id)?.slot ??
+                              "os") as CyberSlot,
+                          })),
+                        ...board.cyberware.flatMap((c) => {
+                          const slot = (data?.cyberware.find((o) => o.id === c.id)?.slot ??
+                            c.slot) as CyberSlot | undefined;
+                          return slot
+                            ? [{ id: c.id, slot, ...(c.armSide ? { armSide: c.armSide } : {}) }]
+                            : [];
+                        }),
+                      ]}
+                      offers={data?.cyberware ?? []}
                       extra={
                         board.cyberware.length > 0 ? (
                           <ActionButton onClick={() => commit({ ...board, cyberware: [] })}>
@@ -1203,10 +1228,10 @@ export function CharacterCreator({
                       <div className={wb.chromeLeft}>
                         <CyberBodySilhouette
                           focus={silhouetteFocus}
-                          chassisLabel={loadInfo.chassisLabel}
-                          hasFbc={loadInfo.fullBorg !== null}
+                          chassisLabel={rigInfo.chassisLabel}
+                          hasFbc={rigInfo.hasFbc}
                           installedCount={mountedChromeNames.length}
-                          tone={loadInfo.tone}
+                          tone={rigInfo.tone}
                         />
                       </div>
 
@@ -1215,7 +1240,7 @@ export function CharacterCreator({
                           <CellFrame />
                           <nav className={wb.catNav} aria-label="义体分类切换">
                             <div className={wb.catGroup}>
-                              <span className={wb.catGroupLabel}>核心主位</span>
+                              <span className={wb.catGroupLabel}>主干与核心部件</span>
                               <div className={wb.catRow}>
                                 {(
                                   [
@@ -1251,11 +1276,11 @@ export function CharacterCreator({
                               </div>
                             </div>
                             <div className={wb.catGroup}>
-                              <span className={wb.catGroupLabel}>扩展与外观</span>
+                              <span className={wb.catGroupLabel}>外围与功能模块</span>
                               <div className={wb.catRow}>
                                 {cyberwareRules.EXTENSION_ZONE_IDS.map((zone) => {
-                                  const count = loadInfo.zoneCounts[zone];
-                                  const limit = loadInfo.zoneLimits[zone];
+                                  const count = rigInfo.zoneCounts[zone];
+                                  const limit = rigInfo.zoneLimits[zone];
                                   return (
                                     <button
                                       key={zone}
@@ -1481,11 +1506,11 @@ export function CharacterCreator({
 
                 <div className={wb.asideMeter}>
                   <div className={wb.asideMeterHead}>
-                    <span>义体负荷</span>
-                    <b data-tone={loadInfo.tone}>{loadInfo.label}</b>
+                    <span>躯体供电与工况</span>
+                    <b data-tone={rigInfo.tone}>{rigInfo.label}</b>
                   </div>
-                  <p className={wb.humanityNote} data-tone={loadInfo.tone}>
-                    {loadInfo.summary}
+                  <p className={wb.humanityNote} data-tone={rigInfo.tone}>
+                    {rigInfo.summary}
                   </p>
                 </div>
 
@@ -1587,7 +1612,7 @@ export function CharacterCreator({
               <div className={wb.teleCell}>
                 <span className={wb.teleKey}>装配义体</span>
                 <strong className={wb.teleVal}>{mountedChromeNames.length} 件</strong>
-                <span className={wb.teleSub}>{loadInfo.label}</span>
+                <span className={wb.teleSub}>{rigInfo.label}</span>
               </div>
               <div className={wb.teleCell}>
                 <span className={wb.teleKey}>履历特质</span>
@@ -1693,6 +1718,44 @@ export function CharacterCreator({
 
           {/* 固定底部唯一保存与入城发射台（永不滚出视野） */}
           <section className={wb.launchDock} aria-label="保存与接入夜之城">
+            {(scenariosQuery.data?.length ?? 0) > 1 && (
+              <fieldset
+                className={wb.field}
+                aria-label="选择开局剧本"
+                style={{ border: 0, margin: 0, padding: 0 }}
+              >
+                <span>
+                  开局剧本 {(() => {
+                    const picked = scenariosQuery.data?.find((s) => s.id === scenarioId);
+                    if (!picked || picked.id === "sandbox-2077") return null;
+                    const spot =
+                      picked.defaultLocation === "afterlife" ? "来生酒吧" : picked.defaultLocation;
+                    return (
+                      <small>
+                        {picked.startTime ? `${picked.startTime.slice(0, 10)} · ` : ""}默认起点：
+                        {spot}（覆盖角色默认地点）
+                      </small>
+                    );
+                  })()}
+                </span>
+                <div style={{ display: "flex", flexWrap: "wrap", gap: 6 }}>
+                  {scenariosQuery.data?.map((scenario) => {
+                    const active = scenario.id === scenarioId;
+                    return (
+                      <Button
+                        key={scenario.id}
+                        primary={active}
+                        disabled={busy || launchMutation.isPending}
+                        onClick={() => setScenarioId(scenario.id)}
+                      >
+                        {scenario.title}
+                        {scenario.era ? `（${scenario.era}）` : ""}
+                      </Button>
+                    );
+                  })}
+                </div>
+              </fieldset>
+            )}
             <label className={wb.field}>
               <span>
                 存档名 <small>留空默认「{card.name.trim() || "角色"}的夜之城传奇」</small>

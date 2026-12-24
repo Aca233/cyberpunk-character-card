@@ -16,6 +16,7 @@ import type {
   Loadout,
   npcRules,
   PhoneChatRequest,
+  StartCyberware,
   StoryHistoryPage,
   TurnCheckpointSummary,
   TurnInput,
@@ -187,7 +188,21 @@ export interface SaveSummary {
   readonly characterId: string;
   readonly createdAt: string;
   readonly startTime: number;
+  readonly opening?: string;
   readonly running: boolean;
+}
+
+/** 剧本/开场摘要（无剧透，供建档选择界面展示） */
+export interface ScenarioSummary {
+  readonly id: string;
+  readonly title: string;
+  readonly tagline: string;
+  readonly era: string;
+  readonly startTime: string | null;
+  readonly description: string;
+  readonly tags: readonly string[];
+  readonly defaultLocation: string;
+  readonly npcCount: number;
 }
 
 /** 角色卡：sample 是内容包里的示例，只读 */
@@ -279,6 +294,11 @@ export interface BoardCyberwareOption {
   /** 稀有度，给格子左边竖条染色（用户 2026-10-31："怎么没有稀有度颜色区分"）；旧后端没有 */
   readonly rarity?: string;
   readonly iconic?: boolean;
+  readonly grade?: cyberwareRules.CyberwareGrade;
+  readonly gradeLabel?: string;
+  readonly archetypeId?: string;
+  readonly powerDraw?: 0 | 1 | 2 | 3;
+  readonly volumeCost?: number;
   readonly humanityCost: number;
   readonly deckProfile?: string;
   readonly deckTraits?: readonly string[];
@@ -320,6 +340,8 @@ export interface CanonNpcBrief {
   readonly circle?: string;
   readonly gearCount?: number;
   readonly cyberwareCount?: number;
+  readonly scenario?: string;
+  readonly scenarioTitle?: string;
   readonly packId?: string;
 }
 
@@ -1152,6 +1174,13 @@ export const api = {
     readonly inspiration: string;
     readonly existingName?: string;
   }) => request<{ item: inventoryRules.ItemDef }>("POST", "/characters/generate-equipment", input),
+  /** 按灵感经由原型物理守恒 Clamp 编译器生成一件原创/魔改义体草稿 */
+  generateCyberwareDraft: (input: {
+    readonly inspiration: string;
+    readonly archetypeId?: string;
+    readonly category?: cyberwareRules.CyberwareCategoryId;
+    readonly existingName?: string;
+  }) => request<{ cyberware: StartCyberware }>("POST", "/characters/generate-cyberware", input),
   /** 按灵感生成完整服装套装草稿，用户检查后再批量保存 */
   generateEquipmentSetDraft: (input: {
     readonly inspiration: string;
@@ -1175,6 +1204,8 @@ export const api = {
     request<{ npc: npcRules.NpcCard }>("POST", "/characters/interpret-npc", input).then(
       (r) => r.npc,
     ),
+  scenarios: () =>
+    request<{ scenarios: ScenarioSummary[] }>("GET", "/scenarios").then((r) => r.scenarios),
   saves: () => request<{ saves: SaveSummary[] }>("GET", "/saves").then((r) => r.saves),
   /** 完整导出：整份存档（含剧透），网页原样下载成文件 */
   exportSave: (saveId: string) =>
@@ -1185,6 +1216,10 @@ export const api = {
   createSave: (input: {
     title: string;
     characterId: string;
+    /** 剧本 / 开场 id；不传默认 2077 自由沙盘 */
+    opening?: string;
+    /** 可选开局游戏时间（YYYY-MM-DD HH:mm）；不传采用所选剧本默认时间 */
+    startTime?: string;
     /** 地图上选中的开局地点 id（用户定的，2026-10-30：“在地图上选择”）；不传沿用默认开局 */
     startLocation?: string;
     /** 本地持久化的原作/世界 NPC 改写档案 */

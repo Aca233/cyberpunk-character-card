@@ -1562,11 +1562,12 @@ export const items = inventoryRules.ItemCatalogSchema.parse([
     ability:
       "微型声呐脉冲侦察弹。落地后向四周发射高频穿透脉冲，将掩体后敌方人员的实时轮廓与站位同步投射在你的 HUD 战术目镜上。",
   },
-  // 消耗品：按数量扣
+  // 消耗品：按数量扣，结构化效果由 consumableEffect 数据驱动
   {
     id: "health-booster",
     name: "生命值增强件",
     kind: "consumable",
+    consumableEffect: { type: "drug", drug: "health-booster" },
     rarity: "common",
     price: 120,
     ability:
@@ -1576,6 +1577,7 @@ export const items = inventoryRules.ItemCatalogSchema.parse([
     id: "black-lace",
     name: "黑蕾丝 1 型",
     kind: "consumable",
+    consumableEffect: { type: "drug", drug: "black-lace" },
     rarity: "uncommon",
     price: 300,
     ability:
@@ -1585,6 +1587,7 @@ export const items = inventoryRules.ItemCatalogSchema.parse([
     id: "glitter",
     name: "闪闪",
     kind: "consumable",
+    consumableEffect: { type: "drug", drug: "glitter" },
     rarity: "common",
     price: 80,
     ability:
@@ -1594,6 +1597,12 @@ export const items = inventoryRules.ItemCatalogSchema.parse([
     id: "nicola",
     name: "小可可乐",
     kind: "consumable",
+    consumableEffect: {
+      type: "rest",
+      mode: "stim",
+      minutes: 0,
+      note: "喝掉小可可乐，解了渴提了点神",
+    },
     rarity: "common",
     price: 10,
     ability: "高糖人工风味碳酸饮料，能迅速压住口渴和一阵低血糖发虚，喝完嘴里发甜。",
@@ -1602,6 +1611,7 @@ export const items = inventoryRules.ItemCatalogSchema.parse([
     id: "hawtdawg",
     name: "奶酪乐狗",
     kind: "consumable",
+    consumableEffect: { type: "flavor", note: "吃掉奶酪乐狗，垫了垫肚子" },
     rarity: "common",
     price: 15,
     ability: "便利店加热合成肉热狗，热量足、能垫饱肚子，帮连轴转的身体稳住气力。",
@@ -1610,6 +1620,7 @@ export const items = inventoryRules.ItemCatalogSchema.parse([
     id: "coffee",
     name: "咖啡",
     kind: "consumable",
+    consumableEffect: { type: "rest", mode: "stim", minutes: 0, note: "喝下黑咖啡，暂时压住困意" },
     rarity: "common",
     price: 8,
     ability: "高咖啡因合成苦咖啡，能短时间驱散困倦、压住熬夜发沉的眼皮，但替不了真正睡眠。",
@@ -1618,6 +1629,7 @@ export const items = inventoryRules.ItemCatalogSchema.parse([
     id: "synth-cigs",
     name: "合成香烟",
     kind: "consumable",
+    consumableEffect: { type: "flavor", note: "点起一根合成香烟，压住了紧绷的神经" },
     rarity: "common",
     price: 25,
     ability: "夜之城便利店随处可见的廉价过滤嘴香烟，抽一根能压住紧张，也常用来在街头搭话破冰。",
@@ -1626,6 +1638,7 @@ export const items = inventoryRules.ItemCatalogSchema.parse([
     id: "real-liquor",
     name: "烈酒扁壶",
     kind: "consumable",
+    consumableEffect: { type: "flavor", note: "灌了一口烈酒，喉咙发烫暖了暖胃" },
     rarity: "uncommon",
     price: 90,
     ability: "装满谷物蒸馏烈酒的金属随身扁壶，暖胃壮胆，也能在应急时用来擦洗表皮创口。",
@@ -1634,6 +1647,7 @@ export const items = inventoryRules.ItemCatalogSchema.parse([
     id: "hemostatic-gel",
     name: "战地止血凝露",
     kind: "consumable",
+    consumableEffect: { type: "field-aid", tiers: ["graze", "heavy"], allowCompanion: true },
     rarity: "uncommon",
     price: 260,
     ability: "军用速凝止血胶管，挤入开放性枪伤或割伤可在数秒内封口止血，为撤离送诊争出关键时间。",
@@ -1642,6 +1656,7 @@ export const items = inventoryRules.ItemCatalogSchema.parse([
     id: "adrenaline-shot",
     name: "肾上腺素强心剂",
     kind: "consumable",
+    consumableEffect: { type: "drug", drug: "adrenaline-shot" },
     rarity: "uncommon",
     price: 340,
     ability:
@@ -2497,6 +2512,10 @@ export const items = inventoryRules.ItemCatalogSchema.parse([
     id: "holo-phone",
     name: "加密手持终端",
     kind: "misc",
+    actionHint: {
+      label: "启用一次性手机",
+      draft: "开机启用匿名一次性全息手机进行隔离联络",
+    },
     rarity: "common",
     price: 220,
     ability: "带独立离线存储与一次性跳频通信功能的便携终端，用于记账、核对委托与离线传档。",
@@ -2505,6 +2524,10 @@ export const items = inventoryRules.ItemCatalogSchema.parse([
     id: "tool-kit",
     name: "便携维修工具包",
     kind: "misc",
+    actionHint: {
+      label: "工具包拆修",
+      draft: "掏出便携机械工具包拆解检修眼前的机械锁或设备",
+    },
     rarity: "common",
     price: 180,
     ability: "卷筒帆布包里装着微型焊笔、万用表与绝缘螺丝刀，足以应付修车、接驳线路与拆修设备。",
@@ -2513,6 +2536,7 @@ export const items = inventoryRules.ItemCatalogSchema.parse([
     id: "med-kit",
     name: "急救绷带包",
     kind: "misc",
+    consumableEffect: { type: "field-aid", tiers: ["graze"], allowCompanion: true },
     rarity: "common",
     price: 140,
     ability: "装有止血绷带、消毒喷雾与简易夹板的便携医疗包，可在送诊前先止血固定创口。",
@@ -2521,6 +2545,10 @@ export const items = inventoryRules.ItemCatalogSchema.parse([
     id: "lockpick-set",
     name: "电子撬锁器",
     kind: "misc",
+    actionHint: {
+      label: "撬锁潜入",
+      draft: "拿出机械撬锁工具组尝试无声撬开眼前的物理门锁",
+    },
     rarity: "uncommon",
     price: 320,
     ability: "集机械拨片与低频门禁解码器于一体的开锁工具，可绕过常见公寓门锁与简易电子锁。",
@@ -2589,6 +2617,10 @@ export const items = inventoryRules.ItemCatalogSchema.parse([
     name: "微型无线电信号干扰器",
     kind: "misc",
     hazards: ["emp"],
+    actionHint: {
+      label: "开启信号干扰",
+      draft: "打开袖珍信号干扰器，压制周边监控与无线通信",
+    },
     rarity: "rare",
     price: 2200,
     ability: "巴掌大的短距全频段阻塞器，开启后数分钟内掐断周围无线求援、无人机链路与简易电子警报。",
@@ -2597,6 +2629,10 @@ export const items = inventoryRules.ItemCatalogSchema.parse([
     id: "thermal-monocular",
     name: "军用热成像单目镜",
     kind: "misc",
+    actionHint: {
+      label: "热成像侦察",
+      draft: "举起热成像单筒镜观察周围热源与掩体后动向",
+    },
     rarity: "rare",
     price: 1900,
     ability: "离线便携式红外热像望远镜，无需联网义眼即可隔着薄墙、浓烟与夜幕摸清埋伏人数与布防。",
@@ -2606,6 +2642,10 @@ export const items = inventoryRules.ItemCatalogSchema.parse([
     name: "光学迷彩折叠披风",
     kind: "misc",
     stealthTags: ["thermal-dampen", "low-profile"],
+    actionHint: {
+      label: "展开光学迷彩",
+      draft: "展开折叠光学迷彩披风，压低轮廓借阴影潜行",
+    },
     rarity: "epic",
     price: 5400,
     ability: "主动折射环境光与抑制红外热信号的轻质光学披风，暗处潜伏与避开监控巡查的绝佳利器。",
@@ -2614,6 +2654,10 @@ export const items = inventoryRules.ItemCatalogSchema.parse([
     id: "glass-cutter",
     name: "静音金刚石切玻器",
     kind: "misc",
+    actionHint: {
+      label: "静音切玻璃",
+      draft: "用工业级静音玻璃刀无声切开窗面潜入",
+    },
     rarity: "uncommon",
     price: 420,
     ability: "配吸盘与消音润滑液的潜入割玻工具，能悄无声息切开防盗玻璃窗而不触发震动警报。",
@@ -2622,6 +2666,10 @@ export const items = inventoryRules.ItemCatalogSchema.parse([
     id: "mag-grapple-kit",
     name: "磁吸攀爬钩索套件",
     kind: "misc",
+    actionHint: {
+      label: "架设抓钩索降",
+      draft: "架设磁吸抓钩与战术绳索准备攀爬或速降",
+    },
     rarity: "rare",
     price: 1450,
     ability: "高强度微纤索与电磁吸附抓钩，可无声垂降摩天楼外墙、翻越铁丝网与跨楼顶撤离。",
@@ -2631,6 +2679,10 @@ export const items = inventoryRules.ItemCatalogSchema.parse([
     name: "法拉第信号屏蔽袋",
     kind: "misc",
     hazards: ["emp"],
+    actionHint: {
+      label: "封入法拉第袋",
+      draft: "把目标芯片或终端封入法拉第电磁屏蔽袋隔绝追踪",
+    },
     rarity: "uncommon",
     price: 380,
     ability:
@@ -2640,6 +2692,10 @@ export const items = inventoryRules.ItemCatalogSchema.parse([
     id: "ice-breaker-spike",
     name: "物理直连破冰棒",
     kind: "misc",
+    actionHint: {
+      label: "插入破冰刺",
+      draft: "把单次破冰刺直接插上附近接入端口强破防火墙",
+    },
     rarity: "rare",
     price: 2600,
     ability: "一次性军规硬件溢出注入棒，直接插进离线终端或隔离接入点强行撕开本地黑冰防护。",
@@ -2648,6 +2704,10 @@ export const items = inventoryRules.ItemCatalogSchema.parse([
     id: "cloned-keycard",
     name: "可写式通用门禁克隆卡",
     kind: "misc",
+    actionHint: {
+      label: "刷克隆门禁卡",
+      draft: "用伪造的通用克隆门禁卡尝试刷开眼前的电子门禁",
+    },
     rarity: "rare",
     price: 1800,
     ability:
@@ -2657,6 +2717,10 @@ export const items = inventoryRules.ItemCatalogSchema.parse([
     id: "relay-beacon",
     name: "一次性信号中继信标",
     kind: "misc",
+    actionHint: {
+      label: "架设中继信标",
+      draft: "在隐蔽高处架设便携式黑客中继信标扩大接入范围",
+    },
     rarity: "uncommon",
     price: 550,
     ability:
@@ -3052,5 +3116,46 @@ export const items = inventoryRules.ItemCatalogSchema.parse([
     price: 500,
     ability:
       "义体医生特调神经抑制药剂：注射后约 6 小时内压制感官失真与常规神经失控（人性归零时仍防不住极端创伤触发的重度突破）；仅能暂缓症状，无法恢复人性或人性上限；频繁注射会产生耐受（药效减半）与依赖，停药一天即出现戒断反应。",
+  },
+  // —— 《赛博朋克：边缘行者 1》（2076）专属物品 ——
+  {
+    id: "mil-immuno-suppressant",
+    name: "军规级免疫抑制剂",
+    kind: "consumable",
+    suppressant: true,
+    rarity: "rare",
+    price: 1800,
+    ability:
+      "曼因与大卫后期赖以续命的高纯度军规神经抑制针剂。药力霸道、压制排异与幻觉的时间明显长于黑市廉价货，但长期连打会让大脑更快滑向彻底失控的断崖边缘。",
+  },
+  {
+    id: "moon-bd-wreath",
+    name: "「月球漫步」定制超梦头环",
+    kind: "misc",
+    rarity: "rare",
+    iconic: true,
+    price: 6500,
+    ability:
+      "露西公寓里珍藏的老式超梦头环，内录了一段低重力下宁静苍白的月球漫步感官片段。戴上它能短暂屏蔽夜之城的霓虹噪声与酸雨味，像在铁笼里偷一口干净空气。",
+  },
+  {
+    id: "jk-neuro-wreath",
+    name: "「JK」神经劫持超梦头环",
+    kind: "misc",
+    rarity: "epic",
+    iconic: true,
+    price: 19000,
+    ability:
+      "地下导演吉米·黑崎非法改装的高危超梦头环。强行套在目标额角即可注入循环噩梦波形、瓦解对方抵抗意志，但操作失误也可能反噬使用者或诱发目标重度精神崩坏。",
+  },
+  {
+    id: "faraday-militech-chip",
+    name: "军用科技机密意向芯片",
+    kind: "misc",
+    rarity: "rare",
+    iconic: true,
+    price: 12000,
+    ability:
+      "中间人法拉第用来撬动企业席位的军用加密分离芯片，内含围绕荒坂田中与原型军工项目的密约线索与离线转正承诺；一旦流出，足以让公司广场与街头同时翻脸。",
   },
 ]);

@@ -3,6 +3,7 @@ import { z } from "zod";
 import { stateOf } from "../../domains";
 import type { WorldReadModel } from "../../kernel/query";
 import type { ApplyOutcome, Command } from "../../kernel/system";
+import type { WeaponConcealment, WeaponNoise } from "../../shared/physical";
 import { invalidQuote, type QuoteFailure } from "../commerce";
 import { EconomyStateSchema, MONEY_CAP } from "../economy";
 import { LogisticsStateSchema } from "../logistics";
@@ -25,6 +26,8 @@ import { ensureMerchant, merchantState, shopUnavailable, withMerchants } from ".
 import { moodLock, moodPrice, type ShopMood, shopMood } from "./mood";
 import {
   canAttachMod,
+  effectiveConcealment,
+  effectiveWeaponNoise,
   type InventoryState,
   InventoryStateSchema,
   type ItemDef,
@@ -114,6 +117,50 @@ export interface GunsmithQuote {
 export type GunsmithQuoteResult =
   | { readonly ok: true; readonly quote: GunsmithQuote }
   | QuoteFailure;
+
+export interface GunsmithPreview {
+  readonly concealment: WeaponConcealment;
+  readonly noise: WeaponNoise;
+  readonly smartLink: boolean;
+}
+
+/** 单一枪匠改装影响预览：复用核心 effectiveConcealment / effectiveWeaponNoise / weaponGrantsSmartLink，避免前端硬编码漂移 */
+export function previewGunsmithImpact(
+  weaponDef: ItemDef,
+  currentWs: WeaponInstanceState | undefined,
+  change: {
+    readonly action: GunsmithQuoteRequest["action"];
+    readonly mod?: string | undefined;
+    readonly slot?: ModSlot | undefined;
+    readonly conversion?: "smart-link" | "precision-lock" | undefined;
+  },
+  catalog: ReadonlyMap<string, ItemDef>,
+): GunsmithPreview {
+  const nextWs: WeaponInstanceState = {
+    baseId: currentWs?.baseId ?? weaponDef.id,
+    mods: { ...(currentWs?.mods ?? weaponDef.preInstalledMods ?? {}) },
+    lockedSlots: [...(currentWs?.lockedSlots ?? weaponDef.lockedModSlots ?? [])],
+    ...(currentWs?.smartLink ? { smartLink: true } : {}),
+  };
+  if (change.action === "install" && change.mod && change.slot) {
+    nextWs.mods[change.slot] = change.mod;
+  } else if (change.action === "detach" && change.slot) {
+    Reflect.deleteProperty(nextWs.mods, change.slot);
+    nextWs.lockedSlots = nextWs.lockedSlots.filter((s) => s !== change.slot);
+  } else if (change.action === "convert" && change.conversion === "smart-link") {
+    nextWs.smartLink = true;
+  }
+  const baseDef = nextWs.baseId !== weaponDef.id ? catalog.get(nextWs.baseId) : undefined;
+  const resolvedDef =
+    weaponDef.concealment === undefined && baseDef?.concealment !== undefined
+      ? { ...weaponDef, concealment: baseDef.concealment }
+      : weaponDef;
+  return {
+    concealment: effectiveConcealment(resolvedDef, nextWs, catalog),
+    noise: effectiveWeaponNoise(resolvedDef, nextWs, catalog),
+    smartLink: weaponGrantsSmartLink(resolvedDef, nextWs, catalog),
+  };
+}
 
 /** 显式标明 gunsmith 的商店或武器/近战专卖店提供枪匠工坊服务 */
 export function isGunsmithShop(shop: Shop, data: Readonly<Record<string, unknown>>): boolean {

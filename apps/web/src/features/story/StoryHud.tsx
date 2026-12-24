@@ -149,6 +149,9 @@ export function StoryHud({
             }}
             onOpenDeck={view.hacking ? () => setBioTab("deck") : undefined}
             onActionDraft={draftAction}
+            onRigConfig={locked ? undefined : (action) => act(action, "cyberwareRig", true)}
+            onRigInstall={locked ? undefined : (action) => act(action, "cyberwareRig", true)}
+            onRigRemove={locked ? undefined : (action) => act(action, "cyberwareRig", true)}
             onUseSuppressant={
               locked ? undefined : () => act({ type: "useSuppressant" }, "suppressant", true)
             }

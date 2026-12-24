@@ -25,7 +25,6 @@ import {
   MOD_SLOT_LABELS,
   type ModSlot,
   OUTFIT_PRESET_MAX,
-  type PartsCommand,
   type PlacedKind,
   type QuickSlotName,
   SELL_RATE,
@@ -553,11 +552,15 @@ export function applyItem(
     const parsed = ItemDefSchema.safeParse(command.definition);
     if (!parsed.success) return fail("新物件定义不完整");
     def = parsed.data;
+    const fromExistingNpcDef = Object.values(npcs).some((person) =>
+      person.body?.itemDefs?.some((row) => row.id === def?.id),
+    );
     if (
-      def.iconic ||
-      def.rarity === "legendary" ||
-      def.grantsSmartLink === true ||
-      (def.price ?? 0) > 25_000
+      !fromExistingNpcDef &&
+      (def.iconic ||
+        def.rarity === "legendary" ||
+        def.grantsSmartLink === true ||
+        (def.price ?? 0) > 25_000)
     ) {
       return fail(
         "目录外自定义物件不能凭空设为不朽/传说级、自带智能联锁或高价神装（价格须 ≤ 25,000 欧元）；原著传说/不朽装备须使用已有物品表 id",
@@ -590,9 +593,11 @@ export function applyItem(
     }
     if (!object) {
       if (def.chipContentId || def.chipStorage) {
-        let seq = 1;
-        while (draft.objects[`chip:${def.id}:${seq}`]) seq += 1;
-        const id = `chip:${def.id}:${seq}`;
+        let id: string;
+        do {
+          id = `chip:${def.id}:${draft.nextChipSeq}`;
+          draft.nextChipSeq += 1;
+        } while (draft.objects[id] !== undefined);
         draft.objects[id] = {
           kind: "story",
           definition: { ...def, id },
@@ -930,7 +935,13 @@ export function applyOutfitPreset(
     if (draft.outfits.length >= OUTFIT_PRESET_MAX) {
       return fail(`最多保存 ${OUTFIT_PRESET_MAX} 套穿搭方案，请先删除或覆盖旧方案`);
     }
-    const id = command.id ?? `outfit-${draft.outfits.length + 1}-${Object.keys(slots).length}`;
+    let id = command.id;
+    if (!id) {
+      do {
+        id = `outfit-${draft.nextOutfitSeq}`;
+        draft.nextOutfitSeq += 1;
+      } while (draft.outfits.some((o) => o.id === id));
+    }
     draft.outfits.push({ id, name, slots });
     return ok(`已保存穿搭方案「${name}」`);
   }
@@ -979,6 +990,50 @@ export function applyOutfitPreset(
   return ok(`已切换至穿搭方案「${preset.name}」${missNote}`);
 }
 
+/** 统一结算消耗品/随身急救品的使用与派生状态指令（由 ItemDef.consumableEffect 数据驱动） */
+export function applyConsumableEffect(draft: Inventory, def: ItemDef): ApplyOutcome {
+  const effect = def.consumableEffect;
+  if (def.kind === "consumable") {
+    if (!take(draft, def.id)) return fail(`背包里没有 ${def.name}`);
+  } else if (def.kind === "misc") {
+    if (effect?.type === "field-aid") {
+      if (!take(draft, def.id)) return fail(`背包里没有 ${def.name}`);
+      return ok(`使用 ${def.name}`);
+    }
+    return (draft.backpack[def.id] ?? 0) > 0
+      ? ok(`使用 ${def.name}`)
+      : fail(`背包里没有 ${def.name}`);
+  } else {
+    return fail(`${def.name} 不是一次性物品`);
+  }
+  if (!effect) return ok(`用掉 ${def.name}`);
+  switch (effect.type) {
+    case "rest":
+      return {
+        ok: true,
+        notes: [effect.note ?? `用掉 ${def.name}`],
+        emit: [
+          {
+            type: "world.rest",
+            mode: effect.mode,
+            minutes: effect.minutes,
+            reason: `使用${def.name}`,
+          },
+        ],
+      };
+    case "drug":
+      return {
+        ok: true,
+        notes: [`用掉 ${def.name}`],
+        emit: [{ type: "world.drug", drug: effect.drug, reason: `使用${def.name}` }],
+      };
+    case "flavor":
+      return ok(`${def.name}：${effect.note}`);
+    case "field-aid":
+      return ok(`使用 ${def.name}`);
+  }
+}
+
 function use(
   draft: Inventory,
   def: ItemDef,
@@ -990,36 +1045,9 @@ function use(
       return fail("治疗品用 heal 指令（source: maxdoc）结算");
     case "grenade":
       return spend(draft, "grenade", catalog, def.id, now);
-    case "consumable": {
-      if (!take(draft, def.id)) return fail(`背包里没有 ${def.name}`);
-      if (def.id === "nicola" || def.id === "coffee") {
-        return {
-          ok: true,
-          notes: [`用掉 ${def.name}`],
-          emit: [{ type: "world.rest", mode: "stim", minutes: 0, reason: `饮用${def.name}` }],
-        };
-      }
-      if (def.id === "hawtdawg") {
-        return ok(`吃掉 ${def.name}，垫了垫肚子`);
-      }
-      if (
-        def.id === "black-lace" ||
-        def.id === "adrenaline-shot" ||
-        def.id === "health-booster" ||
-        def.id === "glitter"
-      ) {
-        return {
-          ok: true,
-          notes: [`用掉 ${def.name}`],
-          emit: [{ type: "world.drug", drug: def.id, reason: `使用${def.name}` }],
-        };
-      }
-      return ok(`用掉 ${def.name}`);
-    }
+    case "consumable":
     case "misc":
-      return (draft.backpack[def.id] ?? 0) > 0
-        ? ok(`使用 ${def.name}`)
-        : fail(`背包里没有 ${def.name}`);
+      return applyConsumableEffect(draft, def);
     case "weapon":
     case "clothing":
       return fail(`${def.name} 不是一次性物品`);
@@ -1200,15 +1228,4 @@ export function applyMod(
 /** 物品的稀有度；没写稀有度的按普通 */
 export function rarityOf(def: ItemDef): Rarity {
   return def.rarity ?? "common";
-}
-
-export function applyParts(draft: Inventory, command: PartsCommand): ApplyOutcome {
-  if (command.delta === 0) return ok();
-  if (draft.parts + command.delta < 0) {
-    return fail(`零件不够：有 ${draft.parts} 个，要 ${-command.delta} 个`);
-  }
-  draft.parts += command.delta;
-  return ok(
-    `零件 ${command.delta > 0 ? "+" : "−"}${Math.abs(command.delta)}（${command.reason}），现有 ${draft.parts}`,
-  );
 }

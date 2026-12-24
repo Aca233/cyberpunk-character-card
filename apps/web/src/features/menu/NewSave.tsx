@@ -41,7 +41,13 @@ export default function NewSave({
     queryFn: api.characterBoard,
     staleTime: Number.POSITIVE_INFINITY,
   });
+  const scenariosQuery = useQuery({
+    queryKey: ["scenarios"],
+    queryFn: api.scenarios,
+    staleTime: Number.POSITIVE_INFINITY,
+  });
   const [selectedId, setSelectedId] = useState("");
+  const [scenarioId, setScenarioId] = useState("");
   const [title, setTitle] = useState("");
   const [customStartLocation, setCustomStartLocation] = useState("");
   const [mapPickerOpen, setMapPickerOpen] = useState(false);
@@ -49,13 +55,19 @@ export default function NewSave({
     maxRotate: 5.2,
     shadowShift: 4.5,
   });
+  const scenarioList = scenariosQuery.data ?? [];
+  const activeScenario = scenarioList.find((s) => s.id === scenarioId) ?? scenarioList[0] ?? null;
+  const activeScenarioId = activeScenario?.id ?? "sandbox-2077";
   const entries = characters.data ?? [];
   const selected = entries.find((entry) => entry.id === selectedId) ?? entries[0];
   const characterId = selected?.id ?? "";
+  const isCustomScenario = activeScenario !== null && activeScenario.id !== "sandbox-2077";
   const defaultLocation = selected
-    ? selected.card.board?.startLocation && startAnchor(selected.card.board.startLocation)
-      ? selected.card.board.startLocation
-      : defaultStartLocationFor(selected.card, boardData.data)
+    ? isCustomScenario && startAnchor(activeScenario.defaultLocation)
+      ? activeScenario.defaultLocation
+      : selected.card.board?.startLocation && startAnchor(selected.card.board.startLocation)
+        ? selected.card.board.startLocation
+        : defaultStartLocationFor(selected.card, boardData.data)
     : undefined;
   const startLocation = customStartLocation || defaultLocation;
   const startSpot = startAnchor(startLocation);
@@ -75,6 +87,7 @@ export default function NewSave({
       return api.createSave({
         title: title.trim(),
         characterId,
+        opening: activeScenarioId,
         ...(startLocation ? { startLocation } : {}),
         ...(globalOverrides.length > 0 ? { npcOverrides: globalOverrides } : {}),
         ...(globalCustomNpcs.length > 0 ? { customNpcs: globalCustomNpcs } : {}),
@@ -106,6 +119,55 @@ export default function NewSave({
     <Panel>
       <form className={styles.form} onSubmit={submit}>
         <div className={styles.fields}>
+          {scenarioList.length > 0 && (
+            <div className={`${styles.field} ${styles.fieldSpan}`}>
+              <span>开局剧本</span>
+              <fieldset
+                className={styles.scenarioGrid}
+                aria-label="选择开局剧本"
+                style={{ border: 0, margin: 0, padding: 0 }}
+              >
+                {scenarioList.map((scenario) => {
+                  const active = scenario.id === activeScenarioId;
+                  return (
+                    <button
+                      key={scenario.id}
+                      type="button"
+                      aria-pressed={active}
+                      disabled={create.isPending}
+                      className={styles.scenarioCard}
+                      data-active={active || undefined}
+                      onClick={() => {
+                        setScenarioId(scenario.id);
+                        setCustomStartLocation("");
+                      }}
+                    >
+                      <CellFrame />
+                      <span className={styles.scenarioHead}>
+                        <strong className={styles.scenarioTitle}>{scenario.title}</strong>
+                        {scenario.era && <span className={styles.scenarioEra}>{scenario.era}</span>}
+                      </span>
+                      {scenario.tagline && (
+                        <span className={styles.scenarioTagline}>{scenario.tagline}</span>
+                      )}
+                      {scenario.description && (
+                        <span className={styles.scenarioDesc}>{scenario.description}</span>
+                      )}
+                      {scenario.tags.length > 0 && (
+                        <span className={styles.scenarioTags}>
+                          {scenario.tags.map((tag) => (
+                            <span key={tag} className={styles.scenarioTag}>
+                              {tag}
+                            </span>
+                          ))}
+                        </span>
+                      )}
+                    </button>
+                  );
+                })}
+              </fieldset>
+            </div>
+          )}
           <label className={styles.field}>
             <span>存档名</span>
             <FrameBox>
@@ -203,6 +265,14 @@ export default function NewSave({
             )}
           </div>
         )}
+        {selected &&
+          activeScenarioId === "sandbox-2077" &&
+          (selected.card.board?.acquaintances ?? []).some((a) => a.id.startsWith("er-")) && (
+            <p className={styles.note}>
+              提示：当前角色包含《边缘行者》剧本旧识，在 2077
+              自由沙盘中这些旧识不会登场；如需互动请切换上方「赛博朋克：边缘行者」剧本。
+            </p>
+          )}
         {create.isError && (
           <p className={styles.error} role="alert">
             {create.error.message}

@@ -292,7 +292,7 @@ function fullCard(npc: Npc, stage: Stage, npcs: NpcState["npcs"] = {}): string {
   const open = npc.ledger.map((e, i) => ({ e, n: i + 1 })).filter(({ e }) => e.settledAt === null);
   if (open.length > 0) {
     lines.push(
-      `  人情和仇：${open.map(({ e, n }) => `${n}. ${LEDGER_CARD_LABELS[e.kind]}：${e.text}`).join("；")}`,
+      `  人情和仇：${open.map(({ e, n }) => `${n}. ${LEDGER_CARD_LABELS[e.kind]}${e.amount ? `（${e.amount} 欧元）` : ""}：${e.text}`).join("；")}`,
     );
   }
   if (npc.memories.length > 0) lines.push(`  共同记忆：${npc.memories.join("；")}`);

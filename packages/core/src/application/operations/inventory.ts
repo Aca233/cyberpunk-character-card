@@ -9,7 +9,6 @@ import {
   applyItem,
   applyMod,
   applyOutfitPreset,
-  applyParts,
   applyPlaceItem,
   applyWeaponHold,
   itemCatalog,
@@ -38,8 +37,6 @@ import {
   InventoryStateSchema,
   type ItemCommand,
   ItemCommandSchema,
-  type PartsCommand,
-  PartsCommandSchema,
   type ShopBusinessCommand,
   ShopBusinessCommandSchema,
   type ShopOrderCommand,
@@ -66,7 +63,7 @@ export const inventoryOperations = defineOperationModule<
   | ShopBusinessCommand
   | ShopOrderCommand
   | WeaponHoldCommand,
-  InventoryInternal | PartsCommand
+  InventoryInternal
 >({
   id: "inventory",
   queries: [
@@ -80,6 +77,7 @@ export const inventoryOperations = defineOperationModule<
     "hacking",
     "cyberware",
     "character",
+    "shards",
   ],
   commands: {
     item: ItemCommandSchema,
@@ -89,8 +87,7 @@ export const inventoryOperations = defineOperationModule<
     shopBusiness: ShopBusinessCommandSchema,
     shopOrder: ShopOrderCommandSchema,
   },
-  // 物品栏精简（用户定的方案 A）：零件规则不发给模型，parts 跟着从模型可用指令挪成内部指令；旧存档记录里的 parts 照旧能结算
-  internal: { ...InventoryInternalSchemas, parts: PartsCommandSchema },
+  internal: InventoryInternalSchemas,
   apply(draft, command, ctx) {
     const execute = (): ApplyOutcome => {
       switch (command.type) {
@@ -120,7 +117,7 @@ export const inventoryOperations = defineOperationModule<
           return applyItem(
             draft,
             command,
-            itemCatalog(ctx.data),
+            itemCatalog(withWorldObjects(ctx.data, draft.objects)),
             ctx.now,
             ctx.read<WorldClockState>("world").location,
             ctx.read<NpcState>("npc").npcs,
@@ -138,6 +135,7 @@ export const inventoryOperations = defineOperationModule<
             hacking: ctx.read("hacking"),
             cyberware: ctx.read("cyberware"),
             character: ctx.read("character"),
+            shards: ctx.read("shards"),
           });
           return applyTrade(
             draft,
@@ -173,9 +171,20 @@ export const inventoryOperations = defineOperationModule<
             ctx.facts,
           );
         case "inventory.spend":
-          return spend(draft, command.slot, itemCatalog(ctx.data), undefined, ctx.now);
+          return spend(
+            draft,
+            command.slot,
+            itemCatalog(withWorldObjects(ctx.data, draft.objects)),
+            undefined,
+            ctx.now,
+          );
         case "inventory.place":
-          return applyPlaceItem(draft, command, itemCatalog(ctx.data), ctx.now);
+          return applyPlaceItem(
+            draft,
+            command,
+            itemCatalog(withWorldObjects(ctx.data, draft.objects)),
+            ctx.now,
+          );
         case "inventory.relocateVehicle":
           relocateVehiclePlaced(draft, command.vehicle, command.location);
           return { ok: true };
@@ -194,8 +203,6 @@ export const inventoryOperations = defineOperationModule<
             command,
             itemCatalog(withWorldObjects(ctx.data, draft.objects)),
           );
-        case "parts":
-          return applyParts(draft, command);
       }
     };
     const outcome = execute();
@@ -255,7 +262,6 @@ export const inventoryOperations = defineOperationModule<
       },
     },
   ],
-  // 物品栏精简（用户定的方案 A）：零件和升级不再出现，零件规则不发给模型；partsRules 留着，以后想加回来再挂上
   rules: [
     {
       id: "merchant",

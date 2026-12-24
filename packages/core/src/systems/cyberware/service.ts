@@ -5,6 +5,7 @@ import type { ApplyOutcome, Command, SystemContext } from "../../kernel/system";
 import type { CombatState } from "../combat";
 import { invalidQuote, type QuoteFailure, tradeEvidence } from "../commerce";
 import { merchantAt, type WorldClockState } from "../world";
+import { rebalancePower } from "./anatomy/engine";
 import {
   applyDebt,
   cyberwareCatalog,
@@ -22,7 +23,6 @@ import {
   CyberwareTermsSchema,
   checkCyberwareInstall,
   cyberwareExclusiveGroup,
-  cyberwareLoadProfile,
   defaultArmSideFor,
 } from "./schema";
 import { clinicState, ensureClinic, partId } from "./stock";
@@ -134,21 +134,16 @@ export function beginService(
     if (q.disposition === "sell") clinic.revision += 1;
     if (command.action === "remove") {
       const catalog = cyberwareCatalog(ctx.data);
-      const remainingDefs = draft.installed.flatMap((c) => {
+      const hasFullBorg = draft.installed.some((c) => {
         const d = catalog.get(c.id);
-        return d ? [c.armSide ? { ...d, armSide: c.armSide } : d] : [];
+        return d && cyberwareExclusiveGroup(d) === "fullBorg";
       });
-      const remainingLoad = cyberwareLoadProfile(remainingDefs);
-      if (
-        remainingLoad.fullBorg === null &&
-        !remainingLoad.overloaded &&
-        remainingLoad.tier !== "extreme"
-      ) {
+      if (!hasFullBorg) {
         emit.push({
           type: "humanity.sync",
           id: "chrome-overload",
           action: "clear",
-          reason: "卸下高压义体后，神经承载回落到安全范围",
+          reason: "卸下全身义体机架后，肢体异化感回落",
         });
       }
     }
@@ -327,11 +322,6 @@ export function finishService(
     emit.push(...(result.emit ?? []));
     finishNotes.push(...(result.notes ?? []));
     const catalog = cyberwareCatalog(ctx.data);
-    const activeDefs = draft.installed.flatMap((c) => {
-      const d = catalog.get(c.id);
-      return d ? [c.armSide ? { ...d, armSide: c.armSide } : d] : [];
-    });
-    const loadProfile = cyberwareLoadProfile(activeDefs);
     const installedDef = catalog.get(physical.model);
     const installedGroup = installedDef ? cyberwareExclusiveGroup(installedDef) : null;
     if (installedGroup === "fullBorg") {
@@ -342,6 +332,14 @@ export function finishService(
         note: recoveryNote,
       });
       finishNotes.push(recoveryNote);
+      emit.push({
+        type: "humanity.sync",
+        id: "chrome-overload",
+        action: "set",
+        stage: "unstable",
+        symptom: `全身义体（${installedDef?.name ?? physical.model}）带来持续肢体异化与感官剥离，需休养与压制`,
+        reason: `完成全身义体机架「${installedDef?.name ?? physical.model}」改造`,
+      });
     } else if (
       installedGroup === "spineDrive" ||
       installedGroup === "armMount" ||
@@ -355,19 +353,6 @@ export function finishService(
         note: recoveryNote,
       });
       finishNotes.push(recoveryNote);
-    }
-    if (loadProfile.tier === "extreme" || loadProfile.overloaded || loadProfile.fullBorg !== null) {
-      emit.push({
-        type: "humanity.sync",
-        id: "chrome-overload",
-        action: "set",
-        stage: loadProfile.tier === "extreme" ? "edge" : "unstable",
-        symptom:
-          loadProfile.fullBorg !== null
-            ? `全身义体（${loadProfile.fullBorg}）带来持续肢体异化与神经高压，需休养与压制`
-            : `神经承载超线（${loadProfile.activeLoadScore}/${loadProfile.safeCap}），出现耳鸣、情绪抽离与偶尔感官失真`,
-        reason: `安装${installedDef?.name ?? physical.model}后神经负荷进入${loadProfile.label}`,
-      });
     }
   } else if (service.terms.action === "repair") {
     if (service.part) {
@@ -387,6 +372,15 @@ export function finishService(
         return { ok: false, reason: `${repairedName ?? service.terms.id}没坏` };
       }
       delete installedEntry.broken;
+      if (draft.rig) {
+        for (const item of Object.values(draft.rig.items)) {
+          if (item.modelId === service.terms.id && item.integrity !== "intact") {
+            item.integrity = "intact";
+            delete item.juryRigged;
+          }
+        }
+        rebalancePower(draft.rig);
+      }
       if (repairedName) finishNotes.push(`修好${repairedName}`);
     }
   }

@@ -340,6 +340,9 @@ function derivePostCommitSignals(
   ) {
     signals.push("inventory.changed");
   }
+  if (!equalDomainValue(beforeInv.claimedQuickhacks, afterInv.claimedQuickhacks)) {
+    signals.push("inventory.quickhack");
+  }
   const beforeCyber = stateOf<CyberwareState>(before, "cyberware");
   const afterCyber = stateOf<CyberwareState>(after, "cyberware");
   if (!equalDomainValue(beforeCyber.installed, afterCyber.installed)) {

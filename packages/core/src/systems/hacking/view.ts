@@ -1,6 +1,13 @@
 import { stateOf } from "../../domains";
 import type { ViewContext } from "../../kernel/system";
-import { brokenChromeIds, CyberwareStateSchema, DECK_TRAIT_LABELS } from "../cyberware";
+import {
+  brokenChromeIds,
+  CyberwareStateSchema,
+  cyberwareCatalog,
+  DECK_TRAIT_LABELS,
+  ensureBodyRig,
+  isItemEffective,
+} from "../cyberware";
 import {
   InventoryStateSchema,
   itemCatalog,
@@ -33,6 +40,19 @@ export function hackingView({ world, data }: ViewContext) {
   const cyberware = CyberwareStateSchema.parse(stateOf(world, "cyberware") ?? {});
   const found = deckOf(cyberware.installed, data, brokenChromeIds(cyberware));
   if (!found?.deck) return null;
+  const chromeCatalog = cyberwareCatalog(data);
+  const rig = ensureBodyRig(cyberware, chromeCatalog);
+  const deckInstances = Object.values(rig.items).filter((i) => i.modelId === found.deck);
+  const deckOnline =
+    deckInstances.length === 0 || deckInstances.some((i) => isItemEffective(rig, i));
+  const airGapped = rig.networkMode === "air_gapped";
+  const deckUnavailableReason = !deckOnline
+    ? deckInstances.some((i) => !i.online)
+      ? "供电休眠(offline)"
+      : "热保护降频或中枢干线瘫痪"
+    : airGapped
+      ? "已开启物理断网(air_gapped)"
+      : null;
   const state = HackingStateSchema.parse(stateOf(world, "hacking") ?? {});
   const catalog = quickhackCatalog(data);
   const blackwallCapable = found.traits.includes("blackwall");
@@ -91,6 +111,9 @@ export function hackingView({ world, data }: ViewContext) {
   return {
     deck: found.deck,
     deckName: found.deckName ?? found.deck,
+    deckOnline,
+    airGapped,
+    deckUnavailableReason,
     profile: found.profile,
     slots: found.slots,
     traits: found.traits,

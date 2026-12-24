@@ -14,6 +14,7 @@ import {
   portraitOf,
   weaponHudIconOf,
 } from "./art";
+import { CYBER_SLOT_ICON } from "./cyberwareMeta";
 import neural from "./neural.module.css";
 import styles from "./profile.module.css";
 import { npcWoundSummary, type View } from "./view";
@@ -71,15 +72,18 @@ const CLOTHING_SLOT_INDEX: Readonly<Record<string, number>> = {
   feet: 5,
 };
 
-/** 义体中文部位名 → 2077 原作部位回退图标 */
+/** 义体中文部位名 → 2077 原作部位回退图标（含现行与历史译名） */
 const CHROME_SLOT_ICON: Readonly<Record<string, AssetId>> = {
   额叶皮质: "cyber.frontalCortex",
+  义眼与面甲: "cyber.eyes",
   眼部: "cyber.eyes",
   神经系统: "cyber.nervous",
   操作系统: "cyber.os",
   循环系统: "cyber.circulatory",
+  表皮防护: "cyber.integumentary",
   皮肤: "cyber.integumentary",
   骨骼: "cyber.skeleton",
+  手掌: "cyber.hands",
   手部: "cyber.hands",
   手臂: "cyber.arms",
   腿部: "cyber.legs",
@@ -898,6 +902,36 @@ function ScanTacticalView({
               {scan ? scan.netLabel : "待扫描 · 点击上方「义眼扫描」即时透视防线、植入体与弱点"}
             </span>
           </div>
+          {scan?.rigSummary && (
+            <div className={styles.subRow}>
+              <span className={styles.subKey}>躯体工况</span>
+              <span
+                className={styles.subVal}
+                data-tone={
+                  scan.rigSummary.damagedCount > 0 || scan.rigSummary.hotZones.length > 0
+                    ? "warn"
+                    : undefined
+                }
+              >
+                {[
+                  scan.rigSummary.chassisLabel,
+                  `供电 ${scan.rigSummary.onlinePower}/${scan.rigSummary.maxPower}`,
+                  scan.rigSummary.offlineCount > 0
+                    ? `${scan.rigSummary.offlineCount} 件休眠`
+                    : null,
+                  scan.rigSummary.networkMode === "air_gapped" ? "物理断网" : null,
+                  scan.rigSummary.hotZones.length > 0
+                    ? `热区 ${scan.rigSummary.hotZones.join("、")}`
+                    : null,
+                  scan.rigSummary.damagedCount > 0
+                    ? `战损 ${scan.rigSummary.damagedCount} 处`
+                    : null,
+                ]
+                  .filter(Boolean)
+                  .join(" · ")}
+              </span>
+            </div>
+          )}
           {hackStatus && (
             <div className={styles.subRow}>
               <span className={styles.subKey}>电子战态势</span>
@@ -1063,7 +1097,10 @@ function ScanTacticalView({
                 const art =
                   itemArtOf(c.id) ??
                   (c.slotId ? fallbackCyberwareArtFor({ slot: c.slotId }) : undefined);
-                const fallbackIcon: AssetId = CHROME_SLOT_ICON[c.slot] ?? "cyber.os";
+                const fallbackIcon: AssetId =
+                  (c.slotId ? CYBER_SLOT_ICON[c.slotId] : undefined) ??
+                  CHROME_SLOT_ICON[c.slot] ??
+                  "cyber.os";
                 const tooltip = [c.name, c.slot, c.ability].filter(Boolean).join("\n");
                 return (
                   <div
@@ -1104,9 +1141,32 @@ function ScanTacticalView({
                           </button>
                         )}
                       </div>
-                      {(c.slot || c.netTag) && (
+                      {(c.nodes?.length ||
+                        c.slot ||
+                        c.netTag ||
+                        c.gradeLabel ||
+                        c.online === false ||
+                        (c.integrity && c.integrity !== "intact")) && (
                         <div className={styles.progMeta}>
-                          {c.slot && <span className={styles.metaItem}>{c.slot}</span>}
+                          {c.nodes && c.nodes.length > 0 ? (
+                            <span className={styles.metaItem}>{c.nodes.join("/")}</span>
+                          ) : (
+                            c.slot && <span className={styles.metaItem}>{c.slot}</span>
+                          )}
+                          {c.gradeLabel && <span className={styles.metaItem}>{c.gradeLabel}</span>}
+                          {typeof c.powerDraw === "number" && c.powerDraw > 0 && (
+                            <span className={styles.metaItem}>供电{c.powerDraw}</span>
+                          )}
+                          {c.online === false && (
+                            <span className={styles.metaItem} data-tone="warn">
+                              离线休眠
+                            </span>
+                          )}
+                          {c.integrity && c.integrity !== "intact" && c.integrityLabel && (
+                            <span className={styles.metaItem} data-tone="warn">
+                              {c.integrityLabel}
+                            </span>
+                          )}
                           {c.netTag === "deck" && <span className={styles.metaItem}>接入仓</span>}
                           {c.netTag === "selfIce" && (
                             <span className={styles.metaItem} data-tone="warn">
@@ -1437,6 +1497,7 @@ function DossierSection({
               <div key={`${e.at}|${e.kind}|${e.text}`} className={styles.dossierRow}>
                 <span className={styles.kind} data-tone={e.kind === "grudge" ? "danger" : "accent"}>
                   {e.label}
+                  {e.amount ? ` · ${e.amount.toLocaleString("en-US")} €` : ""}
                 </span>
                 <span className={styles.listBody}>{e.text}</span>
                 <small>{e.at} · 未了结</small>
@@ -1454,6 +1515,7 @@ function DossierSection({
               <div key={`${e.at}|${e.kind}|${e.text}`} className={styles.dossierRow} data-settled>
                 <span className={styles.kind} data-tone={e.kind === "grudge" ? "danger" : "accent"}>
                   {e.label}
+                  {e.amount ? ` · ${e.amount.toLocaleString("en-US")} €` : ""}
                 </span>
                 <span className={styles.listBody}>{e.text}</span>
                 <small>

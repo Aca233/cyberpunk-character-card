@@ -47,6 +47,12 @@ export function looseCyberwareView(
       origin: null,
       effectTags: [],
       healPercent: null,
+      healingBlocked: null,
+      consumableEffect: null,
+      actionHint: null,
+      fieldAidBlocked: null,
+      directConsumable: false,
+      slotted: false,
       charges: null,
       remaining: null,
     };

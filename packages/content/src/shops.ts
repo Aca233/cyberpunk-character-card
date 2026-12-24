@@ -327,6 +327,7 @@ export const shops = inventoryRules.ShopListSchema.parse([
     note: "诊所里上锁的药柜，压制剂只卖给他看过的病人，每次都要叮嘱一句别吃多",
     shelf: [
       "psycho-suppressant",
+      "mil-immuno-suppressant",
       "maxdoc",
       "maxdoc-mk2",
       "maxdoc-mk3",
@@ -338,6 +339,7 @@ export const shops = inventoryRules.ShopListSchema.parse([
     ],
     initialStock: {
       "psycho-suppressant": 4,
+      "mil-immuno-suppressant": 2,
     },
     supply: {
       supplier: "watson-med-depot",

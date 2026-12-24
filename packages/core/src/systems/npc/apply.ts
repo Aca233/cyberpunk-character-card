@@ -1,7 +1,7 @@
 import type { Draft } from "immer";
 import type { ApplyOutcome, Command } from "../../kernel/system";
 import { memberDeathBlocked } from "../../shared/physical";
-import { applyBehaviorChip, cyberwareCatalog } from "../cyberware";
+import { applyBehaviorChip, buildRigFromInstalled, cyberwareCatalog } from "../cyberware";
 import { locationCatalog } from "../world";
 import { applyNpcBody, bodyProblems, EMPTY_NPC_BODY, sanitizeNpcBody } from "./body";
 import {
@@ -604,6 +604,13 @@ export function applyNpc(
           : undefined;
       if (nextBody !== undefined) {
         npc.body = nextBody;
+        const effectiveItems = nextBody.cyberware.map((id) => ({ id }));
+        const extraChrome = nextBody.cyberwareDefs ?? [];
+        const baseChrome = Array.isArray(data.cyberware) ? (data.cyberware as unknown[]) : [];
+        const catalog = cyberwareCatalog(
+          extraChrome.length > 0 ? { ...data, cyberware: [...baseChrome, ...extraChrome] } : data,
+        );
+        npc.rig = buildRigFromInstalled(effectiveItems, catalog);
         for (const [device, state] of Object.entries(npc.behaviorChips ?? {})) {
           if (!nextBody.cyberware.includes(device) && state.mode !== "off") {
             state.mode = "off";

@@ -480,6 +480,16 @@ const ITEM_ART_MAPPING = {
   "dragoon-fbc-chassis": "cyberArt.chitin",
   "tool-hand-fingers": "cyberArt.powerGrip",
   "hidden-personal-link": "cyberArt.smartLink",
+  // 《赛博朋克：边缘行者 1》（2076）专属物品与义体（借用匹配原作图标作为示意图）
+  "mil-immuno-suppressant": "itemArt.psychoSuppressant",
+  "moon-bd-wreath": "notify.inventory",
+  "jk-neuro-wreath": "notify.inventory",
+  "faraday-militech-chip": "itemArt.shard",
+  "david-militech-sandevistan": "cyberArt.militechApogee",
+  "arasaka-cyberskeleton": "cyberArt.chitin",
+  "maine-heavy-pls": "cyberArt.projectileLaunchSystem",
+  "kiwi-respirator-mask": "cyberArt.tyrosineV2",
+  "katsuo-tutor-chip": "cyberArt.newtonModule",
 } as const;
 
 export type ItemArtAssetId = (typeof ITEM_ART_MAPPING)[keyof typeof ITEM_ART_MAPPING];

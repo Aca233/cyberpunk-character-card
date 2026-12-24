@@ -234,6 +234,8 @@ export function StoryOverlays({
             doc={doc}
             initialCategory={docFocus?.category}
             initialInstalledId={docFocus?.installedId}
+            initialNodeId={docFocus?.nodeId}
+            initialMountId={docFocus?.mountId}
             onBuy={
               locked
                 ? undefined
@@ -246,6 +248,7 @@ export function StoryOverlays({
                         doc: doc.id,
                         ...(options?.armSide ? { armSide: options.armSide } : {}),
                         ...(options?.replace ? { replace: options.replace } : {}),
+                        ...(options?.disposition ? { disposition: options.disposition } : {}),
                         ...(options?.forNpc ? { forNpc: options.forNpc } : {}),
                       },
                       "ripperdoc",
@@ -253,11 +256,42 @@ export function StoryOverlays({
                     );
                   }
             }
+            onRigInstall={
+              locked
+                ? undefined
+                : async (action) => {
+                    await act(action, "ripperdoc", true);
+                  }
+            }
+            onRigRemove={
+              locked
+                ? undefined
+                : async (action) => {
+                    await act(action, "ripperdoc", true);
+                  }
+            }
+            onRigConfig={
+              locked
+                ? undefined
+                : async (action) => {
+                    await act(action, "ripperdoc", true);
+                  }
+            }
             onRemove={
               locked
                 ? undefined
-                : async (id) => {
-                    await act({ type: "removeCyberware", id, doc: doc.id }, "ripperdoc", true);
+                : async (id, options) => {
+                    await act(
+                      {
+                        type: "removeCyberware",
+                        id,
+                        doc: doc.id,
+                        ...(options?.disposition ? { disposition: options.disposition } : {}),
+                        ...(options?.forNpc ? { forNpc: options.forNpc } : {}),
+                      },
+                      "ripperdoc",
+                      true,
+                    );
                   }
             }
             onRepay={

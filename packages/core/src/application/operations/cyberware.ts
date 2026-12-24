@@ -3,6 +3,7 @@ import { defineOperationModule } from "../../kernel/system";
 
 import { containerHolderTag, physicalTransferIssue } from "../../shared/containers";
 import { cyberwareActions } from "../../systems/cyberware/actions";
+import { rebalancePower } from "../../systems/cyberware/anatomy/engine";
 import {
   applyBoost,
   applyCyberware,
@@ -18,6 +19,12 @@ import {
 } from "../../systems/cyberware/behavior";
 import { cyberwareEvents } from "../../systems/cyberware/events";
 import { cyberwareRules } from "../../systems/cyberware/prompt";
+import {
+  applyRigConfig,
+  applyRigInstall,
+  applyRigPatch,
+  applyRigRemove,
+} from "../../systems/cyberware/rig-ops";
 import { ripperdocDebtsView, ripperdocView } from "../../systems/cyberware/ripperdoc";
 import { sandevistanView } from "../../systems/cyberware/sandevistan";
 import {
@@ -39,7 +46,7 @@ import {
 } from "../../systems/cyberware/schema";
 import { cyberwareStatus } from "../../systems/cyberware/status";
 import { ensureClinic, visitClinics, withClinicDefinitions } from "../../systems/cyberware/stock";
-import { cyberwarePartsView, cyberwareView } from "../../systems/cyberware/view";
+import { bodyRigView, cyberwarePartsView, cyberwareView } from "../../systems/cyberware/view";
 import { advanceSupplies, applyWorkshop, tickWorkshop } from "../../systems/cyberware/workshop";
 import {
   ClinicCommandSchema,
@@ -50,6 +57,14 @@ import {
   type CyberwareRelocateVehicleCommand,
   CyberwareRelocateVehicleSchema,
   PartCommandSchema,
+  type RigConfigCommand,
+  RigConfigCommandSchema,
+  type RigInstallCommand,
+  RigInstallCommandSchema,
+  type RigPatchCommand,
+  RigPatchCommandSchema,
+  type RigRemoveCommand,
+  RigRemoveCommandSchema,
   ServiceCommandSchema,
   SupplyCommandSchema,
   type WorkshopCommand,
@@ -69,6 +84,10 @@ export const cyberwareOperations = defineOperationModule<
   | CyberwarePlaceCommand
   | CyberwareRelocateVehicleCommand
   | CyberwareConsumeStockCommand
+  | RigConfigCommand
+  | RigInstallCommand
+  | RigRemoveCommand
+  | RigPatchCommand
 >({
   id: "cyberware",
   queries: [
@@ -102,6 +121,10 @@ export const cyberwareOperations = defineOperationModule<
     "cyberware.place": CyberwarePlaceSchema,
     "cyberware.relocateVehicle": CyberwareRelocateVehicleSchema,
     "cyberware.consumeStock": CyberwareConsumeStockSchema,
+    "cyberware.rigConfig": RigConfigCommandSchema,
+    "cyberware.rigInstall": RigInstallCommandSchema,
+    "cyberware.rigRemove": RigRemoveCommandSchema,
+    "cyberware.patch": RigPatchCommandSchema,
   },
   apply(draft, command, _ctx) {
     if (command.type === "cyberware.consumeStock") {
@@ -165,8 +188,22 @@ export const cyberwareOperations = defineOperationModule<
       if (!entry) return { ok: false, reason: `没有装着${command.name ?? command.id}` };
       if (command.broken) entry.broken = true;
       else delete entry.broken;
+      if (draft.rig) {
+        for (const item of Object.values(draft.rig.items)) {
+          if (item.modelId === command.id) {
+            item.integrity = command.broken ? "disabled" : "intact";
+            if (command.broken) item.online = false;
+            else delete item.juryRigged;
+          }
+        }
+        rebalancePower(draft.rig);
+      }
       return { ok: true, signals: ["cyberware.changed"] };
     }
+    if (command.type === "cyberware.rigConfig") return applyRigConfig(draft, command, _ctx);
+    if (command.type === "cyberware.rigInstall") return applyRigInstall(draft, command, _ctx);
+    if (command.type === "cyberware.rigRemove") return applyRigRemove(draft, command, _ctx);
+    if (command.type === "cyberware.patch") return applyRigPatch(draft, command, _ctx);
     const ctx = _ctx;
     const catalog = cyberwareCatalog(ctx.data);
     if (command.type === "cyberware.behavior") {
@@ -196,6 +233,7 @@ export const cyberwareOperations = defineOperationModule<
   actions: cyberwareActions,
   view: { key: "cyberware", project: cyberwareView },
   views: [
+    { key: "bodyRig", project: bodyRigView },
     { key: "cyberwareParts", project: cyberwarePartsView },
     { key: "ripperdoc", project: ripperdocView },
     { key: "ripperdocDebts", project: ripperdocDebtsView },
@@ -311,6 +349,6 @@ export const cyberwareOperations = defineOperationModule<
     },
   },
   tick(draft, span, ctx) {
-    tickWorkshop(draft, span.to, ctx);
+    tickWorkshop(draft, span.to, Math.max(0, span.to - span.from), ctx);
   },
 });

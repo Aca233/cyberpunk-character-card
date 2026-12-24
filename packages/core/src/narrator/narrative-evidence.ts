@@ -93,9 +93,12 @@ export function verifyDeaths(d: NarrativeDraft) {
     )
       continue;
     if (target.kind === "health") {
+      if (d.original("health").condition === "dead") continue;
       requireDeathEvidence(d, playerPersonCandidate(d.original("character")), evidence, true);
     } else if (target.kind === "npc") {
-      requireDeathEvidence(d, d.person(target.id), evidence);
+      const npc = d.person(target.id);
+      if (d.original("npc").npcs[npc.id]?.alive === false) continue;
+      requireDeathEvidence(d, npc, evidence);
     }
   }
 }

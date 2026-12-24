@@ -9,6 +9,8 @@ import {
   ClothingSetBonusSchema,
   ClothingSlotSchema,
   ClothingStyleSchema,
+  ConsumableEffectSchema,
+  ItemActionHintSchema,
   ItemDefSchema,
   ItemKindSchema,
   ModSlotSchema,
@@ -33,6 +35,8 @@ const EquipmentDraftSchema = z.strictObject({
   charges: z.number().int().min(1).max(20).optional(),
   healPercent: z.number().int().min(1).max(100).optional(),
   suppressant: z.boolean().optional(),
+  consumableEffect: ConsumableEffectSchema.optional(),
+  actionHint: ItemActionHintSchema.optional(),
   modSlot: ModSlotSchema.optional(),
   modFits: z.array(WeaponCategorySchema).min(1).optional(),
 });
@@ -192,6 +196,7 @@ function parseEquipmentReply(
     delete normalized.modFits;
   }
   if (kind !== "consumable" && kind !== "healing") delete normalized.suppressant;
+  if (kind !== "consumable" && kind !== "misc") delete normalized.consumableEffect;
 
   const parsed = ItemDefSchema.safeParse(normalized);
   return parsed.success

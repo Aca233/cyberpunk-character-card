@@ -1,4 +1,4 @@
-import { glossary } from "@cp/content";
+import { glossary, openings } from "@cp/content";
 import type { Clock, Rng } from "@cp/core";
 import { Hono } from "hono";
 import type { BackgroundWorldEvents } from "./background-world-events";
@@ -457,6 +457,23 @@ export function createApp(deps: AppDeps): Hono {
     });
   });
   app.get("/api/glossary", (c) => c.json({ glossary }));
+  app.get("/api/scenarios", (c) =>
+    c.json({
+      scenarios: openings
+        .filter((o) => !o.hidden)
+        .map((o) => ({
+          id: o.id,
+          title: o.title,
+          tagline: o.tagline ?? "",
+          era: o.era ?? "",
+          startTime: o.startTime ?? null,
+          description: o.description ?? "",
+          tags: o.tags ?? [],
+          defaultLocation: o.location,
+          npcCount: o.cast?.length ?? 0,
+        })),
+    }),
+  );
   app.route("/api/profiles", profileRoutes(deps.config));
   if (deps.presets) app.route("/api/presets", presetRoutes(deps.presets, clock));
   if (deps.worldbooks) app.route("/api/worldbooks", worldbookRoutes(deps.worldbooks, clock));

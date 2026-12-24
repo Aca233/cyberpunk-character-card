@@ -1706,6 +1706,100 @@
   min-height: 0;
 }
 
+/* ———— 剧本选择卡片 ———— */
+
+.scenarioGrid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(230px, 1fr));
+  gap: 10px;
+}
+
+.scenarioCard {
+  --box-line: var(--cp-red-dim);
+  --box-fill: rgb(14 14 23 / 68%);
+  position: relative;
+  isolation: isolate;
+  display: grid;
+  align-content: start;
+  gap: 5px;
+  padding: 12px 14px;
+  border: 0;
+  background: transparent;
+  color: var(--cp-text);
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+  transition: transform 140ms var(--ease-snap);
+}
+
+.scenarioCard:hover:not(:disabled),
+.scenarioCard:focus-visible:not(:disabled) {
+  --box-line: var(--cp-yellow);
+  outline: none;
+}
+
+.scenarioCard[data-active] {
+  --box-line: var(--cp-cyan);
+  --box-fill: rgb(10 24 34 / 80%);
+}
+
+.scenarioCard:disabled {
+  opacity: 0.55;
+  cursor: not-allowed;
+}
+
+.scenarioHead {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.scenarioTitle {
+  color: var(--cp-text-bright, #f4f6fb);
+  font-size: 14px;
+  font-weight: 700;
+}
+
+.scenarioCard[data-active] .scenarioTitle {
+  color: var(--cp-cyan);
+}
+
+.scenarioEra {
+  color: var(--cp-yellow);
+  font-family: var(--font-mono, monospace);
+  font-size: 11px;
+  letter-spacing: 0.04em;
+  white-space: nowrap;
+}
+
+.scenarioTagline {
+  color: var(--cp-muted);
+  font-size: 11px;
+}
+
+.scenarioDesc {
+  color: var(--cp-text-dim, var(--cp-text));
+  font-size: 12px;
+  line-height: 1.45;
+  opacity: 0.9;
+}
+
+.scenarioTags {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 5px;
+  margin-top: 2px;
+}
+
+.scenarioTag {
+  padding: 1px 6px;
+  border: 1px solid color-mix(in srgb, var(--cp-cyan) 42%, transparent);
+  color: var(--cp-cyan);
+  font-size: 10px;
+  line-height: 1.5;
+}
+
 .charDossier {
   --box-line: var(--cp-red-dim);
   --box-fill: rgb(14 14 23 / 64%);

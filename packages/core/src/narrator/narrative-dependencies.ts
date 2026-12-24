@@ -3,9 +3,11 @@ import type { Rng } from "../kernel/ports";
 import { evidenceMatches } from "../shared/evidence";
 import { applyCyberware, cyberwareCatalog, ripperdocList } from "../systems/cyberware/apply";
 import { quoteCyberware } from "../systems/cyberware/quote";
-import { CyberwareStateSchema } from "../systems/cyberware/schema";
-import { applyRecovery } from "../systems/health/apply";
+import { CyberwareStateSchema, defaultArmSideFor } from "../systems/cyberware/schema";
+import { applyLimb, applyRecovery } from "../systems/health/apply";
+import { HealthInternalSchemas } from "../systems/health/schema";
 import { shopList } from "../systems/inventory/apply";
+import { merchantAt } from "../systems/world";
 import { locationCatalog } from "../systems/world/schema";
 import { equipmentAliases, equipmentMentions } from "./equipment-names";
 import { NarrativeChangeConflictError, type NarrativeDraft } from "./narrative-draft";
@@ -263,16 +265,18 @@ function verifyChrome(d: NarrativeDraft, clauses: string[], cash: Cash[], rng: R
         : /双(?:臂|手)/u.test(line)
           ? "both"
           : undefined;
-    if (
-      item.slot === "arms" &&
-      ((side && side !== item.armSide) || (!side && incoming.includes(item)))
-    )
-      throw new NarrativeChangeConflictError(`义体 ${item.id} 侧别与定稿不符或未明确`);
+    if (item.slot === "arms") {
+      if (side && item.armSide && side !== item.armSide)
+        throw new NarrativeChangeConflictError(`义体 ${item.id} 侧别与定稿不符`);
+      if (!item.armSide && incoming.includes(item)) {
+        item.armSide = side ?? defaultArmSideFor(model);
+      }
+    }
   }
   const [target] = incoming;
   if (!target || !cash.some((e) => e.delta < 0)) return;
-  const docs = ripperdocList(d.data, before).filter(
-    (doc) => doc.location === d.original("world").location,
+  const docs = ripperdocList(d.data, before).filter((doc) =>
+    merchantAt(d.data, doc.id, doc.location, d.original("world").location),
   );
   const [doc] = docs;
   if (!doc) return;
@@ -323,6 +327,11 @@ function verifyChrome(d: NarrativeDraft, clauses: string[], cash: Cash[], rng: R
     throw new NarrativeChangeConflictError("实际安装的义体或侧别与定稿不一致");
   target.installedAt = installed.installedAt;
   for (const emitted of applied.emit ?? []) {
+    const parsedLimb = HealthInternalSchemas["health.limb"].safeParse(emitted);
+    if (parsedLimb.success) {
+      applyLimb(d.edit("health"), parsedLimb.data);
+      continue;
+    }
     if (
       emitted.type !== "health.recovery" ||
       typeof emitted.until !== "number" ||

@@ -1,26 +1,39 @@
+import { querySnapshot } from "../kernel/query";
 import { containerHolderTag, parseContainerHolder } from "../shared/containers";
 import { evidenceMatches } from "../shared/evidence";
 import { ITEM_ART_IDS } from "../shared/item-art";
 import { cyberwareCatalog } from "../systems/cyberware/apply";
+import { treatInjury } from "../systems/health/apply";
+import { INJURY_HEAL_MINUTES } from "../systems/health/injuries";
 import {
+  applyConsumableEffect,
+  applyItem,
+  applyMod,
+  autoQuick,
   itemCatalog,
   reconcileHeldWeapons,
   relocateVehiclePlaced,
   shopList,
+  spend,
   syncWeaponModCustody,
   withWorldObjects,
 } from "../systems/inventory/apply";
-import { ensureMerchant } from "../systems/inventory/merchants";
+import { applyGunsmith } from "../systems/inventory/gunsmith";
+import { applyShopBusiness, ensureMerchant } from "../systems/inventory/merchants";
 import {
+  evaluateFieldAidUse,
   type InventoryState,
   type ItemDef,
   ItemDefSchema,
   type PlacedItem,
   WorldObjectSchema,
 } from "../systems/inventory/schema";
+import { applyShopOrder } from "../systems/inventory/supply";
 import { NPC_GEAR_MAX } from "../systems/npc/schema";
 import { TRIPS_KEPT } from "../systems/travel/schema";
 import { vehicleCatalog } from "../systems/travel/vehicles";
+import { applyWorldDrug, applyWorldRest } from "../systems/world/apply";
+import type { WorldDrug, WorldRest } from "../systems/world/schema";
 import { catalogNameAliases, foldEntityAlias } from "./entity-aliases";
 import { NarrativeChangeConflictError, type NarrativeDraft, requireState } from "./narrative-draft";
 
@@ -36,9 +49,9 @@ function custody(d: NarrativeDraft, ref: string, site?: string) {
     if (position && npc.location && position !== npc.location)
       throw new NarrativeChangeConflictError(`${ref} 与物品位置不一致`);
     return {
-      holder: containerHolderTag("npc", npc.id),
+      holder: npc.id,
       location: position ?? npc.location,
-      placement: { kind: "npc", target: npc.id } as const,
+      npcOwner: npc.id,
     };
   }
   const { kind } = container;
@@ -204,7 +217,7 @@ function applyObjects(d: NarrativeDraft, inv: InventoryState, total: Map<string,
     const obj = requireState(inv.objects[id], id);
     if (obj.holder === "consumed" && ref !== "consumed")
       throw new NarrativeChangeConflictError(`物件 ${id} 已消耗，不能作为同一件重新取得`);
-    const { holder, location, placement } = custody(d, ref, site);
+    const { holder, location, placement, npcOwner } = custody(d, ref, site);
     const previous = isNew ? undefined : obj.holder;
     if (previous && previous !== holder) {
       const prevNpc = d.edit("npc").npcs[previous];
@@ -212,8 +225,8 @@ function applyObjects(d: NarrativeDraft, inv: InventoryState, total: Map<string,
         prevNpc.body.gear = prevNpc.body.gear.filter((item) => item !== id);
       }
     }
-    if (placement?.kind === "npc") {
-      const ownerNpc = d.person(placement.target);
+    if (npcOwner) {
+      const ownerNpc = d.person(npcOwner);
       const npcBody = ownerNpc.body ?? { gear: [], cyberware: [] };
       if (!npcBody.gear.includes(id)) {
         if (npcBody.gear.length >= NPC_GEAR_MAX) {
@@ -316,9 +329,8 @@ function applySlots(
   total: Map<string, number>,
   catalog: ReadonlyMap<string, ItemDef>,
 ) {
-  const [row] = d.updates("equipment", () => inv.parts);
+  const [row] = d.updates("equipment");
   const set = row?.set;
-  if (set?.parts !== undefined) inv.parts = set.parts;
   for (const slot of set?.removeClothing ?? []) delete inv.clothing[slot];
   for (const { slot, item } of set?.clothing ?? []) {
     const id = d.resolve("item", item);
@@ -361,8 +373,228 @@ function applySlots(
     if (count) inv.backpack[id] = count;
     else delete inv.backpack[id];
   }
+  const beforeCarried = carried(d.original("inventory"));
+  const beforeQuickhacks = new Set(d.original("inventory").claimedQuickhacks);
+  const ownedHacks = new Set([
+    ...beforeQuickhacks,
+    ...d.original("hacking").programs,
+    ...d.original("hacking").ownedPrograms,
+  ]);
+  for (const [id, count] of Object.entries(inv.backpack)) {
+    const added = count - (beforeCarried.get(id) ?? 0);
+    if (added <= 0) continue;
+    const def = catalog.get(id) ?? inv.objects[id]?.definition;
+    if (!def) continue;
+    // 1) 快速破解芯片购入/取得后直接收录进芯片库，不占普通背包格
+    if (def.quickhackId && !ownedHacks.has(def.quickhackId)) {
+      if (!inv.claimedQuickhacks.includes(def.quickhackId)) {
+        inv.claimedQuickhacks.push(def.quickhackId);
+      }
+      ownedHacks.add(def.quickhackId);
+      if (count <= 1) delete inv.backpack[id];
+      else inv.backpack[id] = count - 1;
+      d.notes.push(`收录快速破解芯片「${def.name}」至接入仓芯片库`);
+      continue;
+    }
+    // 2) 新增治疗品或手雷且对应快捷栏为空时自动入栏（显式 clearQuick 时除外）
+    if (
+      (def.kind === "healing" || def.kind === "grenade") &&
+      !set?.clearQuick?.includes(def.kind)
+    ) {
+      autoQuick(inv, def);
+    }
+  }
+
+  const refreshCatalog = () =>
+    itemCatalog(withWorldObjects(d.data.items ? d.data : { ...d.data, items: [] }, inv.objects));
+
+  // 3) 按次拆封消耗快捷栏/随身补给（复用 spend + materializeSupply）
+  for (const op of set?.supplyUses ?? []) {
+    const curCatalog = refreshCatalog();
+    if (op.item) {
+      const targetId = d.resolve("item", op.item);
+      if (inv[op.slot]?.id !== targetId) {
+        const equipped = applyItem(
+          inv,
+          { type: "item", action: "equip", id: targetId, reason: "正文拆用补给" },
+          curCatalog,
+          d.time,
+          d.current("world").location,
+          d.current("npc").npcs,
+        );
+        if (!equipped.ok) throw new NarrativeChangeConflictError(equipped.reason);
+      }
+    }
+    const uses = op.uses ?? 1;
+    for (let i = 0; i < uses; i += 1) {
+      const res = spend(inv, op.slot, refreshCatalog(), undefined, d.time);
+      if (!res.ok) throw new NarrativeChangeConflictError(res.reason);
+      if (res.notes) d.notes.push(...res.notes);
+    }
+  }
+
+  // 4) 常规消耗品与现场急救品（复用 applyConsumableEffect + world.rest/world.drug/health.treat）
+  for (const op of set?.consumptions ?? []) {
+    const itemId = d.resolve("item", op.item);
+    const curCatalog = refreshCatalog();
+    const def = inv.objects[itemId]?.definition ?? curCatalog.get(itemId);
+    if (!def) throw new NarrativeChangeConflictError(`未登记消耗品 ${op.item}`);
+    const times = op.count ?? 1;
+    for (let i = 0; i < times; i += 1) {
+      const res = applyConsumableEffect(inv, def);
+      if (!res.ok) throw new NarrativeChangeConflictError(res.reason);
+      if (res.notes) d.notes.push(...res.notes);
+      for (const emitted of res.emit ?? []) {
+        if (emitted.type === "world.rest") {
+          const restRes = applyWorldRest(d.edit("world"), emitted as WorldRest, d.time);
+          if (restRes.ok && restRes.notes) d.notes.push(...restRes.notes);
+        } else if (emitted.type === "world.drug") {
+          const drugRes = applyWorldDrug(d.edit("world"), emitted as WorldDrug, d.time);
+          if (drugRes.ok && drugRes.notes) d.notes.push(...drugRes.notes);
+        }
+      }
+      if (def.consumableEffect?.type === "field-aid") {
+        if (op.targetNpc) {
+          const npc = d.person(op.targetNpc);
+          if (!npc.alive) {
+            d.notes.push(`${npc.name}已身亡，忽略对其使用${def.name}的急救处理`);
+          } else {
+            const injury = npc.vitals?.injuries.find(
+              (inj) =>
+                !inj.treated &&
+                (inj.healsAt === null || d.time < inj.healsAt) &&
+                def.consumableEffect?.type === "field-aid" &&
+                def.consumableEffect.tiers.includes(inj.tier as "graze" | "heavy"),
+            );
+            if (injury) {
+              injury.treated = true;
+              injury.healsAt ??= d.time + INJURY_HEAL_MINUTES[injury.tier];
+              d.notes.push(`用${def.name}替${npc.name}处理伤口`);
+            }
+          }
+        } else {
+          const health = d.edit("health");
+          const check = evaluateFieldAidUse(health, def.consumableEffect);
+          if (check.ok) {
+            const target = health.injuries[check.injuryIndex];
+            if (target) {
+              const treated = treatInjury(health, target.id, d.time);
+              if (treated.ok && treated.notes) d.notes.push(...treated.notes);
+            }
+          }
+        }
+      }
+    }
+  }
+
+  // 5) 随身常规改装件装卸（复用 applyMod）
+  for (const op of set?.weaponMods ?? []) {
+    const weaponId = d.resolve("item", op.weapon);
+    const modId = d.resolve("item", op.mod);
+    const res = applyMod(inv, op.action, weaponId, modId, refreshCatalog(), d.time);
+    if (!res.ok) throw new NarrativeChangeConflictError(res.reason);
+    if (res.notes) d.notes.push(...res.notes);
+  }
+
+  // 6) 枪匠工坊定制服务（复用 applyGunsmith；现金已由 cash 域核销，不重复扣款）
+  for (const op of set?.gunsmith ?? []) {
+    const weaponId = d.resolve("item", op.weapon);
+    const modId = op.mod ? d.resolve("item", op.mod) : undefined;
+    const replaceId = op.replace ? d.resolve("item", op.replace) : undefined;
+    const snap = querySnapshot(d.time, {
+      inventory: inv,
+      economy: d.original("economy"),
+      world: d.current("world"),
+      npc: d.current("npc"),
+      factions: d.current("factions"),
+      commerce: d.current("commerce"),
+      logistics: d.current("logistics"),
+    });
+    const res = applyGunsmith(
+      inv,
+      {
+        type: "gunsmith",
+        shop: op.shop,
+        action: op.action,
+        weapon: weaponId,
+        ...(modId ? { mod: modId } : {}),
+        ...(op.slot ? { slot: op.slot } : {}),
+        ...(op.source ? { source: op.source } : {}),
+        ...(replaceId ? { replace: replaceId } : {}),
+        ...(op.lock !== undefined ? { lock: op.lock } : {}),
+        ...(op.conversion ? { conversion: op.conversion } : {}),
+        reason: "定稿枪匠改装",
+      },
+      snap,
+      d.data,
+      { inCombat: Boolean(d.original("combat").active) },
+    );
+    if (!res.ok) throw new NarrativeChangeConflictError(res.reason);
+    if (res.notes) d.notes.push(...res.notes);
+  }
+
+  // 7) 商铺经营变更与玩家订货（复用 applyShopBusiness / applyShopOrder）
+  for (const op of set?.merchantOps ?? []) {
+    const evText = row?.evidence?.[0] ?? op.reason ?? "定稿经营变更";
+    const ctx = {
+      now: d.time,
+      data: withWorldObjects(d.data, inv.objects),
+      rng: { roll: () => 1 },
+      facts: {
+        narrative: d.narrative ?? evText,
+        tradeNarrative: d.narrative ?? evText,
+        inCombat: Boolean(d.original("combat").active),
+      },
+      read: <T>(domainId: string) => d.current(domainId as never) as T,
+    };
+    if (op.kind === "business") {
+      if (op.action !== "open" && op.action !== "close" && op.action !== "staff") {
+        throw new NarrativeChangeConflictError(`无效的商店经营动作：${op.action}`);
+      }
+      const res = applyShopBusiness(
+        inv,
+        {
+          type: "shopBusiness",
+          shop: op.shop,
+          action: op.action,
+          ...(op.keeperNpc ? { keeperNpc: d.resolve("npc", op.keeperNpc) } : {}),
+          ...(op.serviceNpcs
+            ? { serviceNpcs: op.serviceNpcs.map((ref) => d.resolve("npc", ref)) }
+            : {}),
+          reason: op.reason ?? evText,
+          evidence: evText,
+          ...(op.sourceEvent ? { sourceEvent: op.sourceEvent } : {}),
+        },
+        ctx,
+      );
+      if (!res.ok) throw new NarrativeChangeConflictError(res.reason);
+      if (res.notes) d.notes.push(...res.notes);
+    } else {
+      if (op.action !== "place" && op.action !== "cancel") {
+        throw new NarrativeChangeConflictError(`无效的商店订货动作：${op.action}`);
+      }
+      const orderId = op.orderId ?? `order:${op.shop}:${d.time}`;
+      const res = applyShopOrder(
+        inv,
+        {
+          type: "shopOrder",
+          action: op.action,
+          id: orderId,
+          shop: op.shop,
+          ...(op.item ? { item: d.resolve("item", op.item) } : {}),
+          ...(op.quantity !== undefined ? { quantity: op.quantity } : {}),
+          evidence: evText,
+        },
+        ctx,
+      );
+      if (!res.ok) throw new NarrativeChangeConflictError(res.reason);
+      if (res.notes) d.notes.push(...res.notes);
+    }
+  }
+
+  const finalCatalog = refreshCatalog();
   if (set?.heldWeapons) inv.heldWeapons = set.heldWeapons.map((ref) => d.resolve("item", ref));
-  reconcileHeldWeapons(inv, catalog);
+  reconcileHeldWeapons(inv, finalCatalog);
   if (set?.heldWeapons && inv.heldWeapons?.length !== set.heldWeapons.length)
     throw new NarrativeChangeConflictError("持用物与实际随身物品不一致");
 }

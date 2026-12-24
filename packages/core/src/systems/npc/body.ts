@@ -1,11 +1,31 @@
 import type { ApplyOutcome } from "../../kernel/system";
 import type { DamageTier } from "../../shared/physical";
 import {
+  archetypeOf,
+  type BodyRig,
+  buildRigFromInstalled,
+  CHASSIS_TYPE_LABELS,
+  type ChassisType,
+  CYBERWARE_GRADE_LABELS,
   type CyberwareDef,
-  checkCyberwareInstall,
+  computePowerStats,
+  convertRigToFbc,
+  createHumanBodyRig,
   cyberwareCatalog,
-  cyberwareConflicts,
+  deriveRigHazards,
+  INTEGRITY_STATE_LABELS,
+  installOnRig,
+  NETWORK_MODE_LABELS,
+  previewInstallOnRig,
+  rebalancePower,
+  removeFromRig,
+  resolveArchetypeId,
+  resolveCyberwareGrade,
+  resolveDefaultNodes,
   SLOT_LABELS,
+  THERMAL_STATE_LABELS,
+  THERMAL_ZONE_LABELS,
+  THERMAL_ZONES,
 } from "../cyberware";
 import { RARITY_LABELS, type Rarity } from "../economy";
 import { BODY_PART_LABELS, type BodyPart, INJURY_HEAL_MINUTES } from "../health";
@@ -44,6 +64,7 @@ import {
   type NpcHumanity,
   type NpcHurt,
   type NpcInjury,
+  type NpcRigSummary,
   type NpcScan,
   type NpcVitals,
 } from "./schema";
@@ -101,6 +122,57 @@ export function filledBody(body: NpcBodyCard | undefined): FilledBody {
     ...b,
     gear: [...b.gear],
     cyberware: [...b.cyberware],
+  };
+}
+
+/** 从 BodyRig 单向导出 NPC 的去重义体型号列表，与 body.cyberware 保持同步 */
+export function projectNpcCyberwareFromRig(rig: BodyRig): string[] {
+  const seen = new Set<string>();
+  const out: string[] = [];
+  for (const item of Object.values(rig.items)) {
+    if (!seen.has(item.modelId)) {
+      seen.add(item.modelId);
+      out.push(item.modelId);
+    }
+  }
+  return out;
+}
+
+/** 获取或按当前 body.cyberware 惰性构建 NPC 的 BodyRig（玩家与 NPC 统一共用同一套挂点制结构） */
+export function ensureNpcBodyRig(npc: Pick<Npc, "body" | "rig">, data: Data): BodyRig {
+  if (npc.rig) return npc.rig;
+  const body = filledBody(npc.body);
+  const catalog = cyberwareCatalog(withNpcBodyDefs(data, body));
+  return buildRigFromInstalled(
+    body.cyberware.map((id) => ({ id })),
+    catalog,
+  );
+}
+
+/** 生成用于提示词、义眼扫描快照与前端展示的紧凑 BodyRig 工况摘要 */
+export function summarizeNpcRig(
+  rig: BodyRig,
+  catalog: ReadonlyMap<string, CyberwareDef>,
+): NpcRigSummary {
+  const power = computePowerStats(rig);
+  const items = Object.values(rig.items);
+  const hotZones = THERMAL_ZONES.filter((z) => rig.thermal[z] !== "normal").map(
+    (z) => `${THERMAL_ZONE_LABELS[z]}${THERMAL_STATE_LABELS[rig.thermal[z]]}`,
+  );
+  const damagedCount = items.filter((i) => i.integrity !== "intact").length;
+  const hazards = deriveRigHazards(rig, catalog);
+  return {
+    chassisType: rig.chassisType,
+    chassisLabel: CHASSIS_TYPE_LABELS[rig.chassisType],
+    networkMode: rig.networkMode,
+    networkLabel: NETWORK_MODE_LABELS[rig.networkMode],
+    onlinePower: power.onlineDraw,
+    maxPower: power.maxPower,
+    offlineCount: power.offlineCount,
+    hotZones,
+    damagedCount,
+    hazardCount: hazards.length,
+    hazards: hazards.slice(0, 4).map((h) => h.title),
   };
 }
 
@@ -294,7 +366,7 @@ export function sanitizeNpcBody(
     : null;
 
   const cyberware: string[] = [];
-  const placedDefs: CyberwareDef[] = [];
+  const rig = createHumanBodyRig();
   const droppedChrome: string[] = [];
   for (const raw of body.cyberware) {
     if (cyberware.length >= NPC_CHROME_MAX) break;
@@ -314,17 +386,44 @@ export function sanitizeNpcBody(
     if (cyberware.includes(id)) continue;
     const def = chrome?.get(id);
     if (def) {
-      const check = checkCyberwareInstall(def, placedDefs);
-      if (!check.ok) {
-        droppedChrome.push(`${def.name}（${check.reason}）`);
-        continue;
+      const archId = resolveArchetypeId(def);
+      const arch = archetypeOf(archId);
+      if (arch?.fbcChassis && arch.fbcChassis !== "human") {
+        convertRigToFbc(rig, arch.fbcChassis as Exclude<ChassisType, "human">, new Set(), 0);
+      } else if (arch) {
+        const nodes = resolveDefaultNodes(def, def.defaultArmSide);
+        let failed: string | undefined;
+        for (const nodeId of nodes) {
+          const node = rig.nodes[nodeId];
+          if (!node) continue;
+          const mountId = node.mounts[arch.mountId] ? arch.mountId : "aux";
+          const res = installOnRig(
+            rig,
+            {
+              modelId: def.id,
+              archetypeId: archId,
+              nodeId,
+              mountId,
+              volumeCost: def.volumeCost,
+              powerDraw: def.powerDraw,
+            },
+            0,
+          );
+          if (!res.ok) {
+            failed = res.reason;
+            break;
+          }
+        }
+        if (failed) {
+          droppedChrome.push(`${def.name}（${failed}）`);
+          continue;
+        }
       }
-      placedDefs.push(def);
     }
     cyberware.push(id);
   }
   if (droppedChrome.length > 0) {
-    notes.push(`略去无效或超格义体：${droppedChrome.join("、")}`);
+    notes.push(`略去无效或挂点冲突义体：${droppedChrome.join("、")}`);
   }
 
   return {
@@ -357,26 +456,80 @@ export function bodyProblems(body: NpcBodyCard | undefined, data: Data, npcId?: 
 }
 
 /**
- * 按 v2 三道约束校验 NPC 义体（与玩家完全同一套规则）：
- * 1. 物理互斥（8 核心主位、装植减缩器、5 组显性同类器官）；
- * 2. 4 个功能扩展区人体空间上限（外观生活区无上限）；
- * 3. 三段式神经承载硬顶（原生 50 / 装植减缩 70 / 双子星 FBC 70 / 重装战甲 FBC 90）。
+ * 按 BodyRig 挂点树物理空间校验 NPC 义体（不再使用旧版 8 槽/4 区格数/50 人性硬顶）：
+ * 1. FBC 机架先换壳；
+ * 2. 骨骼锚点与派生挂点先就位；
+ * 3. 按每个解剖节点挂点的真实容积（volumeCost）与独占挂点校验；
+ * 供电超限与力学缺锚不拦截安装，由 BodyRig 实时派生 offline 与自伤隐患。
  */
 export function slotProblems(
   ids: readonly string[],
   chrome: ReadonlyMap<string, CyberwareDef>,
 ): string[] {
   const problems: string[] = [];
-  const placed: CyberwareDef[] = [];
-  for (const id of ids) {
+  const rig = createHumanBodyRig();
+
+  const fbcId = ids.find((id) => {
+    const def = chrome.get(id);
+    return def ? Boolean(archetypeOf(resolveArchetypeId(def))?.fbcChassis) : false;
+  });
+  if (fbcId) {
+    const def = chrome.get(fbcId);
+    const arch = def ? archetypeOf(resolveArchetypeId(def)) : undefined;
+    if (arch?.fbcChassis && arch.fbcChassis !== "human") {
+      convertRigToFbc(rig, arch.fbcChassis as Exclude<ChassisType, "human">, new Set(), 0);
+    }
+  }
+
+  const ordered = [...ids].sort((a, b) => {
+    const da = chrome.get(a);
+    const db = chrome.get(b);
+    const aa = da ? archetypeOf(resolveArchetypeId(da)) : undefined;
+    const ab = db ? archetypeOf(resolveArchetypeId(db)) : undefined;
+    const rank = (arch: typeof aa) => {
+      if (!arch) return 5;
+      if (arch.fbcChassis) return 0;
+      if (arch.providesAnchor) return 1;
+      if (arch.spawnsMounts?.length || arch.spawnsNodes?.length) return 2;
+      if (
+        arch.mountId === "weapon_mod" ||
+        arch.mountId === "forearm_weapon_bay" ||
+        arch.mountId === "calf_holster_bay"
+      ) {
+        return 4;
+      }
+      return 3;
+    };
+    return rank(aa) - rank(ab);
+  });
+
+  for (const id of ordered) {
     const def = chrome.get(id);
     if (!def) continue;
-    const check = checkCyberwareInstall(def, placed);
-    if (!check.ok) {
-      problems.push(`${def.name}：${check.reason}`);
-      continue;
+    const archId = resolveArchetypeId(def);
+    const arch = archetypeOf(archId);
+    if (!arch || arch.fbcChassis) continue;
+    const nodes = resolveDefaultNodes(def, def.defaultArmSide);
+    for (const nodeId of nodes) {
+      const node = rig.nodes[nodeId];
+      if (!node) continue;
+      const mountId = node.mounts[arch.mountId] ? arch.mountId : "aux";
+      const res = installOnRig(
+        rig,
+        {
+          modelId: def.id,
+          archetypeId: archId,
+          nodeId,
+          mountId,
+          volumeCost: def.volumeCost,
+          powerDraw: def.powerDraw,
+        },
+        0,
+      );
+      if (!res.ok) {
+        problems.push(`${def.name}（${node.label}）：${res.reason}`);
+      }
     }
-    placed.push(def);
   }
   return problems;
 }
@@ -560,39 +713,97 @@ export function applyNpcBody(
       const def = catalog.get(command.cyberware);
       if (!def) return { ok: false, reason: `义体表里没有「${command.cyberware}」` };
       const has = body.cyberware.includes(command.cyberware);
+      const rig = ensureNpcBodyRig(npc, effectiveData);
+      npc.rig = rig;
       let swapped: string | undefined;
       if (command.action === "install") {
         if (has) return { ok: true };
-        // 物理互斥组满额时换下同互斥组冲突件，再按完整规则校验人体空间上限与神经承载
-        const installedDefs = body.cyberware.flatMap((c) => {
-          const d = catalog.get(c);
-          return d ? [d] : [];
-        });
-        const conflict = cyberwareConflicts(def, installedDefs);
-        const removedIds = conflict.ok ? [] : conflict.blockers.map((b) => b.id);
-        const removedSet = new Set(removedIds);
-        const kept =
-          removedIds.length === 0
-            ? body.cyberware
-            : body.cyberware.filter((c) => !removedSet.has(c));
-        const keptDefs = installedDefs.filter((d) => !removedSet.has(d.id));
-        const installCheck = checkCyberwareInstall(def, keptDefs);
-        if (!installCheck.ok) {
-          return { ok: false, reason: `${npc.name} 无法安装 ${def.name}：${installCheck.reason}` };
+        const archId = resolveArchetypeId(def);
+        const arch = archetypeOf(archId);
+        const removedModelIds = new Set<string>();
+        if (arch?.fbcChassis && arch.fbcChassis !== "human") {
+          convertRigToFbc(rig, arch.fbcChassis as Exclude<ChassisType, "human">, new Set(), now);
+          const spine = rig.nodes.spine;
+          const mount = spine?.mounts.spine_core;
+          if (spine && mount) {
+            for (const oldId of [...mount.installedItemIds]) {
+              const old = rig.items[oldId];
+              if (old) removedModelIds.add(old.modelId);
+              removeFromRig(rig, oldId);
+            }
+            const instId = `inst:${def.id}:${now}`;
+            rig.items[instId] = {
+              instanceId: instId,
+              modelId: def.id,
+              archetypeId: archId,
+              nodeId: "spine",
+              mountId: "spine_core",
+              provenance: "factory",
+              firmware: "stock",
+              volumeCost: def.volumeCost ?? 1,
+              powerDraw: def.powerDraw ?? 0,
+              online: true,
+              integrity: "intact",
+              installedAt: now,
+              defects: [],
+            };
+            mount.installedItemIds.push(instId);
+          }
+        } else if (arch) {
+          const nodes = resolveDefaultNodes(def, def.defaultArmSide);
+          for (const nodeId of nodes) {
+            const node = rig.nodes[nodeId];
+            if (!node) continue;
+            const mountId = node.mounts[arch.mountId] ? arch.mountId : "aux";
+            // 按 BodyRig 挂点预演：遇到独占/容积阻塞件自动替换旧件，仅物理硬墙拒绝
+            const preview = previewInstallOnRig(rig, {
+              modelId: def.id,
+              archetypeId: archId,
+              nodeId,
+              mountId,
+              volumeCost: def.volumeCost,
+              powerDraw: def.powerDraw,
+            });
+            if (!preview.canInstall && preview.blockers.length === 0) {
+              return {
+                ok: false,
+                reason: `${npc.name} 无法安装 ${def.name}：${preview.reason}`,
+              };
+            }
+            for (const b of preview.blockers) {
+              removedModelIds.add(b.modelId);
+            }
+            const res = installOnRig(
+              rig,
+              {
+                modelId: def.id,
+                archetypeId: archId,
+                nodeId,
+                mountId,
+                volumeCost: def.volumeCost,
+                powerDraw: def.powerDraw,
+                replaceInstanceIds: preview.blockers.map((b) => b.instanceId),
+              },
+              now,
+            );
+            if (!res.ok) {
+              return { ok: false, reason: `${npc.name} 无法安装 ${def.name}：${res.reason}` };
+            }
+          }
         }
-        if (kept.length >= NPC_CHROME_MAX) {
-          return {
-            ok: false,
-            reason: `${npc.name} 已经装了 ${NPC_CHROME_MAX} 件义体，先 remove 一件`,
-          };
-        }
-        npc.body = { ...body, cyberware: [...kept, command.cyberware] };
-        if (removedIds.length > 0) {
-          swapped = removedIds.map((id) => catalog.get(id)?.name ?? id).join("、");
+        rebalancePower(rig);
+        npc.body = { ...body, cyberware: projectNpcCyberwareFromRig(rig) };
+        if (removedModelIds.size > 0) {
+          swapped = [...removedModelIds].map((id) => catalog.get(id)?.name ?? id).join("、");
         }
       } else {
         if (!has) return { ok: false, reason: `${npc.name} 没装 ${def.name}` };
-        npc.body = { ...body, cyberware: body.cyberware.filter((c) => c !== command.cyberware) };
+        const instIds = Object.values(rig.items)
+          .filter((item) => item.modelId === command.cyberware)
+          .map((item) => item.instanceId);
+        for (const instId of instIds) removeFromRig(rig, instId);
+        rebalancePower(rig);
+        npc.body = { ...body, cyberware: projectNpcCyberwareFromRig(rig) };
       }
       const verb = command.action === "install" ? "装上了" : "拆掉了";
       for (const [device, state] of Object.entries(npc.behaviorChips ?? {})) {
@@ -629,6 +840,9 @@ export function applyNpcBody(
     case "npcScan": {
       const { body, v } = settle(npc, data, now);
       const effectiveData = withNpcBodyDefs(data, body);
+      const catalog = cyberwareCatalog(effectiveData);
+      const rig = ensureNpcBodyRig(npc, effectiveData);
+      const rigSummary = summarizeNpcRig(rig, catalog);
       const alreadyScanned = v.scannedAt !== null;
       const tactical = scanTacticalProfile(npc, effectiveData, now);
       v.scannedAt = now;
@@ -641,6 +855,7 @@ export function applyNpcBody(
         netStatus: tactical.netStatus,
         netLabel: tactical.netLabel,
         tips: [...tactical.tips],
+        rigSummary,
       };
       if (alreadyScanned) {
         return {
@@ -760,7 +975,7 @@ function armorSummaryFromProtection(
   return result;
 }
 
-/** 一件义体的稳定标识、名字、部位和效果说明（义体表的 ability） */
+/** 一件义体的稳定标识、名字、部位、效果说明与 BodyRig 工况字段 */
 export interface ChromeDetail {
   readonly id: string;
   readonly name: string;
@@ -770,13 +985,21 @@ export interface ChromeDetail {
   readonly netTag?: "deck" | "selfIce";
   readonly art?: string | undefined;
   readonly customImage?: string | undefined;
+  readonly archetypeId?: string | undefined;
+  readonly grade?: CyberwareDef["grade"] | undefined;
+  readonly gradeLabel?: string | undefined;
+  readonly powerDraw?: number | undefined;
+  readonly online?: boolean | undefined;
+  readonly integrity?: "intact" | "degraded" | "disabled" | "destroyed" | undefined;
+  readonly integrityLabel?: string | undefined;
+  readonly nodes?: readonly string[] | undefined;
 }
 
 /**
  * 义体不再只是一串名字（用户 2026-11-02："npc的义体是不是太简单了，只有一个文字描述"）：
- * 叙事模型和扫描面板都拿到部位和效果说明
+ * 叙事模型和扫描面板都拿到部位、效果说明与 BodyRig 挂点/工况信息
  */
-export function chromeDetails(ids: readonly string[], data: Data): ChromeDetail[] {
+export function chromeDetails(ids: readonly string[], data: Data, rig?: BodyRig): ChromeDetail[] {
   if (ids.length === 0) return [];
   const catalog = cyberwareCatalog(data);
   return ids.map((id) => {
@@ -787,6 +1010,21 @@ export function chromeDetails(ids: readonly string[], data: Data): ChromeDetail[
       : def.slot === "os" && def.deckTraits !== undefined
         ? ("deck" as const)
         : undefined;
+    const archId = resolveArchetypeId(def);
+    const grade = resolveCyberwareGrade(def);
+    const rigItems = rig ? Object.values(rig.items).filter((item) => item.modelId === id) : [];
+    const primary = rigItems[0];
+    const anyOnline = rigItems.length > 0 ? rigItems.some((item) => item.online) : undefined;
+    const worstIntegrity =
+      rigItems.length > 0
+        ? rigItems.some((i) => i.integrity === "destroyed")
+          ? "destroyed"
+          : rigItems.some((i) => i.integrity === "disabled")
+            ? "disabled"
+            : rigItems.some((i) => i.integrity === "degraded")
+              ? "degraded"
+              : "intact"
+        : undefined;
     return {
       id,
       name: def.name,
@@ -796,6 +1034,17 @@ export function chromeDetails(ids: readonly string[], data: Data): ChromeDetail[
       ...(netTag ? { netTag } : {}),
       ...(def.art ? { art: def.art } : {}),
       ...(def.customImage ? { customImage: def.customImage } : {}),
+      archetypeId: archId,
+      grade,
+      gradeLabel: CYBERWARE_GRADE_LABELS[grade],
+      powerDraw: primary?.powerDraw ?? def.powerDraw ?? 0,
+      ...(anyOnline !== undefined ? { online: anyOnline } : {}),
+      ...(worstIntegrity !== undefined
+        ? { integrity: worstIntegrity, integrityLabel: INTEGRITY_STATE_LABELS[worstIntegrity] }
+        : {}),
+      ...(rigItems.length > 0
+        ? { nodes: rigItems.map((i) => rig?.nodes[i.nodeId]?.label ?? i.nodeId) }
+        : {}),
     };
   });
 }
@@ -843,9 +1092,9 @@ function injurySummaryText(injuries: readonly NpcInjuryView[]): string {
     .join("；");
 }
 
-/** 完整卡上的一行身体：定性伤势与具体创口、衣着/武器/随身物品、义体（按阶段给完整描写/硬条件摘要/ID）、人性阶段 */
+/** 完整卡上的一行身体：定性伤势与具体创口、衣着/武器/随身物品、义体（按阶段给完整描写/硬条件摘要/ID）、BodyRig 工况、人性阶段 */
 export function bodyLine(
-  npc: Pick<Npc, "body" | "vitals">,
+  npc: Pick<Npc, "body" | "vitals" | "rig">,
   data: Data,
   now: number,
   stage?: "narrate" | "extract",
@@ -867,7 +1116,9 @@ export function bodyLine(
   const weapons = details.filter((item) => item.kind === "weapon");
   const belongings = details.filter((item) => item.kind !== "clothing" && item.kind !== "weapon");
   const gearEffects = npcGearEffects(body.gear, effectiveData);
-  const chrome = chromeDetails(body.cyberware, effectiveData);
+  const rig =
+    body.cyberware.length > 0 || npc.rig ? ensureNpcBodyRig(npc, effectiveData) : undefined;
+  const chrome = chromeDetails(body.cyberware, effectiveData, rig);
   const segments = [`身体状态：${woundText}`];
   if (clothing.length > 0) {
     segments.push(`衣着：${clothing.map((item) => `${item.name}（${item.subLabel}）`).join("、")}`);
@@ -879,7 +1130,22 @@ export function bodyLine(
   if (belongings.length > 0) {
     segments.push(`随身物品：${belongings.map((item) => item.name).join("、")}`);
   }
-  segments.push(`义体：${chromeText(chrome, stage)}`, `人性状态：${STAGE_LABELS[neuralStage(v)]}`);
+  segments.push(`义体：${chromeText(chrome, stage)}`);
+  if (rig) {
+    const summary = summarizeNpcRig(rig, cyberwareCatalog(effectiveData));
+    const rigBits: string[] = [];
+    if (summary.chassisType !== "human") rigBits.push(summary.chassisLabel);
+    if (summary.networkMode === "air_gapped") rigBits.push("物理断网");
+    if (summary.onlinePower > 0 || summary.offlineCount > 0) {
+      rigBits.push(
+        `供电${summary.onlinePower}/${summary.maxPower}${summary.offlineCount > 0 ? `（${summary.offlineCount}件休眠）` : ""}`,
+      );
+    }
+    if (summary.hotZones.length > 0) rigBits.push(`热区:${summary.hotZones.join("、")}`);
+    if (summary.damagedCount > 0) rigBits.push(`战损:${summary.damagedCount}处`);
+    if (rigBits.length > 0) segments.push(`躯体工况：${rigBits.join(" · ")}`);
+  }
+  segments.push(`人性状态：${STAGE_LABELS[neuralStage(v)]}`);
   return segments.join("；");
 }
 
@@ -911,9 +1177,9 @@ export interface ScanTacticalProfile {
   readonly tips: readonly string[];
 }
 
-/** 基于 NPC 真实义体、随身武装与伤势，生成可供义眼扫描展示与战术判断的定性情报（零骰、无虚拟数值） */
+/** 基于 NPC 真实义体、BodyRig 工况、随身武装与伤势，生成可供义眼扫描展示与战术判断的定性情报（零骰、无虚拟数值） */
 export function scanTacticalProfile(
-  npc: Pick<Npc, "body" | "vitals">,
+  npc: Pick<Npc, "body" | "vitals" | "rig">,
   data: Data,
   now: number,
 ): ScanTacticalProfile {
@@ -921,12 +1187,14 @@ export function scanTacticalProfile(
   const effectiveData = withNpcBodyDefs(data, body);
   const v = currentVitals(npc, effectiveData, now);
   const catalog = cyberwareCatalog(effectiveData);
+  const rig = ensureNpcBodyRig(npc, effectiveData);
+  const rigSummary = summarizeNpcRig(rig, catalog);
   const chromeDefs = body.cyberware
     .map((id) => catalog.get(id))
     .filter((d): d is NonNullable<typeof d> => d !== undefined);
-  const chrome = chromeDetails(body.cyberware, data);
-  const details = gearDetails(body.gear, data);
-  const gearEffects = npcGearEffects(body.gear, data);
+  const chrome = chromeDetails(body.cyberware, effectiveData, rig);
+  const details = gearDetails(body.gear, effectiveData);
+  const gearEffects = npcGearEffects(body.gear, effectiveData);
   const weapons = details.filter((item) => item.kind === "weapon");
   const injuries = projectInjuries(v.injuries);
 
@@ -937,11 +1205,12 @@ export function scanTacticalProfile(
     gearEffects.protection.torso === "heavy" || gearEffects.protection.head === "heavy";
   const hasBallisticGearArmor =
     gearEffects.protection.torso === "ballistic" || gearEffects.protection.head === "ballistic";
-  const hasAccel = chromeDefs.some((d) => d.accelerator);
+  const hasAccel = chromeDefs.some((d) => d.accelerator || d.activeDrive === "sandevistan");
   const hasArmWeapon = chromeDefs.some((d) => d.slot === "arms");
   const hasBehaviorChip = chromeDefs.some((d) => d.behaviorChip);
+  const isHeavyFbc = rig.chassisType === "fbc_heavy" || rig.chassisType === "fbc_industrial";
   const highGradeChrome = chromeDefs.filter(
-    (d) => d.iconic || d.rarity === "legendary" || d.rarity === "epic",
+    (d) => d.iconic || d.rarity === "legendary" || d.rarity === "epic" || d.grade === "military",
   );
   const hasHeavyWeapon = weapons.some(
     (w) =>
@@ -958,6 +1227,9 @@ export function scanTacticalProfile(
   if (chrome.length === 0) {
     netStatus = "unchromed";
     netLabel = "无植入体（无线快速破解不可锁定）";
+  } else if (rig.networkMode === "air_gapped") {
+    netStatus = "selfIce";
+    netLabel = "物理断网（air_gapped，免疫远程黑入，需物理压制）";
   } else if (hasDeck) {
     netStatus = "netrunner";
     netLabel = hasSelfIce
@@ -982,6 +1254,7 @@ export function scanTacticalProfile(
     threat = "low";
     threatLabel = "重创失能";
   } else if (
+    isHeavyFbc ||
     hasAccel ||
     highGradeChrome.length >= 2 ||
     ((hasArmor || hasHeavyGearArmor) && (hasArmWeapon || hasHeavyWeapon || hasDeck)) ||
@@ -1015,6 +1288,21 @@ export function scanTacticalProfile(
     summaryBits.push(
       `检出 ${chrome.length} 件义体（${names.join("、")}${chrome.length > 3 ? "等" : ""}）`,
     );
+  }
+  if (isHeavyFbc) {
+    tips.push(`${rigSummary.chassisLabel}：全金属重装机架，常规轻武器正面极难击穿`);
+  }
+  if (rig.networkMode === "air_gapped") {
+    tips.push("目标已物理断网：无线快速破解无效，但对方也失去智能武器网络联动");
+  }
+  if (rigSummary.hotZones.length > 0) {
+    tips.push(`局部过热（${rigSummary.hotZones.join("、")}）：持续施压易触发降频或故障`);
+  }
+  if (rigSummary.damagedCount > 0) {
+    summaryBits.push(`${rigSummary.damagedCount} 处义体战损`);
+  }
+  if (rigSummary.offlineCount > 0) {
+    summaryBits.push(`${rigSummary.offlineCount} 件义体离线`);
   }
 
   if (hasAccel) {
@@ -1100,12 +1388,13 @@ export interface NpcBodyView {
     readonly netStatus: ScanNetStatus;
     readonly netLabel: string;
     readonly tips: readonly string[];
+    readonly rigSummary: NpcRigSummary | null;
     readonly at: number;
   } | null;
 }
 
 export function bodyView(
-  npc: Pick<Npc, "body" | "vitals"> & Partial<Pick<Npc, "alive">>,
+  npc: Pick<Npc, "body" | "vitals" | "rig"> & Partial<Pick<Npc, "alive">>,
   data: Data,
   now: number,
 ): NpcBodyView {
@@ -1122,18 +1411,21 @@ export function bodyView(
     scan: null,
   };
   if (v.scannedAt === null) return view;
+  const catalog = cyberwareCatalog(effectiveData);
+  const rig = ensureNpcBodyRig(npc, effectiveData);
   const snap = v.scannedSnapshot;
   if (snap) {
     return {
       ...view,
       scan: {
-        chrome: chromeDetails(snap.cyberware, effectiveData),
+        chrome: chromeDetails(snap.cyberware, effectiveData, rig),
         humanityStage: snap.humanityStage,
         threat: snap.threat,
         threatLabel: snap.threatLabel,
         netStatus: snap.netStatus,
         netLabel: snap.netLabel,
         tips: snap.tips,
+        rigSummary: snap.rigSummary ?? summarizeNpcRig(rig, catalog),
         at: v.scannedAt,
       },
     };
@@ -1142,13 +1434,14 @@ export function bodyView(
   return {
     ...view,
     scan: {
-      chrome: chromeDetails(body.cyberware, effectiveData),
+      chrome: chromeDetails(body.cyberware, effectiveData, rig),
       humanityStage: STAGE_LABELS[neuralStage(v)],
       threat: tactical.threat,
       threatLabel: tactical.threatLabel,
       netStatus: tactical.netStatus,
       netLabel: tactical.netLabel,
       tips: tactical.tips,
+      rigSummary: summarizeNpcRig(rig, catalog),
       at: v.scannedAt,
     },
   };

@@ -4,6 +4,7 @@ import { type Command, defineAction } from "../../kernel/system";
 import type { WorldState } from "../../kernel/world";
 import { EconomyStateSchema } from "../economy";
 import { HealthStateSchema } from "../health";
+import { isChipSlotted } from "../shards/schema";
 import { apartmentAt, apartmentList, apartmentLocked, quoteHomeRent } from "./apply";
 import { SafehouseStateSchema } from "./schema";
 import { ownStorageTargets, type StorageTarget } from "./storage";
@@ -84,6 +85,9 @@ export const safehouseActions = {
     commands: (action, { world, data }) => {
       const blocked = storageActionBlocked(world);
       if (blocked) return blocked;
+      if (action.action === "leave" && isChipSlotted(stateOf(world, "shards"), action.item)) {
+        return "请先从个人神经芯片槽拔下后再存放";
+      }
       const target = storageTarget(ownStorageTargets(world, data), action.where);
       if (!target) return "只能直接存取自己住所或车辆中的物品，其他交接请在行动里描述";
       const allowed = action.action === "leave" ? target.canStore : target.canTake;

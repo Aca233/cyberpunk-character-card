@@ -40,6 +40,7 @@ import {
   setImportedFont,
   setNarrativePref,
   setOffscreenPace,
+  setPortraitStyle,
   setStoryFontSize,
   setStoryLineHeight,
   setUiFontScale,
@@ -332,7 +333,34 @@ export function NarrativeSettings({ onOpenContext }: { readonly onOpenContext?: 
             style={{ maskImage: cssUrl("tab.line"), WebkitMaskImage: cssUrl("tab.line") }}
             aria-hidden
           />
-          <div className={styles.prefRows}>{SHOW.map(toggle)}</div>
+          <div className={styles.prefRows}>
+            {SHOW.map(toggle)}
+            <div className={styles.prefRow}>
+              <div className={styles.prefCopy}>
+                <strong>剧本人物肖像风格</strong>
+                <span>
+                  有动画原画的剧本
+                  NPC（如《边缘行者》）默认优先显示动画肖像，可切回写实立绘；缺少对应版本时自动回落
+                </span>
+              </div>
+              <div className={styles.prefActions}>
+                <Button
+                  small
+                  pressed={prefs.portraitStyle === "anime"}
+                  onClick={() => setPortraitStyle("anime")}
+                >
+                  动画优先
+                </Button>
+                <Button
+                  small
+                  pressed={prefs.portraitStyle === "realistic"}
+                  onClick={() => setPortraitStyle("realistic")}
+                >
+                  写实立绘
+                </Button>
+              </div>
+            </div>
+          </div>
         </section>
 
         <div className={styles.prefsSideStack}>

@@ -7,8 +7,10 @@ import { CombatStateSchema, mentionsCombat } from "../../systems/combat";
 import { CommerceStateSchema } from "../../systems/commerce/schema";
 import {
   CyberwareStateSchema,
+  computePowerStats,
   cyberwareCatalog,
-  cyberwareLoadProfile,
+  deriveRigHazards,
+  ensureBodyRig,
 } from "../../systems/cyberware";
 import { HackingStateSchema, mentionsHacking } from "../../systems/hacking";
 import { HumanityStateSchema } from "../../systems/humanity";
@@ -213,22 +215,22 @@ export function routeExtractDomains(
     activeIds.add("events");
     activeIds.add("stealth");
   }
-  if (cyber.success && cyber.data.installed.length > 0 && options.data) {
+  if (cyber.success && (cyber.data.rig || cyber.data.installed.length > 0) && options.data) {
     const catalog = cyberwareCatalog(options.data);
-    const installed = cyber.data.installed.filter((part) => !part.broken);
-    const definitions = installed.flatMap((part) => {
-      const definition = catalog.get(part.id);
-      return definition ? [definition] : [];
-    });
-    const load = cyberwareLoadProfile(definitions);
+    const rig = ensureBodyRig(cyber.data, catalog);
+    const power = computePowerStats(rig);
+    const hazards = deriveRigHazards(rig);
+    const hasHotZone = Object.values(rig.thermal).some(
+      (t) => t === "overheated" || t === "throttled",
+    );
     if (
-      load.tier === "heavy" ||
-      load.tier === "extreme" ||
-      load.dualCore ||
-      load.fullBorg ||
-      definitions.length !== installed.length
-    )
+      rig.chassisType !== "human" ||
+      power.overDemand ||
+      hasHotZone ||
+      hazards.some((h) => h.severity === "critical")
+    ) {
       activeIds.add("cyberpsychosis");
+    }
   }
   if (input.sandevistan === true) {
     activeIds.add("cyberware");

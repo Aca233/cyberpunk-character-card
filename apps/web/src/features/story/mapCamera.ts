@@ -26,15 +26,25 @@ export interface Camera {
 
 /** 默认视角尽量框住城区和狗镇；底图至少铺满视野，所以宽屏时上下会裁掉一些 */
 export const CITY = { x0: 4, x1: 72, y0: 2, y1: 96 } as const;
-/** 放大到默认的几倍以后显示街区名和服务点 */
+/** 放大到默认的几倍以后显示街区名、地铁站与商铺 */
 export const SUB_ZOOM = 1.35;
-export const POI_ZOOM = 1.6;
+/** 放大到默认的几倍以后展开街头数据终端与全量细节 */
+export const POI_ZOOM = 1.9;
 /** 跳转到单个地点或玩家当前位置时的放大倍率，保证看清道路、周边标记与目标位置 */
 export const FOCUS_ZOOM = 4.0;
 /** 跳转到街区 / 城区区域时的放大倍率 */
 export const SUB_AREA_ZOOM = 3.0;
 export const DISTRICT_AREA_ZOOM = 2.2;
 export const MAX_ZOOM = 8;
+
+export type MapZoomTier = "overview" | "district" | "detail";
+
+/** 地图缩放分级：overview 全城总览 / district 城区与地铁 / detail 街头终端与商铺 */
+export function mapZoomTier(zoom: number): MapZoomTier {
+  if (zoom < SUB_ZOOM) return "overview";
+  if (zoom < POI_ZOOM) return "district";
+  return "detail";
+}
 
 /** 底图整图：瓦片没生成或还没载入时垫在下面，正方形 */
 export const MAP: AssetId = "map.roads";

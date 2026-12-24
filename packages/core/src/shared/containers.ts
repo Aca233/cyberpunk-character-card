@@ -14,7 +14,7 @@ export type ContainerId =
 /** 物理容量以件计；省略或 null 表示不限量，不由座位数、玩家负重或目录缺省值推算。 */
 export const ContainerCapacitySchema = z.number().int().nonnegative().nullable().optional();
 
-export type ContainerKind = "home" | "vehicle" | "place" | "npc";
+export type ContainerKind = "home" | "vehicle" | "place";
 
 export function placedContainerId(kind: ContainerKind, target: string): ContainerId {
   return { kind: kind === "place" ? "site" : kind, id: target };
@@ -22,6 +22,7 @@ export function placedContainerId(kind: ContainerKind, target: string): Containe
 
 export function containerHolderId(container: ContainerId): string {
   if (container.kind === "player") return "player";
+  if (container.kind === "npc") return container.id;
   return containerHolderTag(container.kind === "site" ? "place" : container.kind, container.id);
 }
 
@@ -78,14 +79,11 @@ export function containerItemUsage(
     total += count;
     if (!Number.isSafeInteger(total) || total < 0) throw new Error("容器物件数量超出安全整数范围");
   };
-  for (const [id, object] of Object.entries(inventory.objects)) {
-    const explicitNpc = inventory.placed.find(
-      (entry) => entry.item === id && entry.kind === "npc" && entry.target === object.holder,
-    );
+  for (const object of Object.values(inventory.objects)) {
+    const position = containerIdFromHolder(object.holder);
     add(
-      explicitNpc
-        ? placedContainerId("npc", explicitNpc.target)
-        : containerIdFromHolder(object.holder),
+      position ??
+        (container.kind === "npc" && object.holder === container.id ? container : undefined),
       1,
     );
   }
@@ -104,19 +102,17 @@ export function containerItemUsage(
   return total;
 }
 
-/** 人物仍以其实体 id 持有物件，其余容器使用带类型的身份，避免同名串联。 */
+/** 容器使用带类型的身份前缀（home:/vehicle:/place:），避免与人物 id 同名串联。 */
 export function containerHolderTag(kind: ContainerKind, target: string): string {
-  return kind === "npc" ? target : `${kind}:${target}`;
+  return `${kind}:${target}`;
 }
 
 /** 只解析明确的物理容器前缀；player、world、手术及人物 id 不冒充容器。 */
 export function parseContainerHolder(
   holder: string,
-): { readonly kind: Exclude<ContainerKind, "npc">; readonly target: string } | undefined {
+): { readonly kind: ContainerKind; readonly target: string } | undefined {
   const match = /^(home|vehicle|place):(.+)$/.exec(holder);
-  return match
-    ? { kind: match[1] as Exclude<ContainerKind, "npc">, target: match[2] as string }
-    : undefined;
+  return match ? { kind: match[1] as ContainerKind, target: match[2] as string } : undefined;
 }
 
 /** 转移只减少同一来源的实际数量；独立物件不能以堆叠数量复制。 */

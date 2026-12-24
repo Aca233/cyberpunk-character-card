@@ -6,12 +6,18 @@ import { Button } from "../../ui/Button";
 import { CellFrame } from "../../ui/FrameBox";
 import { Portrait } from "../../ui/Portrait";
 import { useCardTilt } from "../../ui/useCardTilt";
+import { setPortraitStyle, useNarrativePrefs } from "../settings/prefs";
 import { portraitOf } from "../story/art";
 import wb from "./workbench.module.css";
 
 const { NPC_CIRCLES, NPC_CIRCLE_LABELS, NO_FACTION, inferNpcCircle } = npcRules;
 
-export type NpcRosterCircleFilter = "all" | "custom" | "overridden" | npcRules.NpcCircle;
+export type NpcRosterCircleFilter =
+  | "all"
+  | "custom"
+  | "overridden"
+  | `scenario:${string}`
+  | npcRules.NpcCircle;
 
 export interface NpcRosterItem {
   readonly id: string;
@@ -27,6 +33,8 @@ export interface NpcRosterItem {
   readonly cyberwareCount: number;
   readonly isCustom: boolean;
   readonly hasOverride: boolean;
+  readonly scenario?: string;
+  readonly scenarioTitle?: string;
   readonly packId?: string;
 }
 
@@ -57,6 +65,7 @@ export function NpcRosterPanel({
   readonly onDeleteCustom: (card: npcRules.NpcCard) => void;
   readonly onClearQuery: () => void;
 }) {
+  const { portraitStyle } = useNarrativePrefs();
   const [circleFilter, setCircleFilter] = useState<NpcRosterCircleFilter>("all");
 
   const factionNames = useMemo(
@@ -125,6 +134,8 @@ export function NpcRosterPanel({
           cyberwareCount: ov ? (ov.body?.cyberware.length ?? 0) : (n.cyberwareCount ?? 0),
           isCustom: false,
           hasOverride: Boolean(ov),
+          ...(n.scenario ? { scenario: n.scenario } : {}),
+          ...(n.scenarioTitle ? { scenarioTitle: n.scenarioTitle } : {}),
           ...(n.packId ? { packId: n.packId } : {}),
         };
       }),
@@ -158,11 +169,33 @@ export function NpcRosterPanel({
     return counts;
   }, [allItems]);
 
+  const scenarioGroups = useMemo(() => {
+    const groups = new Map<
+      string,
+      { readonly id: string; readonly title: string; count: number }
+    >();
+    for (const item of canonItems) {
+      if (!item.scenario) continue;
+      const existing = groups.get(item.scenario);
+      if (existing) existing.count += 1;
+      else
+        groups.set(item.scenario, {
+          id: item.scenario,
+          title: item.scenarioTitle ?? item.scenario,
+          count: 1,
+        });
+    }
+    return [...groups.values()];
+  }, [canonItems]);
+
   const normalizedQuery = query.trim().toLowerCase();
   const matches = (item: NpcRosterItem): boolean => {
     if (circleFilter === "custom" && !item.isCustom) return false;
     if (circleFilter === "overridden" && !item.hasOverride) return false;
-    if (
+    if (circleFilter.startsWith("scenario:")) {
+      const targetScenario = circleFilter.slice("scenario:".length);
+      if (item.scenario !== targetScenario) return false;
+    } else if (
       circleFilter !== "all" &&
       circleFilter !== "custom" &&
       circleFilter !== "overridden" &&
@@ -194,6 +227,34 @@ export function NpcRosterPanel({
           >
             自建 NPC ({customItems.length})
           </Button>
+        )}
+        {scenarioGroups.map((group) => (
+          <Button
+            key={group.id}
+            small
+            pressed={circleFilter === `scenario:${group.id}`}
+            onClick={() => setCircleFilter(`scenario:${group.id}`)}
+          >
+            {group.title} ({group.count})
+          </Button>
+        ))}
+        {scenarioGroups.length > 0 && (
+          <>
+            <Button
+              small
+              pressed={portraitStyle === "anime"}
+              onClick={() => setPortraitStyle("anime")}
+            >
+              肖像：动画
+            </Button>
+            <Button
+              small
+              pressed={portraitStyle === "realistic"}
+              onClick={() => setPortraitStyle("realistic")}
+            >
+              肖像：写实
+            </Button>
+          </>
         )}
         {activeOverrideCount > 0 && (
           <Button
@@ -347,7 +408,13 @@ function NpcRosterCard({
               className={wb.rosterBadge}
               data-sample={!item.isCustom && !item.hasOverride ? "" : undefined}
             >
-              {item.isCustom ? "自建 NPC" : item.hasOverride ? "已改写" : "原作人物"}
+              {item.isCustom
+                ? "自建 NPC"
+                : item.hasOverride
+                  ? "已改写"
+                  : item.scenarioTitle
+                    ? `剧本·${item.scenarioTitle.replace(/^赛博朋克：/, "")}`
+                    : "原作人物"}
             </span>
             <span className={wb.rosterOrigin}>
               {NPC_CIRCLE_LABELS[item.circle]}

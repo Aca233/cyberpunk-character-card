@@ -11,6 +11,9 @@ import {
   RemoveCyberwareActionSchema,
   RepairCyberwareActionSchema,
   RepayRipperdocActionSchema,
+  RigConfigActionSchema,
+  RigInstallActionSchema,
+  RigRemoveActionSchema,
 } from "./systems/cyberware";
 import { DeckLoadActionSchema } from "./systems/hacking";
 import {
@@ -21,6 +24,7 @@ import {
   OutfitPresetActionSchema,
   SellItemActionSchema,
   UnequipItemActionSchema,
+  UseConsumableActionSchema,
   UseFieldAidActionSchema,
   UseHealingActionSchema,
 } from "./systems/inventory";
@@ -59,14 +63,22 @@ export const PlayerActionSchema = z.discriminatedUnion("type", [
   RepayRipperdocActionSchema,
   /** 请义体医生修好一件打坏的义体 */
   RepairCyberwareActionSchema,
+  /** 挂点制 BodyRig 配电方案切换、单件上下线、物理断网、冷却液泄热、战地急救与排雷 */
+  RigConfigActionSchema,
+  /** 挂点制精确节点手术安装或快拆直装 */
+  RigInstallActionSchema,
+  /** 挂点制精确节点拆卸（支持保留/折抵/报废） */
+  RigRemoveActionSchema,
   /** 脱战且未潜网时，直接插拔网络接入仓存储插槽里的热待命程序芯片 */
   DeckLoadActionSchema,
   /** 从背包装上一件：治疗品和手雷进快捷栏，服装穿到对应的格子 */
   EquipItemActionSchema,
   /** 非战斗时使用当前治疗品，回复生命并扣除一次使用次数 */
   UseHealingActionSchema,
-  /** 非战斗时使用急救绷带包或战地止血凝露处理未愈浅/轻伤 */
+  /** 非战斗时使用现场急救品处理未愈浅/轻伤 */
   UseFieldAidActionSchema,
+  /** 非战斗时直接使用常规消耗品（饮料、食物、药物） */
+  UseConsumableActionSchema,
   /** 穿搭方案：保存、一键切换或删除 6 格服装预设 */
   OutfitPresetActionSchema,
   /** 非战斗时在背包主动注射神经压制剂 */
