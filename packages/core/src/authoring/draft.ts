@@ -146,7 +146,6 @@ export async function generateAuthoringDraft(
     {
       purpose: "aux",
       messages: buildAuthoringPrompt(request, example),
-      maxOutputTokens: 1600,
       temperature: 0.5,
       responseFormat: responseJsonSchema("authoringDraft"),
     },

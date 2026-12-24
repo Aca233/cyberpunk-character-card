@@ -51,6 +51,13 @@ const WEAPON_TYPE_DEMANDS: readonly [RegExp, WeaponType][] = [
   [/智能(?:手枪|左轮|冲锋枪|突击步枪|精准步枪|狙击(?:步)?枪|霰弹枪|轻机枪|枪|武器)/, "smart"],
 ];
 
+/** 问货、问价、点单但没点名型号时，列出店里现货供正文挑选，免得现编商品和价格。 */
+const BROWSING =
+  /买|卖|货|价|多少钱|看看|有什么|有啥|推荐|来(?:一|两|几)?(?:杯|瓶|份|盒|包|件|把)|点(?:一|两|几)?(?:杯|瓶|份)|喝点|吃点/;
+/** 每家店按枪种列出的现货、泛问时列出的现货上限 */
+const CATEGORY_LISTED = 10;
+const BROWSE_LISTED = 16;
+
 /** 只扩展当前商店的真实现货；适配复用安装校验，不从商品文案猜能力。 */
 function demandedMod(
   item: ShopItem,
@@ -154,6 +161,8 @@ export function merchantContext(
   const weaponTypes = WEAPON_TYPE_DEMANDS.filter(([pattern]) => pattern.test(text)).map(
     ([, type]) => type,
   );
+  const browsing =
+    BROWSING.test(text) && !demand && requestedCategories.length + weaponTypes.length === 0;
   const lines: string[] = [];
   for (const shop of shops) {
     const relatedMods = demand
@@ -168,8 +177,33 @@ export function merchantContext(
         )
       : [];
     const selectedMods = new Set(relatedMods.slice(0, 8).map((item) => item.id));
+    // 问“手枪”“智能冲锋枪”这类枪种时，列出这家店该类现货
+    const relatedWeapons =
+      !demand && requestedCategories.length + weaponTypes.length > 0
+        ? shop.shelf.filter(
+            (item) =>
+              item.kind === "weapon" &&
+              item.left > 0 &&
+              (requestedCategories.length === 0 ||
+                (item.category != null && requestedCategories.includes(item.category))) &&
+              (weaponTypes.length === 0 ||
+                (item.weaponType != null && weaponTypes.includes(item.weaponType))),
+          )
+        : [];
+    const named = shop.shelf.filter((item) => mentioned(item.id, item.name));
+    // 没点名型号、也没说枪种和配件时，泛问就给一份现货概览
+    const browsed =
+      browsing && named.length === 0 ? shop.shelf.filter((item) => item.left > 0) : [];
+    const extra = relatedWeapons.length > 0 ? relatedWeapons : browsed;
+    const extraCap = relatedWeapons.length > 0 ? CATEGORY_LISTED : BROWSE_LISTED;
+    const selectedExtra = new Set(extra.slice(0, extraCap).map((item) => item.id));
     for (const item of shop.shelf) {
-      if (!mentioned(item.id, item.name) && !selectedMods.has(item.id)) continue;
+      if (
+        !mentioned(item.id, item.name) &&
+        !selectedMods.has(item.id) &&
+        !selectedExtra.has(item.id)
+      )
+        continue;
       const modInfo =
         item.kind === "mod" && item.modSlot
           ? `；${item.silencer ? "消音器" : MOD_SLOT_LABELS[item.modSlot]}，适配${item.modFits.map((category) => WEAPON_CATEGORY_LABELS[category]).join("、")}`
@@ -189,10 +223,9 @@ export function merchantContext(
         }
       }
     }
-    if (relatedMods.length > selectedMods.size)
-      lines.push(
-        `${shop.id} 另有 ${relatedMods.length - selectedMods.size} 种匹配需求的现货，可进一步指定型号。`,
-      );
+    const more =
+      relatedMods.length - selectedMods.size + Math.max(0, extra.length - selectedExtra.size);
+    if (more > 0) lines.push(`${shop.id} 另有 ${more} 种匹配需求的现货，可进一步指定型号。`);
   }
   const doc = view.ripperdoc;
   if (doc) {
@@ -204,6 +237,6 @@ export function merchantContext(
     }
   }
   return lines.length
-    ? `【相关商品参考价与库存】\n${lines.join("\n")}\n按实际货源、玩家接受的条件和交付结果写明最终成交金额。`
+    ? `【相关商品参考价与库存】\n${lines.join("\n")}\n店里拿出来的商品从这些现货里选；按实际货源、玩家接受的条件和交付结果写明最终成交金额。`
     : undefined;
 }

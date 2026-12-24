@@ -562,7 +562,6 @@ export async function generateWorkshopPack(
     {
       purpose: "aux",
       messages,
-      maxOutputTokens: 3200,
       temperature: 0.7,
       responseFormat: { type: "json", name: "workshop_pack" },
     },

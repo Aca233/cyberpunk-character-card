@@ -809,7 +809,6 @@ export async function draftImagePrompt(
         purpose: "aux",
         messages: buildAuxMessages(input, style, negativePromptMode),
         temperature: 0.6,
-        maxOutputTokens: input.kind === "turn" ? 6144 : 4096,
         responseFormat: { type: "json" },
       },
       options.signal,

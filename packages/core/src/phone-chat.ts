@@ -607,7 +607,6 @@ export async function runPhoneChat(
     {
       purpose: deps.purpose ?? "aux",
       messages: ctx.messages,
-      maxOutputTokens: 2048,
       temperature: 0.5,
       responseFormat: responseJsonSchema("phoneChat", PhoneChatLlmReplySchema),
     },

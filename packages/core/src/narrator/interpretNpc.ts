@@ -329,7 +329,6 @@ export async function interpretNpc(
     {
       purpose: "aux",
       messages: buildNpcPrompt(request),
-      maxOutputTokens: 1400,
       temperature: 0.55,
       responseFormat: responseJsonSchema("npc_card", NpcReplySchema),
     },

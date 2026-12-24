@@ -90,15 +90,24 @@ function isOpenRouter(profile: Profile): boolean {
   return profile.type === "openai" && hostOf(profile) === "openrouter.ai";
 }
 
+/**
+ * 中转站常给上游型号加路由或自定义前缀（`google/`、`[满血]`、`gcli-`、`假流式-` 等）；
+ * 取最后一段路径后，再从已知家族名在非字母数字边界处起截取，认不出时原样返回。
+ */
+const KNOWN_FAMILY_START = /(?:^|[^a-z0-9])((?:gemini-|gpt-5|o[134](?:[-.]|$)|deepseek-|dsv4).*)$/i;
+
+function upstreamModelName(model: string): string {
+  const last = model.split("/").at(-1) ?? model;
+  return KNOWN_FAMILY_START.exec(last)?.[1] ?? last;
+}
+
 /** 兼容接口仅向已识别的思考模型发送强度，不猜未知型号的支持范围。 */
 function modelReasoningEffort(profile: Profile, request: LlmRequest): string | undefined {
   if (profile.type !== "openai") return undefined;
   const raw = request.reasoningEffort ?? profile.thinkingLevel;
-  // OpenAI-compatible relays commonly prefix the upstream model with a provider/route name.
-  const model = profile.model.split("/").at(-1) ?? profile.model;
+  const model = upstreamModelName(profile.model);
   const deepseekV4 =
-    /(?:^|\/)(?:deepseek-v4|dsv4)(?:\.\d+)?(?:-|$)/i.test(profile.model) ||
-    /(?:^|\/)deepseek-flash(?:-|$)/i.test(profile.model);
+    /^(?:deepseek-v4|dsv4)(?:\.\d+)?(?:-|$)/i.test(model) || /^deepseek-flash(?:-|$)/i.test(model);
   if (deepseekV4) {
     // V4 的 off/minimal 映射到 low，medium 映射到 high；正文未指定时仍遵循上游默认。
     if (raw === "off" || raw === "minimal") return "low";

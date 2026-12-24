@@ -75,7 +75,6 @@ export async function describeAppearanceFromImage(
       purpose: input.purpose ?? "aux",
       messages: buildDescribeAppearanceMessages(input),
       temperature: 0.35,
-      maxOutputTokens: 1024,
     },
     signal,
   )) {

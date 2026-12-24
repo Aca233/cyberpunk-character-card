@@ -274,7 +274,6 @@ export async function generateEquipmentDraft(
     {
       purpose: "aux",
       messages: buildEquipmentPrompt(request),
-      maxOutputTokens: 1200,
       temperature: 0.6,
       responseFormat: responseJsonSchema("equipmentDraft", EquipmentDraftSchema),
     },
@@ -293,7 +292,7 @@ export async function generateEquipmentDraft(
       ok: false,
       error:
         finishReason !== undefined && isLengthFinish(finishReason)
-          ? "装备生成达到输出上限，未采用不完整结果，请重试"
+          ? "装备生成达到输出上限，未采用不完整结果；可调高辅助模型连接的最大输出或降低思考强度后重试"
           : "装备生成没有正常结束，未采用不完整结果，请重试",
     };
   }
@@ -313,7 +312,6 @@ export async function generateEquipmentSetDraft(
     {
       purpose: "aux",
       messages: buildEquipmentSetPrompt(request),
-      maxOutputTokens: 2400,
       temperature: 0.65,
       responseFormat: responseJsonSchema("equipmentSetDraft", EquipmentSetReplySchema),
     },
@@ -332,7 +330,7 @@ export async function generateEquipmentSetDraft(
       ok: false,
       error:
         finishReason !== undefined && isLengthFinish(finishReason)
-          ? "套装生成达到输出上限，未采用不完整结果，请重试"
+          ? "套装生成达到输出上限，未采用不完整结果；可调高辅助模型连接的最大输出或降低思考强度后重试"
           : "套装生成没有正常结束，未采用不完整结果，请重试",
     };
   }

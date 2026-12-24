@@ -344,11 +344,16 @@ function stageDistrict(stage: Stage): string | undefined {
   return stage.districtOf(stage.location);
 }
 
-/** 不在场、活着、常在或最后出现在这个城区的人：写新人物前先看能不能用他们 */
+/**
+ * 不在场、活着、常在或最后出现在这个城区的人：写新人物前先看能不能用他们。
+ * 此刻就在玩家所在地点的人排最前（来生酒吧里先列克莱尔、罗格，而不是歌舞伎市场的店主），
+ * 否则名额被同城区别处的人占满，正文只能现编酒保、门卫。
+ */
 export function localFaces(state: NpcState, stage: Stage): Npc[] {
   const district = stageDistrict(stage);
   if (district === undefined || !stage.districtOf) return [];
   const districtOf = stage.districtOf;
+  const here = (n: Npc) => Number(n.location === stage.location);
   return Object.values(state.npcs)
     .filter((n) => n.alive && !onStage(n, stage))
     .filter((n) => {
@@ -357,7 +362,12 @@ export function localFaces(state: NpcState, stage: Stage): Npc[] {
         (where) => where !== null && where !== undefined && districtOf(where) === district,
       );
     })
-    .sort((a, b) => Number(b.met) - Number(a.met) || (b.lastSeenAt ?? -1) - (a.lastSeenAt ?? -1))
+    .sort(
+      (a, b) =>
+        here(b) - here(a) ||
+        Number(b.met) - Number(a.met) ||
+        (b.lastSeenAt ?? -1) - (a.lastSeenAt ?? -1),
+    )
     .slice(0, LOCALS_LISTED);
 }
 
