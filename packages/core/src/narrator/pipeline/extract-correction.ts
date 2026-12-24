@@ -248,7 +248,7 @@ export async function manualEquipmentCorrection(
     purpose: "aux",
     temperature: 0,
     reasoningEffort: "minimal",
-    maxOutputTokens: 256,
+    maxOutputTokens: Math.min(4_096, deps.auxMaxOutputTokens ?? 4_096),
     responseFormat: responseJsonSchema("extract", EquipmentCorrectionSchema),
     messages: [
       {
