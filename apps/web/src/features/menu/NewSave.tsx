@@ -1,5 +1,7 @@
+import { loadouts } from "@cp/content";
+import { RADAR_ANCHORS, type RadarAnchor } from "@cp/content/radar";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { type FormEvent, useEffect, useMemo, useRef, useState } from "react";
+import { type FormEvent, lazy, Suspense, useEffect, useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { useNavigate } from "react-router";
 import { api, type CharacterEntry } from "../../api/client";
@@ -15,14 +17,18 @@ import {
   defaultStartLocationFor,
   embedBoardNpcDefs,
 } from "../characters/creator";
-import {
-  anchorLabel,
-  DEFAULT_START,
-  StartMapPicker,
-  startAnchor,
-} from "../characters/StartMapPicker";
 import { characterPortraitOf } from "../story/art";
 import styles from "./menu.module.css";
+
+const DEFAULT_START = "megabuilding-h10";
+const ANCHOR_BY_ID = new Map(RADAR_ANCHORS.map((a) => [a.id, a]));
+const anchorLabel = (a: RadarAnchor) =>
+  a.kind && a.kind !== a.name ? `${a.name} · ${a.kind}` : a.name;
+const startAnchor = (id: string | undefined) =>
+  id === undefined ? undefined : ANCHOR_BY_ID.get(id);
+const StartMapPicker = lazy(() =>
+  import("../characters/StartMapPicker").then((m) => ({ default: m.StartMapPicker })),
+);
 
 const CELL_SLICE = [20, 30, 30, 20] as const;
 
@@ -35,11 +41,10 @@ export default function NewSave({
 }) {
   const navigate = useNavigate();
   const client = useQueryClient();
-  const characters = useQuery({ queryKey: ["characters"], queryFn: api.characters });
-  const boardData = useQuery({
-    queryKey: ["characterBoard"],
-    queryFn: api.characterBoard,
-    staleTime: Number.POSITIVE_INFINITY,
+  const characters = useQuery({
+    queryKey: ["characters"],
+    queryFn: api.characters,
+    staleTime: 60_000,
   });
   const scenariosQuery = useQuery({
     queryKey: ["scenarios"],
@@ -67,7 +72,7 @@ export default function NewSave({
       ? activeScenario.defaultLocation
       : selected.card.board?.startLocation && startAnchor(selected.card.board.startLocation)
         ? selected.card.board.startLocation
-        : defaultStartLocationFor(selected.card, boardData.data)
+        : defaultStartLocationFor(selected.card, { loadouts })
     : undefined;
   const startLocation = customStartLocation || defaultLocation;
   const startSpot = startAnchor(startLocation);
@@ -636,15 +641,17 @@ function StartLocationMapModal({
             </div>
           </header>
           <div className={styles.mapModalBody}>
-            <StartMapPicker
-              value={value}
-              defaultStart={defaultStart}
-              automatic={automatic}
-              resetLabel="恢复默认"
-              automaticLabel="当前默认"
-              fillHeight
-              onChange={onChange}
-            />
+            <Suspense fallback={<p role="status">正在载入夜之城地图…</p>}>
+              <StartMapPicker
+                value={value}
+                defaultStart={defaultStart}
+                automatic={automatic}
+                resetLabel="恢复默认"
+                automaticLabel="当前默认"
+                fillHeight
+                onChange={onChange}
+              />
+            </Suspense>
           </div>
         </div>
       </section>

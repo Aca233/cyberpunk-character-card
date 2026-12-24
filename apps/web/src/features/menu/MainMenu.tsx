@@ -21,7 +21,8 @@ import { downloadJson } from "./download";
 import styles from "./menu.module.css";
 import { recentSaves } from "./recent";
 
-const NewSave = lazy(() => import("./NewSave"));
+const loadNewSave = () => import("./NewSave");
+const NewSave = lazy(loadNewSave);
 const CharacterPanel = lazy(() => import("./CharacterPanel"));
 const ImportSave = lazy(() => import("./ImportSave"));
 const ChangelogPanel = lazy(() => import("./ChangelogPanel"));
@@ -69,12 +70,23 @@ export function MainMenu() {
   const health = useQuery({ queryKey: ["health"], queryFn: api.health });
   const [focus, setFocus] = useState<Item>("continue");
   const [showLog, setShowLog] = useState(false);
-  const [selected, setSelected] = useState<Item>();
+  const queryClient = useQueryClient();
   const characters = useQuery({
     queryKey: ["characters"],
     queryFn: api.characters,
-    enabled: selected === "load" && focus === "load",
+    staleTime: 60_000,
   });
+  useEffect(() => {
+    void queryClient.prefetchQuery({
+      queryKey: ["scenarios"],
+      queryFn: api.scenarios,
+      staleTime: Number.POSITIVE_INFINITY,
+    });
+    const timer = window.setTimeout(() => {
+      void loadNewSave();
+    }, 250);
+    return () => window.clearTimeout(timer);
+  }, [queryClient]);
   const profiles = useQuery({ queryKey: ["profiles"], queryFn: api.profiles, retry: false });
 
   const sorted = useMemo(() => recentSaves(saves.data ?? []), [saves.data]);
@@ -225,7 +237,6 @@ export function MainMenu() {
     else if (id === "workshop") navigate("/workshop");
     else if (id === "settings") navigate("/settings");
     else {
-      setSelected(id);
       setFocus(id);
       if (window.matchMedia("(width < 900px)").matches)
         requestAnimationFrame(() => stageRef.current?.scrollIntoView({ block: "start" }));
@@ -570,16 +581,10 @@ export function MainMenu() {
                   </Panel>
                 ))}
               <Suspense fallback={<p role="status">正在载入{stageTitle}…</p>}>
-                {focus !== selected &&
-                  (focus === "characters" ||
-                    focus === "new" ||
-                    focus === "theme" ||
-                    focus === "load") && (
-                    <Panel>
-                      <Button onClick={() => select(focus)}>打开{stageTitle} →</Button>
-                    </Panel>
-                  )}
-                {focus === selected && (
+                {(focus === "new" ||
+                  focus === "load" ||
+                  focus === "characters" ||
+                  focus === "theme") && (
                   <>
                     {focus === "new" && (
                       <NewSave
