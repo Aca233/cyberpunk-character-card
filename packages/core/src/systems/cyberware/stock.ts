@@ -187,8 +187,20 @@ export function withClinicDefinitions(
   if (cached) return cached;
   const normalized = CyberwareStateSchema.parse(state);
   const definitions = new Map(ripperdocList(data).map((doc) => [doc.id, doc]));
-  for (const clinic of Object.values(normalized.clinics))
-    definitions.set(clinic.definition.id, clinic.definition);
+  for (const { definition } of Object.values(normalized.clinics)) {
+    const current = definitions.get(definition.id);
+    // 保留存档中的经营条款；静态供货表仅用于下一次周期补货。
+    definitions.set(
+      definition.id,
+      current
+        ? {
+            ...definition,
+            shelf: current.shelf,
+            initialStock: current.initialStock,
+          }
+        : definition,
+    );
+  }
   const next = {
     ...data,
     ripperdocs: [...definitions.values()],

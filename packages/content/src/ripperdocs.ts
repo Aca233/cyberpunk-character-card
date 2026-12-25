@@ -1,13 +1,12 @@
 import { cyberwareRules } from "@cp/core";
 import { cyberware } from "./cyberware";
-import { poiRipperdocs } from "./merchant-sites";
+import { CLINIC_ESSENTIALS, poiRipperdocs } from "./merchant-sites";
 
 const bilateralIds = new Set(
   cyberware
     .filter((def) => {
-      const arch = cyberwareRules.archetypeOf(cyberwareRules.resolveArchetypeId(def));
-      if (!arch) return false;
-      const n = arch.allowedNodes;
+      if (def.iconic) return false;
+      const n = cyberwareRules.resolveAllowedNodes(def);
       return (
         (n.includes("left_eye") && n.includes("right_eye")) ||
         (n.includes("left_arm") && n.includes("right_arm")) ||
@@ -23,12 +22,14 @@ function withBilateralStock<
     readonly initialStock?: Record<string, number> | undefined;
   },
 >(doc: T): T {
+  const shelf = [...new Set(doc.shelf)];
   const autoStock: Record<string, number> = {};
-  for (const id of doc.shelf) {
+  for (const id of shelf) {
     if (bilateralIds.has(id)) autoStock[id] = 2;
   }
   return {
     ...doc,
+    shelf,
     initialStock: { ...autoStock, ...doc.initialStock },
   };
 }
@@ -57,7 +58,12 @@ export const ripperdocs = cyberwareRules.RipperdocListSchema.parse(
       priceFactor: 0.8,
       blackMarket: true,
       shelf: [
-        "kiroshi-mk1",
+        ...CLINIC_ESSENTIALS,
+        "industrial-fbc-chassis",
+        "sensory-damper",
+        "tail-probe",
+        "roller-sole",
+        "trace-lens",
         "kiroshi-mk2",
         "street-mod-optics",
         "militech-paraline",
@@ -108,7 +114,6 @@ export const ripperdocs = cyberwareRules.RipperdocListSchema.parse(
         "back-extra-arms-rig",
         "tailbone-mechanical-tail",
         "maelstrom-multi-optic",
-        "industrial-fbc-chassis",
         "mr-studd-mk2",
         "midnight-lady-silk",
         "doll-sensory-tuner",

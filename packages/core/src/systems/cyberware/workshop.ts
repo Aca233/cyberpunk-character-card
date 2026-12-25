@@ -217,14 +217,31 @@ export function applyWorkshop(
 
 const RESTOCK_INTERVAL_MINUTES = 3 * 1440;
 
-/** 确定性周期补货：每过 3 个游戏日，营业中诊所的非不朽原货架缺货项恢复 1 件现货（零 LLM 开销、持久化写入 stock） */
+/** 每过 3 个游戏日，营业中诊所按常规供货量补齐库存；不朽型号不补货。 */
 function restockClinics(draft: Draft<CyberwareState>, now: number, ctx: SystemContext) {
   const catalog = cyberwareCatalog(ctx.data);
+  const suppliers = new Map(ripperdocList(ctx.data).map((doc) => [doc.id, doc]));
   for (const clinic of Object.values(draft.clinics)) {
     if (!clinic.open) continue;
     const elapsed = now - clinic.initializedAt;
     if (elapsed < RESTOCK_INTERVAL_MINUTES) continue;
     let changed = false;
+    const supply = suppliers.get(clinic.definition.id);
+    const shelf = new Set(clinic.definition.shelf);
+    for (const id of supply?.shelf ?? []) {
+      if (!catalog.has(id) || catalog.get(id)?.iconic) continue;
+      if (!shelf.has(id)) {
+        clinic.definition.shelf.push(id);
+        shelf.add(id);
+        changed = true;
+      }
+      const quantity = supply?.initialStock?.[id] ?? 1;
+      if (quantity > (clinic.definition.initialStock?.[id] ?? 1)) {
+        clinic.definition.initialStock ??= {};
+        clinic.definition.initialStock[id] = quantity;
+        changed = true;
+      }
+    }
     for (const modelId of clinic.definition.shelf) {
       const def = catalog.get(modelId);
       if (!def || def.iconic) continue;

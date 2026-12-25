@@ -586,7 +586,90 @@ for (const shop of shops) {
   }
   if (shop.serviceNpcs) refs(`商店 ${shop.id} 的 serviceNpcs`, shop.serviceNpcs, npcIds, "人物卡");
 }
+// 用真实主件展开解剖树，而不是手写一份不会随内容变动的挂点名单。
+const variantFit = new Map<string, string>();
+const mountGoods = new Map<string, Set<string>>();
+const chassisIds = new Set<string>();
+function expandStockedMounts(stocked: (id: string) => boolean) {
+  const parents = cyberware.flatMap((def) => {
+    const arch = cyberwareRules.archetypeOf(cyberwareRules.resolveArchetypeId(def));
+    if (
+      !stocked(def.id) ||
+      def.iconic ||
+      (!arch?.spawnsMounts?.length && !arch?.spawnsNodes?.length)
+    )
+      return [];
+    return cyberwareRules.resolveAllowedNodes(def).map((nodeId) => ({ id: def.id, nodeId }));
+  });
+  return cyberwareRules.buildRigFromInstalled(parents, npcChromeCatalog);
+}
+const coverageRig = expandStockedMounts(() => true);
+for (const def of cyberware) {
+  const arch = cyberwareRules.archetypeOf(cyberwareRules.resolveArchetypeId(def));
+  if (!arch) continue;
+  const mountId = cyberwareRules.resolveMountId(def);
+  const allowed = cyberwareRules.resolveAllowedNodes(def);
+  if (def.variantGroup) {
+    const fit = `${arch.id}:${mountId}:${allowed.join(",")}`;
+    const previous = variantFit.get(def.variantGroup);
+    if (previous && previous !== fit)
+      errors.push(`义体 ${def.id}：与同系列变体安装位置或基座不一致`);
+    variantFit.set(def.variantGroup, fit);
+  }
+  if (arch.fbcChassis) {
+    if (!def.iconic) chassisIds.add(def.id);
+    continue;
+  }
+  for (const nodeId of allowed.includes("*") ? Object.keys(coverageRig.nodes) : allowed) {
+    const mount = coverageRig.nodes[nodeId]?.mounts[mountId];
+    const key = `${nodeId}.${mountId}`;
+    if (!mount) {
+      errors.push(`义体 ${def.id}：声明了不存在的挂点 ${key}`);
+      continue;
+    }
+    const spec = {
+      modelId: def.id,
+      archetypeId: arch.id,
+      nodeId,
+      mountId,
+      allowedNodes: allowed,
+      volumeCost: def.volumeCost,
+    };
+    const { block } = cyberwareRules.installConstraints(coverageRig, spec);
+    if (block) {
+      errors.push(`义体 ${def.id}：无法装到 ${key}：${block}`);
+      continue;
+    }
+    if (def.iconic) continue;
+    const goods = mountGoods.get(key) ?? new Set<string>();
+    goods.add(def.id);
+    mountGoods.set(key, goods);
+  }
+}
+mountGoods.set("torso.chassis_frame", chassisIds);
+for (const node of Object.values(coverageRig.nodes)) {
+  for (const mount of Object.values(node.mounts)) {
+    const key = `${node.id}.${mount.id}`;
+    if (!mountGoods.get(key)?.size) errors.push(`挂点 ${key} 缺少可装配的常规义体`);
+  }
+}
 for (const doc of ripperdocs) {
+  const label = `义体诊所 ${doc.id}`;
+  const shelf = unique(`${label} 的货架`, doc.shelf);
+  refs(`${label} 的货架`, doc.shelf, chromeIds, "义体");
+  refs(`${label} 的初始库存`, Object.keys(doc.initialStock ?? {}), shelf, "上架型号");
+  const stocked = (id: string) => shelf.has(id) && (doc.initialStock?.[id] ?? 1) > 0;
+  for (const [key, goods] of mountGoods) {
+    if (![...goods].some(stocked)) errors.push(`${label}：${key} 没有常规现货`);
+  }
+  const available = expandStockedMounts(stocked);
+  for (const node of Object.values(coverageRig.nodes)) {
+    for (const mount of Object.values(node.mounts)) {
+      if (!available.nodes[node.id]?.mounts[mount.id]) {
+        errors.push(`${label}：缺少能解锁 ${node.id}.${mount.id} 的常规主件`);
+      }
+    }
+  }
   if (doc.keeperNpc && !npcIds.has(doc.keeperNpc)) {
     errors.push(`义体诊所 ${doc.id}：keeperNpc「${doc.keeperNpc}」不在人物卡表中`);
   }
