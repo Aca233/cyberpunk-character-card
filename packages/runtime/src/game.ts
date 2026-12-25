@@ -468,13 +468,8 @@ export class GameService {
         existingPeople.push({ ...card, canon: false, met: false, ledger: [] });
       }
       return {
-        cyberware: baseStart?.cyberware ?? [],
-        ...(baseStart?.cyberwareSides ? { cyberwareSides: baseStart.cyberwareSides } : {}),
-        customCyberware: baseStart?.customCyberware ?? [],
-        ...(baseStart?.origin ? { origin: baseStart.origin } : {}),
-        ...(baseStart?.kit ? { kit: baseStart.kit } : {}),
+        ...(baseStart ?? { cyberware: [], customCyberware: [], acquaintances: [] }),
         people: existingPeople.slice(0, BOARD_PEOPLE_MAX),
-        acquaintances: baseStart?.acquaintances ?? [],
         npcOverrides: [...mergedOverridesMap.values()].slice(0, NPC_OVERRIDES_MAX),
       };
     })();

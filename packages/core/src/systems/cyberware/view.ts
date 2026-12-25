@@ -3,7 +3,13 @@ import type { ViewContext } from "../../kernel/system";
 import { RARITY_LABELS } from "../economy";
 import { HumanityStateSchema, neuralStage, STAGE_LABELS } from "../humanity";
 import { ACTIVE_DRIVE_LABELS, CYBERWARE_GRADE_LABELS } from "./anatomy/schema";
-import { ensureBodyRig, resolveArchetypeId, resolveCyberwareGrade } from "./anatomy/sync";
+import {
+  ensureBodyRig,
+  resolveAllowedNodes,
+  resolveArchetypeId,
+  resolveCyberwareGrade,
+  resolveMountId,
+} from "./anatomy/sync";
 import { cyberwareCatalog } from "./apply";
 import { archetypeOf } from "./catalog/archetypes";
 import { compileBodyBriefing } from "./projector";
@@ -84,6 +90,8 @@ export function cyberwarePartsView({ world, data }: ViewContext) {
         grade,
         gradeLabel: grade ? CYBERWARE_GRADE_LABELS[grade] : null,
         archetypeId: archId,
+        allowedNodes: def ? resolveAllowedNodes(def) : [],
+        mountId: def ? resolveMountId(def) : null,
         powerDraw: def?.powerDraw ?? arch?.defaultPower ?? 0,
         volumeCost: def?.volumeCost ?? arch?.defaultVolume ?? 1,
         ability: def?.ability ?? null,

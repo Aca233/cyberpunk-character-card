@@ -113,6 +113,31 @@
   }
 }
 
+@media (width < 640px) {
+  .backdrop {
+    padding: max(10px, env(safe-area-inset-top)) max(10px, env(safe-area-inset-right))
+      max(10px, env(safe-area-inset-bottom)) max(10px, env(safe-area-inset-left));
+  }
+
+  .dialog,
+  .dialog[data-wide] {
+    width: 100%;
+    max-height: 100%;
+  }
+
+  .layout {
+    gap: 10px;
+  }
+
+  .title {
+    font-size: 19px;
+  }
+
+  .actions {
+    gap: 8px;
+  }
+}
+
 @media (prefers-reduced-motion: reduce) {
   .backdrop,
   .dialog {

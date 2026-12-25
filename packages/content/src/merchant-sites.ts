@@ -625,6 +625,7 @@ function clinicShelf(point: ServicePoint, dogtownIndex: number): string[] {
       "holo-disguise-weave",
       "smart-link",
       "precision-manipulators",
+      "gemini-fbc-frame",
     ];
   }
   if (point.district === "dogtown") {
@@ -642,6 +643,7 @@ function clinicShelf(point: ServicePoint, dogtownIndex: number): string[] {
       "thermal-gorilla-arms",
       "electric-mantis-blades",
       "toxic-projectile-launch",
+      "dragoon-fbc-chassis",
     ];
     // 将 18 件狗镇不朽义体均匀分摊至狗镇 4 家黑市诊所（百灵鸟个人军用改造除外）
     const chunkSize = Math.ceil(DOGTOWN_ICONIC_CHROME.length / 4);
@@ -664,6 +666,7 @@ function clinicShelf(point: ServicePoint, dogtownIndex: number): string[] {
       "anchor-hydraulic-legs",
       "tech-utility-arm",
       "surgical-prosthetic-arm",
+      "industrial-fbc-chassis",
     ];
   }
   return [
@@ -685,6 +688,7 @@ function clinicShelf(point: ServicePoint, dogtownIndex: number): string[] {
     "tech-diagnostic-palm",
     "palm-jammer",
     "drop-damper-legs",
+    "industrial-fbc-chassis",
   ];
 }
 

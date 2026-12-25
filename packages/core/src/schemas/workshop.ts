@@ -394,6 +394,14 @@ export function namespaceWorkshopPack(pack: WorkshopPack) {
               ...entry.body,
               gear: entry.body.gear.map(npcItemId),
               cyberware: entry.body.cyberware.map(npcChromeId),
+              ...(entry.body.cyberwareMounts
+                ? {
+                    cyberwareMounts: entry.body.cyberwareMounts.map((mount) => ({
+                      ...mount,
+                      id: npcChromeId(mount.id),
+                    })),
+                  }
+                : {}),
               ...(entry.body.itemDefs
                 ? {
                     itemDefs: entry.body.itemDefs.map((def) => ({

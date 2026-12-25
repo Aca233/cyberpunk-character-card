@@ -2,8 +2,8 @@ import { z } from "zod";
 import { stateOf } from "../../domains";
 import { defineAction } from "../../kernel/system";
 import { CombatStateSchema } from "../combat";
-import { brokenChromeIds, CyberwareStateSchema } from "../cyberware";
-import { deckOf } from "./apply";
+import { CyberwareStateSchema } from "../cyberware";
+import { playerDeckHardware } from "./apply";
 import { DeckLoadCommandSchema, HackingStateSchema } from "./schema";
 
 /** 玩家在生物监测面板直接插拔接入仓热待命程序芯片（仅限已持有芯片的插装/卸下/替换，脱战且未潜网时可用） */
@@ -20,8 +20,8 @@ export const hackingActions = {
     schema: DeckLoadActionSchema,
     commands: (action, { world, data }) => {
       const cyberware = CyberwareStateSchema.parse(stateOf(world, "cyberware") ?? {});
-      const found = deckOf(cyberware.installed, data, brokenChromeIds(cyberware));
-      if (!found?.deck) return "没装完好的网络接入仓，无法插拔存储插槽里的程序芯片";
+      const found = playerDeckHardware(cyberware, data);
+      if (!found?.deck) return "没有可用的网络接入仓，无法插拔存储插槽里的程序芯片";
       if (CombatStateSchema.parse(stateOf(world, "combat")).active) {
         return "交火中没工夫腾手拆换接入仓里的程序芯片，脱战后再插拔";
       }

@@ -39,6 +39,7 @@ import {
   OriginPicker,
   PastPicker,
   type PickerProps,
+  removeRigInstancesFromBoard,
   TraitPicker,
 } from "./CreatorSteps";
 import {
@@ -175,7 +176,7 @@ export function CharacterCreator({
   const [traitsTab, setTraitsTab] = useState<TraitsTab>("past");
   const [cyberTab, setCyberTab] = useState<CyberTab>("topology");
   const [connectionsTab, setConnectionsTab] = useState<ConnectionsTab>("people");
-  const [activeNodeId, setActiveNodeId] = useState<string>("head_brain");
+  const [activeNodeId, setActiveNodeId] = useState<string>("all");
   const [sidebarOpen, setSidebarOpen] = useState(false);
   const [tarotExpanded, setTarotExpanded] = useState(false);
   const [customPersonalityOpen, setCustomPersonalityOpen] = useState(false);
@@ -1104,6 +1105,8 @@ export function CharacterCreator({
                     <BodyRigPowerBar
                       rig={rigInfo.rig}
                       telemetry={rigInfo.telemetry}
+                      onSelectFbc={() => setActiveNodeId("fbc")}
+                      fbcSelected={activeNodeId === "fbc"}
                       extra={
                         board.cyberware.length > 0 ? (
                           <ActionButton onClick={() => commit({ ...board, cyberware: [] })}>
@@ -1120,6 +1123,16 @@ export function CharacterCreator({
                           models={rigInfo.models}
                           activeNodeId={activeNodeId}
                           onSelectNode={setActiveNodeId}
+                          onUnmountItem={(inst) => {
+                            const next = removeRigInstancesFromBoard(
+                              board.cyberware,
+                              [inst.instanceId],
+                              rigInfo.rig,
+                            );
+                            if (next.length !== board.cyberware.length) {
+                              commit({ ...board, cyberware: next });
+                            }
+                          }}
                         />
                       </div>
 

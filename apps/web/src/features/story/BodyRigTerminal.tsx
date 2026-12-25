@@ -7,6 +7,7 @@ import { CellFrame } from "../../ui/FrameBox";
 import styles from "./body-rig-terminal.module.css";
 import { CyberItemCell } from "./CyberDoll";
 import { CYBER_BODY_ART, CYBER_BODY_FRAME, CYBER_SLOT_ICON, type CyberSlot } from "./cyberwareMeta";
+import { LooseMountPicker } from "./LooseMountPicker";
 import type { View } from "./view";
 
 type LayerMode = "tissue" | "thermal" | "armor";
@@ -306,7 +307,7 @@ export function BodyRigTerminal({
   readonly onRigRemove?: ((action: RigRemoveAction) => Promise<void>) | undefined;
 }) {
   const { rig, telemetry, briefing } = view.bodyRig;
-  const [mapView, setMapView] = useState<MapViewMode>("tree");
+  const [mapView, setMapView] = useState<MapViewMode>("holo");
   const [layer, setLayer] = useState<LayerMode>("tissue");
   const [tab, setTab] = useState<InspectorTab>("node");
   const [itemFilter, setItemFilter] = useState<ItemFilter>("all");
@@ -320,6 +321,8 @@ export function BodyRigTerminal({
   });
   const [hoveredNodeId, setHoveredNodeId] = useState<string | null>(null);
   const [expandedCardId, setExpandedCardId] = useState<string | null>(null);
+  const [showControls, setShowControls] = useState(false);
+  const [showEmptyMounts, setShowEmptyMounts] = useState(false);
   const [showBriefing, setShowBriefing] = useState(false);
   const [working, setWorking] = useState(false);
   const [notice, setNotice] = useState<{
@@ -506,7 +509,10 @@ export function BodyRigTerminal({
       const place = view.names.location ?? view.location ?? "当前地点";
       setNotice({
         tone: "warn",
-        text: `当前位于「${place}」，不在义体诊所；外科手术请先通过地图（M）前往义体医生诊所。机械快拆件可直接在「自带零件」装卸。`,
+        text:
+          focus?.category === "chassis"
+            ? `当前位于「${place}」，不在义体诊所；FBC 全身义体机架换壳手术请先通过地图（M）前往义体医生诊所（维克多、市中心、狗镇及各区诊所均可供货）。`
+            : `当前位于「${place}」，不在义体诊所；外科手术请先通过地图（M）前往义体医生诊所。机械快拆件可直接在「自带零件」装卸。`,
       });
       return;
     }
@@ -725,12 +731,11 @@ export function BodyRigTerminal({
                   {ARMOR_TIER_LABELS[sum.armorTier] ?? sum.armorTier}
                 </span>
               )}
-              <span
-                className={styles.vMountCount}
-                data-filled={items.length > 0 ? "true" : undefined}
-              >
-                {items.length}/{mountsTotal}
-              </span>
+              {items.length > 0 && (
+                <span className={styles.vMountCount} data-filled="true">
+                  {items.length}
+                </span>
+              )}
             </span>
           </span>
         </button>
@@ -804,7 +809,7 @@ export function BodyRigTerminal({
       ? items.length > 1
         ? `${primaryName} +${items.length - 1}`
         : primaryName
-      : `原生 · ${mountsTotal} 挂点`;
+      : "未装";
 
     return (
       <button
@@ -1025,31 +1030,41 @@ export function BodyRigTerminal({
               </button>
             )}
 
-            {mount.operation === "modular" && onRigRemove && (
-              <button
-                type="button"
-                className={styles.actBtn}
-                disabled={busy || working}
-                onClick={() =>
-                  void runTask(
-                    () =>
-                      onRigRemove({
-                        type: "cyberwareRigRemove",
-                        instanceId: inst.instanceId,
-                        disposition: "keep",
-                      }),
-                    `已将「${name}」快拆收入「自带零件」`,
-                  )
-                }
-              >
-                快拆入包
-              </button>
-            )}
+            {mount.operation === "modular" &&
+              inst.mountId !== "chassis_frame" &&
+              !arch?.fbcChassis &&
+              onRigRemove && (
+                <button
+                  type="button"
+                  className={styles.actBtn}
+                  disabled={busy || working}
+                  onClick={() =>
+                    void runTask(
+                      () =>
+                        onRigRemove({
+                          type: "cyberwareRigRemove",
+                          instanceId: inst.instanceId,
+                          disposition: "keep",
+                        }),
+                      `已将「${name}」快拆收入「自带零件」`,
+                    )
+                  }
+                >
+                  快拆入包
+                </button>
+              )}
           </div>
         </div>
       </li>
     );
   };
+
+  const mountedFbcEntry = allItems.find((e) => e.inst.mountId === "chassis_frame");
+  const mountedFbcName = mountedFbcEntry
+    ? (mountedFbcEntry.info?.name ??
+      mountedFbcEntry.arch?.name ??
+      cyberwareRules.CHASSIS_TYPE_LABELS[rig.chassisType])
+    : null;
 
   return (
     <div className={styles.root}>
@@ -1057,12 +1072,21 @@ export function BodyRigTerminal({
       <header className={styles.topBar} data-tone={topTone}>
         <CellFrame />
         <div className={styles.powerGroup}>
-          <span className={styles.kickerPair}>
+          <button
+            type="button"
+            className={styles.chassisBtn}
+            data-chrome={rig.chassisType !== "human" ? "true" : undefined}
+            title="前往义体诊所换装或切换 FBC 全身义体机架"
+            onClick={() => openClinic({ category: "chassis" })}
+          >
             <span className={styles.kicker}>{"CHASSIS //"}</span>
             <span className={styles.chassisName}>
               {cyberwareRules.CHASSIS_TYPE_LABELS[rig.chassisType]}
             </span>
-          </span>
+            <span className={styles.chassisAction}>
+              {rig.chassisType !== "human" ? "换壳 →" : "装 FBC →"}
+            </span>
+          </button>
 
           <div className={styles.powerMeter} title="供电额度：超限不拦手术，超出项休眠">
             <span className={styles.kicker}>POWER</span>
@@ -1107,6 +1131,30 @@ export function BodyRigTerminal({
         </div>
 
         <div className={styles.topActions}>
+          <button
+            type="button"
+            className={styles.tacBtn}
+            data-tone={rig.networkMode === "air_gapped" || hotZones.length > 0 ? "warn" : undefined}
+            data-active={showControls}
+            onClick={() => setShowControls((v) => !v)}
+          >
+            {rig.networkMode === "air_gapped"
+              ? "战术控制 · 已断网"
+              : hotZones.length > 0
+                ? `战术控制 · 过热`
+                : "战术控制"}
+            {showControls ? " ▴" : " ▾"}
+          </button>
+
+          <Button small primary={Boolean(view.ripperdoc)} onClick={() => openClinic()}>
+            {view.ripperdoc ? `${view.ripperdoc.name} · 手术台` : "需在诊所手术"}
+          </Button>
+        </div>
+      </header>
+
+      {/* 可折叠战术控制条（收纳低频配电方案 / 物理断网 / 冷却液 / AI 简报，保持顶栏清爽） */}
+      {showControls && (
+        <div className={styles.tacticalDrawer}>
           {onRigConfig && (
             <div className={styles.segGroup}>
               {rig.profiles.map((prof) => (
@@ -1187,14 +1235,10 @@ export function BodyRigTerminal({
             data-active={showBriefing}
             onClick={() => setShowBriefing((v) => !v)}
           >
-            {showBriefing ? "收起简报" : "AI 简报"}
+            {showBriefing ? "收起 AI 简报" : "查看 AI 简报"}
           </button>
-
-          <Button small primary={Boolean(view.ripperdoc)} onClick={() => openClinic()}>
-            {view.ripperdoc ? `${view.ripperdoc.name} · 手术台` : "需在诊所手术"}
-          </Button>
         </div>
-      </header>
+      )}
 
       {/* 操作即时反馈条 */}
       {notice && (
@@ -1266,27 +1310,67 @@ export function BodyRigTerminal({
                   全息人像
                 </button>
               </div>
-              <div className={styles.layerTabs} role="tablist" aria-label="扫描图层">
-                {(
-                  [
-                    ["tissue", "解剖"],
-                    ["thermal", "热力"],
-                    ["armor", "护甲"],
-                  ] as const
-                ).map(([key, label]) => (
-                  <button
-                    key={key}
-                    type="button"
-                    role="tab"
-                    aria-selected={layer === key}
-                    className={styles.layerTab}
-                    data-active={layer === key}
-                    onClick={() => setLayer(key)}
-                  >
-                    {label}
-                  </button>
-                ))}
-              </div>
+              {mapView === "holo" && (
+                <div className={styles.layerTabs} role="tablist" aria-label="扫描图层">
+                  {(
+                    [
+                      ["tissue", "解剖"],
+                      ["thermal", "热力"],
+                      ["armor", "护甲"],
+                    ] as const
+                  ).map(([key, label]) => (
+                    <button
+                      key={key}
+                      type="button"
+                      role="tab"
+                      aria-selected={layer === key}
+                      className={styles.layerTab}
+                      data-active={layer === key}
+                      onClick={() => setLayer(key)}
+                    >
+                      {label}
+                    </button>
+                  ))}
+                </div>
+              )}
+            </div>
+          </div>
+
+          <div
+            className={styles.fbcStrip}
+            data-chrome={rig.chassisType !== "human" ? "true" : undefined}
+          >
+            <div className={styles.fbcStripInfo}>
+              <span className={styles.fbcStripLabel}>FBC 全身机架底盘</span>
+              <span className={styles.fbcStripVal}>
+                {mountedFbcName ?? "原生肉身 · 换壳后供电基线升至 12+ 且四肢躯干转快拆"}
+              </span>
+            </div>
+            <div className={styles.fbcStripActions}>
+              {mountedFbcEntry && (
+                <button
+                  type="button"
+                  className={styles.actBtn}
+                  data-tone="cyan"
+                  onClick={() => selectNode("torso")}
+                >
+                  查看机架
+                </button>
+              )}
+              <button
+                type="button"
+                className={styles.actBtn}
+                data-tone={view.ripperdoc ? "cyan" : "warn"}
+                onClick={() => openClinic({ category: "chassis" })}
+              >
+                {view.ripperdoc
+                  ? rig.chassisType !== "human"
+                    ? `在 ${view.ripperdoc.name} 换壳 →`
+                    : `在 ${view.ripperdoc.name} 装 FBC →`
+                  : rig.chassisType !== "human"
+                    ? "诊所换壳 →"
+                    : "诊所装 FBC →"}
+              </button>
             </div>
           </div>
 
@@ -1476,31 +1560,35 @@ export function BodyRigTerminal({
                   )}
                 </div>
 
-                {activeNodeHazards.map((h) => (
-                  <div key={h.id} className={styles.nodeHazardNote}>
-                    <div>
-                      <strong>{h.title}</strong>
-                      <span>{h.rulingHint ?? h.detail}</span>
+                {activeNodeHazards.map((h) => {
+                  const fixTargets = cyberwareRules.resolveStructuralFixTargets(rig, h);
+                  return (
+                    <div key={h.id} className={styles.nodeHazardNote}>
+                      <div>
+                        <strong>{h.title}</strong>
+                        <span>{h.rulingHint ?? h.detail}</span>
+                      </div>
+                      {fixTargets.map((target) => (
+                        <button
+                          key={`${target.nodeId}:${target.mountId}`}
+                          type="button"
+                          className={styles.actBtn}
+                          data-tone="warn"
+                          onClick={() =>
+                            openClinic({
+                              nodeId: target.nodeId,
+                              mountId: target.mountId,
+                            })
+                          }
+                        >
+                          {target.label}
+                        </button>
+                      ))}
                     </div>
-                    {h.kind === "structural" && (
-                      <button
-                        type="button"
-                        className={styles.actBtn}
-                        data-tone="warn"
-                        onClick={() =>
-                          openClinic({
-                            nodeId: h.nodeId,
-                            mountId: h.nodeId === "pelvis" ? "pelvic_skeleton" : "shoulder_anchor",
-                          })
-                        }
-                      >
-                        补装
-                      </button>
-                    )}
-                  </div>
-                ))}
+                  );
+                })}
 
-                {/* 嵌套挂载树：顶层挂点 -> 已装义体卡 -> 派生子挂点（↳） / 可用空挂点 */}
+                {/* 优先展示已装义体，空挂点折叠收纳以免空框刷屏 */}
                 {(() => {
                   const allMounts = Object.values(activeNode.mounts);
                   const rootMounts = allMounts.filter((m) => !m.spawnedByItemId);
@@ -1508,16 +1596,22 @@ export function BodyRigTerminal({
                     (h) => h.kind === "structural",
                   );
 
+                  const isMountOpen = (mount: cyberwareRules.MountPoint) => {
+                    const used = mount.installedItemIds.reduce(
+                      (sum, id) => sum + (rig.items[id]?.volumeCost ?? 1),
+                      0,
+                    );
+                    return mount.kind === "exclusive" || mount.kind === "layer"
+                      ? mount.installedItemIds.length === 0
+                      : used < mount.capacity;
+                  };
+
                   const renderMountEmptyRow = (mount: cyberwareRules.MountPoint) => {
                     const used = mount.installedItemIds.reduce(
                       (sum, id) => sum + (rig.items[id]?.volumeCost ?? 1),
                       0,
                     );
-                    const isFull =
-                      mount.kind === "exclusive" || mount.kind === "layer"
-                        ? mount.installedItemIds.length > 0
-                        : used >= mount.capacity;
-                    if (isFull) return null;
+                    if (!isMountOpen(mount)) return null;
                     const capNote =
                       mount.kind === "bay" || mount.kind === "aux"
                         ? `容积 ${used}/${mount.capacity}`
@@ -1553,12 +1647,24 @@ export function BodyRigTerminal({
                     );
                   };
 
+                  const openRootMounts = rootMounts.filter(isMountOpen);
+                  const extraFbcSlot = activeNode.id === "torso" && rig.chassisType === "human";
+                  const openCount = openRootMounts.length + (extraFbcSlot ? 1 : 0);
+                  const emptyVisible = showEmptyMounts || hasStructuralWarning;
+
                   return (
                     <ul className={styles.mountTree}>
+                      {activeNodeItems.length === 0 && (
+                        <li className={styles.emptyNodeHint}>
+                          此部位当前未安装义体。
+                          {view.ripperdoc ? "展开下方空位可直接在诊所加装。" : ""}
+                        </li>
+                      )}
                       {rootMounts.map((mount) => {
                         const mounted = mount.installedItemIds
                           .map((id) => activeNodeItems.find((e) => e.inst.instanceId === id))
                           .filter((e): e is FlatItem => Boolean(e));
+                        if (mounted.length === 0) return null;
                         return (
                           <li key={mount.id} className={styles.mountTreeBranch}>
                             {mounted.map((entry) => {
@@ -1572,9 +1678,7 @@ export function BodyRigTerminal({
                                   </ul>
                                   {spawnedMounts.length > 0 && (
                                     <div className={styles.spawnedSubTree}>
-                                      <span className={styles.spawnedLabel}>
-                                        ↳ 派生子挂点（随本件共存）
-                                      </span>
+                                      <span className={styles.spawnedLabel}>↳ 派生子挂点</span>
                                       {spawnedMounts.map((sub) => {
                                         const subItems = sub.installedItemIds
                                           .map((id) =>
@@ -1597,10 +1701,43 @@ export function BodyRigTerminal({
                                 </div>
                               );
                             })}
-                            {renderMountEmptyRow(mount)}
                           </li>
                         );
                       })}
+
+                      {openCount > 0 && (
+                        <li className={styles.mountTreeBranch}>
+                          <button
+                            type="button"
+                            className={styles.emptyToggleBtn}
+                            aria-expanded={emptyVisible}
+                            onClick={() => setShowEmptyMounts((v) => !v)}
+                          >
+                            <span>+ 可加装空位（{openCount} 处）</span>
+                            <span>{emptyVisible ? "收起 ▴" : "展开 ▾"}</span>
+                          </button>
+                          {emptyVisible && (
+                            <div className={styles.emptyMountStack}>
+                              {extraFbcSlot && (
+                                <button
+                                  type="button"
+                                  className={styles.emptyMountRow}
+                                  onClick={() => openClinic({ category: "chassis" })}
+                                >
+                                  <span className={styles.emptyMountLeft}>
+                                    <span className={styles.emptyMountPlus}>+</span>
+                                    <span>FBC 全身机架底盘（全身换壳）</span>
+                                  </span>
+                                  <span className={styles.emptyMountMeta}>
+                                    外科移植 · 供电基线 12+
+                                  </span>
+                                </button>
+                              )}
+                              {openRootMounts.map((mount) => renderMountEmptyRow(mount))}
+                            </div>
+                          )}
+                        </li>
+                      )}
                     </ul>
                   );
                 })()}
@@ -1714,22 +1851,22 @@ export function BodyRigTerminal({
                               管理休眠义体
                             </button>
                           )}
-                          {h.kind === "structural" && (
+                          {cyberwareRules.resolveStructuralFixTargets(rig, h).map((target) => (
                             <button
+                              key={`${target.nodeId}:${target.mountId}`}
                               type="button"
                               className={styles.actBtn}
                               data-tone="warn"
                               onClick={() =>
                                 openClinic({
-                                  nodeId: h.nodeId,
-                                  mountId:
-                                    h.nodeId === "pelvis" ? "pelvic_skeleton" : "shoulder_anchor",
+                                  nodeId: target.nodeId,
+                                  mountId: target.mountId,
                                 })
                               }
                             >
-                              去诊所补装锚点
+                              {target.label}
                             </button>
-                          )}
+                          ))}
                           {h.kind === "heat" && onRigConfig && rig.coolantCharges > 0 && (
                             <button
                               type="button"
@@ -1776,126 +1913,54 @@ export function BodyRigTerminal({
                 </div>
               ) : (
                 <ul className={styles.cardList}>
-                  {view.cyberwareParts.map((part) => {
-                    const arch = part.archetypeId
-                      ? cyberwareRules.archetypeOf(part.archetypeId)
-                      : undefined;
-                    const candidateNodeId =
-                      arch?.allowedNodes.find(
-                        (nid) => nid !== "*" && Boolean(rig.nodes[nid]?.mounts[arch.mountId]),
-                      ) ??
-                      Object.values(rig.nodes).find((n) =>
-                        arch ? Boolean(n.mounts[arch.mountId]) : false,
-                      )?.id;
-                    const targetNode = candidateNodeId ? rig.nodes[candidateNodeId] : undefined;
-                    const targetMount =
-                      targetNode && arch ? targetNode.mounts[arch.mountId] : undefined;
-                    const isModular =
-                      targetMount?.operation === "modular" || arch?.surgeryTier === "modular";
-                    return (
-                      <li key={part.id} className={styles.itemCard}>
-                        <CellFrame />
-                        <div className={styles.itemInner}>
-                          <div className={styles.itemTop}>
-                            <CyberItemCell
-                              id={part.model}
-                              name={part.name}
-                              rarity={part.rarity ?? undefined}
-                              broken={part.condition !== "intact"}
-                              size={40}
-                            />
-                            <div className={styles.itemHeadMeta}>
-                              <div className={styles.itemNameRow}>
-                                <span className={styles.itemName}>{part.name}</span>
-                                <span
-                                  className={styles.statusBadge}
-                                  data-tone={part.condition !== "intact" ? "bad" : undefined}
-                                >
-                                  {part.condition === "intact" ? "完好零件" : "已损毁"}
-                                </span>
-                              </div>
-                              <div className={styles.itemMetaLine}>
-                                {targetNode && targetMount && (
-                                  <span>
-                                    适配：{NODE_SPECS[targetNode.id]?.short ?? targetNode.label} ·{" "}
-                                    {targetMount.label}
-                                  </span>
-                                )}
-                                {part.gradeLabel && <span>{part.gradeLabel}</span>}
-                                {part.powerDraw > 0 && (
-                                  <span className={styles.powTag}>⚡{part.powerDraw}</span>
-                                )}
-                              </div>
+                  {view.cyberwareParts.map((part) => (
+                    <li key={part.id} className={styles.itemCard}>
+                      <CellFrame />
+                      <div className={styles.itemInner}>
+                        <div className={styles.itemTop}>
+                          <CyberItemCell
+                            id={part.model}
+                            name={part.name}
+                            rarity={part.rarity ?? undefined}
+                            broken={part.condition !== "intact"}
+                            size={40}
+                          />
+                          <div className={styles.itemHeadMeta}>
+                            <div className={styles.itemNameRow}>
+                              <span className={styles.itemName}>{part.name}</span>
+                              <span
+                                className={styles.statusBadge}
+                                data-tone={part.condition !== "intact" ? "bad" : undefined}
+                              >
+                                {part.condition === "intact" ? "完好零件" : "已损毁"}
+                              </span>
+                            </div>
+                            <div className={styles.itemMetaLine}>
+                              {part.gradeLabel && <span>{part.gradeLabel}</span>}
+                              {part.powerDraw > 0 && (
+                                <span className={styles.powTag}>⚡{part.powerDraw}</span>
+                              )}
                             </div>
                           </div>
-                          {part.ability && <p className={styles.hazardBody}>{part.ability}</p>}
-                          <div className={styles.itemActions}>
-                            {isModular &&
-                              part.condition === "intact" &&
-                              candidateNodeId &&
-                              onRigInstall && (
-                                <button
-                                  type="button"
-                                  className={styles.actBtn}
-                                  data-tone="cyan"
-                                  disabled={busy || working}
-                                  onClick={() =>
-                                    void runTask(
-                                      () =>
-                                        onRigInstall({
-                                          type: "cyberwareRigInstall",
-                                          part: part.id,
-                                          modelId: part.model,
-                                          nodeId: candidateNodeId,
-                                          mountId: arch?.mountId,
-                                          disposition: "keep",
-                                        }),
-                                      `已将「${part.name}」免手术快装至${
-                                        NODE_SPECS[candidateNodeId]?.short ?? candidateNodeId
-                                      }`,
-                                    )
-                                  }
-                                >
-                                  免手术快装
-                                </button>
-                              )}
-                            {!isModular &&
-                              part.condition === "intact" &&
-                              candidateNodeId &&
-                              view.ripperdoc &&
-                              onRigInstall && (
-                                <button
-                                  type="button"
-                                  className={styles.actBtn}
-                                  data-tone="cyan"
-                                  disabled={busy || working}
-                                  onClick={() =>
-                                    void runTask(
-                                      () =>
-                                        onRigInstall({
-                                          type: "cyberwareRigInstall",
-                                          doc: view.ripperdoc?.id,
-                                          part: part.id,
-                                          modelId: part.model,
-                                          nodeId: candidateNodeId,
-                                          mountId: arch?.mountId,
-                                          disposition: "keep",
-                                        }),
-                                      `已由${view.ripperdoc?.name}将自带「${part.name}」装回身体`,
-                                    )
-                                  }
-                                >
-                                  在 {view.ripperdoc.name} 诊所装回
-                                </button>
-                              )}
-                            {!isModular && !view.ripperdoc && (
-                              <span className={styles.emptyMountMeta}>外科件须在义体诊所装回</span>
-                            )}
-                          </div>
                         </div>
-                      </li>
-                    );
-                  })}
+                        {part.ability && <p className={styles.hazardBody}>{part.ability}</p>}
+                        <div className={styles.itemActions}>
+                          <LooseMountPicker
+                            view={view}
+                            part={part}
+                            disabled={busy || working || !onRigInstall}
+                            onInstall={(action) =>
+                              onRigInstall &&
+                              runTask(
+                                () => onRigInstall(action),
+                                `已将「${part.name}」装至${rig.nodes[action.nodeId]?.label ?? action.nodeId}`,
+                              )
+                            }
+                          />
+                        </div>
+                      </div>
+                    </li>
+                  ))}
                 </ul>
               ))}
           </div>

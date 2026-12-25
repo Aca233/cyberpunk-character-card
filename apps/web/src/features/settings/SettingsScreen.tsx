@@ -229,6 +229,13 @@ export function SettingsScreen() {
               </span>
             )}
           </div>
+          <button
+            type="button"
+            className={styles.mobileBackBtn}
+            onClick={() => requestGo(canReturnBack ? "back" : "menu")}
+          >
+            {canReturnBack ? `← ${backLabel}` : "← 返回"}
+          </button>
           <Asset id="fluff.code" tint="var(--cp-red)" height={18} className={styles.headFluff} />
         </div>
       </header>
@@ -243,7 +250,14 @@ export function SettingsScreen() {
               className={`${neural.tab} ${styles.tabBtn}`}
               aria-pressed={tab === t.id}
               data-sfx={tab === t.id ? "none" : "tab"}
-              onClick={() => requestGo(t.id)}
+              onClick={(e) => {
+                e.currentTarget.scrollIntoView({
+                  inline: "center",
+                  block: "nearest",
+                  behavior: "smooth",
+                });
+                requestGo(t.id);
+              }}
             >
               <NineSlice id="tab.bg" tint="currentColor" slice={14} className={neural.tabBg} />
               <span className={neural.inner}>

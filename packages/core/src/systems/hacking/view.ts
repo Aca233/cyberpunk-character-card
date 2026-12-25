@@ -1,27 +1,15 @@
 import { stateOf } from "../../domains";
 import type { ViewContext } from "../../kernel/system";
-import {
-  brokenChromeIds,
-  CyberwareStateSchema,
-  cyberwareCatalog,
-  DECK_TRAIT_LABELS,
-  ensureBodyRig,
-  isItemEffective,
-} from "../cyberware";
-import {
-  InventoryStateSchema,
-  itemCatalog,
-  summarizeGearEffects,
-  withWorldObjects,
-} from "../inventory";
+import { CyberwareStateSchema, DECK_TRAIT_LABELS } from "../cyberware";
 import { formatGameTime, WorldClockStateSchema } from "../world";
 import {
-  deckOf,
   deckPrograms,
   effectiveHeatAt,
+  playerDeckHardware,
   quickhackCatalog,
   thermalConditions,
   thermalLevelOf,
+  wornThermalRelief,
 } from "./apply";
 import {
   BREACH_GAIN_LABELS,
@@ -38,25 +26,18 @@ import {
 export function hackingView({ world, data }: ViewContext) {
   const { location } = WorldClockStateSchema.parse(stateOf(world, "world"));
   const cyberware = CyberwareStateSchema.parse(stateOf(world, "cyberware") ?? {});
-  const found = deckOf(cyberware.installed, data, brokenChromeIds(cyberware));
-  if (!found?.deck) return null;
-  const chromeCatalog = cyberwareCatalog(data);
-  const rig = ensureBodyRig(cyberware, chromeCatalog);
-  const deckInstances = Object.values(rig.items).filter((i) => i.modelId === found.deck);
-  const deckOnline =
-    deckInstances.length === 0 || deckInstances.some((i) => isItemEffective(rig, i));
-  const airGapped = rig.networkMode === "air_gapped";
-  const deckUnavailableReason = !deckOnline
-    ? deckInstances.some((i) => !i.online)
-      ? "供电休眠(offline)"
-      : "热保护降频或中枢干线瘫痪"
-    : airGapped
-      ? "已开启物理断网(air_gapped)"
-      : null;
+  const found = playerDeckHardware(cyberware, data);
+  if (!found?.physical) return null;
+  const { physical, airGapped } = found;
+  const deckOnline = found.deck !== null;
+  const deckUnavailableReason =
+    found.offlineReason ?? (airGapped ? "已开启物理断网(air_gapped)" : null);
   const state = HackingStateSchema.parse(stateOf(world, "hacking") ?? {});
   const catalog = quickhackCatalog(data);
   const blackwallCapable = found.traits.includes("blackwall");
-  const { ownedPrograms: ownedIds, programs: loadedIds } = deckPrograms(state, found.slots, data);
+  const { ownedPrograms: ownedIds, programs: loadedIds } = deckOnline
+    ? deckPrograms(state, physical.slots, data)
+    : state;
   const spareIds = ownedIds.filter((id) => !loadedIds.includes(id));
 
   const formatProg = (id: string) => {
@@ -74,13 +55,7 @@ export function hackingView({ world, data }: ViewContext) {
     };
   };
 
-  let thermalRelief = 0;
-  if (data.items !== undefined && stateOf(world, "inventory") !== undefined) {
-    const inv = InventoryStateSchema.parse(stateOf(world, "inventory"));
-    const catalogItems = itemCatalog(withWorldObjects(data, inv.objects));
-    thermalRelief = summarizeGearEffects(inv, catalogItems).netThermalRelief;
-  }
-
+  const thermalRelief = wornThermalRelief(data, stateOf(world, "inventory"));
   const heat = effectiveHeatAt(
     state.thermal,
     world.time,
@@ -109,13 +84,13 @@ export function hackingView({ world, data }: ViewContext) {
     }));
 
   return {
-    deck: found.deck,
-    deckName: found.deckName ?? found.deck,
+    deck: physical.id,
+    deckName: physical.name,
     deckOnline,
     airGapped,
     deckUnavailableReason,
-    profile: found.profile,
-    slots: found.slots,
+    profile: physical.profile,
+    slots: physical.slots,
     traits: found.traits,
     traitLabels: found.traits.map((t) => DECK_TRAIT_LABELS[t]),
     selfIce: found.selfIce,

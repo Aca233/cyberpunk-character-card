@@ -13,7 +13,8 @@
   min-height: 0;
   background: var(--cp-bg);
   color: var(--cp-text);
-  padding: max(env(safe-area-inset-top), 8px) 12px max(env(safe-area-inset-bottom), 12px);
+  padding: max(env(safe-area-inset-top), 8px) max(12px, env(safe-area-inset-right))
+    max(env(safe-area-inset-bottom), 12px) max(12px, env(safe-area-inset-left));
   font-family: var(--font-ui);
   gap: 10px;
   overflow: hidden auto;

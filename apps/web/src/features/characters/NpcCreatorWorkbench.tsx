@@ -167,7 +167,10 @@ export function NpcCreatorWorkbench({
   const [secret, setSecret] = useState(initial?.secret ?? "");
 
   const [gear, setGear] = useState<string[]>(initial?.body?.gear ?? []);
-  const [cyberware, setCyberware] = useState<string[]>(initial?.body?.cyberware ?? []);
+  const [{ cyberware, cyberwareMounts }, setCyberware] = useState<npcRules.NpcChromeLoadout>({
+    cyberware: initial?.body?.cyberware ?? [],
+    cyberwareMounts: initial?.body?.cyberwareMounts,
+  });
   const [error, setError] = useState<string | null>(null);
 
   const initialDigest = useMemo(
@@ -194,6 +197,7 @@ export function NpcCreatorWorkbench({
         secret: initial?.secret ?? "",
         gear: initial?.body?.gear ?? [],
         cyberware: initial?.body?.cyberware ?? [],
+        cyberwareMounts: initial?.body?.cyberwareMounts,
       }),
     [initial],
   );
@@ -221,6 +225,7 @@ export function NpcCreatorWorkbench({
         secret,
         gear,
         cyberware,
+        cyberwareMounts,
       }),
     [
       name,
@@ -244,6 +249,7 @@ export function NpcCreatorWorkbench({
       secret,
       gear,
       cyberware,
+      cyberwareMounts,
     ],
   );
   const isDirty = currentDigest !== initialDigest;
@@ -306,6 +312,7 @@ export function NpcCreatorWorkbench({
               body: {
                 gear,
                 cyberware,
+                cyberwareMounts,
                 ...(initial?.body?.symptoms ? { symptoms: initial.body.symptoms } : {}),
                 ...(initial?.body?.itemDefs ? { itemDefs: initial.body.itemDefs } : {}),
                 ...(initial?.body?.cyberwareDefs
@@ -491,6 +498,7 @@ export function NpcCreatorWorkbench({
       body: {
         gear,
         cyberware,
+        cyberwareMounts,
         ...(initial?.body?.symptoms ? { symptoms: initial.body.symptoms } : {}),
         ...(initial?.body?.itemDefs ? { itemDefs: initial.body.itemDefs } : {}),
         ...(initial?.body?.cyberwareDefs ? { cyberwareDefs: initial.body.cyberwareDefs } : {}),
@@ -505,7 +513,13 @@ export function NpcCreatorWorkbench({
     }
     // 装备/义体里引用到的本地自建定义随卡面内嵌，开新档时服务端按快照进目录
     try {
-      onSave(embedNpcBodyDefs(parsed.data));
+      const embedded = embedNpcBodyDefs(parsed.data);
+      // 补齐本地定义可能重建 body；挂点始终以本次工作台提交为准。
+      onSave(
+        embedded.body && cyberwareMounts
+          ? { ...embedded, body: { ...embedded.body, cyberwareMounts } }
+          : embedded,
+      );
     } catch (cause) {
       setError(cause instanceof Error ? cause.message : "NPC 保存失败，请检查本地人物库后重试");
     }
@@ -1058,6 +1072,7 @@ export function NpcCreatorWorkbench({
                 data={data}
                 gear={gear}
                 cyberware={cyberware}
+                cyberwareMounts={cyberwareMounts}
                 onChangeGear={setGear}
                 onChangeCyberware={setCyberware}
                 subTab={gearTab}

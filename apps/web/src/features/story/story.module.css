@@ -1492,10 +1492,10 @@
   padding-bottom: 1.9rem;
 }
 
-/* 窄屏下声明折成两行（实测 390px 占 805–840 共 35px），1.9rem 不够，再让出一点 */
+/* 窄屏下声明折成两行并叠加安全区，再留出一点呼吸空间 */
 @media (width < 560px) {
   .dock {
-    padding-bottom: 2.6rem;
+    padding-bottom: calc(2.7rem + env(safe-area-inset-bottom, 0px));
   }
 }
 
@@ -2191,6 +2191,12 @@
   cursor: default;
 }
 
+@media (pointer: coarse) {
+  .desktopOnly {
+    display: none;
+  }
+}
+
 .turnQuickActions {
   display: inline-flex;
   flex-wrap: wrap;
@@ -2413,7 +2419,8 @@
 
   .column {
     grid-area: main;
-    padding: 0.9rem 0.85rem 0;
+    padding: max(0.5rem, env(safe-area-inset-top)) max(0.75rem, env(safe-area-inset-right)) 0
+      max(0.75rem, env(safe-area-inset-left));
   }
 
   .zone {

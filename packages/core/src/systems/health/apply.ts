@@ -181,12 +181,9 @@ export function applyLimb(
   draft: Health,
   command: Extract<HealthInternal, { type: "health.limb" }>,
 ): ApplyOutcome {
+  const side = command.armSide ?? "both";
   const matches = (limb: Limb) =>
-    limbSlot(limb) === command.slot &&
-    (command.slot !== "arms" ||
-      command.armSide === undefined ||
-      command.armSide === "both" ||
-      limb === `${command.armSide}-arm`);
+    limbSlot(limb) === command.slot && (side === "both" || limb.startsWith(`${side}-`));
   const fixed = draft.lostLimbs.filter(matches);
   draft.lostLimbs = draft.lostLimbs.filter((limb) => !matches(limb));
   return ok(

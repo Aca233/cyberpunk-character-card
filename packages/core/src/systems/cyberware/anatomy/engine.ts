@@ -25,6 +25,8 @@ export interface InstallSpec {
   readonly archetypeId: string;
   readonly nodeId: string;
   readonly mountId?: string | undefined;
+  /** 自创义体自定义允许挂载的节点列表（缺省回退原型 allowedNodes） */
+  readonly allowedNodes?: readonly string[] | undefined;
   readonly volumeCost?: number | undefined;
   readonly powerDraw?: 0 | 1 | 2 | 3 | undefined;
   readonly provenance?: Provenance | undefined;
@@ -242,13 +244,175 @@ const MOUNT_LABEL_FALLBACK: Readonly<Record<string, string>> = {
   forearm_weapon_bay: "前臂内置武器舱",
   calf_holster_bay: "小腿内置暗格",
   sole_mod: "足底快拆接驳口",
+  optic_lens: "义眼快拆镜头口",
+  intimate_front: "盆底改造舱",
   intimate_mod: "盆底快拆感官模组口",
+  tailbone_anchor: "尾椎锚点",
+  tail_tip: "尾端功能件",
+  back_frame: "背部外挂支架位",
   arm_frame: "手臂主架",
   leg_frame: "下肢主架",
   shoulder_anchor: "肩胛承力锚点",
   pelvic_skeleton: "骨盆承重骨架",
-  chassis_frame: "全身机架底盘",
+  chassis_frame: "全机械机架底盘",
 };
+
+const CHASSIS_REMOVAL_REASON = "全身义体机架不能单独拆卸，请通过全身换壳手术更换底盘";
+
+function isChassis(item: InstalledItem): boolean {
+  return item.mountId === "chassis_frame" || Boolean(archetypeOf(item.archetypeId)?.fbcChassis);
+}
+
+/** 预览与落装共用同一次物理判定；所有冲突必须在拆除任何旧件之前解决。 */
+function planInstall(
+  rig: BodyRig,
+  spec: InstallSpec,
+  archetype: CyberwareArchetype,
+  mountId: string,
+  models?: ReadonlyMap<string, ModelLookup>,
+) {
+  const node = rig.nodes[spec.nodeId];
+  const mount = node?.mounts[mountId];
+  const surgery = resolveSurgeryPlan(rig, spec.nodeId, mount, archetype);
+  const affectedChildren: InstalledItem[] = [];
+  const reject = (reason: string, blockers: readonly InstalledItem[] = []) => ({
+    ok: false as const,
+    reason,
+    blockers,
+    affectedChildren,
+    surgery,
+  });
+  if (!node) return reject(`目标解剖节点 ${spec.nodeId} 不存在`);
+  const allowed = spec.allowedNodes?.length ? spec.allowedNodes : archetype.allowedNodes;
+  if (!allowed.includes("*") && !allowed.includes(node.id)) {
+    return reject(`${archetype.name}不能安装在「${node.label}」`);
+  }
+  if (rig.chassisType !== "human" && archetype.carrierScope === "organic_only") {
+    return reject(`当前已是全身义体机架（FBC），无法安装纯血肉增强件「${archetype.name}」`);
+  }
+  // 换壳由 convertRigToFbc 完成；这里只能在换壳后登记对应的底盘实例。
+  if (
+    (archetype.fbcChassis || mountId === "chassis_frame") &&
+    (archetype.fbcChassis !== rig.chassisType ||
+      mountId !== "chassis_frame" ||
+      mount?.installedItemIds.length)
+  ) {
+    return reject("全身义体机架必须通过全身换壳手术安装");
+  }
+  const fittingLimb = node.tissueState === "amputated";
+  const isLimbFrame =
+    archetype.setsOsseointegration &&
+    archetype.mountId === mountId &&
+    (mountId === "arm_frame" || mountId === "leg_frame");
+  if (fittingLimb && !isLimbFrame) {
+    return reject(`「${node.label}」已截肢缺损，须先安装整肢主架后才能加装此组件`);
+  }
+  if (!mount) {
+    const label = MOUNT_LABEL_FALLBACK[mountId] ?? mountId;
+    return reject(`「${node.label}」当前没有「${label}」挂点（须先完成对应机械主架/基座改造派生）`);
+  }
+
+  const replacing = new Set(spec.replaceInstanceIds ?? []);
+  const removedIds = new Set(replacing);
+  for (const id of replacing) {
+    const old = rig.items[id];
+    if (!old) return reject(`未找到待拆换的义体实例 ${id}`);
+    if (isChassis(old)) return reject(CHASSIS_REMOVAL_REASON);
+    for (const child of collectSpawnedChildren(rig, id)) {
+      if (!removedIds.has(child.instanceId)) affectedChildren.push(child);
+      removedIds.add(child.instanceId);
+    }
+  }
+  if (
+    (node.spawnedByItemId && removedIds.has(node.spawnedByItemId)) ||
+    (mount.spawnedByItemId && removedIds.has(mount.spawnedByItemId))
+  ) {
+    return reject(`拆换后「${node.label}·${mount.label}」将不再存在`);
+  }
+
+  const { volumeCost, powerDraw } = clampByArchetype(archetype, spec.volumeCost, spec.powerDraw);
+  const exclusive = mount.kind === "exclusive" || mount.kind === "layer";
+  const existing = mount.installedItemIds.flatMap((id) => {
+    const item = rig.items[id];
+    return item && !removedIds.has(id) ? [item] : [];
+  });
+  const used = roundVol(existing.reduce((sum, item) => sum + item.volumeCost, 0));
+  if (!exclusive && volumeCost > mount.capacity) {
+    return reject(
+      `「${node.label}·${mount.label}」容积不足（需 ${volumeCost} / 总容积 ${mount.capacity}）`,
+    );
+  }
+  const blockers = exclusive || roundVol(used + volumeCost) > mount.capacity ? existing : [];
+
+  // 双向互斥：独立件要先拆接管者，接管者要先拆覆盖范围内的独立件或旧接管者。
+  const targets = archetype.replacesNodes ?? [];
+  if (targets.includes(node.id)) return reject("义体不能接管自身挂载节点");
+  for (const id of [node.id, ...targets]) {
+    const ownerId = rig.nodes[id]?.replacedByItemId;
+    if (!ownerId || removedIds.has(ownerId)) continue;
+    const owner = rig.items[ownerId];
+    if (!owner) return reject(`解剖节点 ${id} 的接管义体不存在`);
+    if (!blockers.includes(owner)) blockers.push(owner);
+  }
+  if (targets.length) {
+    for (const item of Object.values(rig.items)) {
+      if (targets.includes(item.nodeId) && !removedIds.has(item.instanceId)) blockers.push(item);
+    }
+  }
+  if (blockers.length) {
+    const names = blockers
+      .map((b) => models?.get(b.modelId)?.name ?? archetypeOf(b.archetypeId)?.name ?? b.modelId)
+      .join("、");
+    if (blockers.some((b) => b.nodeId !== node.id)) {
+      return reject(`「${node.label}」存在跨节点接管冲突，须先拆换 ${names}`, blockers);
+    }
+    return reject(
+      exclusive
+        ? `「${node.label}·${mount.label}」已有 ${names}，须先指定拆换`
+        : `「${node.label}·${mount.label}」剩余容积不足（需 ${volumeCost} / 总容积 ${mount.capacity}），须先拆下 ${names}`,
+      blockers,
+    );
+  }
+  return {
+    ok: true as const,
+    node,
+    mount,
+    surgery,
+    fittingLimb,
+    volumeCost,
+    powerDraw,
+    replacing,
+    affectedChildren,
+  };
+}
+
+function claimReplacedNodes(
+  rig: BodyRig,
+  item: InstalledItem,
+  archetype: CyberwareArchetype,
+): void {
+  for (const id of archetype.replacesNodes ?? []) {
+    const target = rig.nodes[id];
+    if (!target) continue;
+    if (target.tissueState !== "fbc") target.tissueState = "replaced";
+    target.replacedByItemId = item.instanceId;
+  }
+}
+
+/** 货架批量查询：只检查物理约束，可拆换的冲突件单列，不试装、不计算隐患与供电。 */
+export function installConstraints(
+  rig: BodyRig,
+  spec: InstallSpec,
+): { block: string | null; blockers: readonly InstalledItem[] } {
+  const archetype = archetypeOf(spec.archetypeId);
+  if (!archetype) return { block: `未知义体原型 ${spec.archetypeId}`, blockers: [] };
+  if (archetype.fbcChassis && archetype.fbcChassis !== "human") {
+    return { block: null, blockers: [] };
+  }
+  const plan = planInstall(rig, spec, archetype, spec.mountId ?? archetype.mountId);
+  if (plan.ok) return { block: null, blockers: [] };
+  return { block: plan.blockers.length ? null : plan.reason, blockers: plan.blockers };
+}
 
 /** 毫秒级本地三色术前预演（绿合规 / 黄强装隐患 / 红物理硬墙） */
 export function previewInstallOnRig(
@@ -280,7 +444,6 @@ export function previewInstallOnRig(
     };
   }
   const mountId = spec.mountId ?? archetype.mountId;
-  const mountDisplay = MOUNT_LABEL_FALLBACK[mountId] ?? mountId;
 
   // FBC 全身机架换壳专项术前预演（模拟 convertRigToFbc，准确展示新供电上限与换壳保留/退回情况）
   if (archetype.fbcChassis && archetype.fbcChassis !== "human") {
@@ -316,157 +479,29 @@ export function previewInstallOnRig(
     };
   }
 
-  const node = rig.nodes[spec.nodeId];
-  if (!node) {
-    return {
-      light: "red",
-      canInstall: false,
-      nodeId: spec.nodeId,
-      mountId,
-      surgeryTier: archetype.surgeryTier,
-      healDays: archetype.healDays,
-      osseointegrationUpgrade: false,
-      blockers: [],
-      affectedChildren: [],
-      addedHazards: [],
-      willStartOffline: false,
-      nextOnlinePower: currentOnlinePower,
-      nextMaxPower: rig.maxPower,
-      reason: `目标解剖节点 ${spec.nodeId} 不存在`,
-    };
-  }
-  if (!archetype.allowedNodes.includes("*") && !archetype.allowedNodes.includes(spec.nodeId)) {
-    return {
-      light: "red",
-      canInstall: false,
-      nodeId: spec.nodeId,
-      mountId,
-      surgeryTier: archetype.surgeryTier,
-      healDays: archetype.healDays,
-      osseointegrationUpgrade: false,
-      blockers: [],
-      affectedChildren: [],
-      addedHazards: [],
-      willStartOffline: false,
-      nextOnlinePower: currentOnlinePower,
-      nextMaxPower: rig.maxPower,
-      reason: `${archetype.name}不能安装在「${node.label}」`,
-    };
-  }
-  if (node.tissueState === "amputated" && mountId !== "arm_frame" && mountId !== "leg_frame") {
-    return {
-      light: "red",
-      canInstall: false,
-      nodeId: spec.nodeId,
-      mountId,
-      surgeryTier: archetype.surgeryTier,
-      healDays: archetype.healDays,
-      osseointegrationUpgrade: false,
-      blockers: [],
-      affectedChildren: [],
-      addedHazards: [],
-      willStartOffline: false,
-      nextOnlinePower: currentOnlinePower,
-      nextMaxPower: rig.maxPower,
-      reason: `「${node.label}」已截肢缺损，须先安装整肢主架后才能加装此组件`,
-    };
-  }
-  if (rig.chassisType !== "human" && archetype.carrierScope === "organic_only") {
-    return {
-      light: "red",
-      canInstall: false,
-      nodeId: spec.nodeId,
-      mountId,
-      surgeryTier: archetype.surgeryTier,
-      healDays: archetype.healDays,
-      osseointegrationUpgrade: false,
-      blockers: [],
-      affectedChildren: [],
-      addedHazards: [],
-      willStartOffline: false,
-      nextOnlinePower: currentOnlinePower,
-      nextMaxPower: rig.maxPower,
-      reason: `当前已是全身义体机架（FBC），无法安装纯血肉增强件「${archetype.name}」`,
-    };
-  }
-  const mount = node.mounts[mountId];
-  if (!mount) {
-    return {
-      light: "red",
-      canInstall: false,
-      nodeId: spec.nodeId,
-      mountId,
-      surgeryTier: archetype.surgeryTier,
-      healDays: archetype.healDays,
-      osseointegrationUpgrade: false,
-      blockers: [],
-      affectedChildren: [],
-      addedHazards: [],
-      willStartOffline: false,
-      nextOnlinePower: currentOnlinePower,
-      nextMaxPower: rig.maxPower,
-      reason: `「${node.label}」当前没有「${mountDisplay}」挂点（须先完成对应机械主架/基座改造派生）`,
-    };
-  }
-
-  const { volumeCost, powerDraw } = clampByArchetype(archetype, spec.volumeCost, spec.powerDraw);
-  const surgery = resolveSurgeryPlan(rig, spec.nodeId, mount, archetype);
-  const replacing = new Set(spec.replaceInstanceIds ?? []);
-
-  // 检查空间与独占冲突
-  const existingOnMount: InstalledItem[] = [];
-  for (const id of mount.installedItemIds) {
-    const found = rig.items[id];
-    if (found && !replacing.has(found.instanceId)) existingOnMount.push(found);
-  }
-  let blockers: InstalledItem[] = [];
-  if (mount.kind === "exclusive" || mount.kind === "layer") {
-    blockers = existingOnMount;
-  } else {
-    const used = roundVol(existingOnMount.reduce((sum, item) => sum + item.volumeCost, 0));
-    if (roundVol(used + volumeCost) > mount.capacity) {
-      blockers = existingOnMount;
-    }
-  }
-  if (archetype.replacesNodes?.length) {
-    for (const targetNodeId of archetype.replacesNodes) {
-      for (const item of Object.values(rig.items)) {
-        if (item.nodeId === targetNodeId && !replacing.has(item.instanceId)) {
-          blockers.push(item);
-        }
-      }
-    }
-  }
-
-  const affectedChildren = [...replacing].flatMap((id) => collectSpawnedChildren(rig, id));
-
-  if (blockers.length > 0) {
-    const names = blockers
-      .map((b) => models?.get(b.modelId)?.name ?? archetypeOf(b.archetypeId)?.name ?? b.modelId)
-      .join("、");
+  const plan = planInstall(rig, spec, archetype, mountId, models);
+  const { surgery, affectedChildren } = plan;
+  if (!plan.ok) {
     return {
       light: "red",
       canInstall: false,
       nodeId: spec.nodeId,
       mountId,
       ...surgery,
-      blockers,
+      blockers: plan.blockers,
       affectedChildren,
       addedHazards: [],
       willStartOffline: false,
       nextOnlinePower: currentOnlinePower,
       nextMaxPower: rig.maxPower,
-      reason:
-        mount.kind === "exclusive" || mount.kind === "layer"
-          ? `「${node.label}·${mount.label}」已有 ${names}，须先指定拆换`
-          : `「${node.label}·${mount.label}」剩余容积不足（需 ${volumeCost} / 总容积 ${mount.capacity}），须先拆下 ${names}`,
+      reason: plan.reason,
     };
   }
 
   // 在深拷贝副本上试装，精确对比前后实时隐患与供电熔断
   const beforeHazards = new Set(deriveRigHazards(rig, models).map((h) => h.id));
   const sim = JSON.parse(JSON.stringify(rig)) as BodyRig;
-  const installed = installOnRig(sim, { ...spec, mountId, volumeCost, powerDraw }, 0);
+  const installed = installOnRig(sim, spec, 0);
   if (!installed.ok) {
     return {
       light: "red",
@@ -529,39 +564,17 @@ export function installOnRig(
   const archetype = archetypeOf(spec.archetypeId);
   if (!archetype) return { ok: false, reason: `未知义体原型 ${spec.archetypeId}` };
   const mountId = spec.mountId ?? archetype.mountId;
-  const node = rig.nodes[spec.nodeId];
-  if (!node) return { ok: false, reason: `解剖节点 ${spec.nodeId} 不存在` };
-  if (!archetype.allowedNodes.includes("*") && !archetype.allowedNodes.includes(spec.nodeId)) {
-    return { ok: false, reason: `${archetype.name}不能装在「${node.label}」` };
-  }
-  if (node.tissueState === "amputated" && mountId !== "arm_frame" && mountId !== "leg_frame") {
-    return { ok: false, reason: `「${node.label}」处于截肢缺损态，须先装回主架` };
-  }
-  const mount = node.mounts[mountId];
-  if (!mount) return { ok: false, reason: `「${node.label}」没有挂点 ${mountId}` };
-
+  const plan = planInstall(rig, spec, archetype, mountId);
+  if (!plan.ok) return { ok: false, reason: plan.reason };
+  const { node, mount, surgery, fittingLimb, volumeCost, powerDraw, replacing } = plan;
   const removed: InstalledItem[] = [];
-  for (const oldId of spec.replaceInstanceIds ?? []) {
+  for (const oldId of replacing) {
+    if (!rig.items[oldId]) continue; // 被先拆的父件连带回收
     const res = removeFromRig(rig, oldId);
-    if (res.ok) removed.push(...res.removed);
+    if (!res.ok) return res;
+    removed.push(...res.removed);
   }
 
-  const { volumeCost, powerDraw } = clampByArchetype(archetype, spec.volumeCost, spec.powerDraw);
-  if (mount.kind === "exclusive" || mount.kind === "layer") {
-    if (mount.installedItemIds.length > 0) {
-      return { ok: false, reason: `「${node.label}·${mount.label}」已有旧件，请先拆旧` };
-    }
-  } else {
-    const used = usedMountVolume(rig, mount);
-    if (roundVol(used + volumeCost) > mount.capacity) {
-      return {
-        ok: false,
-        reason: `「${node.label}·${mount.label}」容积不足（已用 ${used}/${mount.capacity}，需 ${volumeCost}）`,
-      };
-    }
-  }
-
-  const surgery = resolveSurgeryPlan(rig, spec.nodeId, mount, archetype);
   const instanceId = nextInstanceId(rig, spec.modelId);
   const item: InstalledItem = {
     instanceId,
@@ -582,10 +595,12 @@ export function installOnRig(
   mount.installedItemIds.push(instanceId);
 
   // 推进节点组织态与隐式骨整合基座
-  if (archetype.tissueUpgrade) {
-    if (node.tissueState !== "fbc") {
-      node.tissueState = archetype.tissueUpgrade;
-    }
+  if (fittingLimb) {
+    node.integrity = "intact";
+    delete node.juryRigged;
+    node.tissueState = rig.chassisType === "human" ? "replaced" : "fbc";
+  } else if (archetype.tissueUpgrade && node.tissueState !== "fbc") {
+    node.tissueState = archetype.tissueUpgrade;
   }
   if (archetype.setsOsseointegration) {
     node.hasOsseointegrationBase = true;
@@ -640,18 +655,7 @@ export function installOnRig(
       }
     }
   }
-  if (archetype.replacesNodes) {
-    for (const targetNodeId of archetype.replacesNodes) {
-      const targetNode = rig.nodes[targetNodeId];
-      if (!targetNode) continue;
-      for (const existing of Object.values(rig.items).filter((i) => i.nodeId === targetNodeId)) {
-        const res = removeFromRig(rig, existing.instanceId);
-        if (res.ok) removed.push(...res.removed);
-      }
-      targetNode.tissueState = "replaced";
-      targetNode.replacedByItemId = instanceId;
-    }
-  }
+  claimReplacedNodes(rig, item, archetype);
 
   // 若有术后愈合天数，写入或合并同节点带自动清除时间戳的愈合工况（避免同节点重复堆叠）
   if (surgery.healDays > 0 && now > 0) {
@@ -705,6 +709,8 @@ export function removeFromRig(
   | { readonly ok: false; readonly reason: string } {
   const item = rig.items[instanceId];
   if (!item) return { ok: false, reason: `未找到已安装义体实例 ${instanceId}` };
+
+  if (isChassis(item)) return { ok: false, reason: CHASSIS_REMOVAL_REASON };
 
   const removed: InstalledItem[] = [];
   // 先递归拆掉由该件派生的子节点/子挂点上的所有子件
@@ -766,7 +772,10 @@ export function convertRigToFbc(
   for (const item of snapshotItems) {
     const arch = archetypeOf(item.archetypeId);
     const scope = arch?.carrierScope ?? "modular_transferable";
-    if (scope === "biopod_bound" && item.nodeId === "head_brain") {
+    if (isChassis(item)) {
+      // 换壳只能退回旧底盘，不能作为可转移模块留在新机架上。
+      returnedToStock.push(item);
+    } else if (scope === "biopod_bound" && item.nodeId === "head_brain") {
       retained.push(item);
     } else if (scope === "modular_transferable" && keepModularIds.has(item.instanceId)) {
       retained.push(item);
@@ -797,6 +806,8 @@ export function convertRigToFbc(
     if (targetNode && targetMount) {
       rig.items[item.instanceId] = item;
       targetMount.installedItemIds.push(item.instanceId);
+      const arch = archetypeOf(item.archetypeId);
+      if (arch) claimReplacedNodes(rig, item, arch);
     } else {
       returnedToStock.push(item);
     }

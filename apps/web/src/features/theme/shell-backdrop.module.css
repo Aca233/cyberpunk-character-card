@@ -321,6 +321,46 @@
   }
 }
 
+@media (width < 900px) {
+  /* 窄屏主菜单会横跨动态壁纸中央高光区，补足暗色遮罩保证文字清晰可读 */
+  .backdrop[data-theme="lunar-porthole"][data-variant="menu"] .shade,
+  .backdrop[data-theme="rain-window"][data-variant="menu"] .shade,
+  .backdrop[data-theme="moon-helmet"][data-variant="menu"] .shade {
+    background: rgb(5 9 18 / 58%);
+  }
+
+  .backdrop[data-theme="lunar-porthole"][data-variant="settings"] .shade,
+  .backdrop[data-theme="lunar-porthole"][data-variant="characters"] .shade,
+  .backdrop[data-theme="lunar-porthole"][data-variant="workshop"] .shade,
+  .backdrop[data-theme="rain-window"][data-variant="settings"] .shade,
+  .backdrop[data-theme="rain-window"][data-variant="characters"] .shade,
+  .backdrop[data-theme="rain-window"][data-variant="workshop"] .shade,
+  .backdrop[data-theme="moon-helmet"][data-variant="settings"] .shade,
+  .backdrop[data-theme="moon-helmet"][data-variant="characters"] .shade,
+  .backdrop[data-theme="moon-helmet"][data-variant="workshop"] .shade {
+    background: rgb(5 9 18 / 68%);
+  }
+
+  .scanBeam {
+    right: 6px;
+    left: 6px;
+  }
+
+  /* 桌面 panel.frame 九宫格左右各占 ~80px，竖屏会直接穿透内容；改用贴边细线框 */
+  .frame {
+    display: none;
+  }
+
+  .backdrop::after {
+    content: "";
+    position: absolute;
+    inset: max(4px, env(safe-area-inset-top)) max(4px, env(safe-area-inset-right))
+      max(4px, env(safe-area-inset-bottom)) max(4px, env(safe-area-inset-left));
+    border: 1px solid color-mix(in srgb, var(--cp-red) 32%, transparent);
+    pointer-events: none;
+  }
+}
+
 @media (prefers-reduced-motion: reduce) {
   .mediaStage,
   .gridTex {

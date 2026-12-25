@@ -109,6 +109,7 @@ export const RepayRipperdocActionSchema = z.strictObject({
 /** 请义体医生修好一件打坏的义体 */
 export const RepairCyberwareActionSchema = z.strictObject({
   type: z.literal("repairCyberware"),
+  instanceId: z.string().min(1).max(120).optional(),
   doc: z.string().min(1).max(100),
   id: z.string().min(1).max(64),
 });
@@ -341,6 +342,7 @@ function ripperdocCommands(
       action: "repair",
       doc: action.doc,
       id: action.id,
+      ...(action.instanceId ? { instanceId: action.instanceId } : {}),
       reason: "玩家选择按显示报价维修",
     };
   } else {

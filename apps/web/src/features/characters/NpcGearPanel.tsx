@@ -11,7 +11,7 @@ import { ActionButton } from "../../ui/ActionButton";
 import { cssUrl } from "../../ui/Asset";
 import { CellFrame } from "../../ui/FrameBox";
 import { BodyRigMiniTree, BodyRigPowerBar, type CyberSlot } from "../story/CyberDoll";
-import { CyberwareShelf, LoadoutPicker } from "./CreatorSteps";
+import { CyberwareShelf, LoadoutPicker, removeRigInstancesFromBoard } from "./CreatorSteps";
 import { boardRigSummary, emptyBoard } from "./creator";
 import wb from "./workbench.module.css";
 
@@ -23,8 +23,9 @@ export interface NpcGearPanelProps {
   readonly data: BoardData;
   readonly gear: readonly string[];
   readonly cyberware: readonly string[];
+  readonly cyberwareMounts: readonly npcRules.NpcCyberwareMount[] | undefined;
   readonly onChangeGear: (next: string[]) => void;
-  readonly onChangeCyberware: (next: string[]) => void;
+  readonly onChangeCyberware: (next: npcRules.NpcChromeLoadout) => void;
   readonly subTab?: NpcLoadoutTab | undefined;
   readonly onSubTabChange?: ((tab: NpcLoadoutTab) => void) | undefined;
 }
@@ -38,6 +39,7 @@ export function NpcGearPanel({
   data,
   gear,
   cyberware,
+  cyberwareMounts,
   onChangeGear,
   onChangeCyberware,
   subTab: controlledSubTab,
@@ -49,17 +51,7 @@ export function NpcGearPanel({
     setInnerSubTab(next);
     onSubTabChange?.(next);
   };
-  const [activeNodeId, setActiveNodeId] = useState<string>("left_eye");
-  // 保留编辑会话中的精确节点/挂点分布，使 NPC 改装台同样支持左右独立与子挂点实时交互
-  const [sessionMounts, setSessionMounts] = useState<
-    Readonly<
-      Record<
-        string,
-        ReadonlyArray<{ readonly nodeId: string; readonly mountId?: string | undefined }>
-      >
-    >
-  >({});
-
+  const [activeNodeId, setActiveNodeId] = useState<string>("all");
   // NPC 可选全量义体（包含传说与不朽以及本地自创/工坊），直接喂给角色创建同一套货架组件
   const npcData = useMemo<BoardData>(() => {
     const baseChrome = data.npcCyberware ?? data.cyberware;
@@ -82,52 +74,56 @@ export function NpcGearPanel({
 
   const syntheticBoard = useMemo<Board>(() => {
     const base = emptyBoard();
-    const mappedChrome: StartCyberware[] = cyberware.flatMap((id) => {
-      const def = offerMap.get(id);
-      const baseEntry: StartCyberware = !def
-        ? {
-            id,
-            name: npcData.names?.[id] ?? id,
-            humanityCost: 0,
-          }
-        : (() => {
-            const parsedRarity = def.rarity
-              ? economyRules.RaritySchema.safeParse(def.rarity)
-              : null;
-            return {
-              id: def.id,
-              name: def.name,
-              humanityCost: def.category === "lifestyle" ? 0 : def.humanityCost,
-              slot: def.slot as CyberSlot,
-              ...(def.category ? { category: def.category } : {}),
-              ...(parsedRarity?.success ? { rarity: parsedRarity.data } : {}),
-              ...(def.archetypeId ? { archetypeId: def.archetypeId } : {}),
-              ...(def.grade ? { grade: def.grade } : {}),
-              ...(def.powerDraw !== undefined ? { powerDraw: def.powerDraw } : {}),
-              ...(def.volumeCost !== undefined ? { volumeCost: def.volumeCost } : {}),
-              ...(def.custom ? { custom: true } : {}),
-              ...(def.packId ? { packId: def.packId } : {}),
-              ...(def.ability ? { ability: def.ability } : {}),
-              ...(def.armor ? { armor: true } : {}),
-              ...(def.accelerator ? { accelerator: true } : {}),
-              ...(def.deckProfile ? { deckProfile: def.deckProfile } : {}),
-              ...(def.exclusiveGroup ? { exclusiveGroup: def.exclusiveGroup } : {}),
-              ...(def.defaultArmSide ? { defaultArmSide: def.defaultArmSide } : {}),
-              ...(def.capacityBonus !== undefined ? { capacityBonus: def.capacityBonus } : {}),
-              ...(def.safeLineBonus !== undefined ? { safeLineBonus: def.safeLineBonus } : {}),
-              ...(def.chassisProfile ? { chassisProfile: def.chassisProfile } : {}),
-            };
-          })();
-      const mounts = sessionMounts[id];
-      if (mounts && mounts.length > 0) {
-        return mounts.map((m) => ({
+    const mappedChrome: StartCyberware[] = npcRules
+      .npcCyberwareEntries(cyberware, cyberwareMounts)
+      .map(({ id, nodeId, mountId }) => {
+        const def = offerMap.get(id);
+        const baseEntry: StartCyberware = !def
+          ? {
+              id,
+              name: npcData.names?.[id] ?? id,
+              humanityCost: 0,
+            }
+          : (() => {
+              const parsedRarity = def.rarity
+                ? economyRules.RaritySchema.safeParse(def.rarity)
+                : null;
+              return {
+                id: def.id,
+                name: def.name,
+                humanityCost: def.category === "lifestyle" ? 0 : def.humanityCost,
+                slot: def.slot as CyberSlot,
+                ...(def.category ? { category: def.category } : {}),
+                ...(parsedRarity?.success ? { rarity: parsedRarity.data } : {}),
+                ...(def.archetypeId ? { archetypeId: def.archetypeId } : {}),
+                ...(def.allowedNodes?.length ? { allowedNodes: [...def.allowedNodes] } : {}),
+                ...(def.grade ? { grade: def.grade } : {}),
+                ...(def.powerDraw !== undefined ? { powerDraw: def.powerDraw } : {}),
+                ...(def.volumeCost !== undefined ? { volumeCost: def.volumeCost } : {}),
+                ...(def.custom ? { custom: true } : {}),
+                ...(def.packId ? { packId: def.packId } : {}),
+                ...(def.ability ? { ability: def.ability } : {}),
+                ...(def.armor ? { armor: true } : {}),
+                ...(def.accelerator ? { accelerator: true } : {}),
+                ...(def.deckProfile ? { deckProfile: def.deckProfile } : {}),
+                ...(def.exclusiveGroup ? { exclusiveGroup: def.exclusiveGroup } : {}),
+                ...(def.defaultArmSide
+                  ? {
+                      defaultArmSide: def.defaultArmSide,
+                      ...(!nodeId ? { armSide: def.defaultArmSide } : {}),
+                    }
+                  : {}),
+                ...(def.capacityBonus !== undefined ? { capacityBonus: def.capacityBonus } : {}),
+                ...(def.safeLineBonus !== undefined ? { safeLineBonus: def.safeLineBonus } : {}),
+                ...(def.chassisProfile ? { chassisProfile: def.chassisProfile } : {}),
+              };
+            })();
+        return {
           ...baseEntry,
-          nodeId: m.nodeId,
-          ...(m.mountId ? { mountId: m.mountId } : {}),
-        }));
-      }
-      return [baseEntry];
-    });
+          ...(nodeId ? { nodeId } : {}),
+          ...(mountId ? { mountId } : {}),
+        };
+      });
 
     const weapons: string[] = [];
     const items: { readonly id: string; readonly count: number }[] = [];
@@ -148,7 +144,7 @@ export function NpcGearPanel({
         items,
       },
     };
-  }, [cyberware, gear, offerMap, weaponIdSet, npcData.names, sessionMounts]);
+  }, [cyberware, gear, offerMap, weaponIdSet, npcData.names, cyberwareMounts]);
 
   const syntheticCard = useMemo<CharacterCard>(
     () => ({
@@ -170,28 +166,9 @@ export function NpcGearPanel({
   const rigInfo = useMemo(() => boardRigSummary(syntheticCard, npcData), [syntheticCard, npcData]);
 
   const handleCommit = (nextBoard: Board) => {
-    const nextMounts: Record<
-      string,
-      Array<{ readonly nodeId: string; readonly mountId?: string | undefined }>
-    > = {};
-    const nextChromeIds: string[] = [];
-    for (const c of nextBoard.cyberware) {
-      if (!nextChromeIds.includes(c.id)) {
-        nextChromeIds.push(c.id);
-      }
-      if (c.nodeId) {
-        const list = nextMounts[c.id] ?? [];
-        list.push({ nodeId: c.nodeId, ...(c.mountId ? { mountId: c.mountId } : {}) });
-        nextMounts[c.id] = list;
-      }
-    }
-    setSessionMounts(nextMounts);
-    const clampedChrome = nextChromeIds.slice(0, NPC_CHROME_MAX);
-    if (
-      clampedChrome.length !== cyberware.length ||
-      clampedChrome.some((id, idx) => id !== cyberware[idx])
-    ) {
-      onChangeCyberware(clampedChrome);
+    // 只改侧别或拆掉双侧中的一件时，型号清单不变，但实例清单仍需提交。
+    if (nextBoard.cyberware !== syntheticBoard.cyberware) {
+      onChangeCyberware(npcRules.npcChromeLoadout(nextBoard.cyberware, rigInfo.rig));
     }
 
     const nextGearIds: string[] = [];
@@ -276,14 +253,11 @@ export function NpcGearPanel({
           <BodyRigPowerBar
             rig={rigInfo.rig}
             telemetry={rigInfo.telemetry}
+            onSelectFbc={() => setActiveNodeId("fbc")}
+            fbcSelected={activeNodeId === "fbc"}
             extra={
               cyberware.length > 0 ? (
-                <ActionButton
-                  onClick={() => {
-                    setSessionMounts({});
-                    onChangeCyberware([]);
-                  }}
-                >
+                <ActionButton onClick={() => onChangeCyberware({ cyberware: [] })}>
                   卸除全部义体
                 </ActionButton>
               ) : undefined
@@ -297,6 +271,14 @@ export function NpcGearPanel({
                 models={rigInfo.models}
                 activeNodeId={activeNodeId}
                 onSelectNode={setActiveNodeId}
+                onUnmountItem={(inst) => {
+                  const next = removeRigInstancesFromBoard(
+                    syntheticBoard.cyberware,
+                    [inst.instanceId],
+                    rigInfo.rig,
+                  );
+                  handleCommit({ ...syntheticBoard, cyberware: next });
+                }}
               />
             </div>
 

@@ -797,11 +797,8 @@ export function Shop({
                     </span>
                   )}
                 </div>
-                <Button small onClick={onClose}>
-                  <span className={shopCss.closeBtnInner}>
-                    <Asset id="key.esc" height={14} tint="currentColor" />
-                    离开
-                  </span>
+                <Button small keyId="key.esc" onClick={onClose}>
+                  离开
                 </Button>
               </div>
             </header>

@@ -31,3 +31,24 @@
   --cp-panel: var(--cp-panel-strong);
   padding: 42px 40px 40px;
 }
+
+@media (width < 640px) {
+  .panel {
+    padding: 14px 16px 18px;
+  }
+
+  /* 桌面 panel.frame 九宫格左右各占 ~60px，窄屏会直接压住弹层正文，改用贴边细框 */
+  .panel > .frameFg {
+    display: none;
+  }
+
+  .panel > .frameBg {
+    inset: 0;
+  }
+
+  .panel:where([data-frame]) {
+    padding: 14px 14px 16px;
+    border: 1px solid color-mix(in srgb, var(--panel-line, var(--cp-red)) 45%, transparent);
+    background: var(--cp-panel-strong);
+  }
+}

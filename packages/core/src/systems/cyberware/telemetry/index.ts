@@ -154,6 +154,45 @@ function hasAnchor(
   return false;
 }
 
+export interface HazardFixTarget {
+  readonly nodeId: string;
+  readonly mountId: string;
+  readonly label: string;
+}
+
+/** 将力学承重/地面锚定隐患精确映射为可一键跳转补装的真实 (nodeId, mountId) 清单 */
+export function resolveStructuralFixTargets(
+  rig: BodyRig,
+  hazard: Pick<DerivedHazard, "kind" | "nodeId" | "detail">,
+): readonly HazardFixTarget[] {
+  if (hazard.kind === "ground_anchor") {
+    return [{ nodeId: "left_leg", mountId: "leg_frame", label: "去装重装锚定义腿" }];
+  }
+  if (hazard.kind !== "structural") return [];
+  const targets: HazardFixTarget[] = [];
+  const nid = hazard.nodeId;
+  if (nid === "left_leg" || nid === "right_leg" || hazard.detail.includes("骨盆")) {
+    if (!hasAnchor(rig, "pelvis_skeleton")) {
+      targets.push({ nodeId: "pelvis", mountId: "pelvic_skeleton", label: "去装骨盆锚点" });
+    }
+    return targets;
+  }
+  if (nid === "left_arm" || nid === "right_arm") {
+    if (!hasAnchor(rig, "shoulder", nid)) {
+      const sideLabel = nid === "left_arm" ? "左肩" : "右肩";
+      targets.push({ nodeId: nid, mountId: "shoulder_anchor", label: `去装${sideLabel}锚点` });
+    }
+    if (!hasAnchor(rig, "torso_skeleton")) {
+      targets.push({ nodeId: "torso", mountId: "skeleton", label: "去装躯干骨骼" });
+    }
+    return targets;
+  }
+  if (!hasAnchor(rig, "torso_skeleton")) {
+    targets.push({ nodeId: "torso", mountId: "skeleton", label: "去装躯干骨骼" });
+  }
+  return targets;
+}
+
 /**
  * 实时派生力学隐患、运行干扰、离线熔断、翻牌暗伤与局部热区警告：
  * 补齐对应骨骼强化或冷却后下一帧自动消除，杜绝“幽灵隐患”。

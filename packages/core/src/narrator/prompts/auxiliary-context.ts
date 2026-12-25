@@ -527,6 +527,17 @@ function settlementFacts(
   );
   const chromeLive = Object.fromEntries(
     Object.entries({
+      instances:
+        chrome.installed.length && (enabled("cyberware") || enabled("combat"))
+          ? Object.values(view.bodyRig.rig.items).map(
+              ({ instanceId, modelId, nodeId, integrity }) => ({
+                instanceId,
+                modelId,
+                nodeId,
+                integrity,
+              }),
+            )
+          : undefined,
       boost: chrome.boost ?? undefined,
       behaviorChips: chrome.behaviorChips ?? undefined,
     }).filter(([, v]) => v !== undefined),

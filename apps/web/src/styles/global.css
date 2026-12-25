@@ -7,8 +7,13 @@
 html,
 body,
 #root {
-  height: 100%;
+  height: 100dvh;
   margin: 0;
+}
+
+html {
+  -webkit-text-size-adjust: 100%;
+  text-size-adjust: 100%;
 }
 
 body {
@@ -18,7 +23,27 @@ body {
   font-size: var(--fs-body);
   line-height: 1.6;
   -webkit-font-smoothing: antialiased;
+  -webkit-tap-highlight-color: transparent;
   overflow: hidden;
+  overscroll-behavior: none;
+}
+
+button,
+a,
+summary,
+input,
+textarea,
+select {
+  touch-action: manipulation;
+}
+
+/* 移动端触屏防止 iOS Safari 聚焦字号 < 16px 的输入框时强制自动缩放整页 */
+@media (pointer: coarse) and (width < 760px) {
+  input:not([type="checkbox"], [type="radio"], [type="range"]),
+  textarea,
+  select {
+    font-size: max(16px, 1em);
+  }
 }
 
 button,

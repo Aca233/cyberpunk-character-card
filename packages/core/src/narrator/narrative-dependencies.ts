@@ -4,6 +4,7 @@ import { evidenceMatches } from "../shared/evidence";
 import { applyCyberware, cyberwareCatalog, ripperdocList } from "../systems/cyberware/apply";
 import { quoteCyberware } from "../systems/cyberware/quote";
 import { CyberwareStateSchema, defaultArmSideFor } from "../systems/cyberware/schema";
+import { bindRigPart } from "../systems/cyberware/stock";
 import { applyLimb, applyRecovery } from "../systems/health/apply";
 import { HealthInternalSchemas } from "../systems/health/schema";
 import { shopList } from "../systems/inventory/apply";
@@ -24,21 +25,48 @@ export class TravelEvidenceConflictError extends NarrativeChangeConflictError {
 }
 
 const movementVerb =
-  /抵达|到达|来到|回到|走进|进入|返回|赶到|驶入|走到|走回|搬到|搬进|出现在|穿过|下车|下到|站在|落脚|坐在|坐进|坐回|落座|躺进|躺上|踏入|踏进|跟进|钻进|身处|到了|进了|进到|推开|推门|拐进|拐到|拐回|绕进|绕到|折回|迈进|跨进|跨入|跨过|走入|步入|闯进|跑进|冲进|溜进|溜回|摸进|摸回|赶回|潜入|闪进|退进|上了|上到/u;
+  /抵达|到达|来到|回到|走进|进入|返回|赶到|驶入|走到|走回|走下|下楼|搬到|搬进|出现在|穿过|下车|下到|站在|落脚|坐在|坐进|坐回|落座|躺进|躺上|踏入|踏进|踏上|登上|跟进|钻进|钻入|跃入|身处|已在|已经在|就在|人在|到了|进了|进到|进门|进屋|进店|推开|推门|拐进|拐入|拐到|拐回|转进|转入|转回|绕进|绕到|折回|迈进|跨进|跨入|跨过|走入|步入|闯进|跑进|冲进|杀进|杀回|逃进|逃回|溜进|溜回|摸进|摸回|赶回|潜入|闪进|退进|退回|退入|退到|撤回|撤到|撤进|上了|上到/u;
 const thirdPartyBridge =
   /看(?:着|到|见)|目送|盯(?:着|住)|望(?:着|向)|听(?:见|到)|以为|记得|想到|想起|等(?:着|待)|派(?:人|他|她|对方)|叫(?:人|他|她|对方)|让(?:人|他|她|对方)|催(?:人|他|她|对方)|劝(?:人|他|她|对方)|逼(?:人|他|她|对方)/u;
+const thirdPartySubjectPrefix =
+  /^(?:他|她|它|他们|她们|对方|众人|那人|男人|女人|家伙|老头|女孩|男孩)/u;
 const vehicleArrival =
-  /(?:车|出租车|德拉曼|摩托|浮空车|载具).{0,10}(?:停在|停靠在|开到|驶到|驶入|(?:把|将)你送到)/u;
+  /(?:车|出租车|德拉曼|摩托|浮空车|载具).{0,14}(?:停在|停靠在|停下|停稳|刹停|煞停|开到|驶到|驶入|(?:把|将)你(?:送到|载到)|送你到)/u;
+const ownerLocativeSuffix =
+  /^(?:的)?(?:诊所|地下室|手术室|工作室|办公室|店|摊|那儿?|这儿?|这边|这里|门前|门口|门后|楼下)/u;
 
-function hasPlayerArrival(text: string): boolean {
-  if (vehicleArrival.test(text)) return true;
-  const actorPattern = /(?:你|玩家)/gu;
-  for (let actor = actorPattern.exec(text); actor !== null; actor = actorPattern.exec(text)) {
-    const tail = text.slice(actor.index + actor[0].length, actor.index + actor[0].length + 28);
-    const verb = movementVerb.exec(tail);
-    if (!verb) continue;
-    const bridge = tail.slice(0, verb.index);
-    if (!thirdPartyBridge.test(bridge)) return true;
+function hasDirectMovementInClause(clause: string, fromIndex = 0): boolean {
+  const tail = clause.slice(fromIndex);
+  const verb = movementVerb.exec(tail);
+  if (!verb) return false;
+  return !thirdPartyBridge.test(tail.slice(0, verb.index));
+}
+
+function hasPlayerArrivalInClauses(clauses: readonly string[]): boolean {
+  let playerSubject = false;
+  for (const clause of clauses) {
+    if (vehicleArrival.test(clause)) return true;
+    const actorPattern = /(?:你|玩家)/gu;
+    let sawActor = false;
+    let lastActorIndex = -1;
+    for (let actor = actorPattern.exec(clause); actor !== null; actor = actorPattern.exec(clause)) {
+      sawActor = true;
+      lastActorIndex = actor.index + actor[0].length;
+      if (hasDirectMovementInClause(clause, lastActorIndex)) return true;
+    }
+    if (sawActor) {
+      // 若本分句以使役/目送他人作结，不把玩家主语延续到下一分句；观察景物（如“你看着招牌，推门走进……”）仍可延续。
+      const afterActor = clause.slice(lastActorIndex);
+      playerSubject = !/(?:目送|派|叫|让|催|劝|逼)(?:人|他|她|对方|.{1,4})/u.test(afterActor);
+      continue;
+    }
+    if (playerSubject) {
+      if (thirdPartySubjectPrefix.test(clause)) {
+        playerSubject = false;
+        continue;
+      }
+      if (hasDirectMovementInClause(clause)) return true;
+    }
   }
   return false;
 }
@@ -196,16 +224,49 @@ function verifyTravel(d: NarrativeDraft, clauses: string[], ledger: string[]) {
       destination && "sub" in destination && typeof destination.sub === "string"
         ? destination.sub
         : undefined;
+    const destinationShops = shopList(d.data).filter((s) =>
+      merchantAt(d.data, s.id, s.location, clock.location),
+    );
+    const destinationDocs = ripperdocList(d.data, d.current("cyberware")).filter((r) =>
+      merchantAt(d.data, r.id, r.location, clock.location),
+    );
+    const ownerNames = new Set<string>();
+    if (destination?.name.includes("的")) {
+      const owner = destination.name.split("的")[0]?.trim();
+      if (owner && owner.length >= 2) ownerNames.add(owner);
+    }
+    const npcs = d.current("npc").npcs;
+    for (const doc of destinationDocs) {
+      if (doc.name.length >= 2) ownerNames.add(doc.name);
+      if (doc.id === "viktor") ownerNames.add("老维");
+      const keeper = doc.keeperNpc ? npcs[doc.keeperNpc] : undefined;
+      if (keeper?.name && keeper.name.length >= 2) ownerNames.add(keeper.name);
+      if (keeper?.alias && keeper.alias.length >= 2) ownerNames.add(keeper.alias);
+    }
+    const hitsOwnerLocative = (text: string) =>
+      [...ownerNames].some((owner) => {
+        let from = 0;
+        while (true) {
+          const idx = text.indexOf(owner, from);
+          if (idx < 0) return false;
+          if (ownerLocativeSuffix.test(text.slice(idx + owner.length))) return true;
+          from = idx + owner.length;
+        }
+      });
     const hitsDestination = (text: string) =>
       !!destination &&
-      (matchesPlace(text, destination.name) || (!!subName && matchesPlace(text, subName)));
+      (matchesPlace(text, destination.name) ||
+        (!!subName && matchesPlace(text, subName)) ||
+        destinationShops.some((s) => matchesPlace(text, s.name)) ||
+        hitsOwnerLocative(text));
     // 若地点名仅出现在“看着/目送/叫他……”之后，视为观察或指使他人而非玩家本人抵达。
     const directDestination = (clause: string) =>
       hitsDestination(clause.split(thirdPartyBridge)[0] ?? "");
     const windowSlice = (index: number) => travelFlat.slice(Math.max(0, index - 3), index + 1);
     const matchedIndices = travelFlat.flatMap((_, index) => {
-      const text = windowSlice(index).join(" ");
-      return movement.test(text) || hasPlayerArrival(text) ? [index] : [];
+      const slice = windowSlice(index);
+      const text = slice.join(" ");
+      return movement.test(text) || hasPlayerArrivalInClauses(slice) ? [index] : [];
     });
     const lines = matchedIndices.map((index) => windowSlice(index).join(" "));
     const hasArrival = lines.length > 0;
@@ -216,9 +277,7 @@ function verifyTravel(d: NarrativeDraft, clauses: string[], ledger: string[]) {
     const longSentenceMatched =
       !!destination &&
       sentences.some((sentence) => {
-        if (sentence.length <= 4) return false;
-        const text = sentence.join(" ");
-        if (!hasPlayerArrival(text)) return false;
+        if (!hasPlayerArrivalInClauses(sentence)) return false;
         return sentence.some((clause) => directDestination(clause) && movementVerb.test(clause));
       });
     const matched =
@@ -384,6 +443,21 @@ function verifyChrome(d: NarrativeDraft, clauses: string[], cash: Cash[], rng: R
   const installed = preview.installed.find((row) => row.id === target.id);
   if (!installed || installed.armSide !== target.armSide)
     throw new NarrativeChangeConflictError("实际安装的义体或侧别与定稿不一致");
+  // 诊所预演可能按完工时刻生成不同的实例 id。保留正文同轮战损，只将服务实物绑定到真实挂点。
+  const actual = Object.values(chrome.rig?.items ?? {}).filter(
+    (item) => item.modelId === target.id,
+  );
+  for (const part of Object.values(chrome.parts)) {
+    if (part.holder !== "installed" || part.model !== target.id || !part.instanceId) continue;
+    const expected = preview.rig?.items[part.instanceId];
+    if (!expected) throw new NarrativeChangeConflictError("诊所交付的实物缺少挂载实例");
+    const match = actual.find(
+      (item) => item.nodeId === expected.nodeId && item.mountId === expected.mountId,
+    );
+    if (!match) throw new NarrativeChangeConflictError("诊所交付的实物与定稿挂点不符");
+    bindRigPart(part, match);
+    match.installedAt = expected.installedAt;
+  }
   target.installedAt = installed.installedAt;
   for (const emitted of applied.emit ?? []) {
     const parsedLimb = HealthInternalSchemas["health.limb"].safeParse(emitted);

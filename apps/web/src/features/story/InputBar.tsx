@@ -754,7 +754,7 @@ export function InputBar({
                 <>
                   <button
                     type="button"
-                    className={styles.metaLink}
+                    className={`${styles.metaLink} ${styles.desktopOnly}`}
                     title={
                       sendMode === "enter"
                         ? "Enter 发送 · Shift+Enter 换行（点击切换为 Ctrl+Enter 发送）"

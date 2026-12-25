@@ -323,10 +323,12 @@ export const StartCyberwareSchema = z.object({
   /** 手臂义体装配侧别（left / right / both） */
   armSide: ArmSideSchema.optional(),
   defaultArmSide: ArmSideSchema.optional(),
-  /** 挂点制精确解剖节点 ID（如 left_arm / right_arm / left_eye / extra_arm_l / tail） */
+  /** 挂点制精确解剖节点 ID（如 left_arm / right_arm / left_eye / pelvis / tail） */
   nodeId: z.string().trim().min(1).max(64).optional(),
-  /** 挂点制精确挂点 ID（如 arm_frame / weapon_mod / optic_core / organ_bay） */
+  /** 挂点制精确挂点 ID（如 arm_frame / intimate_front / pelvic_skeleton / tailbone_anchor） */
   mountId: z.string().trim().min(1).max(64).optional(),
+  /** 自创义体允许装配的解剖节点列表（支持左右双侧或自定义单部位限定） */
+  allowedNodes: z.array(z.string().trim().min(1).max(64)).min(1).optional(),
   capacityBonus: z.number().int().min(1).max(40).optional(),
   safeLineBonus: z.number().int().min(1).max(30).optional(),
   chassisProfile: ChassisProfileSchema.optional(),
@@ -578,6 +580,18 @@ export function boardIssues(board: Board): string[] {
   return issues;
 }
 
+/** 角色卡校验与建档重放共用装配顺序，父件必须先于依赖它派生挂点的改件。 */
+export function startCyberwareRank(def: CyberwareDef | undefined): number {
+  if (!def) return 5;
+  const arch = archetypeOf(resolveArchetypeId(def));
+  if (!arch) return 5;
+  if (arch.fbcChassis) return 0;
+  if (arch.providesAnchor) return 1;
+  if (arch.spawnsMounts?.length || arch.spawnsNodes?.length) return 2;
+  const mountId = def.mountId ?? arch.mountId;
+  return ["weapon_mod", "forearm_weapon_bay", "calf_holster_bay"].includes(mountId) ? 4 : 3;
+}
+
 export interface BoardTables {
   readonly cyberware: readonly CyberwareDef[];
 }
@@ -611,6 +625,8 @@ export function normalizeBoard(
           accelerator: Boolean(item.accelerator),
           ...(item.activeDrive ? { activeDrive: item.activeDrive } : {}),
           ...(item.archetypeId ? { archetypeId: item.archetypeId } : {}),
+          ...(item.mountId ? { mountId: item.mountId } : {}),
+          ...(item.allowedNodes?.length ? { allowedNodes: item.allowedNodes } : {}),
           ...(item.grade ? { grade: item.grade } : {}),
           ...(item.powerDraw !== undefined ? { powerDraw: item.powerDraw } : {}),
           ...(item.volumeCost !== undefined ? { volumeCost: item.volumeCost } : {}),
@@ -674,7 +690,8 @@ export function normalizeBoard(
           : {}),
         ...(item.armSide && group === "armMount" ? { armSide: item.armSide } : {}),
         ...(item.nodeId ? { nodeId: item.nodeId } : {}),
-        ...(item.mountId ? { mountId: item.mountId } : {}),
+        ...((item.mountId ?? def.mountId) ? { mountId: item.mountId ?? def.mountId } : {}),
+        ...(def.allowedNodes?.length ? { allowedNodes: def.allowedNodes } : {}),
         ...(worldSpawn !== undefined ? { worldSpawn } : {}),
         ...(item.custom
           ? {
@@ -689,28 +706,22 @@ export function normalizeBoard(
   // 在实时 BodyRig 解剖挂点树上按「机架 → 锚点 → 派生父件 → 普通件 → 子挂点改件」顺序校验全部物理约束
   const rig = createHumanBodyRig();
   const modelLookup = new Map(normalizedPairs.map((p) => [p.def.id, p.def]));
-  const rankOf = (def: CyberwareDef) => {
-    const arch = archetypeOf(resolveArchetypeId(def));
-    if (!arch) return 5;
-    if (arch.fbcChassis) return 0;
-    if (arch.providesAnchor) return 1;
-    if (arch.spawnsMounts?.length || arch.spawnsNodes?.length) return 2;
-    if (
-      arch.mountId === "weapon_mod" ||
-      arch.mountId === "forearm_weapon_bay" ||
-      arch.mountId === "calf_holster_bay"
-    ) {
-      return 4;
-    }
-    return 3;
-  };
-  const ordered = [...normalizedPairs].sort((a, b) => rankOf(a.def) - rankOf(b.def));
+  const ordered = [...normalizedPairs].sort(
+    (a, b) => startCyberwareRank(a.def) - startCyberwareRank(b.def),
+  );
   let hasFbc = false;
   for (const { def, entry } of ordered) {
     const archId = resolveArchetypeId(def);
     const arch = archetypeOf(archId);
-    if (!arch) continue;
+    if (!arch) return { ok: false, error: `未知义体原型 ${archId}` };
+    const mountId = def.mountId ?? arch.mountId;
+    if (entry.mountId && entry.mountId !== mountId) {
+      return { ok: false, error: `${def.name} 的挂点 ${entry.mountId} 无效，应为 ${mountId}` };
+    }
     if (arch.fbcChassis && arch.fbcChassis !== "human") {
+      if ((entry.nodeId && entry.nodeId !== "torso") || mountId !== "chassis_frame") {
+        return { ok: false, error: `${def.name} 只能安装在躯干机架挂点 torso.chassis_frame` };
+      }
       if (hasFbc) {
         return { ok: false, error: `全身义体机架只能装配一副（与 ${def.name} 冲突）` };
       }
@@ -740,35 +751,21 @@ export function normalizeBoard(
       continue;
     }
     const targetNodes = entry.nodeId ? [entry.nodeId] : resolveDefaultNodes(def, entry.armSide);
-    const mountId = entry.mountId ?? arch.mountId;
     for (const nodeId of targetNodes) {
-      const preview = previewInstallOnRig(
-        rig,
-        {
-          modelId: def.id,
-          archetypeId: archId,
-          nodeId,
-          mountId,
-          volumeCost: def.volumeCost,
-          powerDraw: def.powerDraw,
-        },
-        modelLookup,
-      );
+      const spec = {
+        modelId: def.id,
+        archetypeId: archId,
+        nodeId,
+        mountId,
+        allowedNodes: def.allowedNodes,
+        volumeCost: def.volumeCost,
+        powerDraw: def.powerDraw,
+      };
+      const preview = previewInstallOnRig(rig, spec, modelLookup);
       if (!preview.canInstall) {
         return { ok: false, error: preview.reason };
       }
-      const res = installOnRig(
-        rig,
-        {
-          modelId: def.id,
-          archetypeId: archId,
-          nodeId,
-          mountId,
-          volumeCost: def.volumeCost,
-          powerDraw: def.powerDraw,
-        },
-        0,
-      );
+      const res = installOnRig(rig, spec, 0);
       if (!res.ok) {
         return { ok: false, error: res.reason };
       }
@@ -814,6 +811,12 @@ export function customCyberwareDefs(
       accelerator: Boolean(item.accelerator),
       ...(item.activeDrive ? { activeDrive: item.activeDrive } : {}),
       ...(item.archetypeId ? { archetypeId: item.archetypeId } : {}),
+      ...(item.mountId ? { mountId: item.mountId } : {}),
+      ...(item.allowedNodes?.length
+        ? { allowedNodes: item.allowedNodes }
+        : item.nodeId && item.nodeId !== "fbc"
+          ? { allowedNodes: [item.nodeId] }
+          : {}),
       ...(item.grade ? { grade: item.grade } : {}),
       ...(item.powerDraw !== undefined ? { powerDraw: item.powerDraw } : {}),
       ...(item.volumeCost !== undefined ? { volumeCost: item.volumeCost } : {}),

@@ -297,8 +297,13 @@ export interface BoardCyberwareOption {
   readonly grade?: cyberwareRules.CyberwareGrade;
   readonly gradeLabel?: string;
   readonly archetypeId?: string;
+  readonly nodeId?: string;
+  readonly mountId?: string;
+  readonly allowedNodes?: readonly string[];
   readonly powerDraw?: 0 | 1 | 2 | 3;
   readonly volumeCost?: number;
+  readonly visibility?: cyberwareRules.VisibilityLevel;
+  readonly activeDrive?: cyberwareRules.ActiveDriveKind;
   readonly humanityCost: number;
   readonly deckProfile?: string;
   readonly deckTraits?: readonly string[];
@@ -1177,6 +1182,9 @@ export const api = {
   /** 按灵感经由原型物理守恒 Clamp 编译器生成一件原创/魔改义体草稿 */
   generateCyberwareDraft: (input: {
     readonly inspiration: string;
+    readonly targetNodeId?: string;
+    readonly targetMountId?: string;
+    readonly lockMount?: boolean;
     readonly archetypeId?: string;
     readonly category?: cyberwareRules.CyberwareCategoryId;
     readonly existingName?: string;

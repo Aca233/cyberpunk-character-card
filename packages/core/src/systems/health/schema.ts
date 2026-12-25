@@ -191,6 +191,7 @@ export const HealthInternalSchemas = {
     type: z.literal("health.limb"),
     action: z.literal("fit"),
     slot: z.enum(["arms", "legs"]),
+    /** 手臂与腿共用侧别；省略或 both 表示该部位双侧。 */
     armSide: z.enum(["left", "right", "both"]).optional(),
     name: z.string().min(1).optional(),
   }),

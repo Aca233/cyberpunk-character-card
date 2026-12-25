@@ -48,11 +48,11 @@ export const npcs = npcRules.NpcCardSchema.array().parse([
     home: "megabuilding-h10",
     hangouts: ["afterlife", "vik-clinic", "coyote-cojo", "lizzies-bar"],
     initialDoing:
-      "刚在 H10 楼上威尔逊枪店取回修整好的定制手枪，正准备下楼找老维复查义眼接口，顺便和杰克碰头聊德克斯放出的风声。",
+      "刚从 H10 电梯下来，正准备下楼找老维复查义眼接口，再顺道去二楼威尔逊枪店取回改好的手枪并和杰克碰头聊德克斯放出的风声。",
     canon: true,
     body: {
       gear: [
-        "dying-night",
+        "unity",
         "street-jacket",
         "turtleneck-knit",
         "tactical-knee-pants",
@@ -96,7 +96,7 @@ export const npcs = npcRules.NpcCardSchema.array().parse([
     body: {
       gear: [
         "chao",
-        "frag-grenade",
+        "emp-grenade",
         "tech-goggles",
         "techie-coverall",
         "street-tee",
@@ -634,8 +634,8 @@ export const npcs = npcRules.NpcCardSchema.array().parse([
       gear: [
         "archangel",
         "omaha",
-        "johnny-aviators",
-        "samurai-jacket",
+        "mirror-shades",
+        "street-jacket",
         "samurai-tour-tee",
         "leather-pants",
         "rocker-studded-boots",
@@ -869,7 +869,8 @@ export const npcs = npcRules.NpcCardSchema.array().parse([
     body: {
       gear: [
         "kenshin-spec-ops",
-        "shingen-tac",
+        "katana",
+        "masamune",
         "flashbang",
         "arasaka-executive-coat",
         "kevlar-undershirt",
@@ -1179,7 +1180,7 @@ export const npcs = npcRules.NpcCardSchema.array().parse([
         "blank-shard",
       ],
       cyberware: [
-        "militech-paraline",
+        "arasaka-deck",
         "kiroshi-mk1",
         "ram-upgrade",
         "ex-disk",
@@ -1514,7 +1515,7 @@ export const npcs = npcRules.NpcCardSchema.array().parse([
     body: {
       gear: [
         "lexington",
-        "sor-22",
+        "copperhead",
         "nomad-welding-cap",
         "techie-coverall",
         "nomad-reinforced-pants",
@@ -1614,7 +1615,6 @@ export const npcs = npcRules.NpcCardSchema.array().parse([
         "chemskin-pigment",
         "light-tattoo-circuit",
         "voice-modulator",
-        "pain-editor",
       ],
     },
   },
@@ -1659,7 +1659,6 @@ export const npcs = npcRules.NpcCardSchema.array().parse([
         "subdermal-armor",
         "audio-suite",
         "prosthetic-legs",
-        "pain-editor",
         "grounding-plating",
         "smart-link",
         "self-ice",
@@ -1864,7 +1863,6 @@ export const npcs = npcRules.NpcCardSchema.array().parse([
         "gemini-fbc-frame",
         "kiroshi-mk2",
         "black-ice-sniffer",
-        "auto-suppressant-injector",
         "audio-suite",
         "jaw-stash-implant",
         "hidden-personal-link",
@@ -1904,7 +1902,7 @@ export const npcs = npcRules.NpcCardSchema.array().parse([
     canon: true,
     body: {
       gear: [
-        "kenshin-spec-ops",
+        "ticon",
         "ashura",
         "flashbang",
         "optical-scrambler-mask",
@@ -1919,9 +1917,7 @@ export const npcs = npcRules.NpcCardSchema.array().parse([
       ],
       cyberware: [
         "subdermal-armor",
-        "gorilla-arms",
         "fortified-ankles",
-        "kiroshi-mk2",
         "behavioral-faceplate",
         "audio-suite",
         "chemo-olfactory-filter",
@@ -1930,10 +1926,7 @@ export const npcs = npcRules.NpcCardSchema.array().parse([
         "hidden-personal-link",
         "self-ice",
         "smart-link",
-        "shoulder-anchor-brace",
-        "pelvic-skeleton-anchor",
         "titanium-bones",
-        "subdermal-power-cell",
       ],
     },
   },
@@ -1967,7 +1960,7 @@ export const npcs = npcRules.NpcCardSchema.array().parse([
     canon: true,
     body: {
       gear: [
-        "kyubi-mod-x",
+        "sor-22",
         "liberty",
         "corpo-suit",
         "kevlar-undershirt",
@@ -2021,7 +2014,7 @@ export const npcs = npcRules.NpcCardSchema.array().parse([
       gear: [
         "mk31-hmg",
         "overture-heavy",
-        "thermal-katana-mil",
+        "kukri",
         "flashbang",
         "militech-heavy-rig",
         "solo-compression-top",
@@ -2095,7 +2088,6 @@ export const npcs = npcRules.NpcCardSchema.array().parse([
       ],
       cyberware: [
         "zetatech-sandevistan",
-        "kiroshi-mk1",
         "chroma-iris-overlay",
         "audio-suite",
         "optical-camo",
@@ -2142,11 +2134,11 @@ export const vMaleNpcVariant = npcRules.NpcCardSchema.parse({
   home: "megabuilding-h10",
   hangouts: ["afterlife", "vik-clinic", "coyote-cojo", "lizzies-bar"],
   initialDoing:
-    "刚从 H10 楼上威尔逊枪店取回改好的定制手枪，正准备下楼找老维调校义眼接口，顺便跟杰克碰头聊德克斯放出的风声。",
+    "刚从 H10 电梯下来，正准备下楼找老维调校义眼接口，再顺道去二楼威尔逊枪店取回改好的手枪并跟杰克碰头聊德克斯放出的风声。",
   canon: true,
   body: {
     gear: [
-      "dying-night",
+      "unity",
       "street-jacket",
       "turtleneck-knit",
       "tactical-knee-pants",

@@ -35,21 +35,43 @@
 
 .notice {
   position: fixed;
-  bottom: 4px;
+  bottom: max(4px, env(safe-area-inset-bottom));
   left: 50%;
   z-index: 1;
   width: max-content;
-  max-width: calc(100vw - 24px);
+  max-width: calc(100vw - 24px - env(safe-area-inset-left) - env(safe-area-inset-right));
   margin: 0;
   transform: translateX(-50%);
   color: var(--cp-text-faint);
   font-size: 11px;
+  line-height: 1.35;
   text-align: center;
   /*
    * 窄屏放不下时换行：390px 下这行声明宽 528px，white-space: nowrap 会让它左右各溢出 69px
    */
   white-space: normal;
   pointer-events: none;
+}
+
+@media (width < 900px) {
+  .notice {
+    bottom: 0;
+    left: 0;
+    right: 0;
+    width: auto;
+    max-width: none;
+    transform: none;
+    padding: 4px max(12px, env(safe-area-inset-right)) max(4px, env(safe-area-inset-bottom))
+      max(12px, env(safe-area-inset-left));
+    background: color-mix(in srgb, var(--cp-bg) 88%, transparent);
+    border-top: 1px solid color-mix(in srgb, var(--cp-line-faint) 90%, transparent);
+    font-size: 10px;
+  }
+
+  /* 移动端弹出软键盘输入时收起底部声明，避免浮到键盘上方压住输入栏 */
+  :global(body:has(:is(input, textarea):focus)) .notice {
+    display: none;
+  }
 }
 
 .empty {

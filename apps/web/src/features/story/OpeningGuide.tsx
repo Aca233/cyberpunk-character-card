@@ -264,7 +264,7 @@ export function OpeningGuide({
       )}
 
       <p className={styles.openingFoot}>
-        选一条起手，或在下方直接写下你想做的事 · 四角可展开人物、装备、委托与消息，按 M 看地图
+        选一条起手，或在下方直接写下你想做的事 · 随时可展开人物、装备、委托、消息与地图
       </p>
     </section>
   );

@@ -56,6 +56,8 @@ function stageRules(fields: ExtractSelection, lookup = false): string {
       "- 既有人物装备或义体清单变动用 people.profiles，沿用真实型号 id。",
     fields.body &&
       "- 伤势、症状、义体、精神病发作/断片/压制与休整用药记在 body；新伤写 tier、part、cause，NPC 或多人同名编号时填 owner。死亡必须有同一主体的明确死亡原句。",
+    fields.body &&
+      "- 玩家义体战损按 cyberwareLive.instances 核对型号、实例和侧别，逐件写 body.bodyPatches，并引含玩家、部位和损坏结果的完整原句，不重复填 broken 或 brokenChrome。敌人的战损不得记给玩家。",
     fields.combat &&
       "- 冲突起止和敌人状态记在 combat；newFoes 补齐 npc 关联、archetype、tier、state。",
     fields.society &&

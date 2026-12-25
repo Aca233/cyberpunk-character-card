@@ -50,15 +50,13 @@ export const wave2Npcs = npcRules.NpcCardSchema.array().parse([
         "ticon",
         "club-dress",
         "thermal-stealth-liner",
-        "tailored-slacks",
         "dress-shoes",
         "faraday-pouch",
         "cloned-keycard",
         "holo-phone",
       ],
       cyberware: [
-        "kiroshi-mk2",
-        "netwatch-netdriver",
+        "raven-microcyber",
         "self-ice",
         "ex-disk",
         "behavioral-faceplate",
@@ -273,7 +271,7 @@ export const wave2Npcs = npcRules.NpcCardSchema.array().parse([
         "faraday-pouch",
       ],
       cyberware: [
-        "netwatch-netdriver",
+        "raven-microcyber",
         "self-ice",
         "burnout-buffer",
         "ram-reallocator",
@@ -367,7 +365,7 @@ export const wave2Npcs = npcRules.NpcCardSchema.array().parse([
     body: {
       gear: [
         "omaha",
-        "work-apron",
+        "long-trenchcoat",
         "turtleneck-knit",
         "tailored-slacks",
         "combat-boots",
@@ -1063,7 +1061,7 @@ export const wave2Npcs = npcRules.NpcCardSchema.array().parse([
       gear: [
         "baseball-bat",
         "liberty",
-        "samurai-jacket",
+        "street-jacket",
         "silk-shirt",
         "leather-pants",
         "rocker-studded-boots",
@@ -1199,8 +1197,8 @@ export const wave2Npcs = npcRules.NpcCardSchema.array().parse([
     canon: true,
     body: {
       gear: [
-        "yukimura",
-        "work-apron",
+        "tamayura",
+        "corpo-suit",
         "turtleneck-knit",
         "tailored-slacks",
         "dress-shoes",
@@ -1210,11 +1208,11 @@ export const wave2Npcs = npcRules.NpcCardSchema.array().parse([
       ],
       cyberware: [
         "kiroshi-mk2",
-        "smart-link",
         "precision-manipulators",
         "surgical-prosthetic-arm",
         "audio-suite",
-        "self-ice",
+        "mood-stabilizer",
+        "biomonitor",
       ],
     },
   },
@@ -1328,7 +1326,7 @@ export const wave2Npcs = npcRules.NpcCardSchema.array().parse([
     canon: true,
     body: {
       gear: [
-        "yukimura",
+        "tamayura",
         "corpo-smart-specs",
         "corpo-suit",
         "silk-shirt",
@@ -1336,7 +1334,13 @@ export const wave2Npcs = npcRules.NpcCardSchema.array().parse([
         "dress-shoes",
         "holo-phone",
       ],
-      cyberware: ["kiroshi-mk2", "smart-link", "chemskin-pigment", "mood-stabilizer"],
+      cyberware: [
+        "kiroshi-mk2",
+        "biometric-polygraph-optics",
+        "synth-pheromone-glands",
+        "chemskin-pigment",
+        "mood-stabilizer",
+      ],
     },
   },
   {

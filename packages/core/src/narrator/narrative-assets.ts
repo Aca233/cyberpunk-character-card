@@ -176,6 +176,8 @@ function applyVehicles(d: NarrativeDraft) {
   for (const { id, set, evidence } of d.updates("part")) {
     d.runSoft(`义体零件更新 ${id}`, evidence, () => {
       const part = requireState(d.edit("cyberware").parts[id], `义体零件 ${id}`);
+      if (part.holder === "installed" || part.instanceId)
+        throw new NarrativeChangeConflictError(`已安装的义体零件 ${id} 不能通过拆件清单改写`);
       if (set.holder) {
         const { holder, location } = custody(d, set.holder, set.location);
         part.holder = holder;
@@ -701,7 +703,9 @@ export function applyAssets(d: NarrativeDraft) {
       d.runSoft(`移除义体零件 ${target.id}`, evidence, () => {
         const parts = d.edit("cyberware").parts;
         const id = d.resolve("part", target.id);
-        requireState(parts[id], `义体零件 ${id}`);
+        const part = requireState(parts[id], `义体零件 ${id}`);
+        if (part.holder === "installed" || part.instanceId)
+          throw new NarrativeChangeConflictError(`已安装的义体零件 ${id} 不能通过拆件清单移除`);
         delete parts[id];
       });
     }

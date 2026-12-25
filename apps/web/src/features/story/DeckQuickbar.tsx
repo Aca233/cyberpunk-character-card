@@ -1,13 +1,10 @@
-import { Asset, cssUrl, NineSlice } from "../../ui/Asset";
+import { Asset, cssUrl } from "../../ui/Asset";
 import { useLayer } from "../../ui/layers";
-import { ITEM_CELL_SLICE } from "../../ui/Panel";
 import styles from "./deck-quickbar.module.css";
 import type { View } from "./view";
 
 export type HackingView = NonNullable<View["hacking"]>;
 export type HackProgram = HackingView["programs"][number];
-
-const QH_SLICE = [18, 22, 22, 18] as const;
 
 /** 接入仓快捷栏里可点选的在场目标 */
 export interface HackTarget {
@@ -100,44 +97,64 @@ function programCardTone(
   return "control";
 }
 
-function QuickhackCardFrame({
-  tone,
+function loadLevelCount(load: string | null | undefined): number {
+  switch (load) {
+    case "light":
+      return 1;
+    case "medium":
+      return 2;
+    case "heavy":
+      return 3;
+    case "extreme":
+      return 4;
+    default:
+      return 0;
+  }
+}
+
+/** 仅提取单个最关键目标微状态，避免目标按钮塞满彩色标签 */
+function primaryTargetTag(target: HackTarget): {
+  readonly label: string;
+  readonly kind: "breached" | "ice" | "muted";
+} | null {
+  if (target.breached) return { label: "已破冰", kind: "breached" };
+  if (target.netStatus === "netrunner") return { label: "黑客", kind: "ice" };
+  if (target.netStatus === "selfIce") return { label: "ICE", kind: "ice" };
+  if (target.netStatus === "unchromed") return { label: "无义体", kind: "muted" };
+  return null;
+}
+
+/** 4 格微缩热负荷刻度（替代拥挤的文字胶囊，避免挤压破解标题） */
+function LoadPips({
+  load,
+  label,
 }: {
-  readonly tone: "breach" | "ultimate" | "damage" | "covert" | "control" | "disabled";
+  readonly load: string | null | undefined;
+  readonly label: string | null | undefined;
 }) {
-  const fill =
-    tone === "disabled"
-      ? "rgb(14 14 22 / 42%)"
-      : tone === "ultimate"
-        ? "rgb(42 9 18 / 86%)"
-        : tone === "breach"
-          ? "rgb(36 31 10 / 82%)"
-          : tone === "damage"
-            ? "rgb(36 20 12 / 80%)"
-            : "rgb(13 20 30 / 82%)";
-  const line =
-    tone === "disabled"
-      ? "rgb(168 163 160 / 22%)"
-      : tone === "ultimate"
-        ? "rgb(255 0 60 / 56%)"
-        : tone === "breach"
-          ? "rgb(252 238 10 / 58%)"
-          : tone === "damage"
-            ? "rgb(255 156 66 / 46%)"
-            : "rgb(94 246 255 / 38%)";
+  const count = loadLevelCount(load);
+  if (count === 0) return null;
+  const desc = label ? `热负荷：${label}` : undefined;
   return (
-    <>
-      <NineSlice id="qh.cellBg" tint={fill} slice={QH_SLICE} className={styles.cardFrame} />
-      <NineSlice id="qh.cellFg" tint={line} slice={QH_SLICE} className={styles.cardFrame} />
-    </>
+    <span
+      className={styles.loadPips}
+      data-load={load ?? undefined}
+      role="img"
+      aria-label={desc}
+      title={desc}
+    >
+      {[1, 2, 3, 4].map((step) => (
+        <i key={step} className={styles.loadPip} data-on={step <= count || undefined} />
+      ))}
+    </span>
   );
 }
 
 /**
  * 浮升在输入终端正上方的 2077 网络接入仓快捷破解面板：
- * - 顶部 HUD：硬件型号、分段神经热负荷槽、反追踪预警、插槽管理入口与关闭；
- * - 中段：在场目标切换 + Kiroshi 目标扫描情报条（身份、破冰状态、网络链路、义体与已生效破解）；
- * - 主区：2077 原生切角快速破解战术卡片网格，点击即填入输入框草稿。
+ * - 顶栏：硬件型号、黑墙/常规微标、反追踪预警、无边框分段热负荷条、插槽入口与关闭；
+ * - 中段：一体化目标导轨 + 单行 Kiroshi 扫描简报（消除重复姓名与嵌套框）；
+ * - 主区：双斜切暗面快速破解战术卡片网格，4 格微缩热负荷刻度保证标题清晰可读。
  */
 export function DeckQuickbar({
   hacking,
@@ -177,90 +194,107 @@ export function DeckQuickbar({
   // 接入全局面板层级栈：Esc 收起并屏蔽背后剧情单键（1–5 / P / O / J / T / M / H）误触发
   useLayer(onClose);
 
+  const breachText = selected
+    ? selected.netStatus === "unchromed"
+      ? "纯肉体 · 无植入体与个人 ICE"
+      : selected.breached
+        ? selected.breachedVia
+          ? `已破冰 · ${selected.breachedVia}`
+          : "已建立入侵立足点"
+        : selected.kind === "env"
+          ? "局域内网未破冰"
+          : selected.netStatus === "open"
+            ? "无自我 ICE · 可直接无线破解"
+            : selected.netStatus === "selfIce"
+              ? "装有自我 ICE · 建议先破冰"
+              : selected.netStatus === "netrunner"
+                ? "敌方网络黑客 · 警惕反制"
+                : hasOptics
+                  ? "未扫描 · 未知是否有自我 ICE"
+                  : "未装完好义眼 · 无法扫描"
+    : null;
+
+  const showIndividualScan = Boolean(
+    selected &&
+      selected.kind === "person" &&
+      selected.netStatus == null &&
+      hasOptics &&
+      selected.npcId &&
+      onScanTarget,
+  );
+
   return (
     <section
       className={styles.popover}
       data-blackwall={isBlackwall || undefined}
       aria-label="网络接入仓快捷破解"
     >
-      <NineSlice
-        id="notify.itemCellBg"
-        slice={ITEM_CELL_SLICE}
-        tint="var(--deck-shell-fill)"
-        className={styles.shellLayer}
-      />
-      {scanUrl && (
-        <NineSlice
-          id="notify.itemCellBg"
-          slice={ITEM_CELL_SLICE}
-          tint="transparent"
-          className={styles.shellScan}
-          style={{ backgroundImage: scanUrl }}
-        />
-      )}
-      <NineSlice
-        id="notify.itemCellFg"
-        slice={ITEM_CELL_SLICE}
-        tint="var(--deck-shell-line)"
-        className={styles.shellLayer}
-      />
+      <div className={styles.surface}>
+        <span className={styles.topAccent} aria-hidden="true" />
+        {scanUrl && (
+          <div
+            className={styles.scanOverlay}
+            style={{ backgroundImage: scanUrl }}
+            aria-hidden="true"
+          />
+        )}
 
-      <div className={styles.inner}>
-        {/* 顶部战术 HUD 状态栏 */}
-        <header className={styles.header}>
-          <div className={styles.brand}>
-            <span className={styles.brandIcon}>
-              <Asset id="cyber.os" height={14} tint="currentColor" />
-            </span>
-            <strong className={styles.deckName}>{hacking.deckName}</strong>
-            <span className={styles.kicker}>
-              {isBlackwall ? "BLACKWALL // 越界协议" : "CYBERDECK // 快捷破解"}
-            </span>
-          </div>
-
-          <div className={styles.headerMeta}>
-            {hacking.traceAlert && (
-              <span
-                className={styles.traceBadge}
-                title={`检测到反向追踪信号（${hacking.traceAlert.at}）：继续高调入侵可能暴露坐标或招致敌方黑客反制`}
-              >
-                反追踪 · {hacking.traceAlert.target}
+        <div className={styles.inner}>
+          {/* 顶部战术 HUD 状态栏 */}
+          <header className={styles.header}>
+            <div className={styles.brand}>
+              <span className={styles.brandIcon} aria-hidden="true">
+                <Asset id="cyber.os" height={13} tint="currentColor" />
               </span>
-            )}
-
-            <div
-              className={styles.thermalMeter}
-              data-level={hacking.thermal.level}
-              title={`神经热负荷：${hacking.thermal.label}（${hacking.thermal.heat}/${hacking.thermal.maxHeat}）`}
-            >
-              <span className={styles.thermalLabel}>热负荷</span>
-              <span className={styles.thermalCells} aria-hidden="true">
-                {thermalSteps.map((step) => (
-                  <i
-                    key={step}
-                    className={styles.thermalCell}
-                    data-tone={thermalCellTone(step, hacking.thermal.heat, hacking.thermal.level)}
-                  />
-                ))}
-              </span>
-              <span className={styles.thermalVal}>
-                {hacking.thermal.heat}/{hacking.thermal.maxHeat}
-              </span>
+              <strong className={styles.deckName}>{hacking.deckName}</strong>
+              <span className={styles.kicker}>{isBlackwall ? "BLACKWALL" : "QUICKHACK"}</span>
             </div>
 
-            {onOpenDeckTab && (
-              <button
-                type="button"
-                className={styles.slotLink}
-                title="打开接入仓界面管理热待命芯片"
-                onClick={() => {
-                  onClose();
-                  onOpenDeckTab();
-                }}
+            <div className={styles.headerMeta}>
+              {hacking.traceAlert && (
+                <span
+                  className={styles.traceBadge}
+                  title={`检测到反向追踪信号（${hacking.traceAlert.at}）：继续高调入侵可能暴露坐标或招致敌方黑客反制`}
+                >
+                  <i className={styles.alertDot} aria-hidden="true" />
+                  反追踪 · {hacking.traceAlert.target}
+                </span>
+              )}
+
+              <div
+                className={styles.thermalMeter}
+                data-level={hacking.thermal.level}
+                title={`神经热负荷：${hacking.thermal.label}（${hacking.thermal.heat}/${hacking.thermal.maxHeat}）`}
               >
-                插槽 {hacking.programs.length}/{hacking.slots}
-              </button>
-            )}
+                <span className={styles.thermalLabel}>热负荷</span>
+                <span className={styles.thermalCells} aria-hidden="true">
+                  {thermalSteps.map((step) => (
+                    <i
+                      key={step}
+                      className={styles.thermalCell}
+                      data-tone={thermalCellTone(step, hacking.thermal.heat, hacking.thermal.level)}
+                    />
+                  ))}
+                </span>
+                <span className={styles.thermalVal}>
+                  {hacking.thermal.heat}/{hacking.thermal.maxHeat}
+                </span>
+              </div>
+
+              {onOpenDeckTab && (
+                <button
+                  type="button"
+                  className={styles.slotLink}
+                  title="打开接入仓界面管理热待命芯片"
+                  onClick={() => {
+                    onClose();
+                    onOpenDeckTab();
+                  }}
+                >
+                  插槽 {hacking.programs.length}/{hacking.slots}
+                </button>
+              )}
+            </div>
 
             <button
               type="button"
@@ -269,326 +303,312 @@ export function DeckQuickbar({
               title="关闭（Esc）"
               onClick={onClose}
             >
-              ×
+              <svg viewBox="0 0 12 12" width="11" height="11" aria-hidden="true">
+                <path
+                  d="M2.2 2.2 9.8 9.8M9.8 2.2 2.2 9.8"
+                  stroke="currentColor"
+                  strokeWidth="1.5"
+                  strokeLinecap="square"
+                />
+              </svg>
             </button>
-          </div>
-        </header>
+          </header>
 
-        {/* 目标切换行 */}
-        <div className={styles.targetSection}>
-          <span className={styles.sectionTag}>锁定目标</span>
-          {targets.length === 0 ? (
-            <span className={styles.emptyHint}>当前视野内未扫描到可接入目标</span>
-          ) : (
-            <div className={styles.targetList} role="listbox" aria-label="在场可扫描目标">
-              {targets.map((target) => {
-                const active = selected?.key === target.key;
-                const effectCount = target.activeEffects?.length ?? 0;
-                return (
-                  <button
-                    key={target.key}
-                    type="button"
-                    role="option"
-                    aria-selected={active}
-                    className={styles.targetBtn}
-                    data-tone={target.tone}
-                    data-active={active || undefined}
-                    onClick={() => onSelectTarget(target.key)}
-                  >
-                    <span className={styles.targetDot} aria-hidden="true" />
-                    <span className={styles.targetName}>{target.name}</span>
-                    {target.tone === "hostile" && (
-                      <span className={styles.targetTag} data-kind="hostile">
-                        敌对
-                      </span>
-                    )}
-                    {target.netStatus === "unchromed" && (
-                      <span className={styles.targetTag} data-kind="muted">
-                        无义体
-                      </span>
-                    )}
-                    {!target.breached &&
-                      (target.netStatus === "selfIce" || target.netStatus === "netrunner") && (
-                        <span className={styles.targetTag} data-kind="ice">
-                          {target.netStatus === "netrunner" ? "黑客" : "有 ICE"}
-                        </span>
-                      )}
-                    {target.breached && (
-                      <span className={styles.targetTag} data-kind="breached">
-                        已破冰
-                      </span>
-                    )}
-                    {effectCount > 0 && (
-                      <span className={styles.targetTag} data-kind="effect">
-                        {effectCount} 生效
-                      </span>
-                    )}
-                  </button>
-                );
-              })}
-            </div>
-          )}
-          {hasOptics && unscannedNpcCount > 0 && onScanAllTargets && (
-            <button
-              type="button"
-              className={styles.scanActionBtn}
-              title="立即用义眼扫描所有在场未扫目标（不消耗回合）"
-              onClick={onScanAllTargets}
-            >
-              <Asset id="interaction.scan" tint="currentColor" height={11} />
-              <span>全扫 ({unscannedNpcCount})</span>
-            </button>
-          )}
-        </div>
+          {/* 一体化目标导轨 + Kiroshi 单行读数条 */}
+          <div className={styles.targetBlock}>
+            <div className={styles.targetRail}>
+              {targets.length === 0 ? (
+                <span className={styles.emptyHint}>当前视野内未扫描到可接入目标</span>
+              ) : (
+                <div className={styles.targetList} role="listbox" aria-label="在场可扫描目标">
+                  {targets.map((target) => {
+                    const active = selected?.key === target.key;
+                    const primaryTag = primaryTargetTag(target);
+                    const effectCount = target.activeEffects?.length ?? 0;
+                    return (
+                      <button
+                        key={target.key}
+                        type="button"
+                        role="option"
+                        aria-selected={active}
+                        className={styles.targetTab}
+                        data-tone={target.tone}
+                        data-active={active || undefined}
+                        onClick={() => onSelectTarget(target.key)}
+                      >
+                        <span className={styles.targetDot} aria-hidden="true" />
+                        <span className={styles.targetName}>{target.name}</span>
+                        {primaryTag && (
+                          <span className={styles.targetTag} data-kind={primaryTag.kind}>
+                            {primaryTag.label}
+                          </span>
+                        )}
+                        {effectCount > 0 && (
+                          <span
+                            className={styles.effectCount}
+                            title={`已有 ${effectCount} 项生效中的破解`}
+                          >
+                            +{effectCount}
+                          </span>
+                        )}
+                      </button>
+                    );
+                  })}
+                </div>
+              )}
 
-        {/* Kiroshi 扫描情报条 */}
-        {selected && (
-          <div className={styles.scanStrip} data-tone={selected.tone}>
-            <div className={styles.scanPrimary}>
-              <span className={styles.scanKind}>{TARGET_TONE_LABEL[selected.tone]}</span>
-              <strong className={styles.scanTargetName}>{selected.name}</strong>
-              {selected.role && <span className={styles.scanDetail}>{selected.role}</span>}
-              <span
-                className={styles.scanBreach}
-                data-breached={selected.breached || selected.netStatus === "open" ? "" : undefined}
-                data-blocked={selected.netStatus === "unchromed" || undefined}
-              >
-                {selected.netStatus === "unchromed"
-                  ? "纯肉体 · 无植入体与个人 ICE"
-                  : selected.breached
-                    ? selected.breachedVia
-                      ? `已破冰 · ${selected.breachedVia}`
-                      : "已建立入侵立足点"
-                    : selected.kind === "env"
-                      ? "局域内网未破冰"
-                      : selected.netStatus === "open"
-                        ? "无自我 ICE · 可直接无线破解义体"
-                        : selected.netStatus === "selfIce"
-                          ? "装有自我 ICE · 建议先破冰"
-                          : selected.netStatus === "netrunner"
-                            ? "敌方网络黑客 · 警惕反制"
-                            : hasOptics
-                              ? "尚未义眼扫描 · 未知是否有自我 ICE"
-                              : "未装完好义眼 · 无法扫描 ICE"}
-              </span>
-              {selected.kind === "person" &&
-                selected.netStatus == null &&
-                hasOptics &&
-                selected.npcId &&
-                onScanTarget && (
-                  <button
-                    type="button"
-                    className={styles.scanActionBtn}
-                    title={`立即用义眼扫描 ${selected.name}（不消耗回合）`}
-                    onClick={() => {
-                      if (selected.npcId) onScanTarget(selected.npcId);
-                    }}
-                  >
-                    <Asset id="interaction.scan" tint="currentColor" height={11} />
-                    <span>义眼扫描</span>
-                  </button>
-                )}
+              {hasOptics && unscannedNpcCount > 0 && onScanAllTargets && (
+                <button
+                  type="button"
+                  className={styles.scanActionBtn}
+                  title="立即用义眼扫描所有在场未扫目标（不消耗回合）"
+                  onClick={onScanAllTargets}
+                >
+                  <Asset id="interaction.scan" tint="currentColor" height={11} />
+                  <span>全扫 {unscannedNpcCount}</span>
+                </button>
+              )}
             </div>
-            {(selected.netLabel ||
-              selected.chromeSummary ||
-              (selected.activeEffects?.length ?? 0) > 0) && (
-              <div className={styles.scanFacts}>
-                {selected.netLabel && (
-                  <span className={styles.scanFact}>链路：{selected.netLabel}</span>
-                )}
-                {selected.chromeSummary && (
-                  <span className={styles.scanFact}>义体：{selected.chromeSummary}</span>
-                )}
-                {selected.activeEffects?.map((eff) => (
-                  <span key={eff} className={styles.effectPill}>
-                    {eff}
+
+            {selected && (
+              <div className={styles.telemetryStrip} data-tone={selected.tone}>
+                <div className={styles.telemetryMain}>
+                  <span className={styles.telemetryKind}>{TARGET_TONE_LABEL[selected.tone]}</span>
+                  {selected.role && <span className={styles.telemetryRole}>{selected.role}</span>}
+                  {selected.netLabel && (
+                    <span className={styles.telemetryMeta}>
+                      <em className={styles.telemetryKey}>链路</em>
+                      {selected.netLabel}
+                    </span>
+                  )}
+                  {selected.chromeSummary && (
+                    <span className={styles.telemetryMeta}>
+                      <em className={styles.telemetryKey}>义体</em>
+                      {selected.chromeSummary}
+                    </span>
+                  )}
+                  <span
+                    className={styles.telemetryBreach}
+                    data-breached={
+                      selected.breached || selected.netStatus === "open" ? "" : undefined
+                    }
+                    data-blocked={selected.netStatus === "unchromed" || undefined}
+                  >
+                    {breachText}
                   </span>
-                ))}
+                  {showIndividualScan && (
+                    <button
+                      type="button"
+                      className={styles.scanInlineBtn}
+                      title={`立即用义眼扫描 ${selected.name}（不消耗回合）`}
+                      onClick={() => {
+                        if (selected.npcId && onScanTarget) onScanTarget(selected.npcId);
+                      }}
+                    >
+                      <Asset id="interaction.scan" tint="currentColor" height={10} />
+                      <span>扫描</span>
+                    </button>
+                  )}
+                </div>
+
+                {(selected.activeEffects?.length ?? 0) > 0 && (
+                  <div className={styles.effectRow}>
+                    <span className={styles.effectLabel}>生效中</span>
+                    {selected.activeEffects?.map((eff) => (
+                      <span key={eff} className={styles.effectPill}>
+                        {eff}
+                      </span>
+                    ))}
+                  </div>
+                )}
               </div>
             )}
           </div>
-        )}
 
-        {/* 过载预警条 */}
-        {overheatedRisk && (
-          <div className={styles.overloadWarn} data-level={hacking.thermal.level} role="status">
-            {hacking.thermal.level === "critical"
-              ? "神经热负荷已达过载临界！继续硬发破解极易触发反烧与神经灼伤。"
-              : "接入仓温度偏高（高热），连续上传高热/极热芯片可能触发过载。"}
-          </div>
-        )}
+          {/* 过载预警条 */}
+          {overheatedRisk && (
+            <div className={styles.overloadWarn} data-level={hacking.thermal.level} role="status">
+              <i className={styles.warnDot} aria-hidden="true" />
+              <span>
+                {hacking.thermal.level === "critical"
+                  ? "神经热负荷过载临界，继续上传极易触发反烧与神经灼伤。"
+                  : "接入仓处于高热状态，连续上传高热/极热芯片可能触发过载。"}
+              </span>
+            </div>
+          )}
 
-        {/* 快速破解战术卡片区 */}
-        {selected &&
-          (() => {
-            const isUnchromed = selected.kind === "person" && selected.netStatus === "unchromed";
-            const showBreach = canShowBreachAction(selected);
-            const visiblePrograms =
-              selected.kind === "env"
-                ? hacking.programs.filter(isProgramUsableOnEnv)
-                : hacking.programs;
-            const hiddenEnvCount =
-              selected.kind === "env" ? hacking.programs.length - visiblePrograms.length : 0;
+          {/* 快速破解战术卡片区 */}
+          {selected &&
+            (() => {
+              const isUnchromed = selected.kind === "person" && selected.netStatus === "unchromed";
+              const showBreach = canShowBreachAction(selected);
+              const visiblePrograms =
+                selected.kind === "env"
+                  ? hacking.programs.filter(isProgramUsableOnEnv)
+                  : hacking.programs;
+              const hiddenEnvCount =
+                selected.kind === "env" ? hacking.programs.length - visiblePrograms.length : 0;
 
-            return (
-              <div className={styles.programsArea}>
-                {isUnchromed ? (
-                  <div className={styles.emptyPrograms}>
-                    <span>
-                      扫描显示「{selected.name}
-                      」未安装电子义体（纯肉体），不存在个人 ICE
-                      或可锁定的无线接口，无法发起破冰与义体破解。
-                    </span>
-                  </div>
-                ) : hacking.programs.length === 0 && !showBreach && selected.kind !== "env" ? (
-                  <div className={styles.emptyPrograms}>
-                    <span>热待命插槽当前为空，无法直接上传快速破解芯片。</span>
-                    {onOpenDeckTab && (
-                      <button
-                        type="button"
-                        className={styles.slotLink}
-                        onClick={() => {
-                          onClose();
-                          onOpenDeckTab();
-                        }}
-                      >
-                        去接入仓插装芯片 →
-                      </button>
-                    )}
-                  </div>
-                ) : (
-                  <>
-                    <div className={styles.cardGrid}>
-                      {showBreach && (
+              return (
+                <div className={styles.programsArea}>
+                  {isUnchromed ? (
+                    <div className={styles.emptyPrograms}>
+                      <span>
+                        扫描显示「{selected.name}
+                        」未安装电子义体（纯肉体），不存在个人 ICE 或可锁定无线接口。
+                      </span>
+                    </div>
+                  ) : hacking.programs.length === 0 && !showBreach && selected.kind !== "env" ? (
+                    <div className={styles.emptyPrograms}>
+                      <span>热待命插槽当前为空，无法直接上传快速破解芯片。</span>
+                      {onOpenDeckTab && (
                         <button
                           type="button"
-                          className={styles.card}
-                          data-tone="breach"
-                          title={
-                            selected.kind === "env"
-                              ? "攻破现场局域网与监控节点"
-                              : "捅穿个人黑冰建立立足点，解锁终极神经接管"
-                          }
-                          onClick={() => onPickDraft(buildBreachDraft(hacking.deckName, selected))}
+                          className={styles.slotLink}
+                          onClick={() => {
+                            onClose();
+                            onOpenDeckTab();
+                          }}
                         >
-                          <QuickhackCardFrame tone="breach" />
-                          <div className={styles.cardHead}>
-                            <strong className={styles.cardTitle}>破冰入侵</strong>
-                            <span className={styles.cardBadge} data-kind="breach">
-                              {selected.kind === "env" ? "渗入局域网" : "突破自我 ICE"}
-                            </span>
-                          </div>
-                          <p className={styles.cardDesc}>
-                            {selected.kind === "env"
-                              ? "攻破现场局域网与安防监控节点，接管周边设备。"
-                              : "捅穿对方自我 ICE / 个人黑冰建立立足点，解锁终极神经接管。"}
-                          </p>
+                          去接入仓插装 →
                         </button>
                       )}
-
-                      {selected.kind === "env" && selected.breached && (
-                        <button
-                          type="button"
-                          className={styles.card}
-                          data-tone="control"
-                          onClick={() =>
-                            onPickDraft(buildEnvControlDraft(hacking.deckName, selected))
-                          }
-                        >
-                          <QuickhackCardFrame tone="control" />
-                          <div className={styles.cardHead}>
-                            <strong className={styles.cardTitle}>接管安防与门禁</strong>
-                            <span className={styles.cardCat} data-cat="control">
-                              内网权限
-                            </span>
-                          </div>
-                          <p className={styles.cardDesc}>
-                            利用已攻破的局域内网权限，调取摄像头视野、关闭或干扰炮塔、解锁电子门禁。
-                          </p>
-                        </button>
-                      )}
-
-                      {visiblePrograms.map((prog) => {
-                        const needBreach = prog.requiresFoothold && !selected.breached;
-                        const unavailable = needBreach;
-                        const tone = programCardTone(prog, unavailable);
-                        const lockHint = needBreach
-                          ? selected.netStatus === "selfIce" || selected.netStatus === "netrunner"
-                            ? "需先对该目标破冰建立立足点"
-                            : "需先上传任意常规破解建立立足点"
-                          : null;
-                        const tooltip = [
-                          prog.effect,
-                          prog.loadLabel ? `热负荷：${prog.loadLabel}` : null,
-                          prog.targetRequirement ? `接口前提：${prog.targetRequirement}` : null,
-                          lockHint ? `暂不可用：${lockHint}` : null,
-                        ]
-                          .filter(Boolean)
-                          .join("\n");
-
-                        return (
+                    </div>
+                  ) : (
+                    <>
+                      <div className={styles.cardGrid}>
+                        {showBreach && (
                           <button
-                            key={prog.id}
                             type="button"
                             className={styles.card}
-                            data-tone={tone}
-                            disabled={unavailable}
-                            title={tooltip}
+                            data-tone="breach"
+                            title={
+                              selected.kind === "env"
+                                ? "攻破现场局域网与监控节点"
+                                : "捅穿个人黑冰建立立足点，解锁终极神经接管"
+                            }
                             onClick={() =>
-                              onPickDraft(buildQuickhackDraft(hacking.deckName, selected, prog))
+                              onPickDraft(buildBreachDraft(hacking.deckName, selected))
                             }
                           >
-                            <QuickhackCardFrame tone={tone} />
-                            <div className={styles.cardHead}>
-                              <strong className={styles.cardTitle}>{prog.name}</strong>
-                              <span className={styles.cardBadges}>
-                                {prog.categoryLabel && (
-                                  <span
-                                    className={styles.cardCat}
-                                    data-cat={prog.category ?? undefined}
-                                  >
-                                    {prog.categoryLabel}
+                            <span className={styles.cardSurface}>
+                              <span className={styles.cardHead}>
+                                <strong className={styles.cardTitle}>破冰入侵</strong>
+                                <span className={styles.cardMeta}>
+                                  <span className={styles.cardCat} data-cat="breach">
+                                    {selected.kind === "env" ? "内网" : "破冰"}
                                   </span>
-                                )}
-                                {prog.loadLabel && (
-                                  <span
-                                    className={styles.cardLoad}
-                                    data-load={prog.load ?? undefined}
-                                  >
-                                    {prog.loadLabel}
-                                  </span>
-                                )}
+                                </span>
                               </span>
-                            </div>
-                            {prog.effect && <p className={styles.cardDesc}>{prog.effect}</p>}
-                            {(lockHint || prog.targetRequirement) && (
-                              <span
-                                className={styles.cardFoot}
-                                data-locked={Boolean(lockHint) || undefined}
-                              >
-                                {lockHint ?? `前提：${prog.targetRequirement}`}
-                              </span>
-                            )}
+                              <p className={styles.cardDesc}>
+                                {selected.kind === "env"
+                                  ? "攻破现场局域网与安防节点，接管周边监控与门禁。"
+                                  : "捅穿对方自我 ICE / 个人黑冰建立立足点，解锁终极破解。"}
+                              </p>
+                            </span>
                           </button>
-                        );
-                      })}
-                    </div>
-                    {hiddenEnvCount > 0 && (
-                      <p className={styles.filterNote}>
-                        已自动过滤 {hiddenEnvCount}{" "}
-                        个仅适用于义体人目标的芯片（如重启义眼、过热、记忆擦除、终极破解等）。
-                      </p>
-                    )}
-                  </>
-                )}
-              </div>
-            );
-          })()}
+                        )}
 
-        <footer className={styles.footerHint}>
-          <span>点击卡片将快捷指令填入下方输入框（不会自动发送，可继续补充细节）</span>
-          <span className={styles.footerKey}>ESC 关闭</span>
-        </footer>
+                        {selected.kind === "env" && selected.breached && (
+                          <button
+                            type="button"
+                            className={styles.card}
+                            data-tone="control"
+                            onClick={() =>
+                              onPickDraft(buildEnvControlDraft(hacking.deckName, selected))
+                            }
+                          >
+                            <span className={styles.cardSurface}>
+                              <span className={styles.cardHead}>
+                                <strong className={styles.cardTitle}>接管安防与门禁</strong>
+                                <span className={styles.cardMeta}>
+                                  <span className={styles.cardCat} data-cat="control">
+                                    内网
+                                  </span>
+                                </span>
+                              </span>
+                              <p className={styles.cardDesc}>
+                                利用已攻破的局域内网权限，调取监控视野、干扰炮塔或解锁门禁。
+                              </p>
+                            </span>
+                          </button>
+                        )}
+
+                        {visiblePrograms.map((prog) => {
+                          const needBreach = prog.requiresFoothold && !selected.breached;
+                          const unavailable = needBreach;
+                          const tone = programCardTone(prog, unavailable);
+                          const lockHint = needBreach
+                            ? selected.netStatus === "selfIce" || selected.netStatus === "netrunner"
+                              ? "需先破冰建立立足点"
+                              : "需先上传常规破解建立立足点"
+                            : null;
+                          const tooltip = [
+                            prog.effect,
+                            prog.loadLabel ? `热负荷：${prog.loadLabel}` : null,
+                            prog.targetRequirement ? `接口前提：${prog.targetRequirement}` : null,
+                            lockHint ? `暂不可用：${lockHint}` : null,
+                          ]
+                            .filter(Boolean)
+                            .join("\n");
+
+                          return (
+                            <button
+                              key={prog.id}
+                              type="button"
+                              className={styles.card}
+                              data-tone={tone}
+                              disabled={unavailable}
+                              title={tooltip}
+                              onClick={() =>
+                                onPickDraft(buildQuickhackDraft(hacking.deckName, selected, prog))
+                              }
+                            >
+                              <span className={styles.cardSurface}>
+                                <span className={styles.cardHead}>
+                                  <strong className={styles.cardTitle}>{prog.name}</strong>
+                                  <span className={styles.cardMeta}>
+                                    {prog.categoryLabel && (
+                                      <span
+                                        className={styles.cardCat}
+                                        data-cat={prog.category ?? undefined}
+                                      >
+                                        {prog.categoryLabel}
+                                      </span>
+                                    )}
+                                    <LoadPips load={prog.load} label={prog.loadLabel} />
+                                  </span>
+                                </span>
+                                {prog.effect && <p className={styles.cardDesc}>{prog.effect}</p>}
+                                {(lockHint || prog.targetRequirement) && (
+                                  <span
+                                    className={styles.cardFoot}
+                                    data-locked={Boolean(lockHint) || undefined}
+                                  >
+                                    {lockHint ?? prog.targetRequirement}
+                                  </span>
+                                )}
+                              </span>
+                            </button>
+                          );
+                        })}
+                      </div>
+                      {hiddenEnvCount > 0 && (
+                        <p className={styles.filterNote}>
+                          已过滤 {hiddenEnvCount} 个仅适用于义体人的芯片
+                        </p>
+                      )}
+                    </>
+                  )}
+                </div>
+              );
+            })()}
+
+          <footer className={styles.footerHint}>
+            <span>点击填入下方草稿 · 不会自动发送</span>
+            <kbd className={styles.footerKey}>ESC</kbd>
+          </footer>
+        </div>
       </div>
     </section>
   );

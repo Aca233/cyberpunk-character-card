@@ -747,6 +747,10 @@ export const CyberwareDefSchema = z.object({
   activeDrive: ActiveDriveKindSchema.optional(),
   /** 挂点制三层目录：规则层原型 ID */
   archetypeId: z.string().min(1).optional(),
+  /** 自定义义体显式挂点槽位 ID（覆盖原型默认 mountId） */
+  mountId: z.string().trim().min(1).max(64).optional(),
+  /** 自定义义体显式允许挂载的解剖节点列表（覆盖原型默认 allowedNodes；["*"] 表示全身通用） */
+  allowedNodes: z.array(z.string().trim().min(1).max(64)).min(1).optional(),
   /** 工业规格（民用廉价 / 商用标准 / 军用特规） */
   grade: CyberwareGradeSchema.optional(),
   /** 整数供电消耗（0 无源 / 1 轻载 / 2 中载 / 3 重载） */
@@ -856,6 +860,8 @@ export const RipperdocDebtSchema = z.object({
 export type RipperdocDebt = z.infer<typeof RipperdocDebtSchema>;
 
 export const CyberwarePartSchema = z.object({
+  /** 机体内实物对应的挂载实例；拆卸后解除绑定。 */
+  instanceId: z.string().min(1).optional(),
   id: z.string().min(1),
   model: z.string().min(1),
   holder: z.string().min(1),
@@ -880,6 +886,12 @@ export type ClinicState = z.infer<typeof ClinicStateSchema>;
 
 export const CyberwareTermsSchema = z.object({
   action: z.enum(["buy", "install", "remove", "repair", "repay"]),
+  instanceId: z
+    .string()
+    .min(1)
+    .max(120)
+    .optional()
+    .describe("在身维修的精确实例；同款多件须指定，不能与背包实物同时使用"),
   doc: z.string().min(1).max(100),
   id: z.string().min(1).optional(),
   part: z
@@ -967,12 +979,13 @@ export const CyberwareStateSchema = z.object({
   parts: z.record(z.string(), CyberwarePartSchema).default({}),
   services: z.record(z.string(), CyberwareServiceSchema).default({}),
   supplies: z.record(z.string(), CyberwareSupplySchema).default({}),
-  /** 最近一次开加速义体：设备 id、启动时间与近一小时启动记录（用于连开过载判定） */
+  /** 神经负荷独立于当前驱动开关，关机和换装都不清空一小时内的启动记录。 */
+  boostHistory: z.array(z.number().int()).optional(),
+  /** 当前启用的加速义体及其启动时间 */
   boost: z
     .object({
       id: z.string().min(1),
       lastAt: z.number().int(),
-      recentAt: z.array(z.number().int()).optional(),
     })
     .nullable()
     .default(null),

@@ -15,7 +15,12 @@ import type { WorldState } from "./kernel/world";
 import { looseCyberwareView } from "./loose-cyberware-view";
 import { currentOffers } from "./narrator/pending";
 import { verifyChoices } from "./narrator/pipeline/extract-validation";
-import { customCyberwareDefs, customItemDefs, resolveStartEddies } from "./schemas/board";
+import {
+  customCyberwareDefs,
+  customItemDefs,
+  resolveStartEddies,
+  startCyberwareRank,
+} from "./schemas/board";
 import { replacedNpcIdOf } from "./schemas/character";
 import type { CanonNode } from "./schemas/lore";
 import type { SaveMeta } from "./schemas/save";
@@ -28,7 +33,6 @@ import type { bulletinsView } from "./systems/city";
 import type { combatView } from "./systems/combat";
 import {
   type ArmSide,
-  archetypeOf,
   type bodyRigView,
   type CyberwareDef,
   CyberwareStateSchema,
@@ -36,7 +40,7 @@ import {
   type cyberwarePartsView,
   type cyberwareView,
   type Ripperdoc,
-  resolveArchetypeId,
+  resolveMountId,
   type ripperdocDebtsView,
   ripperdocList,
   type ripperdocView,
@@ -515,41 +519,38 @@ export function newGameWorld(
     extraItems.length > 0 ? { ...content, items: [...baseItems, ...extraItems] } : content;
   const rawKit = opening && (loadouts.length > 0 ? mergeKits(loadouts) : opening);
   const adjustedKit = rawKit && applyBoardKit(rawKit, meta.board?.kit, effectiveContent);
-  const validCyberware = effectiveCyberware ? new Set(effectiveCyberware.map((c) => c.id)) : null;
+  // 建档、读档和 JSON 导入共用此入口。先核对冻结目录，不能让缺失引用在重放前被过滤掉。
   const catalogById = new Map((effectiveCyberware ?? []).map((c) => [c.id, c]));
-  const boardMounts = (meta.board?.cyberwareMounts ?? []).filter(
-    (m) => !validCyberware || validCyberware.has(m.id),
-  );
-  const mountedIds = new Set(boardMounts.map((m) => m.id));
-  // 主板的义体在开局行装之后装：先根据物理挂点筛掉会被顶掉的自带件
-  const boardCyberware = (meta.board?.cyberware ?? []).filter(
-    (id) =>
-      !mountedIds.has(id) &&
-      !(adjustedKit?.cyberware ?? []).includes(id) &&
-      (!validCyberware || validCyberware.has(id)),
-  );
+  const boardIds = new Set(meta.board?.cyberware ?? []);
   const boardSides = meta.board?.cyberwareSides;
-  const allBoardChromeIds = [...new Set([...boardMounts.map((m) => m.id), ...boardCyberware])];
+  const boardMounts = meta.board?.cyberwareMounts ?? [];
+  const mountedIds = new Set(boardMounts.map((m) => m.id));
+  const boardDef = (id: string) => {
+    const def = catalogById.get(id);
+    if (!def) throw new Error(`开局义体引用的型号不存在：${id}`);
+    if (!boardIds.has(id)) throw new Error(`开局义体挂载或侧别引用了主板未选的型号：${id}`);
+    return def;
+  };
+  for (const id of [...boardIds, ...Object.keys(boardSides ?? {})]) boardDef(id);
+  const mountKeys = new Set<string>();
+  for (const { id, nodeId, mountId } of boardMounts) {
+    const expected = resolveMountId(boardDef(id));
+    if (mountId !== undefined && mountId !== expected) {
+      throw new Error(`开局义体 ${id} 的挂点 ${nodeId}.${mountId} 无效，应为 ${expected}`);
+    }
+    const key = `${id}@${nodeId}.${expected}`;
+    if (mountKeys.has(key)) throw new Error(`开局义体挂点重复：${key}`);
+    mountKeys.add(key);
+  }
+  // 主板的义体在开局行装之后装：先筛掉会被顶掉的自带件，保留主板指定的挂点和侧别。
+  const boardCyberware = [...boardIds].filter(
+    (id) => !mountedIds.has(id) && (boardSides?.[id] || !adjustedKit?.cyberware?.includes(id)),
+  );
+  const allBoardChromeIds = [...mountedIds, ...boardCyberware];
   const kit =
     adjustedKit && resolveStartKit(adjustedKit, allBoardChromeIds, boardSides, effectiveCyberware);
   // 按「机架 → 承重锚点 → 派生父件 → 普通件 → 子挂点改件」排序，保证父挂点/衍生节点先于子改件落位
-  const installRank = (id: string) => {
-    const def = catalogById.get(id);
-    if (!def) return 5;
-    const arch = archetypeOf(resolveArchetypeId(def));
-    if (!arch) return 5;
-    if (arch.fbcChassis) return 0;
-    if (arch.providesAnchor) return 1;
-    if (arch.spawnsMounts?.length || arch.spawnsNodes?.length) return 2;
-    if (
-      arch.mountId === "weapon_mod" ||
-      arch.mountId === "forearm_weapon_bay" ||
-      arch.mountId === "calf_holster_bay"
-    ) {
-      return 4;
-    }
-    return 3;
-  };
+  const installRank = (id: string) => startCyberwareRank(catalogById.get(id));
   const boardChromeCommands = [
     ...boardMounts.map((m) => ({
       type: "cyberware.install" as const,
@@ -653,6 +654,14 @@ export function newGameWorld(
   const applied = registry.applyCommands(world, parsed, setupContext);
   for (const { command, result } of applied.results) {
     if (!result.ok) throw new Error(`开局的 ${command.type} 没有生效：${result.reason}`);
+  }
+  // 行装允许被玩家的选择替换，但两条玩家挂载记录不能在初始化时互相顶掉。
+  if (boardMounts.length) {
+    const { rig } = CyberwareStateSchema.parse(stateOf(applied.world, "cyberware"));
+    for (const item of Object.values(rig?.items ?? {})) {
+      mountKeys.delete(`${item.modelId}@${item.nodeId}.${item.mountId}`);
+    }
+    if (mountKeys.size) throw new Error(`开局义体挂点冲突或未生效：${[...mountKeys].join("、")}`);
   }
   return registry.signal(applied.world, "world.arrived", setupContext).world;
 }

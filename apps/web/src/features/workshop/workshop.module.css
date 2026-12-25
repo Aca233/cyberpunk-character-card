@@ -933,7 +933,8 @@
 
 @media (max-width: 680px) {
   .screen {
-    padding: 24px 12px 10px;
+    padding: max(16px, env(safe-area-inset-top)) max(12px, env(safe-area-inset-right))
+      calc(48px + env(safe-area-inset-bottom, 0px)) max(12px, env(safe-area-inset-left));
   }
 
   .spacer {

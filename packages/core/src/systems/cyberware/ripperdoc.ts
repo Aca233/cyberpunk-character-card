@@ -2,20 +2,27 @@ import { stateOf } from "../../domains";
 import type { ViewContext } from "../../kernel/system";
 import { RARITY_LABELS } from "../economy";
 import { formatGameTime, merchantAt, WorldClockStateSchema } from "../world";
+import { installConstraints } from "./anatomy/engine";
 import { CYBERWARE_GRADE_LABELS } from "./anatomy/schema";
-import { resolveArchetypeId, resolveCyberwareGrade, resolveDefaultNodes } from "./anatomy/sync";
-import { repairCost, ripperdocList, ripperdocShelf, tradeInValue } from "./apply";
+import {
+  ensureBodyRig,
+  resolveAllowedNodes,
+  resolveArchetypeId,
+  resolveCyberwareGrade,
+  resolveDefaultNodes,
+  resolveMountId,
+} from "./anatomy/sync";
+import { ripperdocList, tradeInValue } from "./apply";
 import { archetypeOf } from "./catalog/archetypes";
 import { clinicMoodLabel, clinicMoodLock, prepareClinicQuotes, quoteAtClinic } from "./quote";
+import { rigTradeIn } from "./rig-ops";
 import {
-  brokenChromeIds,
   CYBERWARE_CATEGORY_LABELS,
   CyberwareStateSchema,
   cyberwareCategoryOf,
   cyberwareExclusiveGroup,
   cyberwareExtensionZone,
   DECK_TRAIT_LABELS,
-  defaultArmSideFor,
   EXCLUSIVE_GROUP_LABELS,
   SLOT_LABELS,
 } from "./schema";
@@ -33,7 +40,14 @@ export function ripperdocView({ world, data }: ViewContext) {
   const { installed, debts } = state;
   const context = prepareClinicQuotes(world, data, state, doc);
   const { clinic, catalog: parts, mood, stock } = context;
-  const broken = brokenChromeIds(state);
+  const rig = ensureBodyRig(state, parts);
+  const instances = Object.values(rig.items);
+  const buyback = Object.fromEntries(
+    installed.map(({ id }) => {
+      const def = parts.get(id);
+      return [id, def ? tradeInValue(def) : 0];
+    }),
+  ) as Readonly<Record<string, number>>;
   const owed = debts.filter((d) => d.doc === doc.id);
   const due = owed.flatMap((d) => (d.due === null ? [] : [d.due])).sort((a, b) => a - b)[0];
   const moodFactor = mood?.factor ?? 1;
@@ -77,126 +91,128 @@ export function ripperdocView({ world, data }: ViewContext) {
         }
       : null,
     /** 卸下装着的义体时回收多少，按义体 id */
-    buyback: Object.fromEntries(
-      installed.map((c) => {
-        const def = parts.get(c.id);
-        const quote = quoteAtClinic(context, {
-          action: "remove",
-          id: c.id,
-          tradeIn: true,
-        });
-        return [c.id, quote.ok ? quote.quote.receive : def ? tradeInValue(def) : 0];
-      }),
-    ) as Readonly<Record<string, number>>,
-    /** 打坏的义体修好要多少，按义体 id；没坏的不列 */
+    buyback,
+    /** 维修按实例报价，不能借另一侧的完好状态掩盖损坏，报废件不可修。 */
     repair: Object.fromEntries(
-      installed.flatMap((c) => {
-        const def = parts.get(c.id);
-        if (!def || !broken.includes(c.id)) return [];
-        const quote = quoteAtClinic(context, { action: "repair", id: c.id });
-        const fallbackRepair = Math.max(
-          100,
-          Math.round((repairCost(def) * moodFactor) / 100) * 100,
-        );
-        return [[c.id, quote.ok ? quote.quote.total : fallbackRepair]];
+      Object.values(state.rig?.items ?? {}).flatMap(({ modelId, instanceId, integrity }) => {
+        if (integrity === "intact" || integrity === "destroyed") return [];
+        const quote = quoteAtClinic(context, { action: "repair", id: modelId, instanceId });
+        return quote.ok ? [[instanceId, quote.quote.total]] : [];
       }),
     ) as Readonly<Record<string, number>>,
-    shelf: ripperdocShelf(
-      {
-        ...doc,
-        shelf: [
-          ...new Set([
-            ...doc.shelf,
-            ...Object.keys(clinic.stock),
-            ...Object.values(state.parts)
-              .filter((part) => part.holder === doc.id)
-              .map((part) => part.model),
-          ]),
-        ],
-      },
-      parts,
-      installed,
-      context.installedProbes,
-    ).map((item) => {
-      const category = cyberwareCategoryOf(item.def);
-      const extensionZone = cyberwareExtensionZone(item.def);
-      const fallbackPrice = Math.round((item.def.price * doc.priceFactor * moodFactor) / 100) * 100;
-      const quoteFor = ({ armSide, replaces }: Pick<typeof item, "armSide" | "replaces">) => {
-        const result = item.installed
-          ? undefined
-          : quoteAtClinic(context, {
-              action: "install",
-              id: item.def.id,
-              armSide,
-              replace: replaces?.id,
-              tradeIn: replaces ? true : undefined,
-            });
-        const quote = result?.ok ? result.quote : undefined;
-        return {
-          armSide,
-          price: quote?.price ?? fallbackPrice,
-          tradeIn: quote?.tradeIn ?? 0,
-          net: quote?.total ?? fallbackPrice,
-          locked: result && !result.ok ? result.reason : context.lock,
-          replaces: quote?.replaces?.name ?? null,
-          replacesId: quote?.replaces?.id ?? null,
-          replacesRarity: quote?.replaces ? (replaces?.rarity ?? null) : null,
-        };
-      };
-      const armQuotes = item.armOptions
-        ? {
-            left: quoteFor(item.armOptions.left),
-            right: quoteFor(item.armOptions.right),
-            both: quoteFor(item.armOptions.both),
-          }
-        : null;
-      const archId = resolveArchetypeId(item.def);
+    shelf: [
+      ...new Set([
+        ...doc.shelf,
+        ...Object.keys(clinic.stock),
+        ...Object.values(state.parts)
+          .filter((part) => part.holder === doc.id)
+          .map((part) => part.model),
+      ]),
+    ].flatMap((id) => {
+      const def = parts.get(id);
+      if (!def) return [];
+      const category = cyberwareCategoryOf(def);
+      const extensionZone = cyberwareExtensionZone(def);
+      const price = Math.round((def.price * doc.priceFactor * moodFactor) / 100) * 100;
+      const archId = resolveArchetypeId(def);
       const arch = archetypeOf(archId);
-      const grade = resolveCyberwareGrade(item.def);
-      return {
-        id: item.def.id,
-        name: item.def.name,
-        slot: item.def.slot,
-        slotLabel: SLOT_LABELS[item.def.slot],
-        category,
-        categoryLabel: CYBERWARE_CATEGORY_LABELS[category],
-        extensionZone,
-        archetypeId: archId,
-        archetypeGroup: arch?.group ?? "cosmetic",
-        allowedNodes: arch?.allowedNodes ?? ["torso"],
-        defaultNodes: resolveDefaultNodes(item.def),
-        mountId: arch?.mountId ?? "aux",
-        powerDraw: item.def.powerDraw ?? arch?.defaultPower ?? 0,
-        volumeCost: item.def.volumeCost ?? arch?.defaultVolume ?? 1,
-        grade,
-        gradeLabel: CYBERWARE_GRADE_LABELS[grade],
-        isWeaponMod: Boolean(item.def.isWeaponMod),
-        rarity: item.def.rarity,
-        rarityLabel: RARITY_LABELS[item.def.rarity],
-        iconic: item.def.iconic,
-        humanityCost: item.def.humanityCost,
-        defaultArmSide: item.def.defaultArmSide,
-        capacityBonus: item.def.capacityBonus,
-        safeLineBonus: item.def.safeLineBonus,
-        chassisProfile: item.def.chassisProfile,
-        variantGroup: item.def.variantGroup,
-        variantKey: item.def.variantKey,
-        exclusiveGroup: cyberwareExclusiveGroup(item.def),
-        exclusiveGroupLabel: (() => {
-          const g = cyberwareExclusiveGroup(item.def);
-          return g ? EXCLUSIVE_GROUP_LABELS[g] : null;
-        })(),
-        armQuotes,
-        ...(armQuotes?.[defaultArmSideFor(item.def)] ?? quoteFor(item)),
-        inStock: stock(item.def.id),
-        ability: item.def.ability,
-        bonusText: bonusText(item.def),
-        armor: item.def.armor,
-        accelerator: item.def.accelerator,
-        deckProfile: item.def.deckProfile,
-        deckTraits: item.def.deckTraits?.map((t) => DECK_TRAIT_LABELS[t]),
-        installed: item.installed,
-      };
+      const grade = resolveCyberwareGrade(def);
+      const inStock = stock(id);
+      const mountId = resolveMountId(def);
+      const allowedNodes = resolveAllowedNodes(def);
+      const defaultNodes = resolveDefaultNodes(def);
+      const nodes = allowedNodes.includes("*")
+        ? Object.keys(rig.nodes).filter((n) => rig.nodes[n]?.mounts[mountId])
+        : allowedNodes.filter((n) => rig.nodes[n]);
+      const installedNodes = instances.filter((i) => i.modelId === id).map((i) => i.nodeId);
+      // 逐挂点算实际冲突，不把另一侧上的同组型号当作待售旧件。标价、确认、结算均按实例折抵。
+      const offers = nodes.map((nodeId) => {
+        const mounted = installedNodes.includes(nodeId);
+        const { block, blockers } = installConstraints(rig, {
+          modelId: id,
+          archetypeId: archId,
+          nodeId,
+          mountId,
+          allowedNodes,
+          volumeCost: def.volumeCost,
+          powerDraw: def.powerDraw,
+        });
+        const replaced = mounted ? [] : blockers;
+        const tradeIn = rigTradeIn(price, replaced, (model) => buyback[model] ?? 0);
+        return {
+          nodeId,
+          tradeIn,
+          net: price - tradeIn,
+          locked: mounted ? null : (companionLock ?? (inStock < 1 ? "诊所暂无现货" : block)),
+          replaces: replaced.map((b) => parts.get(b.modelId)?.name ?? b.modelId).join("、") || null,
+          replacesId: replaced.map((b) => b.modelId).join("、") || null,
+          replaceInstanceIds: replaced.map((b) => b.instanceId),
+        };
+      });
+      const free = offers.filter((o) => !installedNodes.includes(o.nodeId));
+      const preferred = free.find(
+        (o) => !o.locked && !o.replaceInstanceIds.length && defaultNodes.includes(o.nodeId),
+      ) ??
+        free.find((o) => !o.locked && !o.replaceInstanceIds.length) ??
+        free.find((o) => !o.locked) ??
+        free[0] ??
+        offers[0] ?? {
+          nodeId: defaultNodes[0] ?? "torso",
+          tradeIn: 0,
+          net: price,
+          locked: "当前身体没有适配挂点",
+          replaces: null,
+          replacesId: null,
+          replaceInstanceIds: [],
+        };
+      return [
+        {
+          id: def.id,
+          name: def.name,
+          slot: def.slot,
+          slotLabel: SLOT_LABELS[def.slot],
+          category,
+          categoryLabel: CYBERWARE_CATEGORY_LABELS[category],
+          extensionZone,
+          archetypeId: archId,
+          archetypeGroup: arch?.group ?? "cosmetic",
+          allowedNodes,
+          defaultNodes,
+          mountId,
+          powerDraw: def.powerDraw ?? arch?.defaultPower ?? 0,
+          volumeCost: def.volumeCost ?? arch?.defaultVolume ?? 1,
+          grade,
+          gradeLabel: CYBERWARE_GRADE_LABELS[grade],
+          isWeaponMod: Boolean(def.isWeaponMod),
+          rarity: def.rarity,
+          rarityLabel: RARITY_LABELS[def.rarity],
+          iconic: def.iconic,
+          humanityCost: def.humanityCost,
+          defaultArmSide: def.defaultArmSide,
+          capacityBonus: def.capacityBonus,
+          safeLineBonus: def.safeLineBonus,
+          chassisProfile: def.chassisProfile,
+          variantGroup: def.variantGroup,
+          variantKey: def.variantKey,
+          exclusiveGroup: cyberwareExclusiveGroup(def),
+          exclusiveGroupLabel: (() => {
+            const g = cyberwareExclusiveGroup(def);
+            return g ? EXCLUSIVE_GROUP_LABELS[g] : null;
+          })(),
+          price,
+          inStock,
+          offers,
+          installedNodes,
+          ...preferred,
+          ability: def.ability,
+          bonusText: bonusText(def),
+          armor: def.armor,
+          accelerator: def.accelerator,
+          deckProfile: def.deckProfile,
+          deckTraits: def.deckTraits?.map((t) => DECK_TRAIT_LABELS[t]),
+          installed: installedNodes.length > 0,
+        },
+      ];
     }),
   };
 }

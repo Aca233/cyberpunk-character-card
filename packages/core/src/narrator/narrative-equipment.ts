@@ -2,16 +2,13 @@ import { equalDomainValue } from "../domains/values";
 import { evidenceMatches, normalizeEvidenceText } from "../shared/evidence";
 import { ITEM_ART } from "../shared/item-art";
 import { cyberwareCatalog } from "../systems/cyberware/apply";
-import {
-  type CyberwareDef,
-  CyberwareDefSchema,
-  checkCyberwareInstall,
-} from "../systems/cyberware/schema";
+import { type CyberwareDef, CyberwareDefSchema } from "../systems/cyberware/schema";
 import { type ItemDef, ItemDefSchema } from "../systems/inventory/schema";
+import { fitNpcChrome } from "../systems/npc/body";
 import type { Npc } from "../systems/npc/schema";
 import { foldEntityAlias } from "./entity-aliases";
 import { equipmentAliases, equipmentMatches, isEquipmentName } from "./equipment-names";
-import { NarrativeChangeConflictError, type NarrativeDraft, requireState } from "./narrative-draft";
+import { NarrativeChangeConflictError, type NarrativeDraft } from "./narrative-draft";
 import type { NarrativeChangeSet } from "./narrative-schema";
 
 export class EquipmentReferenceConflict extends NarrativeChangeConflictError {
@@ -302,18 +299,25 @@ export function bindNpcEquipment(d: NarrativeDraft, npc: Npc, gear?: string[], c
       npc.body.cyberwareDefs ?? [],
       (def) => CyberwareDefSchema.parse(def),
     );
-    const placed: CyberwareDef[] = [];
-    for (const id of ids) {
-      const def = requireState(own.get(id) ?? catalog.get(id), id);
-      const check = checkCyberwareInstall(def, placed);
-      if (!check.ok) {
-        d.degradeToFact(`${npc.name}义体`, `${def.name}（${check.reason}）`);
-        continue;
-      }
-      placed.push(def);
+    // 抽取提交的是整套型号而非实例；沿用留存型号的精确挂点，不能把混装双眼按默认双侧重装。
+    const loadout = fitNpcChrome(
+      ids,
+      npc.body.cyberwareMounts,
+      new Map([...catalog, ...own]),
+      (reason) => d.degradeToFact(`${npc.name}义体`, reason),
+    );
+    const before = npc.body.cyberware;
+    if (
+      before.length !== loadout.cyberware.length ||
+      before.some((id) => !loadout.cyberware.includes(id))
+    ) {
+      // 装配已变，不能让后续扫描或装拆复用旧树。仅调整清单顺序时保留现有工况。
+      delete npc.rig;
     }
-    npc.body.cyberware = placed.map((def) => def.id);
-    const kept = placed.filter((def) => own.has(def.id));
+    npc.body.cyberware = loadout.cyberware;
+    if (loadout.cyberwareMounts) npc.body.cyberwareMounts = loadout.cyberwareMounts;
+    else delete npc.body.cyberwareMounts;
+    const kept = loadout.cyberware.flatMap((id) => own.get(id) ?? []);
     if (kept.length) npc.body.cyberwareDefs = kept;
     else delete npc.body.cyberwareDefs;
     for (const [device, state] of Object.entries(npc.behaviorChips ?? {})) {

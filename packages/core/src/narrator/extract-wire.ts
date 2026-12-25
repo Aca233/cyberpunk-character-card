@@ -449,9 +449,12 @@ const BodyBucketSchema = z
       .array(
         z.strictObject({
           patch: BodyPatchSchema.describe(
-            "挂点制躯体工况原子增量：战损分级(damage)、局部热区升温/冷却(heatZone/coolZone)、战斗截肢(amputate)、黑市暗伤触发暴露(revealDefect)、战地土法急救(juryRig)或新增急症(addCondition)",
+            "仅玩家的挂点工况增量。战损用 damagePart，按实例逐件写 instanceId 或唯一的 modelId + nodeId；仅解剖节点本身受损才单写 nodeId。热区用 addHeat / coolZone。",
           ),
-          evidence,
+          evidence: evidence
+            .unwrap()
+            .min(1)
+            .describe("含受影响主体、对应部件及实际结果的定稿原句；左右侧不可混用"),
         }),
       )
       .optional()
@@ -1383,10 +1386,10 @@ export function wireDocToNarrativeExtract(doc: ExtractWireDoc): {
     for (const row of doc.body.bodyPatches ?? []) {
       const p = row.patch;
       const targetId =
+        ("instanceId" in p && p.instanceId) ||
         ("modelId" in p && p.modelId) ||
         ("nodeId" in p && p.nodeId) ||
         ("zone" in p && p.zone) ||
-        ("instanceId" in p && p.instanceId) ||
         "bodyrig";
       pushUpdate("cyberware", targetId, { bodyPatch: p }, undefined, row.evidence);
     }

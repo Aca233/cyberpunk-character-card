@@ -510,6 +510,7 @@ export const everydayChipItems = inventoryRules.ItemCatalogSchema.parse([
     price: 90,
     rarity: "common",
     chipContentId: "chip-bd-nc-night-drift",
+    ability: "14 分钟商业娱乐超梦，内置安全滤波；需便携超梦花环或店内设备播放。",
   },
   {
     id: "shard-bd-us-cracks-live",
@@ -518,6 +519,7 @@ export const everydayChipItems = inventoryRules.ItemCatalogSchema.parse([
     price: 110,
     rarity: "common",
     chipContentId: "chip-bd-us-cracks-live",
+    ability: "18 分钟音乐演出超梦，含后台暖场与安可；需便携超梦花环或店内设备播放。",
   },
   {
     id: "shard-bd-lizzies-velvet",
@@ -526,6 +528,7 @@ export const everydayChipItems = inventoryRules.ItemCatalogSchema.parse([
     price: 220,
     rarity: "common",
     chipContentId: "chip-bd-lizzies-velvet",
+    ability: "20 分钟丽姿酒吧招牌高沉浸成人超梦，含安全滤波；需超梦花环播放。",
   },
   {
     id: "shard-bd-clouds-dream-suite",
@@ -534,6 +537,7 @@ export const everydayChipItems = inventoryRules.ItemCatalogSchema.parse([
     price: 260,
     rarity: "common",
     chipContentId: "chip-bd-clouds-dream-suite",
+    ability: "22 分钟高端私享感官调谐超梦，适合舒缓解压；需超梦花环播放。",
   },
   {
     id: "shard-bd-konpeki-suite-raw",
@@ -542,6 +546,7 @@ export const everydayChipItems = inventoryRules.ItemCatalogSchema.parse([
     price: 600,
     rarity: "uncommon",
     chipContentId: "chip-bd-konpeki-suite-raw",
+    ability: "未剪辑顶层套房调查原片；需专业编辑头环或工作站逐层扫描视觉、音频与热感轨道。",
   },
   {
     id: "shard-bd-clouds-vip-raw",
@@ -550,6 +555,7 @@ export const everydayChipItems = inventoryRules.ItemCatalogSchema.parse([
     price: 550,
     rarity: "uncommon",
     chipContentId: "chip-bd-clouds-vip-raw",
+    ability: "云顶后台偷录原片碎片，藏有玩偶算法与贵宾区线索；需编辑头环扫描三层轨道。",
   },
   {
     id: "shard-bd-kabuki-ambush-raw",
@@ -558,6 +564,7 @@ export const everydayChipItems = inventoryRules.ItemCatalogSchema.parse([
     price: 420,
     rarity: "common",
     chipContentId: "chip-bd-kabuki-ambush-raw",
+    ability: "歌舞伎后巷遇袭原片，记录被电磁干扰中断现场；需编辑头环排查伏击线索。",
   },
   {
     id: "shard-bd-scav-xbd-moth",
@@ -566,6 +573,7 @@ export const everydayChipItems = inventoryRules.ItemCatalogSchema.parse([
     price: 750,
     rarity: "uncommon",
     chipContentId: "chip-bd-scav-xbd-moth",
+    ability: "无滤波地下黑超梦，直看极易创伤神经；建议在编辑模式下剥离感官后搜寻清道夫线索。",
   },
   {
     id: "shard-bd-maelstrom-chrome-fever",
@@ -574,6 +582,7 @@ export const everydayChipItems = inventoryRules.ItemCatalogSchema.parse([
     price: 880,
     rarity: "rare",
     chipContentId: "chip-bd-maelstrom-chrome-fever",
+    ability: "漩涡帮无滤波超频黑超梦，裸脑直看有严重过载风险；建议编辑模式排查走私线索。",
   },
   {
     id: "shard-bd-dogtown-blackwall-leak",
@@ -582,6 +591,7 @@ export const everydayChipItems = inventoryRules.ItemCatalogSchema.parse([
     price: 1150,
     rarity: "epic",
     chipContentId: "chip-bd-dogtown-blackwall-leak",
+    ability: "狗镇流出的旧网反噬黑超梦，直看风险极高；建议通过编辑头环脱离情感轨道扫描线索。",
   },
 
   // 情报芯片
@@ -592,6 +602,7 @@ export const everydayChipItems = inventoryRules.ItemCatalogSchema.parse([
     price: 45,
     rarity: "common",
     chipContentId: "chip-intel-kabuki-rumors",
+    ability: "灰市情报读物，汇总沃森与日本街近期的黑超梦流向、安检动向与地下门道。",
   },
   {
     id: "shard-intel-clouds-manual",
@@ -600,6 +611,7 @@ export const everydayChipItems = inventoryRules.ItemCatalogSchema.parse([
     price: 60,
     rarity: "common",
     chipContentId: "chip-intel-clouds-manual",
+    ability: "云顶内部员工流程芯片，载明进场存枪、玩偶算法匹配与安全词强制退回清醒规则。",
   },
   {
     id: "shard-intel-ncpd-scanner",
@@ -608,6 +620,7 @@ export const everydayChipItems = inventoryRules.ItemCatalogSchema.parse([
     price: 80,
     rarity: "common",
     chipContentId: "chip-intel-ncpd-scanner",
+    ability: "警务频段速查资料，便于听懂沃森区巡警呼号与调派暗语，过期后须重新换版。",
   },
 
   // 加密与陷阱芯片
@@ -618,6 +631,7 @@ export const everydayChipItems = inventoryRules.ItemCatalogSchema.parse([
     price: 1200,
     rarity: "uncommon",
     chipContentId: "chip-daemon-militech-cred",
+    ability: "带加密保护的军用信用芯片；建议先经隔离读写器查验有无黑冰或病毒再离线破解提款。",
   },
   {
     id: "shard-daemon-arasaka-backdoor",
@@ -626,6 +640,7 @@ export const everydayChipItems = inventoryRules.ItemCatalogSchema.parse([
     price: 1400,
     rarity: "uncommon",
     chipContentId: "chip-daemon-arasaka-backdoor",
+    ability: "荒坂物流子网的加密密钥载体；直插有触发追踪或反噬风险，宜先离线查毒与破译。",
   },
 
   // 技能协议芯片（插入神经槽提供定性能力）
@@ -636,6 +651,7 @@ export const everydayChipItems = inventoryRules.ItemCatalogSchema.parse([
     price: 450,
     rarity: "common",
     chipContentId: "chip-skill-translator",
+    ability: "可插拔技能协议芯片，插入个人神经槽即可实时转译多语种日常对话；拔出后能力失效。",
   },
   {
     id: "shard-skill-trauma-field",
@@ -644,6 +660,7 @@ export const everydayChipItems = inventoryRules.ItemCatalogSchema.parse([
     price: 550,
     rarity: "common",
     chipContentId: "chip-skill-trauma-field",
+    ability: "可插拔急救协议芯片，插入后辅助止血、清创与休克判断，但不能替代专业手术与药物。",
   },
   {
     id: "shard-skill-tactical-reload",
@@ -652,6 +669,7 @@ export const everydayChipItems = inventoryRules.ItemCatalogSchema.parse([
     price: 750,
     rarity: "uncommon",
     chipContentId: "chip-skill-tactical-reload",
+    ability: "可插拔战术肌电芯片，插入后辅助规范快速换弹与控枪动作；拔出即失效，不替代实弹练习。",
   },
   {
     id: "shard-skill-lockbypass",
@@ -660,6 +678,7 @@ export const everydayChipItems = inventoryRules.ItemCatalogSchema.parse([
     price: 650,
     rarity: "common",
     chipContentId: "chip-skill-lockbypass",
+    ability: "可插拔门禁检修芯片，辅助识别常见商业门锁与告警电路接线；对军规加密锁无效。",
   },
 
   // 行为协议芯片（配合玩偶行为芯片）
@@ -670,6 +689,7 @@ export const everydayChipItems = inventoryRules.ItemCatalogSchema.parse([
     price: 1200,
     rarity: "uncommon",
     chipContentId: "chip-behavior-doll-combat",
+    ability: "外置行为协议载体，须配合已安装的玩偶行为芯片切入格斗托管模式；长时运行易致抽离。",
   },
   {
     id: "shard-behavior-social-mask",
@@ -678,6 +698,7 @@ export const everydayChipItems = inventoryRules.ItemCatalogSchema.parse([
     price: 1100,
     rarity: "uncommon",
     chipContentId: "chip-behavior-social-mask",
+    ability: "外置行为协议载体，须配合玩偶行为芯片切入礼仪与情绪压抑模式；不消除内心真实压力。",
   },
 
   // 快速破解程序芯片（非终极类可于黑客铺子或暗巷黑市明码购入，购入后自动录入接入仓芯片库；终极神经接管类禁止明买）

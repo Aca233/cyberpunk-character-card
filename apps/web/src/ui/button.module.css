@@ -110,4 +110,8 @@
   .button[data-small] {
     min-height: 34px;
   }
+
+  .key {
+    display: none;
+  }
 }

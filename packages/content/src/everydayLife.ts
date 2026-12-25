@@ -56,7 +56,7 @@ export const everydayPeople = npcRules.NpcCardSchema.array().parse([
       cyberware: [
         "kiroshi-mk2",
         "fuyutsuki-deck",
-        "self-ice",
+        "black-ice-sniffer",
         "smart-link",
         "tool-hand-fingers",
         "hidden-personal-link",
@@ -105,7 +105,7 @@ export const everydayPeople = npcRules.NpcCardSchema.array().parse([
         "chroma-iris-overlay",
         "chemskin-pigment",
         "light-tattoo-circuit",
-        "self-ice",
+        "neural-translator",
       ],
     },
   },

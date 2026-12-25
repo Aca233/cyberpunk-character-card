@@ -38,6 +38,19 @@ export function requireState<T>(value: T | undefined | null, label: string): T {
 }
 
 type Update = NarrativeChangeSet["updates"][number];
+// 工况与整机开关不是同一字段；同款左右实例也各有独立的最终值。
+function bodyPatchKey(row: Update) {
+  const patch = row.set && "bodyPatch" in row.set && row.set.bodyPatch;
+  if (!patch) return undefined;
+  return [
+    patch.op,
+    "instanceId" in patch ? patch.instanceId : undefined,
+    "nodeId" in patch ? patch.nodeId : undefined,
+    "condition" in patch ? patch.condition.id : undefined,
+    "conditionId" in patch ? patch.conditionId : undefined,
+    "defectId" in patch ? patch.defectId : undefined,
+  ];
+}
 type Kind = NarrativeChangeTarget["kind"];
 type Fields<K extends Kind> = NonNullable<Extract<Update, { target: { kind: K } }>["set"]>;
 type Operation<K extends OperationStateId> = ReturnType<(typeof operationStateSchemas)[K]["parse"]>;
@@ -443,7 +456,7 @@ export class NarrativeDraft {
             : kind === "injury" && typeof set.owner === "string"
               ? set.owner
               : undefined;
-      const key = JSON.stringify([kind, id, subkey]);
+      const key = JSON.stringify([kind, id, kind === "cyberware" ? bodyPatchKey(row) : subkey]);
       const group: Group = this.groups.get(key) ?? {
         target,
         set: {},

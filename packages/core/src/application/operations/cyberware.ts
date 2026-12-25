@@ -45,7 +45,12 @@ import {
   RipperdocDebtCommandSchema,
 } from "../../systems/cyberware/schema";
 import { cyberwareStatus } from "../../systems/cyberware/status";
-import { ensureClinic, visitClinics, withClinicDefinitions } from "../../systems/cyberware/stock";
+import {
+  ensureClinic,
+  takeClinicPart,
+  visitClinics,
+  withClinicDefinitions,
+} from "../../systems/cyberware/stock";
 import { bodyRigView, cyberwarePartsView, cyberwareView } from "../../systems/cyberware/view";
 import { advanceSupplies, applyWorkshop, tickWorkshop } from "../../systems/cyberware/workshop";
 import {
@@ -71,7 +76,6 @@ import {
 } from "../../systems/cyberware/workshop-schema";
 import type { InventoryState } from "../../systems/inventory";
 import { deathKnown, type NpcState } from "../../systems/npc";
-import { merchantAt } from "../../systems/world";
 
 /** 义体：共同交易入口核对诊所和授权，原子更新义体、款项与债务。 */
 export const cyberwareOperations = defineOperationModule<
@@ -130,25 +134,10 @@ export const cyberwareOperations = defineOperationModule<
     if (command.type === "cyberware.consumeStock") {
       const doc = ripperdocList(_ctx.data, draft).find((d) => d.id === command.doc);
       if (!doc) return { ok: false, reason: `没有登记义体医生 ${command.doc}` };
-      const entry = ensureClinic(draft, doc, _ctx.now);
-      if ((entry.stock[command.id] ?? 0) > 0) {
-        entry.stock[command.id] = (entry.stock[command.id] ?? 1) - 1;
-        entry.revision += 1;
-        return { ok: true };
-      }
-      const loose = Object.values(draft.parts).find(
-        (part) =>
-          part.model === command.id &&
-          part.holder === doc.id &&
-          part.condition === "intact" &&
-          (part.location === null || merchantAt(_ctx.data, doc.id, doc.location, part.location)),
-      );
-      if (loose) {
-        delete draft.parts[loose.id];
-        entry.revision += 1;
-        return { ok: true };
-      }
-      return { ok: false, reason: `${doc.name}的这件义体已无现货` };
+      const part = takeClinicPart(draft, doc, command.id, _ctx);
+      if (!part) return { ok: false, reason: `${doc.name}的这件义体已无现货` };
+      delete draft.parts[part.id];
+      return { ok: true };
     }
     if (command.type === "cyberware.relocateVehicle") {
       const tag = containerHolderTag("vehicle", command.vehicle);

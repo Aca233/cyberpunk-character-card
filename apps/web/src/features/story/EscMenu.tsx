@@ -38,6 +38,7 @@ export function EscMenu({
   readonly onQuit?: (() => void) | undefined;
 }) {
   const audio = useAudioPrefs();
+  const isTouch = typeof window !== "undefined" && window.matchMedia("(pointer: coarse)").matches;
   useLayer(onResume);
   return (
     // biome-ignore lint/a11y/noStaticElementInteractions: 点击半透明遮罩关闭菜单，键盘 Esc 由 useLayer 负责
@@ -66,7 +67,7 @@ export function EscMenu({
             <MenuItem label="继续" onSelect={onResume} />
             <MenuItem
               label={audio.muted ? "声音：已静音" : "声音：开启"}
-              hint="Alt+M"
+              {...(!isTouch ? { hint: "Alt+M" } : {})}
               hintTone={audio.muted ? "warn" : "cyan"}
               sfx="none"
               onSelect={() => {

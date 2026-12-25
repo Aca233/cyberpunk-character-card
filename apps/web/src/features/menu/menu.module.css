@@ -1973,17 +1973,13 @@
   .menu {
     display: flex;
     flex-direction: column;
-    gap: 20px;
+    gap: 18px;
     height: 100%;
-    padding: 40px 24px 18px;
+    padding: max(28px, env(safe-area-inset-top)) max(18px, env(safe-area-inset-right))
+      calc(18px + env(safe-area-inset-bottom, 0px)) max(18px, env(safe-area-inset-left));
     overflow-y: auto;
     overflow-x: hidden;
-  }
-
-  .menu > .frame {
-    position: fixed;
-    inset: 6px 10px 4px;
-    pointer-events: none;
+    overscroll-behavior: contain;
   }
 
   .strip {
@@ -1993,7 +1989,7 @@
   .layout {
     display: flex;
     flex-direction: column;
-    gap: 20px;
+    gap: 18px;
     width: 100%;
   }
 
@@ -2001,9 +1997,9 @@
     display: flex;
     flex: none;
     flex-direction: column;
-    gap: 18px;
+    gap: 16px;
     /* 给窄屏上会换行的固定版权声明留出滚动空间。 */
-    padding-bottom: calc(44px + env(safe-area-inset-bottom, 0px));
+    padding-bottom: calc(52px + env(safe-area-inset-bottom, 0px));
   }
 
   .side,

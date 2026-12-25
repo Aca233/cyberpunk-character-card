@@ -127,6 +127,8 @@ function mapCyberwareOffer(def: (typeof cyberware)[number], packId: string | und
     ...(def.accelerator ? { accelerator: true } : {}),
     ...(def.activeDrive ? { activeDrive: def.activeDrive } : {}),
     archetypeId,
+    ...(def.mountId ? { mountId: def.mountId } : {}),
+    ...(def.allowedNodes?.length ? { allowedNodes: def.allowedNodes } : {}),
     grade,
     gradeLabel: cyberwareRules.CYBERWARE_GRADE_LABELS[grade],
     powerDraw,

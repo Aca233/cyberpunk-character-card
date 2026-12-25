@@ -1,4 +1,4 @@
-import type { ReactNode } from "react";
+import type { CSSProperties, ReactNode } from "react";
 import { NineSlice } from "./Asset";
 import styles from "./panel.module.css";
 
@@ -45,6 +45,7 @@ export function Panel({
     <Tag
       className={[styles.panel, className].filter(Boolean).join(" ")}
       data-frame={frame || undefined}
+      style={frame ? ({ "--panel-line": line } as CSSProperties) : undefined}
     >
       <NineSlice
         id="notify.itemCellBg"
@@ -54,7 +55,7 @@ export function Panel({
       />
       {surface}
       {frame ? (
-        <NineSlice id="panel.frame" tint={line} slice={FRAME_SLICE} />
+        <NineSlice id="panel.frame" tint={line} slice={FRAME_SLICE} className={styles.frameFg} />
       ) : (
         <NineSlice id="notify.itemCellFg" tint={line} slice={ITEM_CELL_SLICE} />
       )}

@@ -345,7 +345,10 @@ function derivePostCommitSignals(
   }
   const beforeCyber = stateOf<CyberwareState>(before, "cyberware");
   const afterCyber = stateOf<CyberwareState>(after, "cyberware");
-  if (!equalDomainValue(beforeCyber.installed, afterCyber.installed)) {
+  if (
+    !equalDomainValue(beforeCyber.installed, afterCyber.installed) ||
+    !equalDomainValue(beforeCyber.rig, afterCyber.rig)
+  ) {
     signals.push("cyberware.changed");
   }
   if (sceneEnd) {

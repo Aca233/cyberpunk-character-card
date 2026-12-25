@@ -1,9 +1,11 @@
 import type { Draft } from "immer";
 import type { SystemContext } from "../../kernel/system";
 import { merchantAt, type WorldClockState } from "../world";
+import type { InstalledItem } from "./anatomy/schema";
 import { ripperdocList } from "./apply";
 import {
   type ClinicState,
+  type CyberwarePart,
   type CyberwareState,
   CyberwareStateSchema,
   type Ripperdoc,
@@ -61,6 +63,100 @@ export function partId(state: CyberwareState, model: string): string {
   return `chrome:${model}:${i}`;
 }
 
+/** 同款可分别安装在不同节点，实物随具体实例流转。 */
+export function bindRigPart(part: CyberwarePart, item: InstalledItem) {
+  part.holder = "installed";
+  part.location = null;
+  part.instanceId = item.instanceId;
+}
+
+/** 每个拆下的实例只交还一件实物，保留原 id。开局预装件可能只有节点标识或尚无实物记录。 */
+export function releaseRigPart(
+  draft: Draft<CyberwareState>,
+  item: InstalledItem,
+  now: number,
+  source: string,
+): CyberwarePart {
+  const installed = Object.values(draft.parts).filter(
+    (part) => part.holder === "installed" && part.model === item.modelId,
+  );
+  const original =
+    installed.find((part) => part.instanceId === item.instanceId) ??
+    installed.find(
+      (part) => !part.instanceId && part.id.startsWith(`body:${item.modelId}:${item.nodeId}:`),
+    ) ??
+    installed.find(
+      (part) =>
+        !part.instanceId &&
+        (!part.id.startsWith(`body:${item.modelId}:`) ||
+          part.id === `body:${item.modelId}:${part.at}`),
+    );
+  const id = original?.id ?? partId(draft, item.modelId);
+  const part: CyberwarePart = {
+    id,
+    model: item.modelId,
+    holder: item.integrity === "destroyed" ? "scrapped" : "player",
+    location: null,
+    condition:
+      item.integrity === "destroyed"
+        ? "scrapped"
+        : item.integrity === "intact"
+          ? "intact"
+          : "damaged",
+    source,
+    at: now,
+  };
+  draft.parts[id] = part;
+  return part;
+}
+
+function clinicParts(
+  state: CyberwareState,
+  doc: Ripperdoc,
+  model: string,
+  data: Readonly<Record<string, unknown>>,
+) {
+  return Object.values(state.parts).filter(
+    (part) =>
+      part.model === model &&
+      part.holder === doc.id &&
+      part.condition === "intact" &&
+      (part.location === null || merchantAt(data, doc.id, doc.location, part.location)),
+  );
+}
+
+/** 与现货报价使用同一筛选条件。先交付独立实物，没有散件时才从批量库存分出一件。 */
+export function takeClinicPart(
+  draft: Draft<CyberwareState>,
+  doc: Ripperdoc,
+  model: string,
+  ctx: SystemContext,
+): CyberwarePart | undefined {
+  const [existing] = clinicParts(draft, doc, model, ctx.data);
+  const count = clinicState(draft, doc, ctx.now).stock[model] ?? 0;
+  if (!existing && count < 1) return undefined;
+  const clinic = ensureClinic(draft, doc, ctx.now);
+  clinic.revision += 1;
+  if (existing) {
+    existing.holder = "player";
+    existing.location = null;
+    return existing;
+  }
+  clinic.stock[model] = count - 1;
+  const id = partId(draft, model);
+  const part: CyberwarePart = {
+    id,
+    model,
+    holder: "player",
+    location: null,
+    condition: "intact",
+    source: `${doc.name}已交付现货`,
+    at: ctx.now,
+  };
+  draft.parts[id] = part;
+  return part;
+}
+
 export function actualStock(
   state: CyberwareState,
   doc: Ripperdoc,
@@ -69,14 +165,7 @@ export function actualStock(
   data: Readonly<Record<string, unknown>> = {},
   stock = clinicState(state, doc, now).stock,
 ) {
-  const loose = Object.values(state.parts).filter(
-    (part) =>
-      part.model === model &&
-      part.holder === doc.id &&
-      part.condition === "intact" &&
-      (part.location === null || merchantAt(data, doc.id, doc.location, part.location)),
-  ).length;
-  return (stock[model] ?? 0) + loose;
+  return (stock[model] ?? 0) + clinicParts(state, doc, model, data).length;
 }
 
 const definitionData = new WeakMap<

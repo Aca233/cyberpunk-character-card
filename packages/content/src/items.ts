@@ -103,6 +103,7 @@ export const items = inventoryRules.ItemCatalogSchema.parse([
     kind: "weapon",
     category: "pistol",
     weaponType: "power",
+    concealment: "pocket",
     attribute: "cool",
     rarity: "uncommon",
     price: 2600,
@@ -120,7 +121,7 @@ export const items = inventoryRules.ItemCatalogSchema.parse([
     rarity: "rare",
     price: 6200,
     ability:
-      "军用科技新锐瞬态电容三连发技术手枪。大幅压缩蓄能等待时间，半蓄即可吐出三枚钨合金穿甲针弹洞穿防暴盾与轻卡车门；代价是电容泄压时枪口爆出刺眼蓝白电弧，在夜战里一枪就彻底暴露位置。",
+      "军用科技新锐瞬态电容三连发技术手枪。压缩蓄能等待时间，半蓄即可吐出三枚钨合金穿甲针弹洞穿防暴盾与轻卡车门；代价是电容泄压时枪口爆出刺眼蓝白电弧，在夜战里一枪就彻底暴露位置。",
     source: `${W}Ranged-DisplayName-Base_Ticon`,
   },
   {
@@ -207,7 +208,7 @@ export const items = inventoryRules.ItemCatalogSchema.parse([
     rarity: "rare",
     price: 7200,
     ability:
-      "高科军工研发的大口径威能左轮手枪，使用爆炸弹药。命中处的爆炸能威胁紧邻的目标，猛烈后坐与有限弹量要求射手谨慎选择开火时机。",
+      "高科军工研发的大口径威能左轮手枪，配装爆破弹药。命中处的气浪与破片可一并威胁紧邻目标，猛烈后坐与有限弹量要求射手卡准开火时机，切忌贴身盲射波及自己。",
     source: `${W}Ranged-DisplayName-Base_Metel`,
   },
   // 冲锋枪（反应）
@@ -437,7 +438,7 @@ export const items = inventoryRules.ItemCatalogSchema.parse([
     rarity: "common",
     price: 1100,
     ability:
-      "平价火力生产的 4 号口径手炮级泵动霰弹枪。枪管粗如排水管，近距离轰击动能强劲，能直接将目标轰飞撞上墙面；后坐力极大，普通人开火若没站稳甚至会自己踉跄。",
+      "平价火力生产的 4 号口径手炮级泵动霰弹枪。枪管粗如排水管，贴脸轰击动能足以将目标掀飞撞上墙面；后坐力猛烈到普通人站不稳就会自己踉跄。",
   },
   {
     id: "satara",
@@ -461,7 +462,7 @@ export const items = inventoryRules.ItemCatalogSchema.parse([
     rarity: "common",
     price: 800,
     ability:
-      "罗斯托维奇出品的双管折开式霰弹枪。结构简单粗暴到近乎蛮荒，两发大号铅弹一并喷涌，贴脸开火时足以制造毁灭性的贯通伤口。耐操程度极高，在烂泥和血泊中滚过依旧开火如常。",
+      "罗斯托维奇出品的双管折开式霰弹枪。结构简单粗暴，两发大号铅弹并喷而出，贴脸开火足以撕开重度贯通创口；装弹慢且射程短，只在泥血混杂的近巷里最皮实耐操。",
   },
   {
     id: "tactician",
@@ -485,7 +486,7 @@ export const items = inventoryRules.ItemCatalogSchema.parse([
     rarity: "uncommon",
     price: 2300,
     ability:
-      "高科军工研发的全自动弹鼓霰弹枪。大容量弹鼓配合高射速循环，可在狭窄街巷和室内交火中持续泼洒重型铅弹，迅速压制掩体后的目标。",
+      "高科军工研发的全自动弹鼓霰弹枪。大容量弹鼓配合高射速循环，可在狭窄街巷和室内交火中持续泼洒重型铅弹封锁通道；枪身偏沉且后坐持续上浮，连扫后换鼓空当很明显。",
     source: `${W}Ranged-DisplayName-Base_Pozhar`,
   },
   {
@@ -523,7 +524,7 @@ export const items = inventoryRules.ItemCatalogSchema.parse([
     rarity: "uncommon",
     price: 4200,
     ability:
-      "高科军工生产的大口径威能狙击步枪。以重型弹丸提供远距离杀伤，射击后的后坐与重新瞄准需要稳定支撑，适合从有掩护的阵位控制长射界。",
+      "高科军工生产的大口径威能狙击步枪。重型弹丸具备远距离贯通杀伤，但枪声震耳、每发后坐与重新归位都依赖稳固依托，被敌人贴近侧面时极为笨重。",
     source: `${W}Ranged-DisplayName-Base_Kolac`,
   },
   {
@@ -612,7 +613,7 @@ export const items = inventoryRules.ItemCatalogSchema.parse([
     rarity: "rare",
     price: 7800,
     ability:
-      "军用科技中远距离半自动重弹精准步枪。大口径重弹动能惊人，百米内两枪即可打穿标准陶瓷防弹板；单发后坐明显，适合稳住阵位逐个点杀。",
+      "军用科技中远距离半自动重弹精准步枪。大口径重弹动能扎实，百米内两枪即可凿穿标准陶瓷防弹板；单发后坐沉重、备弹有限，适合稳住阵位逐个点杀。",
   },
   {
     id: "kyubi-mod-x",
@@ -624,7 +625,7 @@ export const items = inventoryRules.ItemCatalogSchema.parse([
     rarity: "epic",
     price: 19500,
     ability:
-      "海啸防务专供特勤小队的比赛级半自动精准步枪。加长重管配精密扳机组，装上消音器即可在中远距离悄无声息点穿头盔面甲。",
+      "海啸防务专供特勤小队的比赛级半自动精准步枪。加长重管配精密扳机组，装上消音器即可在中远距离悄无声息点穿头盔面甲；但枪身修长，狭窄转角里不如短冲灵便。",
   },
   {
     id: "mk31-hmg",
@@ -636,7 +637,7 @@ export const items = inventoryRules.ItemCatalogSchema.parse([
     rarity: "epic",
     price: 24000,
     ability:
-      "拆下车载基座改装的便携式重型火力压制机枪。大口径穿甲弹幕可撕碎掩体墙角、装甲车门与轻型机甲，沉重得几乎无法隐蔽携带。",
+      "拆下车载基座改装的便携式重型火力压制机枪。大口径穿甲弹幕可撕碎掩体墙角、装甲车门与轻型机甲；枪体沉重且无法隐蔽携带，没力量臂或脚架撑着极易枪口失控。",
   },
   {
     id: "defender-mil-spec",
@@ -830,7 +831,7 @@ export const items = inventoryRules.ItemCatalogSchema.parse([
     rarity: "common",
     price: 320,
     ability:
-      "赛博格重工业打造的门板级宽刃机械砍刀。沉重锰钢刃能直接硬砸震飞敌人格挡的兵器、劈裂轻型盾牌；但挥动前摇极大，普通人单手抡两下就会脱力露破绽。",
+      "赛博格重工业打造的门板级宽刃机械砍刀。沉重锰钢刃能硬砸震飞敌人格挡的兵器、劈裂轻型盾牌；但挥动前摇冗长，普通人单手抡两下就会脱力露破绽。",
     source: `${W}Melee-DisplayName-Preset_Machete_Borg`,
   },
   {
@@ -1017,7 +1018,7 @@ export const items = inventoryRules.ItemCatalogSchema.parse([
     rarity: "uncommon",
     price: 2000,
     ability:
-      "嵌满合金淬火铆钉的重型长棒。双手抡圆带着呼啸风声，重击之下连防弹车门都会被砸出深凹，专克身穿重甲的顽抗之敌。",
+      "嵌满合金淬火铆钉的重型长棒。双手抡圆砸下足以让防弹车门深深凹陷、敲松重甲护板；代价是起手沉重缓慢，面对高速贴身短刃容易被抢步绕开。",
     source: `${W}Melee-DisplayName-Preset_Kanabo`,
   },
   {
@@ -1029,7 +1030,7 @@ export const items = inventoryRules.ItemCatalogSchema.parse([
     rarity: "rare",
     price: 6000,
     ability:
-      "高硬度双手破拆大锤。每一次抡砸都倾注全身离心力，足以粉碎砖墙、破开铁铸闸门，正面命中足以将战斗机器人砸到系统停摆。",
+      "高硬度双手破拆大锤。全力抡砸足以粉碎砖墙、破开铁铸闸门并震瘫轻型战斗机器人；但挥空后的收力破绽很长，在窄屋里极难展开。",
     source: `${W}Melee-DisplayName-Preset_Hammer`,
   },
   // 不朽武器：多由剧情/任务或狗镇黑市等特殊渠道流通；均配有传奇档参考价以便货架与二手回收估值
@@ -1198,7 +1199,7 @@ export const items = inventoryRules.ItemCatalogSchema.parse([
     iconic: true,
     price: 56000,
     ability:
-      "漩涡帮窝点中存放的改装萨拉托加冲锋枪。射击可造成电击并诱发义体故障，适合压制依赖义体的敌人。",
+      "漩涡帮窝点中存放的改装萨拉托加冲锋枪。弹丸夹带高压电弧，命中可诱发敌方义体短时故障与抽搐，专门压制重度镀铬对手；代价是枪口电火花显眼且对纯血肉目标增益有限。",
     source: `${W}Ranged-DisplayName-Preset_Saratoga_Maelstrom`,
   },
   {
@@ -1305,12 +1306,15 @@ export const items = inventoryRules.ItemCatalogSchema.parse([
     kind: "weapon",
     category: "pistol",
     weaponType: "power",
+    concealment: "pocket",
+    preInstalledMods: { muzzle: "alecto-silencer" },
+    lockedModSlots: ["muzzle"],
     attribute: "cool",
     rarity: "legendary",
     iconic: true,
     price: 68000,
     ability:
-      "亚历克斯移交的联情局特工级静默手枪。定制气密消音管连击针脆响都近乎吞没，配合光学迷彩贴近暗杀时连两步外的同伴都察觉不到枪声；正面硬碰重甲防线时威力明显偏软。",
+      "亚历克斯移交的联情局特工级静默手枪，出厂固锁气密消音管，连击针脆响都近乎吞没。配合光学迷彩贴近暗杀时连两步外的同伴都察觉不到枪声；长消音管略占藏枪空间，正面硬碰重甲防线时威力也偏软。",
     source: `${W}Ranged-DisplayName-Preset_Unity_Agent`,
   },
   {
@@ -1400,12 +1404,14 @@ export const items = inventoryRules.ItemCatalogSchema.parse([
     kind: "weapon",
     category: "sniperRifle",
     weaponType: "power",
+    preInstalledMods: { muzzle: "xc10-sniper-silencer", scope: "gaki-scope" },
+    lockedModSlots: ["muzzle"],
     attribute: "cool",
     rarity: "legendary",
     iconic: true,
     price: 74000,
     ability:
-      "帕南·帕尔默交付的改装冰暴狙击枪。定制消音器压低枪口爆声，高倍镜便于隐蔽阵位上的远距离瞄准；弹道、射界与目标防护仍决定实际杀伤。",
+      "帕南·帕尔默交付的改装冰暴狙击枪，出厂固锁重型消音套筒并配装饿鬼高倍镜。有效压低枪口爆声，便于从隐蔽高点实施远距点名；枪身笨重难转舵，弹道与目标防护仍决定实际杀伤。",
     source: `${W}Ranged-Preset_Grad_Panam`,
   },
   {
@@ -1459,7 +1465,8 @@ export const items = inventoryRules.ItemCatalogSchema.parse([
     healPercent: 40,
     rarity: "common",
     price: 150,
-    ability: "创伤小组民用级吸入式速效治疗喷雾，雾化纳米凝胶快速封闭出血创口并稳定血压。",
+    ability:
+      "创伤小组民用级吸入式速效喷雾。雾化纳米凝胶可快速封闭表皮与浅层出血创口、稳住血压，是街头混战的常备应急剂；面对重度脏器贯通伤仍须送诊。",
   },
   {
     id: "maxdoc-mk2",
@@ -1469,7 +1476,8 @@ export const items = inventoryRules.ItemCatalogSchema.parse([
     healPercent: 55,
     rarity: "uncommon",
     price: 600,
-    ability: "高浓度浓缩型倾力治吸入器，强化组织再生与镇痛响应，适合激烈交火后的快速稳伤。",
+    ability:
+      "高浓度浓缩型倾力治吸入器。比基础型起效更猛，强化组织凝血与镇痛响应，适合激烈交火间隙稳住中重度创伤；连吸多次易伴随短暂心跳急促与耳鸣。",
   },
   {
     id: "maxdoc-mk3",
@@ -1479,7 +1487,8 @@ export const items = inventoryRules.ItemCatalogSchema.parse([
     healPercent: 75,
     rarity: "rare",
     price: 1800,
-    ability: "创伤小组军规高配急救吸入器，可在重创边缘瞬间稳住生命体征并压住休克。",
+    ability:
+      "创伤小组军规高配急救吸入器。能在重创濒死边缘强行锁住血压与呼吸、压住失血休克，为撤离保住关键生机；市面货源稀少且无法替代手术修复。",
   },
   {
     id: "bounce-back",
@@ -1489,7 +1498,8 @@ export const items = inventoryRules.ItemCatalogSchema.parse([
     healPercent: 20,
     rarity: "common",
     price: 100,
-    ability: "便携式缓释皮下注射器，单支次数多、起效温和，适合拉锯战中持续稳住轻中度创伤。",
+    ability:
+      "便携式缓释皮下注射器。单支可用次数多、药效温和不冲脑，适合拉锯战中持续稳住轻中度创伤；救急爆发不如倾力治，难以单针扛住重度失血。",
   },
   {
     id: "bounce-back-mk2",
@@ -1499,7 +1509,8 @@ export const items = inventoryRules.ItemCatalogSchema.parse([
     healPercent: 35,
     rarity: "uncommon",
     price: 480,
-    ability: "进阶型复而康缓释注射器，在加速凝血与代谢修复的同时有效缓解失血乏力。",
+    ability:
+      "进阶型复而康缓释注射器。在加速凝血与代谢修复的同时缓解失血乏力，持久续航胜过民用基础型；重度创伤或内出血仍须配合止血凝胶与急救。",
   },
   // 手雷
   {
@@ -1605,7 +1616,8 @@ export const items = inventoryRules.ItemCatalogSchema.parse([
     },
     rarity: "common",
     price: 10,
-    ability: "高糖人工风味碳酸饮料，能迅速压住口渴和一阵低血糖发虚，喝完嘴里发甜。",
+    ability:
+      "高糖人工风味碳酸饮料。一口就能压住口渴和低血糖发虚，在跑腿蹲守间短暂提神；喝完嘴里发甜发腻，替代不了正餐和真正睡眠。",
   },
   {
     id: "hawtdawg",
@@ -1614,7 +1626,8 @@ export const items = inventoryRules.ItemCatalogSchema.parse([
     consumableEffect: { type: "flavor", note: "吃掉奶酪乐狗，垫了垫肚子" },
     rarity: "common",
     price: 15,
-    ability: "便利店加热合成肉热狗，热量足、能垫饱肚子，帮连轴转的身体稳住气力。",
+    ability:
+      "便利店加热合成肉热狗。便宜管饱、热量扎实，能帮连轴转的身体稳住气力；吃多了难免油腻反酸，夜之城底层最常见的干粮。",
   },
   {
     id: "coffee",
@@ -1623,7 +1636,8 @@ export const items = inventoryRules.ItemCatalogSchema.parse([
     consumableEffect: { type: "rest", mode: "stim", minutes: 0, note: "喝下黑咖啡，暂时压住困意" },
     rarity: "common",
     price: 8,
-    ability: "高咖啡因合成苦咖啡，能短时间驱散困倦、压住熬夜发沉的眼皮，但替不了真正睡眠。",
+    ability:
+      "高咖啡因合成苦咖啡。能短时间驱散困倦、撑住熬夜发沉的眼皮，适合通宵盯梢或守夜；药劲过后疲惫照样反扑，替不了真正休息。",
   },
   {
     id: "synth-cigs",
@@ -1641,7 +1655,8 @@ export const items = inventoryRules.ItemCatalogSchema.parse([
     consumableEffect: { type: "flavor", note: "灌了一口烈酒，喉咙发烫暖了暖胃" },
     rarity: "uncommon",
     price: 90,
-    ability: "装满谷物蒸馏烈酒的金属随身扁壶，暖胃壮胆，也能在应急时用来擦洗表皮创口。",
+    ability:
+      "装满谷物蒸馏烈酒的金属随身扁壶。能暖胃壮胆、拉近街头酒局的距离，应急时也可拿来擦洗表皮创口；喝急了会影响准星与反应判断。",
   },
   {
     id: "hemostatic-gel",
@@ -1672,7 +1687,8 @@ export const items = inventoryRules.ItemCatalogSchema.parse([
     stealthTags: ["low-profile"],
     rarity: "common",
     price: 45,
-    ability: "深色粗织针织帽，拉低帽檐可遮住发色与额头义体接缝，在底层街区毫不起眼。",
+    ability:
+      "深色粗织针织帽，拉低帽檐可遮住发色与额头义体接缝，在底层街区毫不起眼，但不防撞击与流弹。",
   },
   {
     id: "nomad-headwrap",
@@ -1683,7 +1699,8 @@ export const items = inventoryRules.ItemCatalogSchema.parse([
     hazards: ["toxic"],
     rarity: "common",
     price: 60,
-    ability: "厚棉混纺防风沙头巾，恶土行车与修车时用来挡沙滤尘吸汗，带着鲜明的游牧民印记。",
+    ability:
+      "厚棉混纺防风沙头巾，恶土行车与修车时用来挡沙滤尘吸汗，带着鲜明的游牧民印记；面对重度毒气仍须专业滤罐。",
   },
   {
     id: "tactical-helmet",
@@ -1695,7 +1712,8 @@ export const items = inventoryRules.ItemCatalogSchema.parse([
     hazards: ["flash"],
     rarity: "uncommon",
     price: 480,
-    ability: "带导轨与防爆耳罩的轻型安保防弹头盔，可抵御流弹碎屑与手枪跳弹，在闹市极为扎眼。",
+    ability:
+      "带导轨与防爆耳罩的轻型安保防弹头盔，可抵御流弹碎屑与手枪跳弹；防强光却在闹市和公司前台极为扎眼。",
   },
   {
     id: "nomad-welding-cap",
@@ -1707,7 +1725,7 @@ export const items = inventoryRules.ItemCatalogSchema.parse([
     hazards: ["fire"],
     rarity: "common",
     price: 140,
-    ability: "阻燃芳纶内衬的硬檐修车帽，能挡住焊接火星与低矮管道磕碰。",
+    ability: "阻燃芳纶内衬的硬檐修车帽，能挡住焊接火星与低矮管道磕碰，日常防割防刮却不抗实弹直击。",
   },
   {
     id: "fixer-fedora",
@@ -1715,10 +1733,11 @@ export const items = inventoryRules.ItemCatalogSchema.parse([
     kind: "clothing",
     clothingSlot: "head",
     clothingStyle: "formal",
-    stealthTags: ["low-profile"],
+    stealthTags: ["low-profile", "face-conceal"],
     rarity: "uncommon",
     price: 380,
-    ability: "帽檐压低的复古暗色宽檐帽，在雨夜街头与监控死角下能有效遮挡上半张脸轮廓。",
+    ability:
+      "帽檐压低的复古暗色宽檐帽，在雨夜街头与监控死角下能遮挡上半张脸轮廓；强风中不易戴稳，近距离仍会被认出。",
   },
   {
     id: "balaclava-hood",
@@ -1755,7 +1774,8 @@ export const items = inventoryRules.ItemCatalogSchema.parse([
     factionDisguise: "NCPD",
     rarity: "rare",
     price: 1900,
-    ability: "夜之城警局制式防暴头盔配防眩面甲，可有效挡下手枪口径弹丸与闪光震爆冲击。",
+    ability:
+      "夜之城警局制式防暴头盔配防眩面甲，可挡下手枪口径弹丸与闪光震爆冲击；警用制式外观极易引起帮派警觉。",
   },
   {
     id: "arasaka-kabuto-helm",
@@ -1782,7 +1802,8 @@ export const items = inventoryRules.ItemCatalogSchema.parse([
     factionDisguise: "暴恐机动队",
     rarity: "legendary",
     price: 12500,
-    ability: "暴恐机动队标志性四眼复合装甲头盔，提供军规级头部重型防护与全封闭光电防眩滤镜。",
+    ability:
+      "暴恐机动队标志性四眼复合装甲头盔，提供军规级头部重型防护与全封闭光电防眩滤镜；戴着上街几乎等同宣告来者不善。",
   },
   {
     id: "mirror-shades",
@@ -1791,9 +1812,11 @@ export const items = inventoryRules.ItemCatalogSchema.parse([
     clothingSlot: "face",
     clothingStyle: "street",
     hazards: ["flash"],
+    stealthTags: ["face-conceal"],
     rarity: "common",
     price: 80,
-    ability: "镀铬反光镜片墨镜，可遮挡眼神与义眼状态，并一定程度削弱强光致盲。",
+    ability:
+      "镀铬反光镜片墨镜，可遮挡眼神与义眼扫描状态并削弱强光致盲；在昏暗室内会略微压低肉眼辨色。",
   },
   {
     id: "corpo-glasses",
@@ -1814,7 +1837,8 @@ export const items = inventoryRules.ItemCatalogSchema.parse([
     hazards: ["emp", "flash"],
     rarity: "uncommon",
     price: 220,
-    ability: "防电弧飞溅与微距放大一体护目镜，焊接线路、调校超梦与抢修车辆时的实用装备。",
+    ability:
+      "防电弧飞溅与微距放大一体护目镜，焊接线路、调校超梦与抢修车辆都很顺手；但在商务社交场合略显粗犷。",
   },
   {
     id: "respirator-mask",
@@ -1826,7 +1850,8 @@ export const items = inventoryRules.ItemCatalogSchema.parse([
     stealthTags: ["face-conceal"],
     rarity: "common",
     price: 110,
-    ability: "带双滤芯的街头半面罩，可滤除酸雨毒雾与工业烟尘，也能顺手遮掩下半张脸。",
+    ability:
+      "带双滤芯的街头半面罩，可滤除酸雨毒雾与工业烟尘并遮掩下半张脸；滤芯寿命有限，不防高浓度神经毒气。",
   },
   {
     id: "corpo-smart-specs",
@@ -1837,7 +1862,8 @@ export const items = inventoryRules.ItemCatalogSchema.parse([
     hazards: ["flash"],
     rarity: "rare",
     price: 1400,
-    ability: "偏光防窥商务镜片内置微距信息叠层，在谈判桌与安检门禁前体面又防刺眼强光。",
+    ability:
+      "偏光防窥商务镜片内置微距信息叠层，在谈判桌与安检门禁前体面又防刺眼强光；镜框脆弱，不防碎片直击。",
   },
   {
     id: "militech-gas-mask",
@@ -1850,7 +1876,8 @@ export const items = inventoryRules.ItemCatalogSchema.parse([
     stealthTags: ["face-conceal"],
     rarity: "rare",
     price: 1650,
-    ability: "军规正压密封面具，完全隔绝催泪瓦斯、生化毒雾与强光冲击，并彻底隐藏面部特征。",
+    ability:
+      "军规正压密封面具，可隔绝催泪瓦斯、生化毒雾与强光冲击并隐藏面部特征；佩戴时闷热且说话发闷。",
   },
   {
     id: "netrunner-infovisor",
@@ -1874,7 +1901,8 @@ export const items = inventoryRules.ItemCatalogSchema.parse([
     hazards: ["flash", "thermal"],
     rarity: "epic",
     price: 4400,
-    ability: "复合热成像与防激光致盲军用面罩，在烟雾、暗巷与火场中仍能辨清热源轮廓。",
+    ability:
+      "复合热成像与防激光致盲军用面罩，在烟雾、暗巷与火场中仍能辨清热源轮廓；面罩显眼，不便伪装平民。",
   },
   {
     id: "optical-scrambler-mask",
@@ -2036,7 +2064,8 @@ export const items = inventoryRules.ItemCatalogSchema.parse([
     factionDisguise: "虎爪帮",
     rarity: "uncommon",
     price: 880,
-    ability: "背后绣着荧光虎纹的加厚合成皮飞行夹克，日本街地盘通行度高，内衬可防刀片划伤。",
+    ability:
+      "背后绣着荧光虎纹的加厚合成皮飞行夹克，日本街地盘通行度高且内衬防刀划；进莫克斯或敌对帮派地盘易招麻烦。",
   },
   {
     id: "mox-neon-bolero",
@@ -2048,7 +2077,8 @@ export const items = inventoryRules.ItemCatalogSchema.parse([
     factionDisguise: "莫克斯帮",
     rarity: "uncommon",
     price: 760,
-    ability: "丽姿酒吧街头风格的高领荧光短夹克，肩肘加厚防擦撞，在莫克斯与娱乐街区格外合群。",
+    ability:
+      "丽姿酒吧街头风格的高领荧光短夹克，肩肘加厚防擦撞，在莫克斯与娱乐街区合群；亮度扎眼，不适合暗巷潜行。",
   },
   {
     id: "valentino-gold-jacket",
@@ -2061,7 +2091,8 @@ export const items = inventoryRules.ItemCatalogSchema.parse([
     factionDisguise: "瓦伦蒂诺",
     rarity: "rare",
     price: 1950,
-    ability: "海伍德街头极具排面的金线刺绣防刺夹克，内层藏有软质凯夫拉织物，撑场面又防冷刀。",
+    ability:
+      "海伍德街头极具排面的金线刺绣防刺夹克，内藏软质凯夫拉织物，撑场面又防冷刀；在敌对帮派地盘容易暴露立场。",
   },
   {
     id: "maelstrom-spike-vest",
@@ -2199,7 +2230,8 @@ export const items = inventoryRules.ItemCatalogSchema.parse([
     stealthTags: ["thermal-dampen", "low-profile"],
     rarity: "legendary",
     price: 13500,
-    ability: "采用吸波隐身织物与超薄防弹复合层的特勤风衣，显著压低红外热特征并在暗处完美藏枪。",
+    ability:
+      "采用吸波隐身织物与超薄防弹复合层的特勤风衣，压低红外热特征并在暗处藏枪；价格高昂且破损后修补困难。",
   },
   {
     id: "edgerunner-jacket",
@@ -2253,7 +2285,8 @@ export const items = inventoryRules.ItemCatalogSchema.parse([
     clothingStyle: "street",
     rarity: "common",
     price: 50,
-    ability: "洗得发软的乐队或街头品牌圆领短袖，贴身透气，是夜之城最寻常的日常内搭。",
+    ability:
+      "洗得发软的乐队或街头品牌圆领短袖，贴身透气，是夜之城最寻常的日常内搭；没有任何防护作用。",
   },
   {
     id: "silk-shirt",
@@ -2263,7 +2296,8 @@ export const items = inventoryRules.ItemCatalogSchema.parse([
     clothingStyle: "formal",
     rarity: "uncommon",
     price: 280,
-    ability: "质地顺滑的深色合成丝绸衬衫，常搭西装或单穿出席夜店、会所与体面谈判。",
+    ability:
+      "质地顺滑的深色合成丝绸衬衫，常搭西装或单穿出席夜店、会所与体面谈判；薄滑面料极怕刮蹭撕裂。",
   },
   {
     id: "turtleneck-knit",
@@ -2274,7 +2308,8 @@ export const items = inventoryRules.ItemCatalogSchema.parse([
     stealthTags: ["low-profile"],
     rarity: "common",
     price: 120,
-    ability: "贴颈保暖的纯色高领衫，能自然遮住颈侧神经插口与旧伤疤，适合需要保持低调的场合。",
+    ability:
+      "贴颈挡风的纯色高领衫，能自然遮住颈侧神经插口与旧伤疤，适合需要低调的场合；本身无防护或隔热效力。",
   },
   {
     id: "samurai-tour-tee",
@@ -2310,7 +2345,8 @@ export const items = inventoryRules.ItemCatalogSchema.parse([
     hazards: ["fire"],
     rarity: "rare",
     price: 2500,
-    ability: "军规阻燃防弹紧身作战内衣，关节处预留义体活动开口，兼顾高机动与胸腹防弹防护。",
+    ability:
+      "军规阻燃防弹紧身作战内衣，关节处预留义体活动开口，兼顾高机动与胸腹防弹；贴身闷热，久穿不太透气。",
   },
   {
     id: "thermal-stealth-liner",
@@ -2322,7 +2358,8 @@ export const items = inventoryRules.ItemCatalogSchema.parse([
     stealthTags: ["thermal-dampen"],
     rarity: "rare",
     price: 2900,
-    ability: "内置吸热微胶囊层的潜行内衬，大幅削弱体表红外辐射，避开热成像摄像头与炮塔追踪。",
+    ability:
+      "内置吸热微胶囊层的潜行内衬，可削弱体表红外辐射、降低被热成像与炮塔锁定的风险；一旦剧烈出汗效果便下降。",
   },
   {
     id: "mil-netrunner-suit",
@@ -2336,7 +2373,7 @@ export const items = inventoryRules.ItemCatalogSchema.parse([
     rarity: "epic",
     price: 6400,
     ability:
-      "军用双回路主动制冷潜网服，高负载连续破解时显著压低接入仓升温并加速散热，兼具防电弧与轻型防护。",
+      "军用双回路主动制冷潜网服，高负载连续破解时有效压低接入仓升温并加速散热，兼具防电弧与轻型防护；穿脱繁琐且需定期维护冷却液。",
   },
   {
     id: "cargo-pants",
@@ -2357,7 +2394,8 @@ export const items = inventoryRules.ItemCatalogSchema.parse([
     clothingStyle: "corpo",
     rarity: "uncommon",
     price: 320,
-    ability: "线条笔挺的商务长裤，搭配西装或丝质衬衫进出公司写字楼与高端场所不会失礼。",
+    ability:
+      "线条笔挺的商务长裤，搭配西装或丝质衬衫进出公司写字楼与高端场所不失礼；耐磨性一般，不适合爬墙钻废墟。",
   },
   {
     id: "leather-pants",
@@ -2368,7 +2406,8 @@ export const items = inventoryRules.ItemCatalogSchema.parse([
     protection: { level: "light", coverage: ["limbs"] },
     rarity: "uncommon",
     price: 260,
-    ability: "耐磨合成皮修身长裤，骑摩托摔车防擦伤、挡流弹碎屑，也撑得起摇滚与夜场气场。",
+    ability:
+      "耐磨合成皮修身长裤，骑摩托摔车防擦伤、挡流弹碎屑，也撑得起摇滚与夜场气场；夏日闷热且不防正面穿甲弹。",
   },
   {
     id: "nomad-reinforced-pants",
@@ -2381,7 +2420,8 @@ export const items = inventoryRules.ItemCatalogSchema.parse([
     hazards: ["fire"],
     rarity: "uncommon",
     price: 620,
-    ability: "膝盖与小腿覆有阻燃防磨护片的恶土多袋骑行裤，既耐排气管灼烫又能多塞随身工具。",
+    ability:
+      "膝盖与小腿覆有阻燃防磨护片的恶土多袋骑行裤，既耐排气管灼烫又能多塞随身工具；版型厚重，进高级会所略显糙。",
   },
   {
     id: "tactical-knee-pants",
@@ -2406,7 +2446,8 @@ export const items = inventoryRules.ItemCatalogSchema.parse([
     hazards: ["emp"],
     rarity: "rare",
     price: 2200,
-    ability: "沿裤缝布设接地导热丝的黑客战术长裤，可与潜网服串联导走多余热负荷并抗电弧击穿。",
+    ability:
+      "沿裤缝布设接地导热丝的黑客战术长裤，可与潜网服串联导走多余热负荷并抗电弧击穿；不防重型钝击与穿刺。",
   },
   {
     id: "yorinobu-formal-slacks",
@@ -2418,7 +2459,8 @@ export const items = inventoryRules.ItemCatalogSchema.parse([
     stealthTags: ["low-profile"],
     rarity: "epic",
     price: 3400,
-    ability: "顶级防弹纤维混纺的荒坂定制礼服长裤，外观温润挺括却不怕贴身刀刃与流弹擦伤。",
+    ability:
+      "顶级防弹纤维混纺的荒坂定制礼服长裤，外观温润挺括却不怕贴身刀刃与流弹擦伤；沾上泥血极难洗净。",
   },
   {
     id: "combat-boots",
@@ -2429,7 +2471,8 @@ export const items = inventoryRules.ItemCatalogSchema.parse([
     protection: { level: "light", coverage: ["limbs"] },
     rarity: "common",
     price: 160,
-    ability: "包头防滑的厚底合成革战术靴，踩碎玻璃、涉水穿行雨巷和恶土沙砾都不打滑。",
+    ability:
+      "包头防滑的厚底合成革战术靴，踩碎玻璃、涉水穿行雨巷和恶土沙砾都不打滑；步声偏重，不适合贴身潜行。",
   },
   {
     id: "street-sneakers",
@@ -2440,7 +2483,8 @@ export const items = inventoryRules.ItemCatalogSchema.parse([
     stealthTags: ["quiet-step"],
     rarity: "common",
     price: 95,
-    ability: "轻便减震的夜之城平价运动鞋，落脚声轻，日常赶路、潜行绕后与跑酷翻墙都很顺脚。",
+    ability:
+      "轻便减震的夜之城平价运动鞋，落脚声轻，日常赶路、潜行绕后与跑酷翻墙顺脚；鞋面薄软，不防钉刺与电弧。",
   },
   {
     id: "dress-shoes",
@@ -2450,7 +2494,8 @@ export const items = inventoryRules.ItemCatalogSchema.parse([
     clothingStyle: "corpo",
     rarity: "uncommon",
     price: 360,
-    ability: "擦得锃亮的商务皮鞋，适配正装礼仪场合，但不适合长时间翻越废墟或泥地奔跑。",
+    ability:
+      "擦得锃亮的商务皮鞋，适配正装礼仪与高端谈判场合；鞋底滑硬，不适合长时间翻越废墟或泥地奔跑。",
   },
   {
     id: "rocker-studded-boots",
@@ -2461,7 +2506,8 @@ export const items = inventoryRules.ItemCatalogSchema.parse([
     protection: { level: "light", coverage: ["limbs"] },
     rarity: "uncommon",
     price: 720,
-    ability: "高帮加固合成皮重型机车靴，保护脚踝与胫骨防磕碰与近战踢击反震。",
+    ability:
+      "高帮加固合成皮重型机车靴，保护脚踝与胫骨防磕碰与近战踢击反震；靴身较沉，踩木地板容易发出闷响。",
   },
   {
     id: "netrunner-ground-boots",
@@ -2473,7 +2519,8 @@ export const items = inventoryRules.ItemCatalogSchema.parse([
     stealthTags: ["quiet-step"],
     rarity: "rare",
     price: 1700,
-    ability: "鞋底嵌有碳纤接地导片与静音软胶的机房作战靴，踏过漏电水洼无惧电击且脚步极轻。",
+    ability:
+      "鞋底嵌有碳纤接地导片与静音软胶的机房作战靴，踏过漏电水洼无惧电击且脚步轻；只宜城市硬地，不耐恶土碎石。",
   },
   {
     id: "silent-stalker-boots",
@@ -2485,7 +2532,8 @@ export const items = inventoryRules.ItemCatalogSchema.parse([
     stealthTags: ["quiet-step"],
     rarity: "rare",
     price: 1950,
-    ability: "特勤专用声学吸震软底战术靴，在金属格栅与碎瓦地面高速贴近哨兵也几乎不发声响。",
+    ability:
+      "特勤专用声学吸震软底战术靴，在金属格栅与碎瓦地面贴近哨兵也极少发声；软底磨损快，防弹防护较弱。",
   },
   {
     id: "militech-exo-boots",
@@ -2518,7 +2566,8 @@ export const items = inventoryRules.ItemCatalogSchema.parse([
     },
     rarity: "common",
     price: 220,
-    ability: "带独立离线存储与一次性跳频通信功能的便携终端，用于记账、核对委托与离线传档。",
+    ability:
+      "带独立离线存储与一次性跳频通信功能的便携终端，用于记账、核对委托与离线传档；强干扰区信号仍会中断。",
   },
   {
     id: "tool-kit",
@@ -2539,7 +2588,8 @@ export const items = inventoryRules.ItemCatalogSchema.parse([
     consumableEffect: { type: "field-aid", tiers: ["graze"], allowCompanion: true },
     rarity: "common",
     price: 140,
-    ability: "装有止血绷带、消毒喷雾与简易夹板的便携医疗包，可在送诊前先止血固定创口。",
+    ability:
+      "装有止血绷带、消毒喷雾与简易夹板的便携医疗包，可在送诊前先止血固定轻度擦割伤；对重度枪伤能力有限。",
   },
   {
     id: "lockpick-set",
@@ -2551,14 +2601,16 @@ export const items = inventoryRules.ItemCatalogSchema.parse([
     },
     rarity: "uncommon",
     price: 320,
-    ability: "集机械拨片与低频门禁解码器于一体的开锁工具，可绕过常见公寓门锁与简易电子锁。",
+    ability:
+      "集机械拨片与低频门禁解码器于一体的开锁工具，可绕过常见公寓门锁与简易电子锁；面对军规加密门禁无能为力。",
   },
   {
     id: "ncpd-badge",
     name: "NCPD 警徽证件",
     kind: "misc",
     untradable: true,
-    ability: "夜之城警局制式金属警徽与电子执勤证，可在封锁线与基层窗口表明警务身份。",
+    ability:
+      "夜之城警局制式金属警徽与电子执勤证，可在封锁线与基层窗口表明警务身份；若核验联网记录，假冒极易露馅。",
   },
   {
     id: "tarot-deck",
@@ -2566,7 +2618,8 @@ export const items = inventoryRules.ItemCatalogSchema.parse([
     kind: "misc",
     rarity: "common",
     price: 90,
-    ability: "边角磨白的手绘大阿卡那塔罗牌，收在天鹅绒布袋里，占卜与安抚心神的贴身物件。",
+    ability:
+      "边角磨白的手绘大阿卡那塔罗牌，收在天鹅绒布袋里；常作占卜、搭话破冰或安抚心神的贴身物件，并无实用防护。",
   },
   {
     id: "rosary-beads",
@@ -2574,7 +2627,8 @@ export const items = inventoryRules.ItemCatalogSchema.parse([
     kind: "misc",
     rarity: "common",
     price: 40,
-    ability: "盘得发亮的深色木珠串，常握在掌心或挂在颈间，代表祈祷、帮派规矩或旧日誓言。",
+    ability:
+      "盘得发亮的深色木珠串，常握在掌心或挂在颈间，代表祈祷、帮派规矩或旧日誓言；遇到信徒偶能换来半分信任。",
   },
   {
     id: "gold-chain",
@@ -2582,7 +2636,8 @@ export const items = inventoryRules.ItemCatalogSchema.parse([
     kind: "misc",
     rarity: "uncommon",
     price: 450,
-    ability: "分量十足的镀金街头项链，海伍德和来生熟客用来显派头、也能在紧要关头典当换钱。",
+    ability:
+      "分量十足的镀金街头项链，海伍德和来生熟客用来显派头、也能在紧要关头典当换钱；在贫民巷独行容易招贼。",
   },
   {
     id: "cigar-case",
@@ -2600,7 +2655,8 @@ export const items = inventoryRules.ItemCatalogSchema.parse([
     carryBonus: 3,
     rarity: "rare",
     price: 1600,
-    ability: "快拆式多槽战术携行胸挂，科学分摊弹药与长短武器重心，直接提升随身携带上限（+3）。",
+    ability:
+      "快拆式多槽战术携行胸挂，科学分摊弹药与长短武器重心，额外提供三格舒适携带余量（已计入当前携带上限）；穿在西装外极为扎眼。",
   },
   {
     id: "heavy-duffel-pack",
@@ -2610,7 +2666,7 @@ export const items = inventoryRules.ItemCatalogSchema.parse([
     rarity: "epic",
     price: 3400,
     ability:
-      "带外骨骼背负骨架的军规防水战术大包，可稳妥收纳大件武器与战利品，大幅提升携带上限（+4）。",
+      "带外骨骼背负骨架的军规防水战术大包，可稳妥收纳大件武器与战利品，额外提供四格舒适携带余量（已计入当前携带上限）；体积偏大，窄巷翻越略显累赘。",
   },
   {
     id: "signal-jammer",
@@ -2660,7 +2716,8 @@ export const items = inventoryRules.ItemCatalogSchema.parse([
     },
     rarity: "uncommon",
     price: 420,
-    ability: "配吸盘与消音润滑液的潜入割玻工具，能悄无声息切开防盗玻璃窗而不触发震动警报。",
+    ability:
+      "配吸盘与消音润滑液的潜入割玻工具，能悄无声息切开常规防盗玻璃窗；遇上军用夹层防弹玻璃则耗时长且易报警。",
   },
   {
     id: "mag-grapple-kit",
@@ -2672,7 +2729,8 @@ export const items = inventoryRules.ItemCatalogSchema.parse([
     },
     rarity: "rare",
     price: 1450,
-    ability: "高强度微纤索与电磁吸附抓钩，可无声垂降摩天楼外墙、翻越铁丝网与跨楼顶撤离。",
+    ability:
+      "高强度微纤索与电磁吸附抓钩，可无声垂降摩天楼外墙、翻越铁丝网与跨楼顶撤离；磁吸面需铁质或钢构支撑。",
   },
   {
     id: "faraday-pouch",
@@ -2698,7 +2756,8 @@ export const items = inventoryRules.ItemCatalogSchema.parse([
     },
     rarity: "rare",
     price: 2600,
-    ability: "一次性军规硬件溢出注入棒，直接插进离线终端或隔离接入点强行撕开本地黑冰防护。",
+    ability:
+      "一次性军规硬件溢出注入棒，直接插进离线终端或隔离接入点强行撕开本地黑冰防护；用完即烧毁，须亲手物理接触。",
   },
   {
     id: "cloned-keycard",
@@ -2769,7 +2828,7 @@ export const items = inventoryRules.ItemCatalogSchema.parse([
     rarity: "rare",
     price: 6800,
     ability:
-      "荒坂外勤专用大口径步枪消音器。钛合金多级隔板大幅压低超音速步枪弹爆鸣与枪口焰，让突击步枪与精准步枪也能执行中距静音拔点。",
+      "荒坂外勤专用大口径步枪消音器。钛合金多级隔板有效压低超音速步枪弹爆鸣与枪口焰，让突击步枪与精准步枪也能执行中距静音拔点；代价是枪管前端变长、隐蔽性下降。",
   },
   {
     id: "xc10-sniper-silencer",
@@ -2797,7 +2856,7 @@ export const items = inventoryRules.ItemCatalogSchema.parse([
     rarity: "uncommon",
     price: 1800,
     ability:
-      "斜向导气孔枪口防跳器（非消音）。将部分火药燃气向上导出以压制枪口剧烈上跳，显著提升全自动连射与快速点射时的弹道收束。",
+      "斜向导气孔枪口防跳器（非消音）。将部分火药燃气向上导出以压住枪口上跳，让全自动连射与快速点射的弹道收束更紧；枪声依旧响亮且侧喷气流刺眼。",
   },
   {
     id: "rc7-strigoi-brake",
@@ -2838,7 +2897,7 @@ export const items = inventoryRules.ItemCatalogSchema.parse([
     rarity: "common",
     price: 350,
     ability:
-      "轻量化全息近距反射瞄具。视野宽阔无畸变，在中近距离交火中大幅加快举枪对齐准星与捕捉掩体破绽的反应速度。",
+      "轻量化全息近距反射瞄具。视野宽阔无畸变，在中近距离交火中举枪对齐准星与捕捉掩体破绽更快更顺手；无放大倍率，不适合远距冷枪。",
     source: "text:Gameplay-Parts-Scopes-DisplayName-w_att_scope_short_07",
   },
   {
@@ -2880,7 +2939,7 @@ export const items = inventoryRules.ItemCatalogSchema.parse([
     rarity: "uncommon",
     price: 2100,
     ability:
-      "宽窗低遮挡室内近战全息瞄具。在昏暗走廊与高速横移扫射时保持周边余光视野，显著加快多目标切换瞄准。",
+      "宽窗低遮挡室内近战全息瞄具。昏暗走廊与高速横移扫射时仍保留周边余光视野，切换多目标瞄准利落；遇强光直射时镜片略易反光。",
   },
   {
     id: "smart-assist-optic",
@@ -2893,7 +2952,7 @@ export const items = inventoryRules.ItemCatalogSchema.parse([
     rarity: "rare",
     price: 7500,
     ability:
-      "专为智能武器调校的光学协同辅助镜。开镜后自动收窄自导锁敌框并过滤环境电磁杂波，优先锁定敌方头部与外露弱点。",
+      "专为智能武器调校的光学协同辅助镜。开镜后自动收窄自导锁敌框并过滤杂波，优先锁定头部与外露弱点；本身不提供智能数据链，仍须配合手部智能连接或外置智能校准握把。",
   },
   {
     id: "handyman-thermal-scope",
@@ -2931,7 +2990,7 @@ export const items = inventoryRules.ItemCatalogSchema.parse([
     rarity: "rare",
     price: 5500,
     ability:
-      "扩展供弹弹鼓与加长弹匣套件。显著提升弹容量，让全自动火网压制能持久维持，避免在决定生死的冲锋关头陷入换弹硬直。",
+      "扩展供弹弹鼓与加长弹匣套件。提高单匣备弹容量，让全自动火网压制更持久、减少冲锋关头换弹硬直；代价是枪身加重且换匣手感偏沉。",
   },
   {
     id: "kneel-mod",
@@ -2966,7 +3025,7 @@ export const items = inventoryRules.ItemCatalogSchema.parse([
     rarity: "common",
     price: 600,
     ability:
-      "弹道视差微处理器。配合手枪准星自动微调准心轴线，大幅提升短枪快速拔枪瞄准头部时的首发命中精准度。",
+      "弹道视差微处理器。配合手枪准星自动微调准心轴线，短枪快速拔枪点射头部时首发命中更稳；连发急射时仍依赖射手手腕控枪。",
   },
   {
     id: "smart-target-mod",
@@ -2978,7 +3037,7 @@ export const items = inventoryRules.ItemCatalogSchema.parse([
     rarity: "uncommon",
     price: 2200,
     ability:
-      "智能武器火控加速插件。优化微陀螺弹道预测算法与多目标雷达锁定刷新率，在连续机动或高速闪避交火中大幅缩短锁定延迟。",
+      "智能武器火控加速插件。优化微陀螺弹道预测与多目标雷达锁定刷新节奏，连续机动或高速闪避交火时锁敌更干脆；遇强电磁干扰依旧会失锁。",
   },
   {
     id: "smart-link-module",
@@ -3023,7 +3082,8 @@ export const items = inventoryRules.ItemCatalogSchema.parse([
     modFits: ["pistol", "revolver", "smg", "assaultRifle", "shotgun", "precisionRifle"],
     rarity: "uncommon",
     price: 1500,
-    ability: "人体工学防滑握套与磁吸弹匣井导轨。大幅缩短紧张交火中的拔枪、换弹与单手控枪空当。",
+    ability:
+      "人体工学防滑握套与磁吸弹匣井导轨。缩减紧张交火中的拔枪、换弹与单手控枪空当；不改变武器本身口径与穿深。",
   },
   {
     id: "ap-core-mod",
@@ -3035,7 +3095,7 @@ export const items = inventoryRules.ItemCatalogSchema.parse([
     rarity: "rare",
     price: 5200,
     ability:
-      "高膛压膛线强化与穿甲弹供弹组件。显著增强子弹对陶瓷防弹板、重型义体外壳与装甲车门的贯穿能力。",
+      "高膛压膛线强化与穿甲弹供弹组件。强化子弹对陶瓷防弹板、重型义体外壳与装甲车门的贯穿力；代价是膛压升高、枪管更易发热且后坐略增。",
   },
   {
     id: "pyro-rounds-mod",
@@ -3093,7 +3153,7 @@ export const items = inventoryRules.ItemCatalogSchema.parse([
     rarity: "legendary",
     price: 48000,
     ability:
-      "高能电容超频模块。令技术武器蓄力速度大幅加快，电磁弹丸穿透厚实混凝土柱与防暴掩体时几乎不衰减威力。",
+      "高能电容超频模块。令技术武器蓄力更快，电磁弹丸穿透厚实混凝土柱与防暴掩体时动能衰减更轻；代价是充能蜂鸣更响且连续连射极易烫手。",
   },
   {
     id: "zero-recoil-stabilizer",

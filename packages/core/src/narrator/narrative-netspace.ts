@@ -1,13 +1,18 @@
-import { ensureBodyRig } from "../systems/cyberware/anatomy/sync";
-import { cyberwareCatalog } from "../systems/cyberware/apply";
-import { brokenChromeIds } from "../systems/cyberware/schema";
-import { isItemEffective } from "../systems/cyberware/telemetry";
-import { deckOf, quickhackCatalog } from "../systems/hacking/apply";
+import {
+  acquireProgram,
+  applyDiveStep,
+  effectiveHeatAt,
+  findProgram,
+  networkAccess,
+  quickhackCatalog,
+  syncPlayerDeck,
+  thermalConditions,
+  wornThermalRelief,
+} from "../systems/hacking/apply";
 import {
   ACTIVE_HACK_KEEP,
   BREACH_KEEP,
   BREACHED_TARGET_KEEP,
-  DIVE_MAX,
   THERMAL_MAX_HEAT,
 } from "../systems/hacking/schema";
 import { applyShard, chipContentCatalog, heldChipDefinition } from "../systems/shards/apply";
@@ -20,28 +25,11 @@ function applyHacking(d: NarrativeDraft) {
     d.runSoft("电子战骇入", evidence, () => {
       const state = d.edit("hacking");
       const catalog = quickhackCatalog(d.data);
-      const cyberware = d.current("cyberware");
-      const deckInfo = deckOf(cyberware.installed, d.data, brokenChromeIds(cyberware));
-      state.deck = deckInfo?.deck ?? state.deck;
-      const attemptingWireless = Boolean(
-        set.breaches?.length ||
-          set.footholds?.length ||
-          set.effects?.length ||
-          set.dive?.action === "start",
-      );
-      if (attemptingWireless && deckInfo?.deck) {
-        const rig = ensureBodyRig(cyberware, cyberwareCatalog(d.data));
-        if (rig.networkMode === "air_gapped") {
-          throw new NarrativeChangeConflictError(
-            "当前已开启物理断网(air_gapped)，无法发起无线快速破解或潜网接入",
-          );
-        }
-        const deckInsts = Object.values(rig.items).filter((i) => i.modelId === deckInfo.deck);
-        if (deckInsts.length > 0 && !deckInsts.some((i) => isItemEffective(rig, i))) {
-          throw new NarrativeChangeConflictError(
-            "网络接入仓当前处于供电休眠或瘫痪状态，无法发起快速破解或潜网接入",
-          );
-        }
+      const hardware = syncPlayerDeck(state, d.current("cyberware"), d.data);
+      const inCombat = !!d.current("combat").active;
+      if (set.breaches?.length || set.footholds?.length || set.effects?.length) {
+        const access = networkAccess(hardware);
+        if (!access.ok) throw new NarrativeChangeConflictError(access.reason);
       }
       if (set.breaches) {
         for (const b of set.breaches) {
@@ -107,30 +95,22 @@ function applyHacking(d: NarrativeDraft) {
           }
         }
       }
-      if (set.heatDelta !== undefined) {
-        state.thermal.heat = Math.max(
-          0,
-          Math.min(THERMAL_MAX_HEAT, state.thermal.heat + set.heatDelta),
-        );
+      if (set.heatDelta) {
+        // 与操作入口一致：先结算至当前时刻的自然散热，再叠加本次负荷。零变化保留散热余量。
+        const relief = wornThermalRelief(d.data, d.current("inventory"));
+        const cooling = thermalConditions(hardware, state.dive !== null, relief);
+        const before = effectiveHeatAt(state.thermal, d.time, cooling);
+        state.thermal.heat = Math.max(0, Math.min(THERMAL_MAX_HEAT, before + set.heatDelta));
         state.thermal.updatedAt = d.time;
       }
       if (set.dive) {
-        if (set.dive.action === "surface") {
-          state.dive = null;
-        } else if (set.dive.action === "start") {
-          state.dive = {
-            layer: 1,
-            startedAt: d.time,
-            chair: set.dive.chair ?? "现场潜网设备",
-            guard: set.dive.guard ?? "现场自行警戒",
-            notes: set.dive.note ? [set.dive.note] : [],
-          };
-        } else if (set.dive.action === "deeper" && state.dive) {
-          state.dive.layer = Math.min(DIVE_MAX, state.dive.layer + 1);
-          if (set.dive.note && !state.dive.notes.includes(set.dive.note)) {
-            state.dive.notes.push(set.dive.note);
-          }
-        }
+        const { action, chair, guard, note } = set.dive;
+        const outcome = applyDiveStep(
+          state,
+          { action, chair, guard, reason: note },
+          { hardware, now: d.time, inCombat, npcs: d.current("npc").npcs },
+        );
+        if (!outcome.ok) throw new NarrativeChangeConflictError(outcome.reason);
       }
       if (set.traceAlert) {
         if (!set.traceAlert.active) {
@@ -145,14 +125,10 @@ function applyHacking(d: NarrativeDraft) {
         }
       }
       if (set.acquirePrograms) {
-        const cap = deckInfo?.slots ?? 0;
         for (const progId of set.acquirePrograms) {
-          const def = catalog.get(progId);
-          if (!def) continue;
-          if (!state.ownedPrograms.includes(def.id)) state.ownedPrograms.push(def.id);
-          if (cap > 0 && state.programs.length < cap && !state.programs.includes(def.id)) {
-            state.programs.push(def.id);
-          }
+          const def = findProgram(catalog, progId);
+          if (!def) throw new NarrativeChangeConflictError(`快速破解程序目录里没有「${progId}」`);
+          acquireProgram(state, def.id, hardware?.slots ?? 0, inCombat);
         }
       }
     });

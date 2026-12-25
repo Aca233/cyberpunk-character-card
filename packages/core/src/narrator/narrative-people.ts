@@ -1,30 +1,10 @@
 import { evidenceMatches } from "../shared/evidence";
 import { NpcPortraitIdSchema } from "../shared/npc-portraits";
-import {
-  applyBodyPatch,
-  installOnRig,
-  previewInstallOnRig,
-  rebalancePower,
-  removeFromRig,
-} from "../systems/cyberware/anatomy/engine";
-import {
-  ensureBodyRig,
-  projectInstalledFromRig,
-  resolveArchetypeId,
-  resolveDefaultNodes,
-} from "../systems/cyberware/anatomy/sync";
-import { applyBoost, cyberwareCatalog, installedCyberwareProbes } from "../systems/cyberware/apply";
+import { cyberwareCatalog } from "../systems/cyberware/apply";
 import { applyBehaviorChip } from "../systems/cyberware/behavior";
-import { archetypeOf } from "../systems/cyberware/catalog";
-import {
-  brokenChromeIds,
-  checkCyberwareInstall,
-  cyberwareExclusiveGroup,
-} from "../systems/cyberware/schema";
+import { isItemEffective } from "../systems/cyberware/telemetry";
 import { INJURY_HEAL_MINUTES } from "../systems/health/injuries";
 import { InjurySchema } from "../systems/health/schema";
-import { applySyncHumanity } from "../systems/humanity/apply";
-import { SyncHumanitySchema } from "../systems/humanity/schema";
 import { applyTie } from "../systems/npc/apply";
 import { applyNpcBody } from "../systems/npc/body";
 import {
@@ -47,6 +27,7 @@ import {
 import { addContact, removeContact } from "../systems/phone/apply";
 import { BLACKOUTS_KEPT, DEPENDENCE_WINDOW } from "../systems/psychosis/schema";
 import { foldEntityAlias } from "./entity-aliases";
+import { applyChrome } from "./narrative-chrome";
 import { NarrativeChangeConflictError, type NarrativeDraft, requireState } from "./narrative-draft";
 import { bindNpcEquipment } from "./narrative-equipment";
 import { extractSpeech } from "./speech";
@@ -70,13 +51,11 @@ function hasWorkingOptics(d: NarrativeDraft): boolean {
   const catalog = cyberwareCatalog(d.data);
   const eyes = cyber.installed.filter((c) => c.slot === "eyes" && catalog.has(c.id));
   if (eyes.length === 0) return false;
-  if (!cyber.rig) return eyes.some((c) => !c.broken);
-  const rigItems = Object.values(cyber.rig.items);
-  return eyes.some((c) => {
-    if (c.broken) return false;
-    const instances = rigItems.filter((item) => item.modelId === c.id);
-    return instances.length === 0 || instances.some((item) => item.online);
-  });
+  const rig = cyber.rig;
+  if (!rig) return eyes.some((c) => !c.broken);
+  return Object.values(rig.items).some(
+    (item) => eyes.some((eye) => eye.id === item.modelId) && isItemEffective(rig, item),
+  );
 }
 
 export function applyNpcScans(d: NarrativeDraft, npcIds: readonly string[]) {
@@ -521,243 +500,21 @@ function findInjury(d: NarrativeDraft, id: string, owner?: string) {
   return { list, index, entry: requireState(list[index], id) };
 }
 
-function applyChrome(d: NarrativeDraft, broken?: string[]) {
-  const changes = [...d.updates("cyberware")];
-  if (!changes.length && !broken) return;
-  const state = d.edit("cyberware");
-  const catalog = cyberwareCatalog(d.data);
-  if (!state.rig) state.rig = ensureBodyRig(state, catalog);
-  const brokenIds = broken?.map((ref) => d.resolve("cyberware", ref));
-  const damaged = new Set(brokenIds ?? brokenChromeIds(state));
-  const removedModels: string[] = [];
-  const addedEntries: Array<{ id: string; armSide?: "left" | "right" | "both" }> = [];
-  let patchApplied = false;
-
-  for (const { id, set, evidence } of changes) {
-    d.runSoft(`义体状态 ${id}`, evidence, () => {
-      if (set.bodyPatch) {
-        if (!state.rig) state.rig = ensureBodyRig(state, catalog);
-        const res = applyBodyPatch(state.rig, set.bodyPatch);
-        if (!res.ok) throw new NarrativeChangeConflictError(res.reason);
-        patchApplied = true;
-        if (res.note) d.notes.push(res.note);
-        if (set.bodyPatch.op === "amputate") {
-          const limbMap: Readonly<
-            Record<string, "left-arm" | "right-arm" | "left-leg" | "right-leg">
-          > = {
-            left_arm: "left-arm",
-            right_arm: "right-arm",
-            left_leg: "left-leg",
-            right_leg: "right-leg",
-          };
-          const limb = limbMap[set.bodyPatch.nodeId];
-          if (limb) {
-            const health = d.edit("health");
-            if (!health.lostLimbs.includes(limb)) health.lostLimbs.push(limb);
-          }
-        }
-        return;
-      }
-      let entry = state.installed.find((row) => row.id === id);
-      if (set.installed === false) {
-        requireState(entry, `已安装义体 ${id}`);
-        if (set.boosted || set.armSide || set.broken)
-          throw new NarrativeChangeConflictError(`已拆除的义体 ${id} 不能同时处于使用或损坏状态`);
-        state.installed = state.installed.filter((row) => row.id !== id);
-        removedModels.push(id);
-        damaged.delete(id);
-        if (state.behaviorChips) delete state.behaviorChips[id];
-        return;
-      }
-      if (!entry && set.installed) {
-        const { slot } = requireState(catalog.get(id), `义体 ${id}`);
-        entry = { id, slot, installedAt: d.time };
-        state.installed.push(entry);
-        addedEntries.push({ id, ...(set.armSide ? { armSide: set.armSide } : {}) });
-      }
-      if (set.armSide) {
-        const arm = requireState(entry, id);
-        if (arm.slot !== "arms" || (arm.armSide && arm.armSide !== set.armSide))
-          throw new NarrativeChangeConflictError(`义体 ${id} 不能改写已安装的侧别`);
-        arm.armSide = set.armSide;
-      }
-      requireState(entry, `已安装义体 ${id}`);
-      if (set.broken !== undefined && brokenIds && brokenIds.includes(id) !== set.broken)
-        throw new NarrativeChangeConflictError(`义体 ${id} 的损坏状态矛盾`);
-      if (set.broken) damaged.add(id);
-      if (set.broken === false) damaged.delete(id);
-      if (set.boosted) {
-        if (damaged.has(id)) throw new NarrativeChangeConflictError(`义体 ${id} 同时损坏和激活`);
-        const outcome = applyBoost(state, id, catalog, d.time, [...damaged]);
-        if (!outcome.ok) throw new NarrativeChangeConflictError(outcome.reason);
-        if (outcome.notes) d.notes.push(...outcome.notes);
-        for (const emitted of outcome.emit ?? []) {
-          const parsedSync = SyncHumanitySchema.safeParse(emitted);
-          if (parsedSync.success) {
-            const synced = applySyncHumanity(d.edit("humanity"), parsedSync.data, d.time);
-            if (synced.ok && synced.notes) d.notes.push(...synced.notes);
-          }
-        }
-        d.records.push({ type: "cyberware.boost", id });
-      } else if (set.boosted === false && state.boost?.id === id) state.boost = null;
-    });
-  }
-
-  if (patchApplied && state.rig) {
-    state.installed = projectInstalledFromRig(state.rig, catalog);
-  }
-
-  const installed = new Set(state.installed.map((row) => row.id));
-  for (const id of [...damaged]) {
-    if (!installed.has(id)) {
-      damaged.delete(id);
-      d.notes.push(`忽略未安装义体的损坏标记 ${id}`);
-    }
-  }
-  for (const entry of state.installed) {
-    if (damaged.has(entry.id)) entry.broken = true;
-    else delete entry.broken;
-  }
-  if (state.boost && (damaged.has(state.boost.id) || !installed.has(state.boost.id)))
-    state.boost = null;
-
-  // 增量同步到 BodyRig：保留已有热区、暗伤、愈合期、配电方案与物理断网状态
-  if (state.rig) {
-    for (const modelId of removedModels) {
-      for (const inst of Object.values(state.rig.items)) {
-        if (inst.modelId === modelId) removeFromRig(state.rig, inst.instanceId);
-      }
-    }
-    for (const added of addedEntries) {
-      const def = catalog.get(added.id);
-      if (!def) continue;
-      const archId = resolveArchetypeId(def);
-      const arch = archetypeOf(archId);
-      if (!arch) continue;
-      for (const nodeId of resolveDefaultNodes(def, added.armSide)) {
-        if (Object.values(state.rig.items).some((i) => i.modelId === def.id && i.nodeId === nodeId))
-          continue;
-        const preview = previewInstallOnRig(state.rig, {
-          modelId: def.id,
-          archetypeId: archId,
-          nodeId,
-          mountId: arch.mountId,
-          volumeCost: def.volumeCost,
-          powerDraw: def.powerDraw,
-        });
-        installOnRig(
-          state.rig,
-          {
-            modelId: def.id,
-            archetypeId: archId,
-            nodeId,
-            mountId: arch.mountId,
-            volumeCost: def.volumeCost,
-            powerDraw: def.powerDraw,
-            ...(preview.blockers.length > 0
-              ? { replaceInstanceIds: preview.blockers.map((b) => b.instanceId) }
-              : {}),
-          },
-          d.time,
-        );
-      }
-    }
-    if (!patchApplied && (damaged.size > 0 || broken !== undefined)) {
-      let changedIntegrity = false;
-      for (const inst of Object.values(state.rig.items)) {
-        const shouldBreak = damaged.has(inst.modelId);
-        if (shouldBreak && inst.integrity === "intact") {
-          inst.integrity = "disabled";
-          inst.online = false;
-          changedIntegrity = true;
-        } else if (
-          !shouldBreak &&
-          (inst.integrity === "disabled" || inst.integrity === "destroyed")
-        ) {
-          inst.integrity = "intact";
-          changedIntegrity = true;
-        }
-      }
-      if (changedIntegrity) rebalancePower(state.rig);
-    }
-  }
-
-  const beforeIds = d.original("cyberware").installed.map((row) => row.id);
-  const afterIds = state.installed.map((row) => row.id);
-  const installedChanged =
-    beforeIds.length !== afterIds.length || beforeIds.some((id, idx) => afterIds[idx] !== id);
-  if (installedChanged) {
-    // 同组拆装全部落到草稿后再验槽位，不能因抽取顺序误拒替换，或默认挤掉另一侧。
-    const probes = installedCyberwareProbes(state.installed, catalog);
-    for (const probe of probes) {
-      if (beforeIds.includes(probe.id)) continue;
-      const checked = checkCyberwareInstall(probe, probes);
-      if (!checked.ok)
-        throw new NarrativeChangeConflictError(`义体 ${probe.id}：${checked.reason}`);
-    }
-    const fullBorgDef = state.installed
-      .map((entry) => catalog.get(entry.id))
-      .find((def) => def && cyberwareExclusiveGroup(def) === "fullBorg");
-    if (fullBorgDef) {
-      const synced = applySyncHumanity(
-        d.edit("humanity"),
-        {
-          type: "humanity.sync",
-          id: "chrome-overload",
-          action: "set",
-          stage: "unstable",
-          symptom: `全身义体（${fullBorgDef.name}）带来持续肢体异化与感官剥离，需休养与免疫压制`,
-          reason: `完成全身义体机架「${fullBorgDef.name}」改造`,
-        },
-        d.time,
-      );
-      if (synced.ok && synced.notes) d.notes.push(...synced.notes);
-    } else if (d.current("humanity").symptoms.some((s) => s.id === "chrome-overload")) {
-      const synced = applySyncHumanity(
-        d.edit("humanity"),
-        {
-          type: "humanity.sync",
-          id: "chrome-overload",
-          action: "clear",
-          reason: "解除全身义体机架后，肢体异化感回落",
-        },
-        d.time,
-      );
-      if (synced.ok && synced.notes) d.notes.push(...synced.notes);
-    }
-  }
-}
-
 export function applyBody(d: NarrativeDraft) {
   const [update] = d.updates("health");
+  const { brokenChrome, ...fields } = update?.set ?? {};
+  const previous = d.original("health").lostLimbs;
   if (update) {
-    const { brokenChrome, ...fields } = update.set;
     const health = d.edit("health");
-    const prevLimbs = new Set(health.lostLimbs);
     Object.assign(health, fields);
     if (fields.painSuppressed === false) health.painSuppressedUntil = null;
-    // 若本轮新增断肢，反向同步截肢到 BodyRig 对应节点
-    const addedLimbs = health.lostLimbs.filter((l) => !prevLimbs.has(l));
-    if (addedLimbs.length > 0) {
-      const cyber = d.edit("cyberware");
-      const catalog = cyberwareCatalog(d.data);
-      if (!cyber.rig) cyber.rig = ensureBodyRig(cyber, catalog);
-      const limbNodeMap: Readonly<Record<string, string>> = {
-        "left-arm": "left_arm",
-        "right-arm": "right_arm",
-        "left-leg": "left_leg",
-        "right-leg": "right_leg",
-      };
-      for (const limb of addedLimbs) {
-        const nodeId = limbNodeMap[limb];
-        if (nodeId) {
-          applyBodyPatch(cyber.rig, { op: "amputate", nodeId, reason: "战斗或事故断肢同步" });
-        }
-      }
-      cyber.installed = projectInstalledFromRig(cyber.rig, catalog);
-    }
   }
-  applyChrome(d, update?.set.brokenChrome);
+  applyChrome(
+    d,
+    brokenChrome,
+    update?.evidence ?? [],
+    fields.lostLimbs?.filter((l) => !previous.includes(l)) ?? [],
+  );
   for (const { id, localId, value, evidence } of d.creates("injury")) {
     d.runSoft(`新增伤情 ${id}`, evidence, () => {
       const { owner = "player", ...fields } = value;

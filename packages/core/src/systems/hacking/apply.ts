@@ -3,11 +3,13 @@ import type { ApplyOutcome, Command, SystemContext, TimeSpan } from "../../kerne
 import { npcHackRulingFact, rulingFact } from "../../shared/physical";
 import type { CombatState } from "../combat";
 import {
-  brokenChromeIds,
   type CyberwareDef,
   type CyberwareState,
   cyberwareCatalog,
   type DeckTrait,
+  deriveCascadeDisabledNodes,
+  ensureBodyRig,
+  isItemEffective,
 } from "../cyberware";
 import {
   type InventoryState,
@@ -108,11 +110,13 @@ function slotsForDeck(deck: CyberwareDef): number {
   }
 }
 
+function isDeck(def: CyberwareDef): boolean {
+  return def.slot === "os" && (def.deckTraits !== undefined || def.deckProfile !== undefined);
+}
+
 function deckFrom(defs: readonly CyberwareDef[]): DeckInfo {
   const selfIce = defs.some((d) => d.defenses?.includes("ice") === true);
-  const deck = defs.find(
-    (d) => d.slot === "os" && (d.deckTraits !== undefined || d.deckProfile !== undefined),
-  );
+  const deck = defs.find(isDeck);
   if (!deck) return { ...NO_DECK, selfIce };
   const hardwareTier =
     deck.rarity === "legendary" ? 2 : deck.rarity === "epic" || deck.rarity === "rare" ? 1 : 0;
@@ -138,6 +142,72 @@ export function deckOf(
   return deckFrom(
     installed.filter((c) => !broken.includes(c.id)).flatMap((c) => catalog.get(c.id) ?? []),
   );
+}
+
+/** 物理装仓决定芯片去留；供电、热保护与干线决定可用硬件；物理断网只限制联网动作。 */
+export function playerDeckHardware(
+  cyberware: CyberwareState,
+  data: Readonly<Record<string, unknown>>,
+) {
+  const catalog = cyberwareCatalog(data);
+  if (!catalog.size) return undefined;
+  const rig = cyberware.installed.length ? ensureBodyRig(cyberware, catalog) : cyberware.rig;
+  const items = rig ? Object.values(rig.items) : [];
+  const effective = new Set<string>();
+  if (rig && items.length) {
+    const cascade = deriveCascadeDisabledNodes(rig);
+    for (const item of items) {
+      if (isItemEffective(rig, item, cascade)) effective.add(item.modelId);
+    }
+  }
+  let mounted = false;
+  let physical: CyberwareDef | undefined;
+  const online: CyberwareDef[] = [];
+  for (const entry of cyberware.installed) {
+    const def = catalog.get(entry.id);
+    if (!def) continue;
+    if (isDeck(def)) {
+      mounted = true;
+      if (!entry.broken) physical ??= def;
+    }
+    if (!entry.broken && effective.has(entry.id)) online.push(def);
+  }
+  const info = deckFrom(online);
+  const airGapped = rig?.networkMode === "air_gapped";
+  const offlineReason = info.deck
+    ? null
+    : !physical
+      ? "未安装或已损坏"
+      : items.some((i) => i.modelId === physical.id && !i.online)
+        ? "供电休眠(offline)"
+        : "热保护降频或中枢干线瘫痪";
+  return {
+    ...info,
+    physical: physical && {
+      id: physical.id,
+      name: physical.name,
+      profile: physical.deckProfile ?? null,
+      slots: slotsForDeck(physical),
+    },
+    mounted,
+    airGapped,
+    offlineReason,
+  };
+}
+
+type PlayerDeck = ReturnType<typeof playerDeckHardware>;
+
+export function networkAccess(hardware: PlayerDeck) {
+  if (!hardware?.deck) {
+    return {
+      ok: false as const,
+      reason: `网络接入仓不可用（${hardware?.offlineReason ?? "无法确认硬件"}）`,
+    };
+  }
+  if (hardware.airGapped) {
+    return { ok: false as const, reason: "已开启物理断网(air_gapped)，无法接入网络" };
+  }
+  return { ok: true as const, deck: hardware.deck };
 }
 
 /** 热负荷内部刻度映射到四档定性状态 */
@@ -184,10 +254,12 @@ export function effectiveHeatAt(
 }
 
 /** 读取当前穿着的潜网服/冷却头环提供的黑客散热档位 */
-function wornThermalRelief(ctx: SystemContext): number {
-  if (ctx.data.items === undefined) return 0;
-  const inv = ctx.read<InventoryState>("inventory");
-  const catalog = itemCatalog(withWorldObjects(ctx.data, inv.objects));
+export function wornThermalRelief(
+  data: Readonly<Record<string, unknown>>,
+  inv: InventoryState | undefined,
+): number {
+  if (data.items === undefined || !inv) return 0;
+  const catalog = itemCatalog(withWorldObjects(data, inv.objects));
   return summarizeGearEffects(inv, catalog).netThermalRelief;
 }
 
@@ -225,16 +297,15 @@ export function ensureStarterPrograms(
 }
 
 /** 新片始终入盒。重提已持有的程序、战中、潜网中都不能借取得之名换插。 */
-function acquireProgram(draft: Hacking, id: string, slots: number, ctx: SystemContext): boolean {
+export function acquireProgram(
+  draft: Hacking,
+  id: string,
+  slots: number,
+  inCombat: boolean,
+): boolean {
   if (draft.ownedPrograms.includes(id)) return false;
   draft.ownedPrograms.push(id);
-  if (
-    !draft.deck ||
-    draft.programs.length >= slots ||
-    draft.dive ||
-    ctx.read<CombatState>("combat").active
-  )
-    return false;
+  if (!draft.deck || draft.programs.length >= slots || draft.dive || inCombat) return false;
   draft.programs.push(id);
   return true;
 }
@@ -245,37 +316,49 @@ export function syncClaimedQuickhacks(draft: Hacking, ctx: SystemContext): void 
   if (claimed.length === 0) return;
   const catalog = quickhackCatalog(ctx.data);
   const found = syncDeck(draft, ctx);
-  const slots = found?.deck ? found.slots : 0;
+  const slots = found?.slots ?? 0;
+  const inCombat = !!ctx.read<CombatState>("combat").active;
   for (const id of claimed) {
     if (catalog.size > 0 && !catalog.has(id)) continue;
-    acquireProgram(draft, id, slots, ctx);
+    acquireProgram(draft, id, slots, inCombat);
   }
 }
 
 /** 只从完好的设备同步接入仓与出厂基础程序；没有义体表时不改 */
-export function syncDeck(draft: Hacking, ctx: SystemContext): DeckInfo | undefined {
-  const cyberware = ctx.read<CyberwareState>("cyberware");
-  const found = deckOf(cyberware.installed, ctx.data, brokenChromeIds(cyberware));
+export function syncPlayerDeck(
+  draft: Hacking,
+  cyberware: CyberwareState,
+  data: Readonly<Record<string, unknown>>,
+): PlayerDeck {
+  const found = playerDeckHardware(cyberware, data);
   if (!found) return undefined;
   draft.deck = found.deck;
   if (found.deck) {
-    ensureStarterPrograms(draft, found.slots, ctx.data);
-  } else if (draft.programs.length && !deckOf(cyberware.installed, ctx.data)?.deck) {
-    // 拆仓退片；仅损坏但未拆下时仍保留物理插装，修复后可用。
-    ensureStarterPrograms(draft, 0, ctx.data);
+    ensureStarterPrograms(draft, found.slots, data);
+  } else if (draft.programs.length && !found.mounted) {
+    // 只有拆仓才退片。休眠、热保护、上级瘫痪或损坏不改变物理插装。
+    ensureStarterPrograms(draft, 0, data);
   }
   return found;
 }
 
+export function syncDeck(draft: Hacking, ctx: SystemContext): PlayerDeck {
+  return syncPlayerDeck(draft, ctx.read<CyberwareState>("cyberware"), ctx.data);
+}
+
 /** 随游戏时间推进自然散热 */
 export function coolThermalOverTime(draft: Hacking, span: TimeSpan, ctx: SystemContext): void {
+  // 热区自然冷却可能恢复接入仓，不一定另发 cyberware.changed。
+  const found = syncDeck(draft, ctx);
   if (draft.thermal.heat <= 0) {
     draft.thermal.updatedAt = span.to;
     return;
   }
-  const cyberware = ctx.read<CyberwareState>("cyberware");
-  const found = deckOf(cyberware.installed, ctx.data, brokenChromeIds(cyberware));
-  const cooling = thermalConditions(found, draft.dive !== null, wornThermalRelief(ctx));
+  const cooling = thermalConditions(
+    found,
+    draft.dive !== null,
+    wornThermalRelief(ctx.data, ctx.read("inventory")),
+  );
   const nextHeat = effectiveHeatAt(draft.thermal, span.to, cooling);
   // 只消费整档分钟，跨回合保留余量；冷却到底后不预存未来散热。
   const dropped = draft.thermal.heat - nextHeat;
@@ -309,7 +392,7 @@ export function progressTraceAlert(draft: Hacking, span: TimeSpan, ctx: SystemCo
   if (traceExposureAt(trace, span, here) !== null) trace.exposed = true;
 }
 
-function findProgram(
+export function findProgram(
   catalog: ReadonlyMap<string, QuickhackDef>,
   key: string,
 ): QuickhackDef | undefined {
@@ -416,8 +499,8 @@ export function applyDeckLoad(
 
   if (command.action === "acquire") {
     const alreadyOwned = draft.ownedPrograms.includes(def.id);
-    const slots = found?.slots ?? 4;
-    if (acquireProgram(draft, def.id, slots, ctx)) {
+    const slots = found?.slots ?? 0;
+    if (acquireProgram(draft, def.id, slots, !!ctx.read<CombatState>("combat").active)) {
       return {
         ok: true,
         notes: [
@@ -434,8 +517,8 @@ export function applyDeckLoad(
     };
   }
 
-  if (!draft.deck) return fail("没装完好的网络接入仓，没法插拔存储插槽里的程序芯片");
-  const slots = found?.slots ?? 4;
+  if (!found?.deck) return fail("没有可用的网络接入仓，没法插拔存储插槽里的程序芯片");
+  const slots = found.slots;
 
   if (ctx.read<CombatState>("combat").active) {
     return fail("交火中没工夫腾手拆换接入仓里的程序芯片，脱战后再插拔");
@@ -500,13 +583,14 @@ export function applyDeckLoad(
  */
 export function applyHack(draft: Hacking, command: HackCommand, ctx: SystemContext): ApplyOutcome {
   const found = syncDeck(draft, ctx);
-  if (!draft.deck) return fail("没装完好的网络接入仓，放不了快速破解");
+  const access = networkAccess(found);
+  if (!access.ok) return access;
   const ruling = rulingFact(ctx.facts);
   if (ruling?.kind === "blocked")
     return fail(ruling.reason ?? "目标缺少有效信号接口、端口离线或被黑冰阻断");
   const catalog = quickhackCatalog(ctx.data);
   const def = findProgram(catalog, command.program);
-  const blocked = blackwallAttackBlocked(draft.deck, command.program, def, ctx.data);
+  const blocked = blackwallAttackBlocked(access.deck, command.program, def, ctx.data);
   if (blocked) return fail(blocked);
 
   const location = ctx.read<WorldClockState>("world").location ?? null;
@@ -534,7 +618,11 @@ export function applyHack(draft: Hacking, command: HackCommand, ctx: SystemConte
   }
 
   // 先结算截至当前时间的自然散热，再累加本次程序的算力热负荷（高阶接入仓自带硬件散热优势）
-  const cooling = thermalConditions(found, draft.dive !== null, wornThermalRelief(ctx));
+  const cooling = thermalConditions(
+    found,
+    draft.dive !== null,
+    wornThermalRelief(ctx.data, ctx.read("inventory")),
+  );
   const { hasRecovery, inDiveChair, thermalRelief } = cooling;
   const heatBefore = effectiveHeatAt(draft.thermal, ctx.now, cooling);
   const levelBefore = thermalLevelOf(heatBefore);
@@ -687,7 +775,8 @@ export function applyBreach(
   ctx: SystemContext,
 ): ApplyOutcome {
   const found = syncDeck(draft, ctx);
-  if (!draft.deck) return fail("没装网络接入仓，做不了入侵协议");
+  const access = networkAccess(found);
+  if (!access.ok) return access;
   const ruling = rulingFact(ctx.facts);
   if (ruling?.kind === "blocked") {
     return fail(ruling.reason ?? "目标存在物理气隙隔离或硬化防火墙，无法接入");
@@ -718,7 +807,11 @@ export function applyBreach(
     draft.breachedNetworks.splice(0, draft.breachedNetworks.length - BREACH_KEEP);
   }
   // 跑通入侵协议会产生轻微算力积热
-  const cooling = thermalConditions(found, draft.dive !== null, wornThermalRelief(ctx));
+  const cooling = thermalConditions(
+    found,
+    draft.dive !== null,
+    wornThermalRelief(ctx.data, ctx.read("inventory")),
+  );
   const heatBefore = effectiveHeatAt(draft.thermal, ctx.now, cooling);
   draft.thermal.heat = Math.min(THERMAL_MAX_HEAT, heatBefore + 1);
   draft.thermal.updatedAt = ctx.now;
@@ -749,22 +842,43 @@ export function applyBreach(
 
 /** 潜网：开始、记录本次目标内部的进一步接入、退出；档位不生成网络防线或权限。 */
 export function applyDive(draft: Hacking, command: DiveCommand, ctx: SystemContext): ApplyOutcome {
-  syncDeck(draft, ctx);
+  return applyDiveStep(draft, command, {
+    hardware: syncDeck(draft, ctx),
+    now: ctx.now,
+    inCombat: !!ctx.read<CombatState>("combat").active,
+    npcs: ctx.read<NpcState>("npc").npcs,
+    ruling: rulingFact(ctx.facts),
+  });
+}
+
+/** 正文和操作入口共用同一套会话转换；退回肉身不要求设备仍能工作。 */
+export function applyDiveStep(
+  draft: Hacking,
+  command: Omit<DiveCommand, "type">,
+  ctx: {
+    hardware: PlayerDeck;
+    now: number;
+    inCombat: boolean;
+    npcs: NpcState["npcs"];
+    ruling?: ReturnType<typeof rulingFact>;
+  },
+): ApplyOutcome {
   if (command.action === "surface") {
     if (!draft.dive) return fail("没在潜网");
     const layer = draft.dive.layer;
     draft.dive = null;
     return { ok: true, notes: [`退出潜网，从第 ${layer} 层（${DIVE_LAYERS[layer - 1]}）回到肉身`] };
   }
+  const access = networkAccess(ctx.hardware);
+  if (!access.ok) return access;
   if (command.action === "start") {
-    if (!draft.deck) return fail("没装网络接入仓，潜不了网");
     if (draft.dive) return fail(`已经在潜网（第 ${draft.dive.layer} 层）`);
-    if (ctx.read<CombatState>("combat").active) return fail("战斗中不能潜网：肉身顾不上");
+    if (ctx.inCombat) return fail("战斗中不能潜网：肉身顾不上");
     const chair = command.chair?.trim() ?? "";
     const guard = command.guard?.trim() ?? "";
     if (!chair) return fail("深潜必须明确现场可用的潜网椅或冰浴冷却设施（chair）");
     if (!guard) return fail("深潜时肉身毫无防备，必须明确谁在守着肉身或自保条件（guard）");
-    const npcs = ctx.read<NpcState>("npc").npcs;
+    const { npcs } = ctx;
     const guardNpc =
       npcs[guard] ??
       Object.values(npcs).find((n) => n.name === guard || (n.alias && n.alias === guard));
@@ -787,11 +901,10 @@ export function applyDive(draft: Hacking, command: DiveCommand, ctx: SystemConte
   }
   const dive = draft.dive;
   if (!dive) return fail("没在潜网，先 start");
-  if (!draft.deck) return fail("网络接入仓已损坏或离线，无法继续深入潜网，需尽快退出上浮");
   if (dive.layer >= DIVE_MAX) {
     return fail("已到本次目标的接入范围边界；访问其他网络须另行确认实际链路与接入条件");
   }
-  const ruling = rulingFact(ctx.facts);
+  const { ruling } = ctx;
   if (ruling?.kind === "blocked") {
     return fail(ruling.reason ?? "当前目标的链路、权限或防线阻断了进一步接入");
   }

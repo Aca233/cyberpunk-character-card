@@ -111,6 +111,7 @@ export type CyberwareQuoteRequest = CyberwareTerms;
 
 export interface CyberwareQuote {
   readonly action: CyberwareQuoteRequest["action"];
+  readonly instanceId?: string;
   readonly doc: string;
   readonly docName: string;
   readonly provider: string;
@@ -236,6 +237,8 @@ export function quoteAtClinic(
   } = context;
   if (lock) return { ok: false, reason: lock };
   if (!provider.ok) return provider;
+  if (request.instanceId && (request.action !== "repair" || request.part))
+    return invalidQuote("实例编号只能用于维修身上的义体，不能与自带实物混用");
   const startsAt = request.startAt ?? world.time;
   const targetModel =
     request.part && state.parts[request.part] ? state.parts[request.part]?.model : request.id;
@@ -340,6 +343,7 @@ export function quoteAtClinic(
   if (request.tradeIn === true && disposition !== "sell")
     return invalidQuote("旧件出售授权与处置方式冲突");
   const installed = state.installed.some((c) => c.id === def.id);
+  let instanceId: string | undefined;
   let price = 0;
   let tradeIn = 0;
   let receive = 0;
@@ -394,15 +398,33 @@ export function quoteAtClinic(
       else price = Math.round(servicePrice / 200) * 100;
     } else {
       if (disposition) return invalidQuote("维修不会处置义体");
-      if (
-        request.part
-          ? owned?.condition !== "damaged"
-          : !state.installed.some((entry) => entry.id === def.id && entry.broken === true)
-      ) {
-        return { ok: false, reason: `${def.name}没坏` };
+      if (request.part) {
+        if (owned?.condition !== "damaged") return invalidQuote(`${def.name}没坏`);
+      } else {
+        const matches = Object.values(state.rig?.items ?? {}).filter(
+          (item) => item.modelId === def.id,
+        );
+        if (!request.instanceId && matches.length > 1)
+          return invalidQuote("同型号义体有多件，请选择具体挂点维修");
+        const item = request.instanceId ? state.rig?.items[request.instanceId] : matches[0];
+        if (!item || item.modelId !== def.id) return invalidQuote("指定维修实例不在身上或型号不符");
+        if (item.integrity === "destroyed") return invalidQuote(`${def.name}已报废，只能拆换`);
+        if (item.integrity === "intact") return invalidQuote(`${def.name}没坏`);
+        instanceId = item.instanceId;
       }
       price = Math.max(100, Math.round((repairCost(def) * moodFactor) / 100) * 100);
     }
+  }
+  // 型号级订单没有授权拆除多件；多实例及换壳必须走挂点交易。
+  const removalId = request.action === "remove" ? def.id : replaces?.id;
+  if (removalId) {
+    const matches = Object.values(state.rig?.items ?? {}).filter(
+      (item) => item.modelId === removalId,
+    );
+    if (matches.length !== 1) return invalidQuote("请在身上已装列表中选择具体挂点拆换");
+    if (matches[0]?.mountId === "chassis_frame") return invalidQuote("全身机架只能换壳，不能单拆");
+    if (matches[0]?.integrity === "destroyed" && disposition !== "scrap")
+      return invalidQuote("报废件只能拆除报废");
   }
   const total = price - tradeIn;
   let cash = total;
@@ -433,6 +455,7 @@ export function quoteAtClinic(
     ok: true,
     quote: {
       ...common,
+      ...(instanceId ? { instanceId } : {}),
       disposition: disposition ?? null,
       action: request.action,
       doc: doc.id,

@@ -3,8 +3,13 @@ import { evidenceMatches, normalizeEvidenceText } from "../shared/evidence";
 import { NarrativeChangeConflictError, type NarrativeDraft } from "./narrative-draft";
 import { parseSpeechBlocks } from "./speech";
 
-/** 提取旁白中不含台词、疑问、假设、回忆与转述的句子；保留句界供长句抵达核验复用。 */
-function narrationSentences(text: string): string[][] {
+const SENTENCE_UNREAL_FRAME =
+  /\?|如果|假如|假设|要是|一旦|除非|万一|倘若|回忆|回想|梦见|梦里|幻觉|听说|据说|谣言|传闻|转述|声称|谎称|据称|宣称|听人说|听闻|称你|说你|据报道|据传|预言/u;
+const CLAUSE_UNREAL_CONTEXT =
+  /模拟|录像|回放|想起|忆起|以为|误以为|想象|诊断(?:为|书|显示)|昨[天晚]|那一年/u;
+
+/** 提取旁白中不含台词的原始句段；保留句界供结果核验与地点抵达核验按需过滤。 */
+function narrationRawSentences(text: string): string[] {
   const narration = parseSpeechBlocks(text)
     .filter((block) => block.kind === "narration")
     .map((block) => block.text)
@@ -12,13 +17,13 @@ function narrationSentences(text: string): string[][] {
     .normalize("NFKC")
     .replace(/“[^”]*”|「[^」]*」|『[^』]*』|"[^"]*"/gu, "\n")
     .replace(/(?<=\d),(?=\d{3}(?!\d))/g, "");
-  return narration.split(/[。!;\n]+/u).flatMap((sentence) => {
-    if (
-      /\?|如果|假如|假设|要是|一旦|除非|万一|倘若|回忆|回想|忆起|想起|梦见|梦里|幻觉|模拟|录像|回放|听说|据说|谣言|传闻|转述|声称|谎称|据称|宣称|听人说|听闻|称你|说你|据报道|诊断(?:为|书|显示)|据传|以为|误以为|想象|预言|昨[天晚]|那一年/u.test(
-        sentence,
-      )
-    )
-      return [];
+  return narration.split(/[。!;\n]+/u);
+}
+
+/** 提取旁白中不含台词、疑问、假设、回忆与转述的句子。 */
+function narrationSentences(text: string): string[][] {
+  return narrationRawSentences(text).flatMap((sentence) => {
+    if (SENTENCE_UNREAL_FRAME.test(sentence) || CLAUSE_UNREAL_CONTEXT.test(sentence)) return [];
     const clauses = sentence
       .split(/[,、]/u)
       .map((s) => s.trim())
@@ -39,13 +44,21 @@ export function resultClauses(text: string): string[] {
   );
 }
 
-/** 仅用于地点抵达核验：保留修饰名词的“没锁/没人/没什么”，仍剔除动作否定与未发生意图。 */
+/** 仅用于地点抵达核验：保留修饰名词的“没锁/没有客人/没什么”及同句后续背景描写（如屏幕上的拳赛录像），仍严格剔除动作否定与未发生意图。 */
 export function travelSentences(text: string): string[][] {
   const negatedOrPending =
-    /没(?:真的?|再|再一次|再也|怎么|实际)?(?:有|能|来得及|敢|法|必要|找|看|去|到|走|进|回|抵|赶|来|跨|迈|踏|下|推|拐|绕|折|跑|冲|溜|潜|摸|闪|闯|钻|驶|坐|停|搬|落|站|上|穿|步|躺)|并未|尚未|未曾|未能|不曾|不能|不会|不是|不想|不愿|不打算|本想|将要|还要|应该|只要|才会|本可以|若你|(?:你|玩家)(?:得|要|想|会|能|可以|愿意|决定)(?:先|再|去)?(?:付|转|交|花|收|买|拿|接|把|将|到|走|去|进|回)|不要|别让|差一点|差点|险些|几乎|打算|想要|需要|正要|准备|计划|尝试|试图|即将|可能|也许|本来|本该|将会|失败|拒绝|取消|(?:说|问|喊|告诉你|提示)[:：]/u;
-  return narrationSentences(text)
-    .map((clauses) => clauses.filter((clause) => !negatedOrPending.test(clause)))
-    .filter((clauses) => clauses.length > 0);
+    /没(?:真的?|再|再一次|再也|怎么|实际)?(?:有(?:真的?|再|实际)?(?:去|到|走|进|回|抵|赶|来|跨|迈|踏|下|推|拐|绕|折|跑|冲|溜|潜|摸|闪|闯|钻|驶|坐|停|搬|落|站|上(?:到|了|楼|去|来|车|台|船|岸|山)|穿|步|躺|在)|能|来得及|敢|法|必要|找|看|去|到|走|进|回|抵|赶|来|跨|迈|踏|下|推|拐|绕|折|跑|冲|溜|潜|摸|闪|闯|钻|驶|坐|停|搬|落|站|上(?:到|了|楼|去|来|车|台|船|岸|山)|穿|步|躺)|并未|尚未|未曾|未能|不曾|不能|不会|不是|不想|不愿|不打算|本想|将要|还要|应该|只要|才会|本可以|若你|(?:你|玩家)(?:得|要|想|会|能|可以|愿意|决定)(?:先|再|去)?(?:付|转|交|花|收|买|拿|接|把|将|到|走|去|进|回)|不要|别让|差一点|差点|险些|几乎|打算|想要|需要|正要|准备|计划|尝试|试图|即将|可能|也许|本来|本该|将会|失败|拒绝|取消|(?:说|问|喊|告诉你|提示)[:：]/u;
+  return narrationRawSentences(text).flatMap((sentence) => {
+    if (SENTENCE_UNREAL_FRAME.test(sentence)) return [];
+    const clauses = sentence
+      .split(/[,、]/u)
+      .map((s) => s.trim())
+      .filter(
+        (clause) =>
+          Boolean(clause) && !CLAUSE_UNREAL_CONTEXT.test(clause) && !negatedOrPending.test(clause),
+      );
+    return clauses.length ? [clauses] : [];
+  });
 }
 
 /** 核实原句，而非在模型截出的子串上判断肯否（“并没有死亡”也含“死亡”）。 */

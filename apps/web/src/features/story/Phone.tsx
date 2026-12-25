@@ -1384,7 +1384,10 @@ export function PhoneBody({
                 </button>
               </div>
               <div className={styles.composerFoot}>
-                <span>Enter 发送 · Shift+Enter 换行 · 耗时 1–3 分钟</span>
+                <span>
+                  <span className={styles.desktopHint}>Enter 发送 · Shift+Enter 换行 · </span>
+                  耗时 1–3 分钟
+                </span>
                 <span className={styles.charCount} data-tone={charTone}>
                   {draftText.length}/{MAX_MESSAGE_LEN}
                 </span>

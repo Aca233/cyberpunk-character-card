@@ -802,7 +802,7 @@ export const CYBERWARE_ARCHETYPES: readonly CyberwareArchetype[] = [
     id: "subdermal_shielding",
     name: "皮下隔热/接地屏蔽网",
     group: "torso",
-    allowedNodes: ["torso", "left_arm", "right_arm", "left_leg", "right_leg"],
+    allowedNodes: ["torso", "left_arm", "right_arm", "left_leg", "right_leg", "pelvis"],
     mountId: "subdermal",
     defaultVolume: 1,
     minVolume: 1,
@@ -839,7 +839,7 @@ export const CYBERWARE_ARCHETYPES: readonly CyberwareArchetype[] = [
     id: "skin_armor_chrome",
     name: "镀铬装甲/重型表皮覆层",
     group: "torso",
-    allowedNodes: ["torso", "left_arm", "right_arm", "left_leg", "right_leg"],
+    allowedNodes: ["torso", "left_arm", "right_arm", "left_leg", "right_leg", "pelvis"],
     mountId: "skin",
     defaultVolume: 1,
     minVolume: 1,
@@ -1072,6 +1072,23 @@ export const CYBERWARE_ARCHETYPES: readonly CyberwareArchetype[] = [
     summary: "装在机械小腿暗格内的快拔手枪套或加密存储舱。",
   },
   {
+    id: "sole_mod_addon",
+    name: "足底快拆功能接驳件",
+    group: "mod",
+    allowedNodes: ["left_leg", "right_leg"],
+    mountId: "sole_mod",
+    defaultVolume: 0.5,
+    minVolume: 0.5,
+    defaultPower: 0,
+    minPower: 0,
+    carrierScope: "modular_transferable",
+    ewResistance: "passive_immune",
+    surgeryTier: "modular",
+    healDays: 0,
+    visibility: "subtle",
+    summary: "装在机械义腿足底快拆接驳口上的冰爪、磁吸鞋底、滑轮或缓冲垫改件。",
+  },
+  {
     id: "intimate_rebuild",
     name: "盆底亲密与感官重建",
     group: "pelvis",
@@ -1097,6 +1114,23 @@ export const CYBERWARE_ARCHETYPES: readonly CyberwareArchetype[] = [
     ],
     visibility: "hidden",
     summary: "午夜绅士/午夜佳人等盆底亲密改造，支持派生快拆感官调谐扩展口。",
+  },
+  {
+    id: "intimate_mod_addon",
+    name: "盆底快拆感官扩展模组",
+    group: "pelvis",
+    allowedNodes: ["pelvis"],
+    mountId: "intimate_mod",
+    defaultVolume: 0.5,
+    minVolume: 0.5,
+    defaultPower: 0,
+    minPower: 0,
+    carrierScope: "modular_transferable",
+    ewResistance: "low_elec",
+    surgeryTier: "modular",
+    healDays: 0,
+    visibility: "hidden",
+    summary: "插装在盆底亲密主件派生的快拆感官模组口上的温控、共感或触觉调谐扩展件。",
   },
   {
     id: "tailbone_appendage",
@@ -1134,6 +1168,23 @@ export const CYBERWARE_ARCHETYPES: readonly CyberwareArchetype[] = [
     ],
     visibility: "overt",
     summary: "尾椎对接式机械平衡尾/抓取尾锚座，动态派生独立机械尾节点。",
+  },
+  {
+    id: "tail_tip_mod",
+    name: "机械尾端功能改件",
+    group: "pelvis",
+    allowedNodes: ["tail"],
+    mountId: "tail_tip",
+    defaultVolume: 1,
+    minVolume: 0.5,
+    defaultPower: 0,
+    minPower: 0,
+    carrierScope: "modular_transferable",
+    ewResistance: "low_elec",
+    surgeryTier: "modular",
+    healDays: 0,
+    visibility: "overt",
+    summary: "装在机械尾末端的剪线爪、热能刺针、数据探针或平衡配重功能件。",
   },
 
   // ======================== 9. 外观与微创生活 ========================
@@ -1258,4 +1309,541 @@ export const ARCHETYPE_MAP: ReadonlyMap<string, CyberwareArchetype> = new Map(
 
 export function archetypeOf(id: string): CyberwareArchetype | undefined {
   return ARCHETYPE_MAP.get(id);
+}
+
+/** 供自创义体表单与 LLM 编译器共用的全量解剖部位与挂点槽位目录（1:1 对齐 BodyRig 拓扑） */
+export interface CustomMountOption {
+  readonly mountId: string;
+  readonly label: string;
+  readonly kind: MountKind;
+  readonly operation: MountOperation;
+  readonly defaultArchetypeId: string;
+  readonly archetypeIds: readonly string[];
+  readonly spawnedHint?: string | undefined;
+}
+
+export interface CustomNodeGroup {
+  readonly id: string;
+  readonly label: string;
+  /** 对应 BodyRig 中的真实节点列表；"*" 表示全身任意节点通用 */
+  readonly nodeIds: readonly string[];
+  /** 双侧对称部位（可让玩家选左/右/双侧通用） */
+  readonly bilateral?: readonly [string, string] | undefined;
+  readonly mounts: readonly CustomMountOption[];
+}
+
+export const BODY_MOUNT_CATALOG: readonly CustomNodeGroup[] = [
+  {
+    id: "head_brain",
+    label: "大脑 / 神经中枢",
+    nodeIds: ["head_brain"],
+    mounts: [
+      {
+        mountId: "neural_hub",
+        label: "颅内神经总线舱",
+        kind: "bay",
+        operation: "surgical",
+        defaultArchetypeId: "neural_coprocessor",
+        archetypeIds: [
+          "neural_coprocessor",
+          "cyberdeck_core",
+          "cyberdeck_military",
+          "self_ice_firewall",
+          "neural_reflex_mod",
+          "neural_buffer_bridge",
+        ],
+      },
+      {
+        mountId: "chip_slots",
+        label: "脑机芯片快拆插槽",
+        kind: "bay",
+        operation: "modular",
+        defaultArchetypeId: "neural_translator_chip",
+        archetypeIds: ["neural_translator_chip", "behavior_chip_socket", "bd_recorder_chip"],
+      },
+      {
+        mountId: "aux",
+        label: "颅脑微创附着位",
+        kind: "aux",
+        operation: "surgical",
+        defaultArchetypeId: "exotic_sensory",
+        archetypeIds: ["exotic_sensory", "cosmetic_aux", "exotic_payload"],
+      },
+    ],
+  },
+  {
+    id: "eyes",
+    label: "双眼义眼（左右独立）",
+    nodeIds: ["left_eye", "right_eye"],
+    bilateral: ["left_eye", "right_eye"],
+    mounts: [
+      {
+        mountId: "eyeball",
+        label: "眼球主位",
+        kind: "exclusive",
+        operation: "surgical",
+        defaultArchetypeId: "cybereye_basic",
+        archetypeIds: ["cybereye_basic", "cybereye_tactical"],
+      },
+      {
+        mountId: "optic_lens",
+        label: "义眼快拆镜头口",
+        kind: "bay",
+        operation: "modular",
+        defaultArchetypeId: "optic_lens_mod",
+        archetypeIds: ["optic_lens_mod"],
+        spawnedHint: "需先装高端战术义眼派生",
+      },
+      {
+        mountId: "aux",
+        label: "眼眶微创附着位",
+        kind: "aux",
+        operation: "surgical",
+        defaultArchetypeId: "cosmetic_aux",
+        archetypeIds: ["cosmetic_aux", "exotic_sensory"],
+      },
+    ],
+  },
+  {
+    id: "face_sense",
+    label: "耳颌面容",
+    nodeIds: ["face_sense"],
+    mounts: [
+      {
+        mountId: "ears",
+        label: "耳部听觉位",
+        kind: "exclusive",
+        operation: "surgical",
+        defaultArchetypeId: "audio_suite",
+        archetypeIds: ["audio_suite"],
+      },
+      {
+        mountId: "jaw_voice",
+        label: "下颌 / 声带位",
+        kind: "bay",
+        operation: "surgical",
+        defaultArchetypeId: "voice_jaw_mod",
+        archetypeIds: ["voice_jaw_mod", "multi_optic_faceplate"],
+      },
+      {
+        mountId: "nasal",
+        label: "鼻腔嗅觉位",
+        kind: "exclusive",
+        operation: "surgical",
+        defaultArchetypeId: "nasal_filter",
+        archetypeIds: ["nasal_filter"],
+      },
+      {
+        mountId: "aux",
+        label: "面部微创附着位",
+        kind: "aux",
+        operation: "surgical",
+        defaultArchetypeId: "cosmetic_aux",
+        archetypeIds: ["cosmetic_aux", "exotic_sensory", "exotic_cosmetic"],
+      },
+    ],
+  },
+  {
+    id: "spine",
+    label: "脊柱与中枢干线",
+    nodeIds: ["spine"],
+    mounts: [
+      {
+        mountId: "spine_core",
+        label: "脊柱主驱干线",
+        kind: "exclusive",
+        operation: "surgical",
+        defaultArchetypeId: "sandevistan_spine",
+        archetypeIds: ["sandevistan_spine", "berserk_spine"],
+      },
+      {
+        mountId: "back_frame",
+        label: "背部外挂支架位",
+        kind: "exclusive",
+        operation: "surgical",
+        defaultArchetypeId: "back_exoskeleton_frame",
+        archetypeIds: ["back_exoskeleton_frame", "back_extra_arms_rig"],
+      },
+      {
+        mountId: "aux",
+        label: "脊柱微创附着位",
+        kind: "aux",
+        operation: "surgical",
+        defaultArchetypeId: "exotic_appendage",
+        archetypeIds: ["exotic_appendage", "cosmetic_aux", "exotic_payload"],
+      },
+    ],
+  },
+  {
+    id: "torso",
+    label: "躯干脏器与骨骼外壳",
+    nodeIds: ["torso"],
+    mounts: [
+      {
+        mountId: "organs_bay",
+        label: "胸腹脏器模块舱",
+        kind: "bay",
+        operation: "surgical",
+        defaultArchetypeId: "organ_circulatory",
+        archetypeIds: [
+          "organ_circulatory",
+          "organ_power_cell",
+          "organ_pain_override",
+          "organ_coolant_valve",
+          "smuggler_cavity",
+        ],
+      },
+      {
+        mountId: "skeleton",
+        label: "躯干骨骼强化层",
+        kind: "layer",
+        operation: "surgical",
+        defaultArchetypeId: "torso_skeleton_reinforce",
+        archetypeIds: ["torso_skeleton_reinforce"],
+      },
+      {
+        mountId: "rib_frame",
+        label: "肋骨防爆架",
+        kind: "exclusive",
+        operation: "surgical",
+        defaultArchetypeId: "rib_blast_frame",
+        archetypeIds: ["rib_blast_frame"],
+      },
+      {
+        mountId: "subdermal",
+        label: "躯干皮下防护层",
+        kind: "bay",
+        operation: "surgical",
+        defaultArchetypeId: "subdermal_armor",
+        archetypeIds: ["subdermal_armor", "subdermal_shielding"],
+      },
+      {
+        mountId: "skin",
+        label: "躯干表皮覆层",
+        kind: "layer",
+        operation: "surgical",
+        defaultArchetypeId: "skin_armor_chrome",
+        archetypeIds: ["skin_armor_chrome", "skin_stealth_weave"],
+      },
+      {
+        mountId: "aux",
+        label: "躯干微创附着位",
+        kind: "aux",
+        operation: "surgical",
+        defaultArchetypeId: "cosmetic_aux",
+        archetypeIds: ["cosmetic_aux", "exotic_payload", "exotic_appendage", "exotic_cosmetic"],
+      },
+    ],
+  },
+  {
+    id: "arms",
+    label: "上肢与手掌（左右独立）",
+    nodeIds: ["left_arm", "right_arm"],
+    bilateral: ["left_arm", "right_arm"],
+    mounts: [
+      {
+        mountId: "arm_frame",
+        label: "手臂主架",
+        kind: "exclusive",
+        operation: "surgical",
+        defaultArchetypeId: "cyberarm_heavy",
+        archetypeIds: ["cyberarm_heavy", "cyberarm_light"],
+      },
+      {
+        mountId: "shoulder_anchor",
+        label: "肩部承力锚点",
+        kind: "layer",
+        operation: "surgical",
+        defaultArchetypeId: "shoulder_anchor_brace",
+        archetypeIds: ["shoulder_anchor_brace"],
+      },
+      {
+        mountId: "palm_interface",
+        label: "手掌接口舱",
+        kind: "bay",
+        operation: "surgical",
+        defaultArchetypeId: "palm_interface_mod",
+        archetypeIds: ["palm_interface_mod"],
+      },
+      {
+        mountId: "forearm_weapon_bay",
+        label: "前臂内置武器舱",
+        kind: "bay",
+        operation: "modular",
+        defaultArchetypeId: "forearm_weapon_module",
+        archetypeIds: ["forearm_weapon_module"],
+        spawnedHint: "需先装机械臂主架或 FBC 派生",
+      },
+      {
+        mountId: "weapon_mod",
+        label: "臂武元素/功能改件口",
+        kind: "bay",
+        operation: "modular",
+        defaultArchetypeId: "arm_weapon_element_mod",
+        archetypeIds: ["arm_weapon_element_mod"],
+        spawnedHint: "需先装机械臂主架或 FBC 派生",
+      },
+      {
+        mountId: "subdermal",
+        label: "手臂皮下层",
+        kind: "layer",
+        operation: "surgical",
+        defaultArchetypeId: "subdermal_armor",
+        archetypeIds: ["subdermal_armor", "subdermal_shielding"],
+      },
+      {
+        mountId: "skin",
+        label: "手臂表皮层",
+        kind: "layer",
+        operation: "surgical",
+        defaultArchetypeId: "skin_armor_chrome",
+        archetypeIds: ["skin_armor_chrome"],
+      },
+      {
+        mountId: "aux",
+        label: "手臂微创附着位",
+        kind: "aux",
+        operation: "surgical",
+        defaultArchetypeId: "cosmetic_aux",
+        archetypeIds: ["cosmetic_aux", "exotic_payload"],
+      },
+    ],
+  },
+  {
+    id: "pelvis",
+    label: "骨盆枢纽（锚点 / 盆底 / 尾椎）",
+    nodeIds: ["pelvis"],
+    mounts: [
+      {
+        mountId: "pelvic_skeleton",
+        label: "骨盆承力锚点",
+        kind: "layer",
+        operation: "surgical",
+        defaultArchetypeId: "pelvic_skeleton_anchor",
+        archetypeIds: ["pelvic_skeleton_anchor"],
+      },
+      {
+        mountId: "intimate_front",
+        label: "盆底改造舱",
+        kind: "bay",
+        operation: "surgical",
+        defaultArchetypeId: "intimate_rebuild",
+        archetypeIds: ["intimate_rebuild"],
+      },
+      {
+        mountId: "intimate_mod",
+        label: "盆底快拆感官模组口",
+        kind: "bay",
+        operation: "modular",
+        defaultArchetypeId: "intimate_mod_addon",
+        archetypeIds: ["intimate_mod_addon"],
+        spawnedHint: "需先装盆底改造舱主件派生",
+      },
+      {
+        mountId: "tailbone_anchor",
+        label: "尾椎锚点",
+        kind: "exclusive",
+        operation: "surgical",
+        defaultArchetypeId: "tailbone_appendage",
+        archetypeIds: ["tailbone_appendage"],
+      },
+      {
+        mountId: "subdermal",
+        label: "骨盆皮下层",
+        kind: "layer",
+        operation: "surgical",
+        defaultArchetypeId: "subdermal_armor",
+        archetypeIds: ["subdermal_armor", "subdermal_shielding"],
+      },
+      {
+        mountId: "skin",
+        label: "骨盆表皮层",
+        kind: "layer",
+        operation: "surgical",
+        defaultArchetypeId: "skin_armor_chrome",
+        archetypeIds: ["skin_armor_chrome"],
+      },
+      {
+        mountId: "aux",
+        label: "骨盆微创附着位",
+        kind: "aux",
+        operation: "surgical",
+        defaultArchetypeId: "cosmetic_aux",
+        archetypeIds: ["cosmetic_aux", "exotic_appendage", "exotic_payload", "exotic_cosmetic"],
+      },
+    ],
+  },
+  {
+    id: "legs",
+    label: "下肢与足底（左右独立）",
+    nodeIds: ["left_leg", "right_leg"],
+    bilateral: ["left_leg", "right_leg"],
+    mounts: [
+      {
+        mountId: "leg_frame",
+        label: "腿部主架",
+        kind: "exclusive",
+        operation: "surgical",
+        defaultArchetypeId: "cyberleg_mobility",
+        archetypeIds: ["cyberleg_mobility", "cyberleg_anchor"],
+      },
+      {
+        mountId: "foot_sole",
+        label: "足底改造舱",
+        kind: "bay",
+        operation: "surgical",
+        defaultArchetypeId: "foot_sole_mod",
+        archetypeIds: ["foot_sole_mod"],
+      },
+      {
+        mountId: "calf_holster_bay",
+        label: "小腿内置暗格",
+        kind: "bay",
+        operation: "modular",
+        defaultArchetypeId: "calf_holster_module",
+        archetypeIds: ["calf_holster_module"],
+        spawnedHint: "需先装机械腿主架或 FBC 派生",
+      },
+      {
+        mountId: "sole_mod",
+        label: "足底快拆接驳口",
+        kind: "bay",
+        operation: "modular",
+        defaultArchetypeId: "sole_mod_addon",
+        archetypeIds: ["sole_mod_addon"],
+        spawnedHint: "需先装机械腿主架或 FBC 派生",
+      },
+      {
+        mountId: "subdermal",
+        label: "下肢皮下层",
+        kind: "layer",
+        operation: "surgical",
+        defaultArchetypeId: "subdermal_armor",
+        archetypeIds: ["subdermal_armor", "subdermal_shielding"],
+      },
+      {
+        mountId: "skin",
+        label: "下肢表皮层",
+        kind: "layer",
+        operation: "surgical",
+        defaultArchetypeId: "skin_armor_chrome",
+        archetypeIds: ["skin_armor_chrome"],
+      },
+      {
+        mountId: "aux",
+        label: "下肢微创附着位",
+        kind: "aux",
+        operation: "surgical",
+        defaultArchetypeId: "cosmetic_aux",
+        archetypeIds: ["cosmetic_aux", "exotic_payload"],
+      },
+    ],
+  },
+  {
+    id: "tail",
+    label: "机械平衡尾（尾椎派生）",
+    nodeIds: ["tail"],
+    mounts: [
+      {
+        mountId: "tail_tip",
+        label: "尾端功能件",
+        kind: "exclusive",
+        operation: "modular",
+        defaultArchetypeId: "tail_tip_mod",
+        archetypeIds: ["tail_tip_mod"],
+        spawnedHint: "需先装尾椎锚点机械尾派生",
+      },
+      {
+        mountId: "aux",
+        label: "尾节微创附着位",
+        kind: "aux",
+        operation: "modular",
+        defaultArchetypeId: "cosmetic_aux",
+        archetypeIds: ["cosmetic_aux", "exotic_payload"],
+        spawnedHint: "需先装尾椎锚点机械尾派生",
+      },
+    ],
+  },
+  {
+    id: "fbc",
+    label: "FBC 全身义体机架底盘",
+    nodeIds: ["torso"],
+    mounts: [
+      {
+        mountId: "chassis_frame",
+        label: "全机械机架底盘",
+        kind: "exclusive",
+        operation: "surgical",
+        defaultArchetypeId: "fbc_gemini_chassis",
+        archetypeIds: [
+          "fbc_gemini_chassis",
+          "fbc_industrial_chassis",
+          "fbc_heavy_chassis",
+          "exotic_chassis",
+        ],
+      },
+    ],
+  },
+  {
+    id: "any",
+    label: "全身通用微创位（任意节点）",
+    nodeIds: ["*"],
+    mounts: [
+      {
+        mountId: "aux",
+        label: "任意部位微创附着位",
+        kind: "aux",
+        operation: "surgical",
+        defaultArchetypeId: "cosmetic_aux",
+        archetypeIds: ["cosmetic_aux", "exotic_payload", "exotic_cosmetic"],
+      },
+    ],
+  },
+];
+
+const DEFAULT_MOUNT_GROUP: CustomNodeGroup = {
+  id: "torso",
+  label: "躯干脏器与骨骼外壳",
+  nodeIds: ["torso"],
+  mounts: [
+    {
+      mountId: "aux",
+      label: "躯干微创附着位",
+      kind: "aux",
+      operation: "surgical",
+      defaultArchetypeId: "cosmetic_aux",
+      archetypeIds: ["cosmetic_aux"],
+    },
+  ],
+};
+
+export function findMountCatalogGroup(nodeId: string, mountId?: string): CustomNodeGroup {
+  const firstGroup = BODY_MOUNT_CATALOG[0] ?? DEFAULT_MOUNT_GROUP;
+  const torsoGroup = BODY_MOUNT_CATALOG[4] ?? firstGroup;
+  if (nodeId === "fbc" || mountId === "chassis_frame") {
+    return BODY_MOUNT_CATALOG.find((g) => g.id === "fbc") ?? firstGroup;
+  }
+  if (nodeId === "*") {
+    return BODY_MOUNT_CATALOG.find((g) => g.id === "any") ?? firstGroup;
+  }
+  if (nodeId === "extra_arm_l" || nodeId === "extra_arm_r") {
+    return BODY_MOUNT_CATALOG.find((g) => g.id === "arms") ?? firstGroup;
+  }
+  return (
+    BODY_MOUNT_CATALOG.find((g) => g.id === nodeId || g.nodeIds.includes(nodeId)) ?? torsoGroup
+  );
+}
+
+export function findMountCatalogEntry(
+  nodeId: string,
+  mountId: string,
+): { readonly group: CustomNodeGroup; readonly mount: CustomMountOption } | null {
+  const group = findMountCatalogGroup(nodeId, mountId);
+  const mount = group.mounts.find((m) => m.mountId === mountId);
+  if (mount) return { group, mount };
+  for (const g of BODY_MOUNT_CATALOG) {
+    const found = g.mounts.find((m) => m.mountId === mountId);
+    if (found) return { group: g, mount: found };
+  }
+  return null;
 }

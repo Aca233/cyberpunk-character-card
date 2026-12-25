@@ -394,6 +394,8 @@ export function boardRigSummary(
       category?: cyberwareRules.CyberwareCategoryId | undefined;
       grade?: cyberwareRules.CyberwareGrade | undefined;
       archetypeId?: string | undefined;
+      mountId?: string | undefined;
+      allowedNodes?: readonly string[] | undefined;
       powerDraw?: 0 | 1 | 2 | 3 | undefined;
       volumeCost?: number | undefined;
       armor?: boolean | undefined;
@@ -431,6 +433,12 @@ export function boardRigSummary(
       ...((def?.grade ?? entry.raw?.grade) ? { grade: def?.grade ?? entry.raw?.grade } : {}),
       ...((def?.archetypeId ?? entry.raw?.archetypeId)
         ? { archetypeId: def?.archetypeId ?? entry.raw?.archetypeId }
+        : {}),
+      ...((def?.mountId ?? entry.raw?.mountId)
+        ? { mountId: def?.mountId ?? entry.raw?.mountId }
+        : {}),
+      ...((def?.allowedNodes ?? entry.raw?.allowedNodes)?.length
+        ? { allowedNodes: [...(def?.allowedNodes ?? entry.raw?.allowedNodes ?? [])] }
         : {}),
       ...(def?.powerDraw !== undefined
         ? { powerDraw: def.powerDraw }
@@ -1002,6 +1010,12 @@ export function mergeCreatorCatalog(
       art: item.art,
       customImage: item.customImage,
     });
+    const grade =
+      item.grade ??
+      cyberwareRules.resolveCyberwareGrade({
+        rarity: item.rarity ?? "rare",
+        iconic: false,
+      });
     const offer: BoardData["cyberware"][number] = {
       id: item.id,
       name: item.name,
@@ -1010,6 +1024,16 @@ export function mergeCreatorCatalog(
       category: cat,
       categoryLabel: cyberwareRules.CYBERWARE_CATEGORY_LABELS[cat],
       rarity: item.rarity ?? "rare",
+      grade,
+      gradeLabel: cyberwareRules.CYBERWARE_GRADE_LABELS[grade],
+      ...(item.archetypeId ? { archetypeId: item.archetypeId } : {}),
+      ...(item.nodeId ? { nodeId: item.nodeId } : {}),
+      ...(item.mountId ? { mountId: item.mountId } : {}),
+      ...(item.allowedNodes?.length ? { allowedNodes: item.allowedNodes } : {}),
+      ...(item.powerDraw !== undefined ? { powerDraw: item.powerDraw } : {}),
+      ...(item.volumeCost !== undefined ? { volumeCost: item.volumeCost } : {}),
+      ...(item.visibility ? { visibility: item.visibility } : {}),
+      ...(item.activeDrive ? { activeDrive: item.activeDrive } : {}),
       humanityCost: cat === "lifestyle" ? 0 : item.humanityCost,
       ...(item.deckProfile ? { deckProfile: item.deckProfile } : {}),
       ...(item.armor ? { armor: true } : {}),
@@ -1144,6 +1168,14 @@ export function exportLocalWorkshopPack(
             ...(c.deckProfile ? { deckProfile: c.deckProfile, deckTraits: [] } : {}),
             ...(c.exclusiveGroup ? { exclusiveGroup: c.exclusiveGroup } : {}),
             ...(c.category ? { category: c.category } : {}),
+            ...(c.archetypeId ? { archetypeId: c.archetypeId } : {}),
+            ...(c.mountId ? { mountId: c.mountId } : {}),
+            ...(c.allowedNodes?.length ? { allowedNodes: c.allowedNodes } : {}),
+            ...(c.grade ? { grade: c.grade } : {}),
+            ...(c.powerDraw !== undefined ? { powerDraw: c.powerDraw } : {}),
+            ...(c.volumeCost !== undefined ? { volumeCost: c.volumeCost } : {}),
+            ...(c.visibility ? { visibility: c.visibility } : {}),
+            ...(c.activeDrive ? { activeDrive: c.activeDrive } : {}),
             ...(c.defaultArmSide ? { defaultArmSide: c.defaultArmSide } : {}),
             ...(c.capacityBonus !== undefined ? { capacityBonus: c.capacityBonus } : {}),
             ...(c.safeLineBonus !== undefined ? { safeLineBonus: c.safeLineBonus } : {}),

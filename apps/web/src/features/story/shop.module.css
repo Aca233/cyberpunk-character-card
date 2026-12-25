@@ -1992,6 +1992,17 @@
   }
 }
 
+@media (max-width: 640px) {
+  .shell {
+    max-height: calc(100dvh - 36px - env(safe-area-inset-top) - env(safe-area-inset-bottom));
+  }
+
+  .identity {
+    flex-basis: 100%;
+    gap: 10px;
+  }
+}
+
 /* ==================== 动效关键帧 ==================== */
 @keyframes shopBackdropIn {
   from {

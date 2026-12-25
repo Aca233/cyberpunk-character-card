@@ -1788,18 +1788,37 @@
   }
 
   .roster {
-    max-height: 12.5rem;
-    padding: 0 0 0.5rem;
+    max-height: 15.2rem;
+    padding: 0 0 0.45rem;
     border-right: 0;
     border-bottom: 1px solid rgb(94 246 255 / 20%);
   }
 
   .threadPane {
-    padding: 0.5rem 0 0;
+    padding: 0.45rem 0 0;
   }
 
   .threadHeadBar {
     flex-wrap: wrap;
+    row-gap: 0.42rem;
+  }
+
+  .threadActions {
+    flex-basis: 100%;
+    justify-content: flex-end;
+    margin-left: 0;
+    padding-top: 0.34rem;
+    border-top: 1px solid rgb(94 246 255 / 12%);
+  }
+}
+
+.desktopHint {
+  display: inline;
+}
+
+@media (pointer: coarse) {
+  .desktopHint {
+    display: none;
   }
 }
 

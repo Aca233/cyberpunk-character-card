@@ -39,6 +39,7 @@ import {
   TRADE_IN_RATE,
 } from "./schema";
 import { beginService, finishService, serviceWorld } from "./service";
+import { bindRigPart, releaseRigPart } from "./stock";
 import { isItemEffective, stepThermal } from "./telemetry";
 
 const catalogs = new WeakMap<object, ReadonlyMap<string, CyberwareDef>>();
@@ -136,41 +137,6 @@ export function replacementFor<T extends ExclusiveProbe>(
   return compatible ? old : undefined;
 }
 
-/** 货架只提议当前侧别唯一需换下的旧件；成交必须明确指定，不替玩家授权。 */
-export function ripperdocShelf(
-  doc: Ripperdoc,
-  catalog: ReadonlyMap<string, CyberwareDef>,
-  installed: InstalledParts,
-  probes = installedCyberwareProbes(installed, catalog),
-) {
-  return doc.shelf.flatMap((id) => {
-    const def = catalog.get(id);
-    if (!def) return [];
-    const alreadyInstalled = installed.some((c) => c.id === id);
-    const option = (armSide?: ArmSide) => {
-      const candidate = armSide ? { ...def, armSide } : def;
-      const conflict = cyberwareConflicts(candidate, probes);
-      const replaces =
-        alreadyInstalled || conflict.ok || (armSide && conflict.blockers.length > 1)
-          ? null
-          : (conflict.blockers[0] ?? null);
-      return { armSide, replaces };
-    };
-    const armOptions =
-      !alreadyInstalled && cyberwareExclusiveGroup(def) === "armMount"
-        ? { left: option("left"), right: option("right"), both: option("both") }
-        : null;
-    return [
-      {
-        def,
-        installed: alreadyInstalled,
-        armOptions,
-        ...(armOptions?.[defaultArmSideFor(def)] ?? option()),
-      },
-    ];
-  });
-}
-
 export interface Purchase {
   readonly price: number;
   /** 身上现有的欧元 */
@@ -195,67 +161,91 @@ export function install(
   const def = catalog.get(id);
   if (!def) return { ok: false, reason: `义体表里没有 ${id}` };
 
+  const archId = resolveArchetypeId(def);
+  const arch = archetypeOf(archId);
+  if (!arch) return { ok: false, reason: `未知义体原型 ${archId}` };
+  const mountId = explicitMountId ?? def.mountId ?? arch.mountId;
+  const emit: Command[] = [];
+  // 精确挂点、默认挂点与手术均使用同一套规格，不能在预览后退回原型默认值。
+  const installAt = (
+    rig: NonNullable<CyberwareState["rig"]>,
+    nodeId: string,
+    surgeryNow: number,
+  ): ApplyOutcome => {
+    if (arch.fbcChassis && arch.fbcChassis !== "human") {
+      if (nodeId !== "torso" || mountId !== "chassis_frame") {
+        return { ok: false, reason: `全身义体 ${id} 的机架挂点无效：${nodeId}.${mountId}` };
+      }
+      const converted = convertRigToFbc(
+        rig,
+        arch.fbcChassis as Exclude<ChassisType, "human">,
+        new Set(),
+        surgeryNow,
+      );
+      for (const old of converted.returnedToStock) releaseRigPart(draft, old, now, "换壳拆下留存");
+      const chassisMount = rig.nodes.torso?.mounts.chassis_frame;
+      if (!chassisMount) return { ok: false, reason: `全身义体 ${id} 缺少机架挂点` };
+      const instId = `inst:${def.id}:${now}`;
+      rig.items[instId] = {
+        instanceId: instId,
+        modelId: def.id,
+        archetypeId: archId,
+        nodeId,
+        mountId,
+        provenance: "factory",
+        firmware: "stock",
+        volumeCost: 1,
+        powerDraw: 0,
+        online: true,
+        integrity: "intact",
+        installedAt: now,
+        defects: [],
+      };
+      chassisMount.installedItemIds = [instId];
+      return { ok: true };
+    }
+    const spec = {
+      modelId: def.id,
+      archetypeId: archId,
+      nodeId,
+      mountId,
+      allowedNodes: def.allowedNodes,
+      volumeCost: def.volumeCost,
+      powerDraw: def.powerDraw,
+    };
+    const preview = previewInstallOnRig(rig, spec, catalog);
+    const target = `${id}（${nodeId}.${mountId}）`;
+    if (!preview.canInstall && (purchase || !preview.blockers.length)) {
+      return { ok: false, reason: `${target}：${preview.reason}` };
+    }
+    const result = installOnRig(
+      rig,
+      { ...spec, replaceInstanceIds: preview.blockers.map((b) => b.instanceId) },
+      surgeryNow,
+    );
+    if (!result.ok) return { ok: false, reason: `${target}：${result.reason}` };
+    for (const old of result.removed) releaseRigPart(draft, old, now, "装配换下留存");
+    // 只有原生四肢的主架能补肢；副臂、皮下件、武器改件均不能清除断肢。
+    const isArm = mountId === "arm_frame" && (nodeId === "left_arm" || nodeId === "right_arm");
+    const isLeg = mountId === "leg_frame" && (nodeId === "left_leg" || nodeId === "right_leg");
+    if (arch.setsOsseointegration && arch.mountId === mountId && (isArm || isLeg)) {
+      emit.push({
+        type: "health.limb",
+        action: "fit",
+        slot: isArm ? "arms" : "legs",
+        armSide: nodeId === "left_arm" || nodeId === "left_leg" ? "left" : "right",
+        name: def.name,
+      });
+    }
+    return { ok: true };
+  };
+
   // 挂点制精确节点开局装配路径（支持左右独立/双侧同款/衍生节点与子挂点改件）
   if (explicitNodeId && !purchase) {
     if (!draft.rig) draft.rig = ensureBodyRig(draft, catalog);
     const rig = draft.rig;
-    const archId = resolveArchetypeId(def);
-    const arch = archetypeOf(archId);
-    const emit: Command[] = [];
-    if (arch?.fbcChassis && arch.fbcChassis !== "human") {
-      convertRigToFbc(rig, arch.fbcChassis as Exclude<ChassisType, "human">, new Set(), 0);
-      const torso = rig.nodes.torso;
-      const chassisMount = torso?.mounts.chassis_frame;
-      if (torso && chassisMount) {
-        const instId = `inst:${def.id}:${now}`;
-        rig.items[instId] = {
-          instanceId: instId,
-          modelId: def.id,
-          archetypeId: archId,
-          nodeId: "torso",
-          mountId: "chassis_frame",
-          provenance: "factory",
-          firmware: "stock",
-          volumeCost: 1,
-          powerDraw: 0,
-          online: true,
-          integrity: "intact",
-          installedAt: now,
-          defects: [],
-        };
-        chassisMount.installedItemIds = [instId];
-      }
-    } else if (arch) {
-      const mountId = explicitMountId ?? arch.mountId;
-      const preview = previewInstallOnRig(
-        rig,
-        {
-          modelId: def.id,
-          archetypeId: archId,
-          nodeId: explicitNodeId,
-          mountId,
-          volumeCost: def.volumeCost,
-          powerDraw: def.powerDraw,
-        },
-        catalog,
-      );
-      const res = installOnRig(
-        rig,
-        {
-          modelId: def.id,
-          archetypeId: archId,
-          nodeId: explicitNodeId,
-          mountId,
-          volumeCost: def.volumeCost,
-          powerDraw: def.powerDraw,
-          ...(preview.blockers.length > 0
-            ? { replaceInstanceIds: preview.blockers.map((b) => b.instanceId) }
-            : {}),
-        },
-        0,
-      );
-      if (!res.ok) return { ok: false, reason: res.reason };
-    }
+    const result = installAt(rig, explicitNodeId, 0);
+    if (!result.ok) return result;
     rebalancePower(rig);
     draft.installed = projectInstalledFromRig(rig, catalog);
     const key = `body:${id}:${explicitNodeId}:${now}`;
@@ -268,22 +258,11 @@ export function install(
       source: "初始已安装义体",
       at: now,
     };
+    const item = Object.values(rig.items).find(
+      (i) => i.modelId === id && i.nodeId === explicitNodeId && i.mountId === mountId,
+    );
+    if (item) bindRigPart(draft.parts[key], item);
     const nodeLabel = rig.nodes[explicitNodeId]?.label ?? explicitNodeId;
-    if (def.slot === "arms" || def.slot === "legs") {
-      const side: ArmSide | undefined =
-        explicitNodeId === "left_arm"
-          ? "left"
-          : explicitNodeId === "right_arm"
-            ? "right"
-            : undefined;
-      emit.push({
-        type: "health.limb",
-        action: "fit",
-        slot: def.slot,
-        ...(side ? { armSide: side } : {}),
-        name: def.name,
-      });
-    }
     return {
       ok: true,
       notes: [`${nodeLabel}装上${def.name}`],
@@ -323,107 +302,40 @@ export function install(
     return { ok: false, reason: check.reason };
   }
   const resolvedArmSide = resolveArmSides([...remainingProbes, candidate]).get(id);
-  const emit: Command[] = [];
   if (old) {
     const removed = remove(draft, old.id, catalog, now);
     if (!removed.ok) return removed;
     notes.push(`换下${old.name}`);
   }
-  draft.installed.push({
-    id,
-    slot: def.slot,
-    ...(armSide ? { armSide } : {}),
-    installedAt: now,
-  });
-  // 增量同步到 BodyRig（保留已有热区、暗伤、配电方案、断网、愈合期与自定义节点分布，不再整棵重建）
-  // 开局预设预装件（purchase 为空）属于角色原本就已长好的义体，不触发新手术愈合期
-  const surgeryNow = purchase ? now : 0;
+  // 先从旧清单构建挂点树，再落入新件，避免惰性初始化提前试装并跳过真实校验。
   if (!draft.rig) draft.rig = ensureBodyRig(draft, catalog);
-  const rig = draft.rig;
-  const archId = resolveArchetypeId(def);
-  const arch = archetypeOf(archId);
-  if (arch?.fbcChassis && arch.fbcChassis !== "human") {
-    convertRigToFbc(rig, arch.fbcChassis as Exclude<ChassisType, "human">, new Set(), surgeryNow);
-    const torso = rig.nodes.torso;
-    const chassisMount = torso?.mounts.chassis_frame;
-    if (torso && chassisMount) {
-      const instId = `inst:${def.id}:${now}`;
-      rig.items[instId] = {
-        instanceId: instId,
-        modelId: def.id,
-        archetypeId: archId,
-        nodeId: "torso",
-        mountId: "chassis_frame",
-        provenance: "factory",
-        firmware: "stock",
-        volumeCost: 1,
-        powerDraw: 0,
-        online: true,
-        integrity: "intact",
-        installedAt: now,
-        defects: [],
-      };
-      chassisMount.installedItemIds = [instId];
-    }
-  } else if (arch) {
-    const targetNodes = resolveDefaultNodes(def, resolvedArmSide ?? armSide);
-    for (const nodeId of targetNodes) {
-      const alreadyOnNode = Object.values(rig.items).some(
-        (item) => item.modelId === def.id && item.nodeId === nodeId,
-      );
-      if (alreadyOnNode) continue;
-      const preview = previewInstallOnRig(rig, {
-        modelId: def.id,
-        archetypeId: archId,
-        nodeId,
-        mountId: arch.mountId,
-        volumeCost: def.volumeCost,
-        powerDraw: def.powerDraw,
-      });
-      installOnRig(
-        rig,
-        {
-          modelId: def.id,
-          archetypeId: archId,
-          nodeId,
-          mountId: arch.mountId,
-          volumeCost: def.volumeCost,
-          powerDraw: def.powerDraw,
-          ...(preview.blockers.length > 0
-            ? { replaceInstanceIds: preview.blockers.map((b) => b.instanceId) }
-            : {}),
-        },
-        surgeryNow,
-      );
-    }
+  const targetNodes = resolveDefaultNodes(def, resolvedArmSide ?? armSide);
+  for (const nodeId of targetNodes) {
+    const result = installAt(draft.rig, nodeId, purchase ? now : 0);
+    if (!result.ok) return result;
   }
+  draft.installed = projectInstalledFromRig(draft.rig, catalog);
   const physical = purchase?.part ? draft.parts[purchase.part] : undefined;
-  if (physical) {
-    physical.holder = "installed";
-    physical.location = null;
-  } else {
-    const key = `body:${id}:${now}`;
-    draft.parts[key] = {
-      id: key,
-      model: id,
-      holder: "installed",
-      location: null,
-      condition: "intact",
-      source: "初始已安装义体",
-      at: now,
-    };
+  const instances = Object.values(draft.rig.items).filter((i) => i.modelId === id);
+  for (const [index, item] of instances.entries()) {
+    const key = `body:${id}:${item.nodeId}:${now}`;
+    const part =
+      index === 0 && physical
+        ? physical
+        : {
+            id: key,
+            model: id,
+            holder: "installed",
+            location: null,
+            condition: "intact" as const,
+            source: physical?.source ?? "初始已安装义体",
+            at: now,
+          };
+    bindRigPart(part, item);
+    if (part !== physical) draft.parts[key] = part;
   }
   const sideNote = armSide ? `（${ARM_SIDE_LABELS[armSide]}）` : "";
   notes.push(`${SLOT_LABELS[def.slot]}装上${def.name}${sideNote}`);
-  if (def.slot === "arms" || def.slot === "legs") {
-    emit.push({
-      type: "health.limb",
-      action: "fit",
-      slot: def.slot,
-      ...(resolvedArmSide ? { armSide: resolvedArmSide } : {}),
-      name: def.name,
-    });
-  }
   if (purchase && purchase.price > 0) {
     emit.push({
       type: "money",
@@ -435,45 +347,30 @@ export function install(
   return { ok: true, notes, emit, signals: ["cyberware.changed"] };
 }
 
+/** 型号级服务只处理唯一实例；多实例必须由玩家在挂点界面指定。 */
 export function remove(
   draft: Draft<CyberwareState>,
   id: string,
   catalog: ReadonlyMap<string, CyberwareDef>,
   now: number,
-): ApplyOutcome {
-  const removed = catalog.get(id);
-  const name = removed?.name ?? id;
-  const i = draft.installed.findIndex((c) => c.id === id);
-  if (i < 0) return { ok: false, reason: `没有装着${name}` };
-  if (removed && cyberwareExclusiveGroup(removed) === "armMount") {
-    const sides = resolveArmSides(installedDefinitions(draft.installed, catalog));
-    for (const entry of draft.installed) {
-      const side = sides.get(entry.id);
-      if (side) entry.armSide = side;
-    }
-  }
-  draft.installed.splice(i, 1);
-  if (draft.rig) {
-    // 增量从 BodyRig 拆除对应型号实例，保留其他节点全部动态工况
-    const toRemove = Object.values(draft.rig.items)
-      .filter((item) => item.modelId === id)
-      .map((item) => item.instanceId);
-    for (const instId of toRemove) {
-      removeFromRig(draft.rig, instId);
-    }
+): ApplyOutcome & { partId?: string } {
+  const name = catalog.get(id)?.name ?? id;
+  const rig = ensureBodyRig(draft, catalog);
+  const matches = Object.values(rig.items).filter((item) => item.modelId === id);
+  const [target] = matches;
+  if (!target) return { ok: false, reason: `没有装着${name}` };
+  if (matches.length > 1) return { ok: false, reason: `${name}有多件，请指定挂点拆卸` };
+  const result = removeFromRig(rig, target.instanceId);
+  if (!result.ok) return result;
+  draft.rig = rig;
+  draft.installed = projectInstalledFromRig(rig, catalog);
+  const part = releaseRigPart(draft, target, now, "手术拆下");
+  for (const child of result.removed) {
+    if (child.instanceId !== target.instanceId) releaseRigPart(draft, child, now, "联动拆下留存");
   }
   const control = draft.behaviorChips?.[id];
-  if (control && control.mode !== "off") {
-    stopBehaviorChip(control, catalog.get(id), now);
-  }
-  for (const part of Object.values(draft.parts)) {
-    if (part.holder === "installed" && part.model === id) part.holder = "player";
-  }
-  return {
-    ok: true,
-    notes: [`卸下${name}`],
-    signals: ["cyberware.changed"],
-  };
+  if (control && control.mode !== "off") stopBehaviorChip(control, catalog.get(id), now);
+  return { ok: true, partId: part.id, notes: [`卸下${name}`], signals: ["cyberware.changed"] };
 }
 
 const BOOST_STRAIN_WINDOW = 60;
@@ -510,11 +407,12 @@ export function applyBoost(
     return { ok: false, reason: `${def.name}当前不可用（受损或上级干线瘫痪）` };
   }
   rig.thermal.core = stepThermal(rig.thermal.core, 1);
-  const prevRecent = (draft.boost?.recentAt ?? (draft.boost ? [draft.boost.lastAt] : [])).filter(
+  const prevRecent = (draft.boostHistory ?? []).filter(
     (t) => now - t < BOOST_STRAIN_WINDOW && t <= now,
   );
   const recentAt = [...prevRecent, now];
-  draft.boost = { id, lastAt: now, recentAt };
+  draft.boostHistory = recentAt;
+  draft.boost = { id, lastAt: now };
   if (recentAt.length >= 3) {
     if (driveKind === "berserk") {
       return {

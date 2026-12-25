@@ -46,7 +46,7 @@ export function Button({
       title={disabled ? reason : undefined}
     >
       <NineSlice id="tab.bg" tint="currentColor" slice={14} className={styles.bg} />
-      {keyId && <Asset id={keyId} height={20} tint="currentColor" />}
+      {keyId && <Asset id={keyId} height={20} tint="currentColor" className={styles.key} />}
       <span className={styles.label}>{children}</span>
     </button>
   );

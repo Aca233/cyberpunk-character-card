@@ -114,17 +114,29 @@ export function resolveArchetypeId(def: CyberwareDef): string {
   return "cosmetic_aux";
 }
 
+/** 解析义体实际允许挂载的节点列表（优先读自定义 allowedNodes，否则按原型定义） */
+export function resolveAllowedNodes(def: CyberwareDef): readonly string[] {
+  if (def.allowedNodes && def.allowedNodes.length > 0) return def.allowedNodes;
+  const arch = archetypeOf(resolveArchetypeId(def));
+  return arch?.allowedNodes ?? ["torso"];
+}
+
+/** 解析义体实际挂点槽位 ID（优先读自定义 mountId，否则按原型定义） */
+export function resolveMountId(def: CyberwareDef): string {
+  if (def.mountId) return def.mountId;
+  const arch = archetypeOf(resolveArchetypeId(def));
+  return arch?.mountId ?? "aux";
+}
+
 /** 确定某型号在无显式指定时的默认目标解剖节点列表（单侧 / 双侧） */
 export function resolveDefaultNodes(def: CyberwareDef, armSide?: ArmSide): readonly string[] {
   if (def.defaultNodes && def.defaultNodes.length > 0) return def.defaultNodes;
-  const archId = resolveArchetypeId(def);
-  const arch = archetypeOf(archId);
-  if (!arch) return ["torso"];
-  const first = arch.allowedNodes[0];
+  const allowed = resolveAllowedNodes(def);
+  const first = allowed[0];
   if (
     (first === "left_arm" || first === "right_arm") &&
-    arch.allowedNodes.includes("left_arm") &&
-    arch.allowedNodes.includes("right_arm")
+    allowed.includes("left_arm") &&
+    allowed.includes("right_arm")
   ) {
     const side = armSide ?? def.defaultArmSide ?? "both";
     if (side === "left") return ["left_arm"];
@@ -133,15 +145,15 @@ export function resolveDefaultNodes(def: CyberwareDef, armSide?: ArmSide): reado
   }
   if (
     (first === "left_eye" || first === "right_eye") &&
-    arch.allowedNodes.includes("left_eye") &&
-    arch.allowedNodes.includes("right_eye")
+    allowed.includes("left_eye") &&
+    allowed.includes("right_eye")
   ) {
     return ["left_eye", "right_eye"];
   }
   if (
     (first === "left_leg" || first === "right_leg") &&
-    arch.allowedNodes.includes("left_leg") &&
-    arch.allowedNodes.includes("right_leg")
+    allowed.includes("left_leg") &&
+    allowed.includes("right_leg")
   ) {
     return ["left_leg", "right_leg"];
   }
@@ -235,7 +247,8 @@ export function buildRigFromInstalled(
     }
 
     const nodes = entry.nodeId ? [entry.nodeId] : resolveDefaultNodes(def, entry.armSide);
-    const preferredMount = entry.mountId ?? arch.mountId;
+    const preferredMount = entry.mountId ?? resolveMountId(def);
+    const allowedNodes = def.allowedNodes;
     for (const nodeId of nodes) {
       const node = rig.nodes[nodeId];
       if (!node) continue;
@@ -252,6 +265,7 @@ export function buildRigFromInstalled(
           archetypeId: archId,
           nodeId,
           mountId,
+          ...(allowedNodes?.length ? { allowedNodes } : {}),
           volumeCost: def.volumeCost,
           powerDraw: def.powerDraw,
         },

@@ -17,6 +17,7 @@ import { saveLocalCustomCyberware } from "./creator";
 import { GearArtPicker } from "./GearArtPicker";
 
 type CategoryId = cyberwareRules.CyberwareCategoryId;
+type BilateralScope = "both" | "left" | "right";
 
 const GRADE_OPTIONS: readonly {
   readonly grade: cyberwareRules.CyberwareGrade;
@@ -36,11 +37,34 @@ const POWER_OPTIONS: readonly { readonly value: 0 | 1 | 2 | 3; readonly label: s
 ];
 
 const VOLUME_OPTIONS: readonly { readonly value: number; readonly label: string }[] = [
+  { value: 0.2, label: "超微 (0.2)" },
   { value: 0.5, label: "微型 (0.5)" },
   { value: 1, label: "标准 (1)" },
+  { value: 1.5, label: "加长 (1.5)" },
   { value: 2, label: "大型 (2)" },
   { value: 3, label: "重型 (3)" },
 ];
+
+const MOUNT_KIND_LABELS: Readonly<Record<cyberwareRules.MountKind, string>> = {
+  exclusive: "独占",
+  layer: "表层",
+  bay: "模块舱",
+  aux: "附着位",
+};
+
+const QUICK_INSPIRATIONS: Readonly<Record<string, readonly string[]>> = {
+  pelvis: ["尾椎可伸缩机械抓钩尾", "盆底双人共感神经调谐器", "骨盆高冲击减震锚座"],
+  tail: ["尾端高压电弧剪线爪", "尾端隐蔽数据探针"],
+  fbc: ["极简液态铬合金拟人机身", "四足重装异形战斗机架"],
+  arms: ["前臂隐蔽电磁霰弹发射器", "精密拆弹与急救多轴义手"],
+  head_brain: ["黑市反追踪神经诱饵芯片", "潜网超频液冷协处理器"],
+  eyes: ["微表情测谎与声纹光学义眼", "穿雾热感狙击辅助义眼"],
+  spine: ["低发热潜行瞬步脊柱主驱", "背部折叠无人机外挂架"],
+  torso: ["肋下防扫描微型急救注射舱", "体内高压储能燃料电池"],
+  legs: ["静音磁吸攀墙足底模组", "小腿隐藏式快拔手枪暗格"],
+  face_sense: ["声纹伪造与防毒过滤下颌", "定向窃听与枪声降噪耳蜗"],
+  any: ["随情绪变色的仿生光纹皮", "指尖恒温与全息触觉微网"],
+};
 
 function gradeForRarity(rarity: economyRules.Rarity): cyberwareRules.CyberwareGrade {
   if (rarity === "legendary" || rarity === "epic") return "military";
@@ -48,333 +72,604 @@ function gradeForRarity(rarity: economyRules.Rarity): cyberwareRules.CyberwareGr
   return "civilian";
 }
 
-function defaultPowerForCategory(category: CategoryId): 0 | 1 | 2 | 3 {
-  switch (category) {
-    case "lifestyle":
-    case "skinArmor":
-    case "chassis":
-      return 0;
-    case "spineDrive":
-    case "cyberdeck":
-      return 2;
-    default:
-      return 1;
+function categoryAndSlotForSelection(
+  groupId: string,
+  mountId: string,
+  archetypeId: string,
+): {
+  readonly category: CategoryId;
+  readonly slot: CyberSlot;
+  readonly defaultExclusiveGroup?: cyberwareRules.ExclusiveGroup | undefined;
+} {
+  const arch = cyberwareRules.archetypeOf(archetypeId);
+  if (groupId === "fbc" || mountId === "chassis_frame" || arch?.fbcChassis) {
+    return { category: "chassis", slot: "skeleton", defaultExclusiveGroup: "fullBorg" };
   }
+  if (archetypeId.startsWith("cyberdeck")) {
+    return { category: "cyberdeck", slot: "os", defaultExclusiveGroup: "cyberdeck" };
+  }
+  if (archetypeId === "sandevistan_spine" || archetypeId === "berserk_spine") {
+    return { category: "spineDrive", slot: "os", defaultExclusiveGroup: "spineDrive" };
+  }
+  if (archetypeId === "neural_buffer_bridge") {
+    return { category: "neural", slot: "frontalCortex" };
+  }
+  if (groupId === "head_brain") {
+    return { category: "neural", slot: "frontalCortex" };
+  }
+  if (groupId === "eyes") {
+    if (mountId === "eyeball") {
+      return { category: "optics", slot: "eyes", defaultExclusiveGroup: "optics" };
+    }
+    return { category: "optics", slot: "eyes" };
+  }
+  if (groupId === "face_sense") {
+    return { category: "sensory", slot: "eyes" };
+  }
+  if (groupId === "spine") {
+    if (mountId === "spine_core") {
+      return { category: "spineDrive", slot: "os", defaultExclusiveGroup: "spineDrive" };
+    }
+    return { category: "torso", slot: "skeleton" };
+  }
+  if (groupId === "arms") {
+    if (mountId === "arm_frame") {
+      return { category: "arms", slot: "arms", defaultExclusiveGroup: "armMount" };
+    }
+    if (mountId === "subdermal" || mountId === "skin") {
+      return { category: "skinArmor", slot: "integumentary" };
+    }
+    if (mountId === "aux") {
+      return { category: "lifestyle", slot: "integumentary" };
+    }
+    return { category: "extremities", slot: "hands" };
+  }
+  if (groupId === "legs") {
+    if (mountId === "leg_frame") {
+      return { category: "legDrive", slot: "legs", defaultExclusiveGroup: "legDrive" };
+    }
+    if (mountId === "subdermal" || mountId === "skin") {
+      return { category: "skinArmor", slot: "integumentary" };
+    }
+    if (mountId === "aux") {
+      return { category: "lifestyle", slot: "integumentary" };
+    }
+    return { category: "extremities", slot: "legs" };
+  }
+  if (groupId === "pelvis") {
+    if (mountId === "intimate_front") {
+      return {
+        category: "lifestyle",
+        slot: "integumentary",
+        defaultExclusiveGroup: "intimateCore",
+      };
+    }
+    if (mountId === "intimate_mod" || mountId === "aux") {
+      return { category: "lifestyle", slot: "integumentary" };
+    }
+    if (mountId === "subdermal" || mountId === "skin") {
+      return { category: "skinArmor", slot: "integumentary" };
+    }
+    return { category: "torso", slot: "skeleton" };
+  }
+  if (groupId === "tail") {
+    return { category: "extremities", slot: "skeleton" };
+  }
+  if (groupId === "any") {
+    return { category: "lifestyle", slot: "integumentary" };
+  }
+  // torso
+  if (mountId === "subdermal" || mountId === "skin") {
+    return {
+      category: "skinArmor",
+      slot: "integumentary",
+      ...(mountId === "skin" && archetypeId === "skin_stealth_weave"
+        ? { defaultExclusiveGroup: "skinStealth" as const }
+        : { defaultExclusiveGroup: "skinArmor" as const }),
+    };
+  }
+  if (mountId === "aux") {
+    return { category: "lifestyle", slot: "integumentary" };
+  }
+  return { category: "torso", slot: "circulatory" };
 }
 
-function slotForCategory(category: CategoryId): CyberSlot {
+function defaultGroupForCategory(category: CategoryId): string {
   switch (category) {
     case "chassis":
-      return "skeleton";
+      return "fbc";
     case "cyberdeck":
-    case "spineDrive":
-      return "os";
+    case "neural":
+      return "head_brain";
     case "optics":
-    case "sensory":
       return "eyes";
+    case "sensory":
+      return "face_sense";
+    case "spineDrive":
+      return "spine";
     case "arms":
+    case "extremities":
       return "arms";
     case "legDrive":
       return "legs";
-    case "skinArmor":
     case "lifestyle":
-      return "integumentary";
-    case "neural":
-      return "frontalCortex";
-    case "torso":
-      return "circulatory";
-    case "extremities":
-      return "hands";
+      return "pelvis";
+    default:
+      return "torso";
   }
 }
 
-function inferCategory(initial: StartCyberware | undefined, fallback: CategoryId): CategoryId {
-  if (!initial) return fallback;
-  if (initial.category) return initial.category;
-  if (initial.slot) {
-    return cyberwareRules.cyberwareCategoryOf({
-      id: initial.id,
-      name: initial.name,
-      slot: initial.slot,
-      ...(initial.armor ? { armor: true } : {}),
-      ...(initial.accelerator ? { accelerator: true } : {}),
-      ...(initial.deckProfile ? { deckProfile: initial.deckProfile } : {}),
-      ...(initial.exclusiveGroup ? { exclusiveGroup: initial.exclusiveGroup } : {}),
-    });
-  }
-  return fallback;
-}
-
-const EXTENSION_ORGAN_OPTIONS: Readonly<
-  Partial<
-    Record<
-      CategoryId,
-      readonly { readonly group: cyberwareRules.ExclusiveGroup; readonly label: string }[]
-    >
-  >
-> = {
-  torso: [
-    { group: "skinStealth", label: "表皮隐匿层（与光学迷彩 / 全息伪装互斥）" },
-    { group: "painOverride", label: "痛觉覆写（与疼痛编辑器 / 疼痛置换互斥）" },
-    { group: "exoskeletonFrame", label: "承重外骨骼（与 Σ 外骨骼 / 负重脊柱架互斥）" },
-  ],
-  extremities: [{ group: "footTread", label: "足底主改（与猞猁爪 / 磁吸攀爬足互斥）" }],
-  lifestyle: [{ group: "intimateCore", label: "核心亲密义体（与午夜绅士 / 午夜佳人互斥）" }],
+const FALLBACK_MOUNT: cyberwareRules.CustomMountOption = {
+  mountId: "aux",
+  label: "微创附着位",
+  kind: "aux",
+  operation: "surgical",
+  defaultArchetypeId: "cosmetic_aux",
+  archetypeIds: ["cosmetic_aux"],
 };
 
+const FALLBACK_GROUP: cyberwareRules.CustomNodeGroup = {
+  id: "torso",
+  label: "躯干脏器与骨骼外壳",
+  nodeIds: ["torso"],
+  mounts: [FALLBACK_MOUNT],
+};
+
+function firstMountOf(group: cyberwareRules.CustomNodeGroup): cyberwareRules.CustomMountOption {
+  return group.mounts[0] ?? FALLBACK_MOUNT;
+}
+
+function resolveInitialPlacement(
+  initial: StartCyberware | undefined,
+  initialCategory: CategoryId,
+  initialNodeId?: string,
+  initialMountId?: string,
+): {
+  readonly groupId: string;
+  readonly mountId: string;
+  readonly bilateral: BilateralScope;
+  readonly archetypeId: string;
+} {
+  if (initial) {
+    const initialArch = initial.archetypeId
+      ? cyberwareRules.archetypeOf(initial.archetypeId)
+      : undefined;
+    const seedNode =
+      initial.allowedNodes?.[0] ??
+      initial.nodeId ??
+      initialArch?.allowedNodes[0] ??
+      defaultGroupForCategory(initial.category ?? initialCategory);
+    const seedMount = initial.mountId ?? initialArch?.mountId;
+    const entry = seedMount ? cyberwareRules.findMountCatalogEntry(seedNode, seedMount) : null;
+    const group = entry?.group ?? cyberwareRules.findMountCatalogGroup(seedNode, seedMount);
+    const mount =
+      entry?.mount ??
+      (seedMount ? group.mounts.find((m) => m.mountId === seedMount) : undefined) ??
+      firstMountOf(group);
+    let bilateral: BilateralScope = "both";
+    if (group.bilateral) {
+      if (initial.allowedNodes?.length === 1) {
+        bilateral = initial.allowedNodes[0] === group.bilateral[1] ? "right" : "left";
+      } else if (
+        !initial.allowedNodes?.length &&
+        (initial.armSide === "left" || initial.armSide === "right")
+      ) {
+        bilateral = initial.armSide;
+      }
+    }
+    const archId =
+      initial.archetypeId && cyberwareRules.archetypeOf(initial.archetypeId)
+        ? initial.archetypeId
+        : mount.defaultArchetypeId;
+    return { groupId: group.id, mountId: mount.mountId, bilateral, archetypeId: archId };
+  }
+
+  const seedGroup = initialNodeId
+    ? cyberwareRules.findMountCatalogGroup(initialNodeId, initialMountId)
+    : cyberwareRules.findMountCatalogGroup(defaultGroupForCategory(initialCategory));
+  const seedMount =
+    (initialMountId ? seedGroup.mounts.find((m) => m.mountId === initialMountId) : undefined) ??
+    firstMountOf(seedGroup);
+  let bilateral: BilateralScope = "both";
+  if (seedGroup.bilateral && initialNodeId) {
+    if (initialNodeId === seedGroup.bilateral[0] || initialNodeId === seedGroup.bilateral[1]) {
+      bilateral = "both";
+    }
+  }
+  return {
+    groupId: seedGroup.id,
+    mountId: seedMount.mountId,
+    bilateral,
+    archetypeId: seedMount.defaultArchetypeId,
+  };
+}
+
 /**
- * 自建义体表单（对齐 BodyRig 挂点制：工业规格 + 供电消耗 + 挂点容积，支持 AI 一键编译）：
- * - 选定解剖分类后自动推导底层原型与默认功耗；
- * - 选「外观与生活」自动锁无源（0 功耗）。
+ * 自建义体表单（对齐 BodyRig 全量挂点拓扑 + LLM 灵感生成）：
+ * - 支持 AI 一键按灵感生成（可选「锁定当前所选挂点」或「由 AI 自动匹配挂点」）；
+ * - 支持自由自定义全部解剖部位（含骨盆枢纽全部 7 个挂点、机械尾、FBC 底盘、派生子挂点与全身通用微创位）。
  */
 export function CustomCyberwareForm({
+  rig,
+  fbcWarning,
   category: initialCategory,
+  initialNodeId,
+  initialMountId,
   initial,
   onAccept,
   onCancel,
 }: {
+  readonly rig: cyberwareRules.BodyRig;
+  readonly fbcWarning: string | null;
   readonly category: CategoryId;
+  readonly initialNodeId?: string | undefined;
+  readonly initialMountId?: string | undefined;
   readonly initial?: StartCyberware;
   readonly onAccept: (item: StartCyberware, options: { readonly equip: boolean }) => void;
   readonly onCancel: () => void;
 }) {
   const editing = Boolean(initial);
-  const [category, setCategory] = useState<CategoryId>(() =>
-    inferCategory(initial, initialCategory),
+  const initPlace = resolveInitialPlacement(
+    initial,
+    initialCategory,
+    initialNodeId,
+    initialMountId,
   );
+
+  const [groupId, setGroupId] = useState<string>(initPlace.groupId);
+  const [mountId, setMountId] = useState<string>(initPlace.mountId);
+  const [bilateral, setBilateral] = useState<BilateralScope>(initPlace.bilateral);
+  const [archetypeId, setArchetypeId] = useState<string>(initPlace.archetypeId);
+
+  const initArch = cyberwareRules.archetypeOf(initPlace.archetypeId);
   const [name, setName] = useState(() => initial?.name ?? "");
   const [ability, setAbility] = useState(() => initial?.ability ?? initial?.summary ?? "");
   const [grade, setGrade] = useState<cyberwareRules.CyberwareGrade>(
     () => initial?.grade ?? (initial?.rarity ? gradeForRarity(initial.rarity) : "commercial"),
   );
-  // 「登场」开关：默认登场——查尔斯·巴克斯的地下诊所有售、可能被 NPC 装着；关掉则只随卡面与开局义体存在
+  // 「登场」开关：默认登场——黑市义体医生处有售、可能被 NPC 装着；关掉则只随卡面与开局义体存在
   const [worldSpawn, setWorldSpawn] = useState(() =>
     initial ? initial.worldSpawn === true : true,
   );
-  const [extraArmor, setExtraArmor] = useState(() => Boolean(initial?.armor));
+  const [extraArmor, setExtraArmor] = useState(() =>
+    initial ? Boolean(initial.armor) : Boolean(initArch?.armorLayer),
+  );
   const [activeBoost, setActiveBoost] = useState(() =>
-    initial ? Boolean(initial.accelerator) : initialCategory === "spineDrive",
-  );
-  const [capacityCore, setCapacityCore] = useState(
-    () => initial?.exclusiveGroup === "capacityCore",
-  );
-  const [armSide, setArmSide] = useState<cyberwareRules.ArmSide>(() => initial?.armSide ?? "both");
-  const [organGroup, setOrganGroup] = useState<"" | cyberwareRules.ExclusiveGroup>(() =>
-    initial?.exclusiveGroup &&
-    cyberwareRules.EXTENSION_EXCLUSIVE_GROUPS.includes(initial.exclusiveGroup)
-      ? initial.exclusiveGroup
-      : "",
+    initial ? Boolean(initial.accelerator || initial.activeDrive) : Boolean(initArch?.activeDrive),
   );
   const [art, setArt] = useState<string | undefined>(() => initial?.art);
   const [customImage, setCustomImage] = useState<string | undefined>(() => initial?.customImage);
-  const [archetypeId, setArchetypeId] = useState<string | undefined>(() => initial?.archetypeId);
   const [powerDraw, setPowerDraw] = useState<0 | 1 | 2 | 3>(() =>
-    initial?.powerDraw !== undefined ? initial.powerDraw : defaultPowerForCategory(initialCategory),
+    initial?.powerDraw !== undefined ? initial.powerDraw : (initArch?.defaultPower ?? 0),
   );
-  const [volumeCost, setVolumeCost] = useState<number>(() => initial?.volumeCost ?? 1);
+  const [volumeCost, setVolumeCost] = useState<number>(() =>
+    initial?.volumeCost !== undefined ? initial.volumeCost : (initArch?.defaultVolume ?? 1),
+  );
+
+  // AI 生成状态与高级参数折叠
   const [inspiration, setInspiration] = useState("");
+  const [lockMountForAi, setLockMountForAi] = useState<boolean>(() => Boolean(initialMountId));
+  const [showAdvanced, setShowAdvanced] = useState<boolean>(() => editing);
   const [generating, setGenerating] = useState(false);
   const [genError, setGenError] = useState<string | null>(null);
+  const [genNotice, setGenNotice] = useState<string | null>(null);
 
-  const runAiCompile = async () => {
-    const text = inspiration.trim();
-    if (text.length < 4 || generating) return;
+  const activeGroup =
+    cyberwareRules.BODY_MOUNT_CATALOG.find((g) => g.id === groupId) ??
+    cyberwareRules.BODY_MOUNT_CATALOG[4] ??
+    FALLBACK_GROUP;
+  const activeMount =
+    activeGroup.mounts.find((m) => m.mountId === mountId) ?? firstMountOf(activeGroup);
+  const activeArch =
+    cyberwareRules.archetypeOf(archetypeId) ??
+    cyberwareRules.archetypeOf(activeMount.defaultArchetypeId);
+
+  const applyArchetypeDefaults = (nextArchId: string) => {
+    setArchetypeId(nextArchId);
+    const arch = cyberwareRules.archetypeOf(nextArchId);
+    if (!arch) return;
+    setPowerDraw(arch.defaultPower);
+    setVolumeCost(arch.defaultVolume);
+    setExtraArmor(Boolean(arch.armorLayer));
+    setActiveBoost(Boolean(arch.activeDrive));
+  };
+
+  const handleGroupChange = (nextGroupId: string) => {
+    const nextGroup =
+      cyberwareRules.BODY_MOUNT_CATALOG.find((g) => g.id === nextGroupId) ?? activeGroup;
+    const nextMount = firstMountOf(nextGroup);
+    setGroupId(nextGroup.id);
+    setMountId(nextMount.mountId);
+    setBilateral("both");
+    applyArchetypeDefaults(nextMount.defaultArchetypeId);
+  };
+
+  const handleMountChange = (nextMountId: string) => {
+    const nextMount = activeGroup.mounts.find((m) => m.mountId === nextMountId);
+    if (!nextMount) return;
+    setMountId(nextMount.mountId);
+    applyArchetypeDefaults(nextMount.defaultArchetypeId);
+  };
+
+  const resolvedTargetNodeId = (): string => {
+    if (activeGroup.id === "fbc") return "fbc";
+    if (activeGroup.id === "any") return "*";
+    if (activeGroup.bilateral) {
+      if (bilateral === "right") return activeGroup.bilateral[1];
+      return activeGroup.bilateral[0];
+    }
+    return activeGroup.nodeIds[0] ?? "torso";
+  };
+
+  const resolvedAllowedNodes = (): readonly string[] => {
+    if (activeGroup.id === "fbc") return ["torso"];
+    if (activeGroup.id === "any") return ["*"];
+    if (activeGroup.bilateral) {
+      if (bilateral === "left") return [activeGroup.bilateral[0]];
+      if (bilateral === "right") return [activeGroup.bilateral[1]];
+      return [...activeGroup.bilateral];
+    }
+    return [...activeGroup.nodeIds];
+  };
+
+  const runAiGenerate = async (overrideText?: string) => {
+    const text = (overrideText ?? inspiration).trim();
+    if (text.length < 2 || generating) return;
     setGenerating(true);
     setGenError(null);
+    setGenNotice(null);
     try {
+      const targetNode = resolvedTargetNodeId();
       const { cyberware: draft } = await api.generateCyberwareDraft({
         inspiration: text,
+        targetNodeId: targetNode,
+        targetMountId: activeMount.mountId,
+        lockMount: lockMountForAi,
+        ...(lockMountForAi ? { archetypeId } : {}),
         ...(name.trim() ? { existingName: name.trim() } : {}),
       });
       setName(draft.name);
-      if (draft.category) setCategory(draft.category);
+      setAbility(draft.ability ?? "");
       if (draft.grade) setGrade(draft.grade);
       else if (draft.rarity) setGrade(gradeForRarity(draft.rarity));
-      setAbility(draft.ability ?? "");
       setExtraArmor(Boolean(draft.armor));
       setActiveBoost(Boolean(draft.accelerator || draft.activeDrive));
-      setArchetypeId(draft.archetypeId);
       if (draft.powerDraw !== undefined) setPowerDraw(draft.powerDraw);
       if (draft.volumeCost !== undefined) setVolumeCost(draft.volumeCost);
+      if (draft.art) setArt(draft.art);
+
+      const nextPlace = resolveInitialPlacement(draft, draft.category ?? initialCategory);
+      setGroupId(nextPlace.groupId);
+      setMountId(nextPlace.mountId);
+      setBilateral(nextPlace.bilateral);
+      setArchetypeId(nextPlace.archetypeId);
+
+      const matchedGroup = cyberwareRules.BODY_MOUNT_CATALOG.find(
+        (g) => g.id === nextPlace.groupId,
+      );
+      const matchedMount = matchedGroup?.mounts.find((m) => m.mountId === nextPlace.mountId);
+      setGenNotice(
+        `✦ AI 已生成「${draft.name}」并匹配至「${matchedGroup?.label ?? nextPlace.groupId} · ${matchedMount?.label ?? nextPlace.mountId}」，下方可自由调整后保存`,
+      );
     } catch (err) {
-      setGenError(err instanceof Error ? err.message : "AI 义体编译失败，请重试");
+      setGenError(err instanceof Error ? err.message : "AI 义体生成失败，请检查辅助模型连接后重试");
     } finally {
       setGenerating(false);
     }
   };
 
-  const handleCategoryChange = (next: CategoryId) => {
-    setCategory(next);
-    if (!editing) {
-      setPowerDraw(defaultPowerForCategory(next));
-    } else if (next === "lifestyle") {
-      setPowerDraw(0);
-    }
-    if (next === "spineDrive") {
-      setActiveBoost(true);
-      setCapacityCore(false);
-    } else {
-      setCapacityCore(false);
-      if (next !== "neural") setActiveBoost(false);
-    }
-    const allowed = EXTENSION_ORGAN_OPTIONS[next] ?? [];
-    if (organGroup && !allowed.some((opt) => opt.group === organGroup)) {
-      setOrganGroup("");
-    }
-  };
-
-  const isLifestyle = category === "lifestyle";
-  const slot = slotForCategory(category);
+  const { category, slot, defaultExclusiveGroup } = categoryAndSlotForSelection(
+    activeGroup.id,
+    activeMount.mountId,
+    archetypeId,
+  );
   const mappedRarity: economyRules.Rarity =
     GRADE_OPTIONS.find((g) => g.grade === grade)?.rarity ?? "rare";
-  const effectivePower: 0 | 1 | 2 | 3 = isLifestyle ? 0 : powerDraw;
-
-  const exclusiveGroup: cyberwareRules.ExclusiveGroup | undefined =
-    category === "chassis"
-      ? "fullBorg"
-      : category === "cyberdeck"
-        ? "cyberdeck"
-        : category === "spineDrive"
-          ? capacityCore
-            ? "capacityCore"
-            : "spineDrive"
-          : category === "optics"
-            ? "optics"
-            : category === "arms"
-              ? "armMount"
-              : category === "legDrive"
-                ? "legDrive"
-                : category === "skinArmor"
-                  ? "skinArmor"
-                  : organGroup || undefined;
-
-  const isArmor = category === "skinArmor" || (category === "torso" && extraArmor);
+  const isFbc = activeGroup.id === "fbc" || Boolean(activeArch?.fbcChassis);
+  const isArmor = Boolean(activeArch?.armorLayer) || extraArmor;
+  const activeDrive: cyberwareRules.ActiveDriveKind | undefined =
+    activeArch?.activeDrive ??
+    (activeBoost && category === "spineDrive" ? "sandevistan" : undefined);
   const isAccelerator =
-    (category === "spineDrive" && !capacityCore && activeBoost) ||
-    (category === "neural" && activeBoost);
+    activeDrive === "sandevistan" ||
+    (activeBoost && (category === "spineDrive" || category === "neural"));
   const isDeck = category === "cyberdeck";
+  const allowedNodes = resolvedAllowedNodes();
+  const primaryNodeId =
+    isFbc || allowedNodes[0] === "*"
+      ? "torso"
+      : activeGroup.bilateral && bilateral === "right"
+        ? activeGroup.bilateral[1]
+        : (allowedNodes[0] ?? "torso");
+  const armSide: cyberwareRules.ArmSide | undefined =
+    activeGroup.id === "arms" && activeMount.mountId === "arm_frame" ? bilateral : undefined;
 
   const candidate: StartCyberware = {
     id: initial?.id ?? `custom-cw-${Date.now().toString(36)}`,
     name: name.trim(),
     slot,
     category,
-    rarity: mappedRarity,
+    rarity: isFbc && grade === "military" ? "legendary" : mappedRarity,
     grade,
     worldSpawn,
-    humanityCost: 0,
+    humanityCost: category === "lifestyle" ? 0 : isFbc ? 14 : powerDraw * 3,
     ability: ability.trim() || "自定义义体模块",
+    archetypeId,
+    nodeId: primaryNodeId,
+    mountId: activeMount.mountId,
+    allowedNodes: [...allowedNodes],
+    powerDraw,
+    volumeCost,
     ...(isArmor ? { armor: true } : {}),
     ...(isAccelerator ? { accelerator: true } : {}),
+    ...(activeDrive ? { activeDrive } : {}),
     ...(isDeck ? { deckProfile: "自定义网络接入仓" } : {}),
-    ...(exclusiveGroup ? { exclusiveGroup } : {}),
-    ...(category === "arms" ? { armSide } : {}),
-    ...(archetypeId ? { archetypeId } : {}),
-    powerDraw: effectivePower,
-    volumeCost,
+    ...(defaultExclusiveGroup ? { exclusiveGroup: defaultExclusiveGroup } : {}),
+    ...(armSide ? { armSide, defaultArmSide: armSide } : {}),
     ...(art ? { art } : {}),
     ...(customImage ? { customImage } : {}),
     custom: true,
     packId: initial?.packId ?? "local",
   };
-  const valid = name.trim().length > 0 && StartCyberwareSchema.safeParse(candidate).success;
+  const installed = initial ? Object.values(rig.items).filter((i) => i.modelId === initial.id) : [];
+  const incompatible = installed.find(
+    (i) =>
+      i.mountId !== activeMount.mountId ||
+      (!allowedNodes.includes("*") && !allowedNodes.includes(i.nodeId)) ||
+      (rig.chassisType !== "human" && activeArch?.carrierScope === "organic_only"),
+  );
+  const valid =
+    !incompatible && name.trim().length > 0 && StartCyberwareSchema.safeParse(candidate).success;
 
   const submit = (equip: boolean) => {
+    if (!valid) return;
     saveLocalCustomCyberware(candidate);
     onAccept(candidate, { equip });
   };
-
-  const organChoices = EXTENSION_ORGAN_OPTIONS[category] ?? [];
 
   return (
     <div className={styles.customForm}>
       <CellFrame />
       <div className={styles.customFormHead}>
         <strong className={styles.customFormTitle}>
-          {editing ? "编辑自创义体" : "新建自创义体"} ·{" "}
-          {cyberwareRules.CYBERWARE_CATEGORY_LABELS[category]}
+          {editing ? "编辑自创义体" : "新建自创义体"} · {activeGroup.label} · {activeMount.label}
         </strong>
         <ActionButton onClick={onCancel}>返回货架</ActionButton>
       </div>
 
-      {/* AI 灵感起草（挂点编译器 + 物理守恒 Clamp 护栏） */}
-      <div className={styles.field}>
-        <span>AI 灵感起草（自动匹配挂点原型并锁定供电/容积物理下限）</span>
-        <div style={{ display: "flex", gap: 6, alignItems: "center" }}>
-          <div style={{ flex: 1 }}>
-            <FrameBox className={styles.compactBox}>
-              <input
-                value={inspiration}
-                placeholder="一句脑洞：如“带热能剪线爪的机械尾巴”“黑市双人感官同步亲密改造”…"
-                onChange={(e) => setInspiration(e.target.value)}
-              />
-            </FrameBox>
-          </div>
+      {/* LLM 灵感生成区（与自建装备统一体验，支持锁定当前挂点、快捷灵感标签与 Ctrl+Enter 提交） */}
+      <div className={styles.customDraft}>
+        <label className={styles.field}>
+          <span>AI 灵感生成（写 2 字以上即可，Ctrl+Enter 直接生成）</span>
+          <FrameBox className={styles.inputBox}>
+            <textarea
+              rows={2}
+              maxLength={800}
+              value={inspiration}
+              placeholder="例如：尾椎机械尾、盆底共感模组、隐蔽电磁腕炮、四足 FBC 机架……"
+              onChange={(e) => setInspiration(e.target.value)}
+              onKeyDown={(e) => {
+                if ((e.ctrlKey || e.metaKey) && e.key === "Enter") {
+                  e.preventDefault();
+                  void runAiGenerate();
+                }
+              }}
+            />
+          </FrameBox>
+        </label>
+        {(QUICK_INSPIRATIONS[activeGroup.id] ?? QUICK_INSPIRATIONS.any) && (
+          <fieldset className={styles.mpCompactMountBar} aria-label="快捷灵感参考">
+            {(QUICK_INSPIRATIONS[activeGroup.id] ?? QUICK_INSPIRATIONS.any ?? []).map((idea) => (
+              <button
+                key={idea}
+                type="button"
+                className={styles.mpMountPill}
+                disabled={generating}
+                onClick={() => setInspiration(idea)}
+              >
+                + {idea}
+              </button>
+            ))}
+          </fieldset>
+        )}
+        <div className={styles.slotTools}>
           <Button
             small
             primary
-            disabled={generating || inspiration.trim().length < 4}
-            onClick={() => void runAiCompile()}
+            disabled={generating || inspiration.trim().length < 2}
+            reason="请先输入至少 2 个字或点上方快捷灵感"
+            onClick={() => void runAiGenerate()}
           >
-            {generating ? "编译中…" : "AI 编译起草"}
+            {generating ? "AI 生成中…" : "✦ AI 生成并填入表单"}
           </Button>
+          <fieldset className={styles.shelfFilter} aria-label="AI 挂点选择策略">
+            <Button small pressed={lockMountForAi} onClick={() => setLockMountForAi(true)}>
+              锁定当前挂点（{activeMount.label}）
+            </Button>
+            <Button small pressed={!lockMountForAi} onClick={() => setLockMountForAi(false)}>
+              AI 自动匹配挂点
+            </Button>
+          </fieldset>
         </div>
-        {genError && <small style={{ color: "var(--cp-red)" }}>{genError}</small>}
+        {genNotice && <p className={styles.customAiNotice}>{genNotice}</p>}
+        {genError && (
+          <p className={styles.error} role="alert">
+            {genError}
+          </p>
+        )}
       </div>
 
-      {/* 第一行：义体名称 + 归属定位 */}
+      {/* 第一行：义体名称 + 自定义解剖部位 */}
       <div className={styles.customFormGrid}>
         <label className={styles.field}>
           <span>
-            义体名称
-            <small>{name.length} / 40</small>
+            义体名称 *<small>{name.length} / 40</small>
           </span>
           <FrameBox className={styles.compactBox}>
             <input
               maxLength={40}
               value={name}
-              placeholder="例如：黑市微声纹变声器、定制热能义臂、双人共感神经桥…"
+              placeholder="例如：黑市尾椎抓钩尾、定制盆底温控模块、双人共感神经桥…"
               onChange={(e) => setName(e.target.value)}
             />
           </FrameBox>
         </label>
 
         <label className={styles.field}>
-          <span>挂载解剖部位</span>
+          <span>自定义解剖部位</span>
           <FrameBox className={styles.compactBox}>
             <select
-              value={category}
+              value={activeGroup.id}
               aria-label="选择义体挂载解剖部位"
-              onChange={(e) => handleCategoryChange(e.target.value as CategoryId)}
+              onChange={(e) => handleGroupChange(e.target.value)}
             >
-              <optgroup label="大脑与神经中枢">
-                <option value="cyberdeck">大脑中枢 · 网络接入仓</option>
-                <option value="neural">大脑中枢 · 脑机与神经芯片</option>
-              </optgroup>
-              <optgroup label="视觉与面容">
-                <option value="optics">义眼 · 光学义眼</option>
-                <option value="sensory">耳颌面容 · 听嗅声纹感官</option>
-              </optgroup>
-              <optgroup label="脊柱与躯干">
-                <option value="spineDrive">脊柱中枢 · 脊柱主驱（斯安威斯坦/狂暴）</option>
-                <option value="torso">躯干脏器 · 骨骼与胸腹器官</option>
-                <option value="skinArmor">躯干表皮 · 皮下与表皮护甲</option>
-              </optgroup>
-              <optgroup label="四肢与端接">
-                <option value="arms">上肢与手掌 · 手臂义肢与武装</option>
-                <option value="extremities">上肢与下肢 · 手掌与足底改件</option>
-                <option value="legDrive">下肢与足底 · 腿部驱动</option>
-              </optgroup>
-              <optgroup label="全身底盘与外观生活">
-                <option value="chassis">FBC 底盘 · 全身机械机架</option>
-                <option value="lifestyle">外观与生活（无源 0 功耗）</option>
-              </optgroup>
+              {cyberwareRules.BODY_MOUNT_CATALOG.map((g) => (
+                <option key={g.id} value={g.id}>
+                  {g.label}
+                </option>
+              ))}
             </select>
           </FrameBox>
         </label>
       </div>
 
-      {/* 第二行：工业规格 + 供电消耗 + 挂点容积 */}
+      {/* 第二行：自定义具体挂点槽位（覆盖骨盆枢纽全部 7 个挂点及全身派生子挂点） */}
+      <div className={styles.field}>
+        <span>
+          自定义挂点槽位
+          <small>
+            当前：{activeMount.label}（{MOUNT_KIND_LABELS[activeMount.kind]} ·{" "}
+            {activeMount.operation === "modular" ? "快拆" : "手术"}）
+            {activeMount.spawnedHint ? ` · ${activeMount.spawnedHint}` : ""}
+          </small>
+        </span>
+        <fieldset className={styles.customMountGrid} aria-label="选择具体挂点槽位">
+          {activeGroup.mounts.map((m) => {
+            const selected = m.mountId === activeMount.mountId;
+            return (
+              <button
+                key={m.mountId}
+                type="button"
+                aria-pressed={selected}
+                className={styles.customMountPill}
+                data-selected={selected ? "true" : undefined}
+                data-spawned={m.spawnedHint ? "true" : undefined}
+                onClick={() => handleMountChange(m.mountId)}
+              >
+                <span className={styles.customMountName}>
+                  {m.spawnedHint ? "↳ " : ""}
+                  {m.label}
+                </span>
+                <span className={styles.customMountMeta}>
+                  {MOUNT_KIND_LABELS[m.kind]} · {m.operation === "modular" ? "快拆" : "手术"}
+                </span>
+              </button>
+            );
+          })}
+        </fieldset>
+      </div>
+
+      {/* 工业规格 */}
       <div className={styles.field}>
         <span>工业规格</span>
         <fieldset className={styles.shelfFilter} aria-label="自创义体工业规格">
@@ -393,77 +688,10 @@ export function CustomCyberwareForm({
         </fieldset>
       </div>
 
-      <div className={styles.toggleRow}>
-        <ToggleCheck checked={worldSpawn} aria-label="登场：夜之城流通" onChange={setWorldSpawn} />
-        <span>
-          登场：夜之城流通
-          <small>
-            ——黑市义体医生处有售（按工业规格计黑市价）、可能被 NPC
-            装着；关掉则只随卡面与开局义体存在
-          </small>
-        </span>
-      </div>
-
-      <div className={styles.field}>
-        <span>
-          供电消耗
-          <small>
-            {isLifestyle
-              ? "外观与生活件固定无源（0 功耗）"
-              : `当前 ${effectivePower > 0 ? `⚡${effectivePower}` : "无源（0）"}（超限不拦手术，自动待机休眠）`}
-          </small>
-        </span>
-        {!isLifestyle && (
-          <div className={styles.shelfFilter}>
-            {POWER_OPTIONS.map((opt) => (
-              <Button
-                key={opt.value}
-                small
-                pressed={effectivePower === opt.value}
-                onClick={() => setPowerDraw(opt.value)}
-              >
-                {opt.label}
-              </Button>
-            ))}
-          </div>
-        )}
-      </div>
-
-      <div className={styles.field}>
-        <span>
-          挂点容积
-          <small>占用解剖挂点仓室空间（当前 {volumeCost}）</small>
-        </span>
-        <div className={styles.shelfFilter}>
-          {VOLUME_OPTIONS.map((opt) => (
-            <Button
-              key={opt.value}
-              small
-              pressed={volumeCost === opt.value}
-              onClick={() => setVolumeCost(opt.value)}
-            >
-              {opt.label}
-            </Button>
-          ))}
-        </div>
-      </div>
-
-      <GearArtPicker
-        group="cyberware"
-        subGroup={category}
-        fallbackArt={fallbackCyberwareArtFor({ category, slot })}
-        art={art}
-        customImage={customImage}
-        onChange={(next) => {
-          setArt(next.art);
-          setCustomImage(next.customImage);
-        }}
-      />
-
-      {/* 第三行：效果与限制说明 */}
+      {/* 效果与限制说明 */}
       <label className={styles.field}>
         <span>
-          实际效果与限制说明（写给叙事与裁决模型）
+          效果与代价说明（写给叙事与裁决模型）
           <small>{ability.length} / 200</small>
         </span>
         <FrameBox className={styles.inputBox}>
@@ -477,110 +705,176 @@ export function CustomCyberwareForm({
         </FrameBox>
       </label>
 
-      {/* 第四行：按定位收起的精简机制选项（零后台黑话） */}
-      {category === "arms" && (
-        <div className={styles.field}>
-          <span>默认装配侧别</span>
-          <fieldset className={styles.shelfFilter} aria-label="手臂默认装配侧别">
-            {(["both", "left", "right"] as const).map((side) => (
-              <Button key={side} small pressed={armSide === side} onClick={() => setArmSide(side)}>
-                {cyberwareRules.ARM_SIDE_LABELS[side]}
-                {side === "both" ? "（100% 承载）" : "（60% 承载）"}
-              </Button>
-            ))}
-          </fieldset>
-        </div>
-      )}
+      {/* 可折叠高级参数：默认收起降噪，一行摘要一目了然 */}
+      <div className={styles.customAdvancedBox}>
+        <button
+          type="button"
+          className={styles.customAdvancedToggle}
+          aria-expanded={showAdvanced}
+          onClick={() => setShowAdvanced((v) => !v)}
+        >
+          <span>高级参数（机制 / 功耗 / 容积 / 图标）</span>
+          <span className={styles.customAdvancedSummary}>
+            {powerDraw > 0 ? `⚡${powerDraw}` : "无源"} · 容积 {volumeCost} ·{" "}
+            {worldSpawn ? "夜之城流通" : "仅自用"} {showAdvanced ? "▴" : "▾"}
+          </span>
+        </button>
 
-      {category === "spineDrive" && (
-        <div className={styles.field}>
-          <span>脊柱主控类型</span>
-          <fieldset className={styles.shelfFilter} aria-label="脊柱主控类型">
-            <Button
-              small
-              pressed={!capacityCore && activeBoost}
-              onClick={() => {
-                setCapacityCore(false);
-                setActiveBoost(true);
+        {showAdvanced && (
+          <div className={styles.customAdvancedBody}>
+            {activeMount.archetypeIds.length > 1 && (
+              <div className={styles.field}>
+                <span>
+                  底层规则机制
+                  <small>{activeArch?.summary ?? ""}</small>
+                </span>
+                <fieldset className={styles.shelfFilter} aria-label="选择底层规则机制">
+                  {activeMount.archetypeIds.map((aid) => {
+                    const a = cyberwareRules.archetypeOf(aid);
+                    if (!a) return null;
+                    return (
+                      <Button
+                        key={aid}
+                        small
+                        pressed={archetypeId === aid}
+                        onClick={() => applyArchetypeDefaults(aid)}
+                      >
+                        {a.name}
+                      </Button>
+                    );
+                  })}
+                </fieldset>
+              </div>
+            )}
+
+            {activeGroup.bilateral && (
+              <div className={styles.field}>
+                <span>左右侧适用范围</span>
+                <fieldset className={styles.shelfFilter} aria-label="左右侧适用范围">
+                  {(
+                    [
+                      ["both", "左右双侧通用"],
+                      ["left", "仅限左侧"],
+                      ["right", "仅限右侧"],
+                    ] as const
+                  ).map(([side, label]) => (
+                    <Button
+                      key={side}
+                      small
+                      pressed={bilateral === side}
+                      onClick={() => setBilateral(side)}
+                    >
+                      {label}
+                    </Button>
+                  ))}
+                </fieldset>
+              </div>
+            )}
+
+            <div className={styles.field}>
+              <span>
+                供电消耗
+                <small>
+                  当前 {powerDraw > 0 ? `⚡${powerDraw}` : "无源（0）"}（超限自动待机休眠）
+                </small>
+              </span>
+              <div className={styles.shelfFilter}>
+                {POWER_OPTIONS.map((opt) => (
+                  <Button
+                    key={opt.value}
+                    small
+                    pressed={powerDraw === opt.value}
+                    onClick={() => setPowerDraw(opt.value)}
+                  >
+                    {opt.label}
+                  </Button>
+                ))}
+              </div>
+            </div>
+
+            <div className={styles.field}>
+              <span>
+                挂点容积
+                <small>占用挂点仓室空间（当前 {volumeCost}）</small>
+              </span>
+              <div className={styles.shelfFilter}>
+                {VOLUME_OPTIONS.map((opt) => (
+                  <Button
+                    key={opt.value}
+                    small
+                    pressed={volumeCost === opt.value}
+                    onClick={() => setVolumeCost(opt.value)}
+                  >
+                    {opt.label}
+                  </Button>
+                ))}
+              </div>
+            </div>
+
+            <div className={styles.toggleRow}>
+              <ToggleCheck
+                checked={worldSpawn}
+                aria-label="登场：夜之城流通"
+                onChange={setWorldSpawn}
+              />
+              <span>
+                登场：夜之城流通
+                <small>——黑市义体医生处有售、可能被 NPC 装着；关掉则仅随本角色存在</small>
+              </span>
+            </div>
+
+            {!isFbc && (
+              <div className={styles.field}>
+                <span>附加机制标签（可选）</span>
+                <fieldset className={styles.shelfFilter}>
+                  <Button small pressed={extraArmor} onClick={() => setExtraArmor((v) => !v)}>
+                    {extraArmor ? "✓ 提供护甲防护" : "提供护甲防护"}
+                  </Button>
+                  {(category === "spineDrive" || category === "neural") && (
+                    <Button small pressed={activeBoost} onClick={() => setActiveBoost((v) => !v)}>
+                      {activeBoost ? "✓ 解锁输入框主动加速按钮" : "解锁输入框主动加速按钮"}
+                    </Button>
+                  )}
+                </fieldset>
+              </div>
+            )}
+
+            <GearArtPicker
+              group="cyberware"
+              subGroup={category}
+              fallbackArt={fallbackCyberwareArtFor({ category, slot })}
+              art={art}
+              customImage={customImage}
+              onChange={(next) => {
+                setArt(next.art);
+                setCustomImage(next.customImage);
               }}
-            >
-              主动加速 / 狂暴（解锁爆发按钮）
-            </Button>
-            <Button
-              small
-              pressed={!capacityCore && !activeBoost}
-              onClick={() => {
-                setCapacityCore(false);
-                setActiveBoost(false);
-              }}
-            >
-              常驻被动脊柱主驱
-            </Button>
-            <Button
-              small
-              pressed={capacityCore}
-              onClick={() => {
-                setCapacityCore(true);
-                setActiveBoost(false);
-              }}
-            >
-              神经扩容模组（弃接入仓换 +20 上限）
-            </Button>
-          </fieldset>
-        </div>
-      )}
+            />
+          </div>
+        )}
+      </div>
 
-      {category === "neural" && (
-        <div className={styles.field}>
-          <span>联动机制（可选）</span>
-          <fieldset className={styles.shelfFilter}>
-            <Button small pressed={activeBoost} onClick={() => setActiveBoost((v) => !v)}>
-              {activeBoost ? "✓ 解锁输入框主动加速按钮" : "解锁输入框主动加速按钮"}
-            </Button>
-          </fieldset>
-        </div>
-      )}
-
-      {category === "torso" && (
-        <div className={styles.field}>
-          <span>联动机制（可选）</span>
-          <fieldset className={styles.shelfFilter}>
-            <Button small pressed={extraArmor} onClick={() => setExtraArmor((v) => !v)}>
-              {extraArmor ? "✓ 提供额外护甲防护" : "提供额外护甲防护"}
-            </Button>
-          </fieldset>
-        </div>
-      )}
-
-      {organChoices.length > 0 && (
-        <label className={styles.field}>
-          <span>同类器官替换（可选，仅在同器官只能装 1 件时选择）</span>
-          <FrameBox className={styles.compactBox}>
-            <select
-              value={organGroup}
-              aria-label="选择同类器官替换关系"
-              onChange={(e) => setOrganGroup(e.target.value as "" | cyberwareRules.ExclusiveGroup)}
-            >
-              <option value="">不与其他扩展件互斥</option>
-              {organChoices.map((opt) => (
-                <option key={opt.group} value={opt.group}>
-                  {opt.label}
-                </option>
-              ))}
-            </select>
-          </FrameBox>
-        </label>
-      )}
-
+      {incompatible ? (
+        <p className={styles.error} role="alert">
+          新规格不兼容「{rig.nodes[incompatible.nodeId]?.label ?? incompatible.nodeId}
+          」上的已装实例。请先卸下该件，或恢复原挂点和适用范围。
+        </p>
+      ) : isFbc && fbcWarning ? (
+        <p className={styles.mpCardWarn} role="status">
+          ⚠ {fbcWarning}
+        </p>
+      ) : null}
       <div className={styles.customFormActions}>
         <Button small onClick={onCancel}>
           取消
         </Button>
-        <Button small disabled={!valid} onClick={() => submit(false)}>
-          {editing ? "仅保存修改" : "仅存入自创库"}
-        </Button>
+        {installed.length === 0 && (
+          <Button small disabled={!valid} onClick={() => submit(false)}>
+            {editing ? "仅保存修改" : "仅存入自创库"}
+          </Button>
+        )}
         <Button small primary disabled={!valid} onClick={() => submit(true)}>
-          {editing ? "保存并更新装配" : "保存并装上"}
+          {installed.length > 0 ? "保存并更新装配" : "保存并装上"}
         </Button>
       </div>
     </div>

@@ -5,7 +5,8 @@ import type { ApplyOutcome, Command, SystemContext } from "../../kernel/system";
 import type { CombatState } from "../combat";
 import { invalidQuote, type QuoteFailure, tradeEvidence } from "../commerce";
 import { merchantAt, type WorldClockState } from "../world";
-import { rebalancePower } from "./anatomy/engine";
+import { applyBodyPatch } from "./anatomy/engine";
+import { projectInstalledFromRig } from "./anatomy/sync";
 import {
   applyDebt,
   cyberwareCatalog,
@@ -25,7 +26,8 @@ import {
   cyberwareExclusiveGroup,
   defaultArmSideFor,
 } from "./schema";
-import { clinicState, ensureClinic, partId } from "./stock";
+import { clinicState, ensureClinic, takeClinicPart } from "./stock";
+import { fbcAftercare, fbcRecoveryNote } from "./surgery";
 import type { ServiceCommand } from "./workshop-schema";
 
 export function serviceWorld(draft: Draft<CyberwareState>, ctx: SystemContext) {
@@ -39,63 +41,6 @@ export function serviceWorld(draft: Draft<CyberwareState>, ctx: SystemContext) {
     factions: ctx.read("factions"),
     commerce: ctx.read("commerce"),
   });
-}
-
-function bodyPart(draft: Draft<CyberwareState>, model: string) {
-  const broken = draft.installed.some((p) => p.id === model && p.broken === true);
-  const found = Object.values(draft.parts).find(
-    (p) => p.model === model && p.holder === "installed",
-  );
-  if (found) {
-    if (broken) found.condition = "damaged";
-    return found;
-  }
-  const original = draft.installed.find((p) => p.id === model);
-  if (!original) throw new Error("拆卸缺少实际已装义体");
-  const id = `body:${model}:${original.installedAt}`;
-  draft.parts[id] = {
-    id,
-    model,
-    holder: "installed",
-    location: null,
-    condition: broken ? "damaged" : "intact",
-    source: "身体原有义体",
-    at: original.installedAt,
-  };
-  return draft.parts[id];
-}
-
-function acquire(draft: Draft<CyberwareState>, q: CyberwareQuote, ctx: SystemContext): string {
-  if (q.part) return q.part;
-  const doc = ripperdocList(ctx.data).find((d) => d.id === q.doc);
-  if (!doc || !q.id) throw new Error("已确认报价缺少诊所或型号");
-  const clinic = ensureClinic(draft, doc, ctx.now);
-  const existing = Object.values(draft.parts).find(
-    (p) =>
-      p.model === q.id &&
-      p.holder === q.doc &&
-      p.condition === "intact" &&
-      (p.location === null || merchantAt(ctx.data, doc.id, doc.location, p.location)),
-  );
-  if (existing) {
-    existing.holder = "player";
-    existing.location = null;
-    clinic.revision += 1;
-    return existing.id;
-  }
-  clinic.stock[q.id] = (clinic.stock[q.id] ?? 0) - 1;
-  clinic.revision += 1;
-  const id = partId(draft, q.id);
-  draft.parts[id] = {
-    id,
-    model: q.id,
-    holder: "player",
-    location: null,
-    condition: "intact",
-    source: `${q.docName}已交付现货`,
-    at: ctx.now,
-  };
-  return id;
 }
 
 export function beginService(
@@ -115,18 +60,21 @@ export function beginService(
   const clinic = ensureClinic(draft, doc, ctx.now);
   let physical: string | null = null;
   let oldPart: string | null = null;
-  if (command.action === "buy" || command.action === "install") physical = acquire(draft, q, ctx);
-  else if (command.action === "repair" && command.part) physical = command.part;
+  if (command.action === "buy" || command.action === "install") {
+    physical = q.part ?? (q.id ? takeClinicPart(draft, doc, q.id, ctx)?.id : null) ?? null;
+    if (!physical) return { ok: false, reason: "已确认的义体实物不在诊所" };
+  } else if (command.action === "repair" && command.part) physical = command.part;
   if (q.replaces || command.action === "remove") {
     const model = q.replaces?.id ?? q.id;
     if (!model) return { ok: false, reason: "缺少实际拆卸型号" };
-    const old = bodyPart(draft, model);
-    oldPart = old.id;
     const result = remove(draft, model, cyberwareCatalog(ctx.data), ctx.now);
     if (!result.ok) return result;
     emit.push(...(result.emit ?? []));
     notes.push(...(result.notes ?? []));
     if (result.signals) signals.push(...result.signals);
+    const old = result.partId ? draft.parts[result.partId] : undefined;
+    if (!old) return { ok: false, reason: "拆下的义体实物记录缺失" };
+    oldPart = old.id;
     old.holder =
       q.disposition === "sell" ? q.doc : q.disposition === "scrap" ? "scrapped" : `service:${id}`;
     old.location = doc.location;
@@ -180,6 +128,7 @@ export function beginService(
       id,
       terms: CyberwareTermsSchema.parse({
         ...command,
+        ...(q.instanceId ? { instanceId: q.instanceId } : {}),
         startAt: q.startsAt,
         offer: q.offer ?? undefined,
       }),
@@ -275,16 +224,19 @@ function progressIssue(
     const physical = state.parts[service.part];
     if (!physical || physical.holder !== `service:${service.id}`)
       return { ok: false, reason: "维修中的实物已不在本订单内" };
-  } else if (
-    service.terms.action === "repair" &&
-    !state.installed.some(
-      (entry) =>
-        entry.id === service.terms.id &&
-        entry.broken &&
-        entry.installedAt <= (service.startedAt ?? service.scheduledAt),
-    )
-  ) {
-    return { ok: false, reason: "原定维修的受损义体已不在身上或已修复" };
+  } else if (service.terms.action === "repair") {
+    const target = service.terms.instanceId
+      ? state.rig?.items[service.terms.instanceId]
+      : undefined;
+    if (
+      !target ||
+      target.modelId !== service.terms.id ||
+      target.installedAt > (service.startedAt ?? service.scheduledAt) ||
+      target.integrity === "intact" ||
+      target.integrity === "destroyed"
+    ) {
+      return { ok: false, reason: "原定维修的义体已不存在、已修复或已报废" };
+    }
   }
   return undefined;
 }
@@ -325,21 +277,9 @@ export function finishService(
     const installedDef = catalog.get(physical.model);
     const installedGroup = installedDef ? cyberwareExclusiveGroup(installedDef) : null;
     if (installedGroup === "fullBorg") {
-      const recoveryNote = `刚完成全身义体（${installedDef?.name ?? physical.model}）换壳手术，72 小时内处于神经排异适应期，剧烈对抗易发失调与幻视`;
-      emit.push({
-        type: "health.recovery",
-        until: service.endsAt + 3 * 1440,
-        note: recoveryNote,
-      });
-      finishNotes.push(recoveryNote);
-      emit.push({
-        type: "humanity.sync",
-        id: "chrome-overload",
-        action: "set",
-        stage: "unstable",
-        symptom: `全身义体（${installedDef?.name ?? physical.model}）带来持续肢体异化与感官剥离，需休养与压制`,
-        reason: `完成全身义体机架「${installedDef?.name ?? physical.model}」改造`,
-      });
+      const name = installedDef?.name ?? physical.model;
+      emit.push(...fbcAftercare(name, service.endsAt));
+      finishNotes.push(fbcRecoveryNote(name));
     } else if (
       installedGroup === "spineDrive" ||
       installedGroup === "armMount" ||
@@ -365,23 +305,18 @@ export function finishService(
       const repairedName = cyberwareCatalog(ctx.data).get(physical.model)?.name ?? physical.model;
       finishNotes.push(`修好${repairedName}`);
     } else {
-      const installedEntry = draft.installed.find((entry) => entry.id === service.terms.id);
-      const repairedName =
-        cyberwareCatalog(ctx.data).get(service.terms.id ?? "")?.name ?? service.terms.id;
-      if (!installedEntry?.broken) {
-        return { ok: false, reason: `${repairedName ?? service.terms.id}没坏` };
-      }
-      delete installedEntry.broken;
-      if (draft.rig) {
-        for (const item of Object.values(draft.rig.items)) {
-          if (item.modelId === service.terms.id && item.integrity !== "intact") {
-            item.integrity = "intact";
-            delete item.juryRigged;
-          }
-        }
-        rebalancePower(draft.rig);
-      }
-      if (repairedName) finishNotes.push(`修好${repairedName}`);
+      const { instanceId, id: model } = service.terms;
+      if (!draft.rig || !instanceId || !model) return invalidQuote("维修订单缺少具体义体实例");
+      const result = applyBodyPatch(draft.rig, {
+        op: "repairPart",
+        instanceId,
+        integrity: "intact",
+        reason: "诊所维修",
+      });
+      if (!result.ok) return result;
+      const catalog = cyberwareCatalog(ctx.data);
+      draft.installed = projectInstalledFromRig(draft.rig, catalog);
+      finishNotes.push(`修好${catalog.get(model)?.name ?? model}`);
     }
   }
   const old = service.oldPart ? draft.parts[service.oldPart] : undefined;
@@ -511,7 +446,11 @@ export function applyService(
     const q = authorization.quote;
     if (!command.request || !q) return { ok: false, reason: "预约需新的服务 id 和具体手术内容" };
     const startAt = q.startsAt;
-    const request = { ...command.request, startAt };
+    const request = {
+      ...command.request,
+      ...(q.instanceId ? { instanceId: q.instanceId } : {}),
+      startAt,
+    };
     draft.services[command.id] = {
       id: command.id,
       terms: request,

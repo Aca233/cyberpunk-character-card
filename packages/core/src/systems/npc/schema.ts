@@ -125,6 +125,13 @@ const ExistingNpcIdSchema = z
 /** 装备与植入物记录上限。 */
 export const NPC_GEAR_MAX = 12;
 export const NPC_CHROME_MAX = 18;
+const NpcCyberwareMountSchema = z.strictObject({
+  id: z.string().trim().min(1),
+  nodeId: z.string().trim().min(1).max(64),
+  mountId: z.string().trim().min(1).max(64).optional(),
+});
+export type NpcCyberwareMount = z.infer<typeof NpcCyberwareMountSchema>;
+
 /** 具体装备、义体与已确认的初始症状，不含阶层、HP 或人性点数。 */
 export const NpcBodyCardSchema = z
   .object({
@@ -142,6 +149,12 @@ export const NpcBodyCardSchema = z
       .describe(
         "按夜之城常态及人物身份、生计与财力推演的义体表 id：大多数新人物常配 1–3 件贴合身份的基础或常见义体并按用途错开部位；只有正文明确无植入、排斥义体或极端拮据者才留空",
       ),
+    /** 精确装配按实例记录；同型号可占左右两侧，只有未指定位置的型号才按目录默认装配。 */
+    cyberwareMounts: z
+      .array(NpcCyberwareMountSchema)
+      .max(NPC_CHROME_MAX * 2)
+      .optional()
+      .meta({ hideFromModelDoc: true }),
     symptoms: z.array(NeuralSymptomSchema.omit({ at: true })).optional(),
     /**
      * gear 里指向的自建武器/物品定义快照：改写过装备的人物卡自包含，
@@ -158,7 +171,22 @@ export const NpcBodyCardSchema = z
   .superRefine((b, ctx) => {
     if (new Set(b.gear).size !== b.gear.length)
       ctx.addIssue({ code: "custom", message: "装备栏里有重复物品" });
-    if (new Set(b.cyberware).size !== b.cyberware.length)
+    const ids = new Set(b.cyberware);
+    const seen = new Set<string>();
+    for (const [index, mount] of (b.cyberwareMounts ?? []).entries()) {
+      const key = JSON.stringify([mount.id, mount.nodeId]);
+      if (!ids.has(mount.id) || seen.has(key)) {
+        ctx.addIssue({
+          code: "custom",
+          path: ["cyberwareMounts", index],
+          message: !ids.has(mount.id)
+            ? `挂点引用了未装备的义体「${mount.id}」`
+            : `「${mount.id}」在同一节点重复装配`,
+        });
+      }
+      seen.add(key);
+    }
+    if (ids.size !== b.cyberware.length)
       ctx.addIssue({ code: "custom", message: "义体里有重复项" });
   });
 export type NpcBodyCard = z.infer<typeof NpcBodyCardSchema>;
@@ -846,6 +874,10 @@ export const NpcChromeSchema = z
     id: ExistingNpcIdSchema,
     action: z.enum(["install", "remove"]),
     cyberware: z.string().min(1).describe("义体表里的 id"),
+    nodeId: NpcCyberwareMountSchema.shape.nodeId
+      .optional()
+      .describe("仅装拆指定解剖节点的实例，如 left_eye；未指定时按型号处理"),
+    mountId: NpcCyberwareMountSchema.shape.mountId.describe("精确挂点，必须与型号匹配"),
   })
   .describe(
     `有卡的人装上或拆掉一件义体；最多 ${NPC_CHROME_MAX} 件，按 BodyRig 挂点、物理互斥组与解剖空间校验（与玩家同套规则）；触发物理互斥时会换下同组冲突件；安装本身不自动生成神经症状。玩家角色出钱装的，同时写 money 扣钱`,
