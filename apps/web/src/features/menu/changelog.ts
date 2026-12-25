@@ -20,10 +20,29 @@ export interface ChangelogEntry {
 
 export const CHANGELOG_ENTRIES: readonly ChangelogEntry[] = [
   {
+    version: "v1.5.8",
+    date: "2026-12-26",
+    title: "1.5.8 状态同步与断点恢复",
+    latest: true,
+    items: [
+      {
+        tag: "修复",
+        text: "物品数量、剩余用量、商店库存、委托到账和欠费同时写了总数和增减时，游戏会从原存档核算。两者一致就只记一次。",
+      },
+      {
+        tag: "优化",
+        text: "交接单允许同一行涉及多个人或多笔收支。重复标注会自动整理，多处引用对不上时一起核对，已核实的记录不用重填。",
+      },
+      {
+        tag: "优化",
+        text: "同一次物品交接写在两句旁白里时，模型可单独核对两句是否指向同一件事。漏交实物清单时保留已有账目，只补核清单。",
+      },
+    ],
+  },
+  {
     version: "v1.5.7",
     date: "2026-12-26",
     title: "1.5.7 交接单与人物同步修复",
-    latest: true,
     items: [
       {
         tag: "修复",
