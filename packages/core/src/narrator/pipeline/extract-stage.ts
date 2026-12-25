@@ -9,7 +9,7 @@ import {
   turnInputKey,
   turnNarrativeFingerprint,
 } from "../checkpoint";
-import { SettlementGap } from "../narrative-coverage";
+import { SettlementGap, TransferProofGap } from "../narrative-coverage";
 import { NarrativeChangeConflictError, WorldTimeConflict } from "../narrative-draft";
 import { EquipmentReferenceConflict } from "../narrative-equipment";
 import { extractSpeech } from "../speech";
@@ -20,9 +20,15 @@ import {
   manualEquipmentCorrection,
   mergeMissingContextResolution,
   reviewElapsedTime,
+  reviewTransferProofs,
 } from "./extract-correction";
 import { checkCritical, criticalEvents } from "./extract-critical";
-import { lookupMissingContext, requestExtractShape } from "./extract-request";
+import {
+  hasChanges,
+  lookupMissingContext,
+  requestExtractShape,
+  requestItemFlows,
+} from "./extract-request";
 import {
   LedgerIssue,
   mergeReview,
@@ -96,6 +102,12 @@ export async function runExtractAndSettleStage(
   };
   if (!saved && !previous && !preparedData.ooc) await ctx.onExtractProgress?.(progress());
   if (!saved && !preparedData.ooc) {
+    if (shape.itemFlows === undefined && hasChanges(shape)) {
+      const itemFlows = b.claimExtractCorrection() && (await requestItemFlows(ctx, shape));
+      if (!itemFlows) return stop("已保存候选账目，实物核对清单仍未确认。继续同步只补核清单。");
+      shape = { ...shape, itemFlows };
+      await ctx.onExtractProgress?.(progress());
+    }
     const context = !previous?.settlementFailure && lookupMissingContext(ctx, shape);
     if (context && b.claimExtractCorrection()) {
       b.checkAborted();
@@ -157,7 +169,8 @@ export async function runExtractAndSettleStage(
     const path = correctionPath(shape, failure);
     const timeConflict = error instanceof WorldTimeConflict;
     const ledgerIssue = error instanceof LedgerIssue;
-    if (!timeConflict && !ledgerIssue && !path && !previous?.settlementFailure)
+    const proofGap = error instanceof TransferProofGap && !previous?.settlementFailure;
+    if (!timeConflict && !ledgerIssue && !proofGap && !path && !previous?.settlementFailure)
       return stop(failure, error instanceof SettlementGap);
     let corrected: ExtractShape | undefined;
     if (error instanceof EquipmentReferenceConflict)
@@ -166,6 +179,9 @@ export async function runExtractAndSettleStage(
       if (timeConflict) {
         corrected = await reviewElapsedTime(ctx, shape);
         if (!corrected) return stop(`未能从定稿确认本轮用时。${failure}`);
+      } else if (proofGap) {
+        corrected = await reviewTransferProofs(ctx, shape, error);
+        if (!corrected) return stop(`未确认两处旁白是同一笔交接。${failure}`, true);
       } else if (path && !previous?.settlementFailure) {
         const candidate = await requestExtractShape(ctx, speech, {
           kind: "heal",

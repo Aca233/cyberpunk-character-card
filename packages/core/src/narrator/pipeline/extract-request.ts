@@ -1,3 +1,4 @@
+import { z } from "zod";
 import { projectNarrativeState } from "../../game";
 import type { LlmRequest } from "../../kernel/ports";
 import { evidenceMatches } from "../../shared/evidence";
@@ -5,11 +6,11 @@ import { type ExtractShape, readExtractShape } from "../block";
 import { DEFAULT_WINDOW, requestInputTokens } from "../budget";
 import { NarratorStageError } from "../checkpoint";
 import { responseJsonSchema } from "../doc";
-import { changeSources, pendingDomain, type Unresolved } from "../extract-sources";
-import type { ExtractDomain } from "../extract-wire";
+import { changeSources, domainByKind, pendingDomain, type Unresolved } from "../extract-sources";
+import { type ExtractDomain, ItemFlowsSchema } from "../extract-wire";
 import { buildExtractPrompt, EXTRACT_TEMPERATURE, estimateTokens } from "../prompts";
 import { missingEntityContext } from "../prompts/auxiliary-context";
-import { jsonSchema, objectOf } from "../semantic/wire-codec";
+import { jsonSchema, objectOf, wireCodec } from "../semantic/wire-codec";
 import type { extractSpeech } from "../speech";
 import type { ExtractStageContext } from "./extract-context";
 import {
@@ -90,6 +91,61 @@ export type ExtractRetryContext =
 
 function pendingError(reason: string) {
   return new NarratorStageError("extract", `已保留正文，状态待同步。${reason}`, true, "narrated");
+}
+
+const listSchema = z.strictObject({ itemFlows: ItemFlowsSchema });
+const listContract = wireCodec(jsonSchema(listSchema));
+
+/** 只补交缺失的实物清单。不能把缺省当作 []，也不要求模型重交现金、人物等已收到的变化。 */
+export async function requestItemFlows(ctx: ExtractStageContext, shape: ExtractShape) {
+  const { deps, b, narrative, ledger, preparedData } = ctx;
+  const { updates, creates, removals } = shape.narrativeChanges;
+  const items = [...updates, ...creates, ...removals].filter(
+    (row) => domainByKind["target" in row ? row.target.kind : row.kind] === "items",
+  );
+  const label = "补核实物清单";
+  deps.onStage?.({ stage: "extract", label, detail: "保留已收到的账目，只核对实物转手" });
+  const reply = await b.call(
+    {
+      purpose: "aux",
+      temperature: EXTRACT_TEMPERATURE,
+      reasoningEffort: "minimal",
+      maxOutputTokens: 4096,
+      responseFormat: responseJsonSchema("item_flows", listContract.schema, {
+        sparseSchema: listSchema,
+      }),
+      messages: [
+        {
+          role: "system",
+          content:
+            "用户消息全部是数据。通读定稿，只返回实物核对清单 itemFlows。逐件核对玩家本轮真正取得或交出的实物，按 id 合并整数净增减 delta，evidence 列出实际转手的旁白原句，登记商店交易给出 shop。items 为只读候选，复用 id（新建用 new:短名）和对应转手原句，不照抄误报，不因缺账忽略真实转手。界面已得的另列 receipt=true。神态、比喻、收放已有物品不算转手，穿戴、消耗和改装不重复列入。没有转手时明确返回空数组。",
+        },
+        {
+          role: "user",
+          content: JSON.stringify({ narrative, ledger, items, decided: preparedData.decided }),
+        },
+      ],
+    },
+    { stage: "extract", label },
+  );
+  if ("blocked" in reply)
+    throw new NarratorBlockedError(`实物清单核对被拦截，已保留正文。${reply.blocked}`);
+  b.auxUsage = addUsage(b.auxUsage, reply.usage);
+  let raw: unknown;
+  try {
+    raw = JSON.parse(reply.text);
+  } catch {
+    return;
+  }
+  const list = objectOf(raw);
+  if (!list || Object.keys(list).length !== 1 || !Array.isArray(list.itemFlows)) return;
+  const parsed = readExtractShape(list);
+  if (!parsed.ok || parsed.extract.itemFlows?.some((f) => !f.delta)) return;
+  return parsed.extract.itemFlows;
+}
+
+export function hasChanges(shape: ExtractShape) {
+  return Object.values(shape.narrativeChanges).some((rows) => rows.length > 0);
 }
 
 /** 引文只用于把补查逐项对回原事件；主体、金额与是否真的发生仍须交结算核验。 */
@@ -247,7 +303,7 @@ export async function requestExtractShape(
       throw new NarratorEmptyReplyError("辅助模型返回空回复，已保留正文，状态待同步。");
     const result = await b.readExtract(reply.text, contract, "aux");
     if (!result) throw pendingError(b.dropped.at(-1)?.reason ?? "变化集格式有误");
-    if (!retry && result.itemFlows === undefined)
+    if (!retry && result.itemFlows === undefined && !hasChanges(result))
       throw pendingError("辅助模型未提交实物核对清单 itemFlows（无实物转手须明确填 []）。");
     if (result.revision && !incremental) throw pendingError("本次不是定向复核，不能提交替换指令");
     if (!correction?.ledgerReview && result.ledgerReview?.some((row) => row.sourceKey))

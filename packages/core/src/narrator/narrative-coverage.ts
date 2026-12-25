@@ -79,6 +79,21 @@ export class SettlementGap extends NarrativeChangeConflictError {
   }
 }
 
+type TransferProof = { flow: ItemFlow; evidence: string[] };
+
+/** 两边均有真实旁白且净量相符，只有引文不同。只可复核关联，不因此增删物品。 */
+export class TransferProofGap extends SettlementGap {
+  readonly proofs: readonly TransferProof[];
+
+  constructor(first: TransferProof, rest: TransferProof[]) {
+    super(`随身物品 ${first.flow.id} 的变更与核对清单引文不符`, {
+      missing: "mismatch",
+      flow: first.flow,
+    });
+    this.proofs = [first, ...rest];
+  }
+}
+
 function covers(line: string, quote: string) {
   return evidenceMatches(quote, line) || evidenceMatches(line, quote);
 }
@@ -272,6 +287,7 @@ function itemClaims(d: NarrativeDraft, ui: Receipts, flows: readonly ItemFlow[] 
 function verifyItems(d: NarrativeDraft, ui: Receipts, claims: ReturnType<typeof itemClaims>) {
   if (d.narrative === undefined) return;
   const { changes, structured, pending, acknowledged, checkEvidence } = claims;
+  const unmatched: TransferProof[] = [];
   for (const [id, delta] of changes) {
     const flow = pending.get(id);
     if (flow && flow.delta !== delta)
@@ -300,10 +316,7 @@ function verifyItems(d: NarrativeDraft, ui: Receipts, claims: ReturnType<typeof 
       });
     }
     if (flow && !flow.evidence.some((q) => evidence.some((quote) => covers(q, quote))))
-      throw new SettlementGap(`随身物品 ${id} 的变更与核对清单引文不符`, {
-        missing: "mismatch",
-        flow,
-      });
+      unmatched.push({ flow, evidence });
   }
   for (const [id, flow] of pending) {
     if (!changes.has(id))
@@ -312,6 +325,8 @@ function verifyItems(d: NarrativeDraft, ui: Receipts, claims: ReturnType<typeof 
         { missing: "change", flow },
       );
   }
+  const [first, ...rest] = unmatched;
+  if (first) throw new TransferProofGap(first, rest);
 }
 
 /** 只核销明确关联的一笔货款。其他礼物、车费、委托款不参与比价或扣库存。 */
