@@ -98,15 +98,19 @@ export function beginService(
   if (q.cash) emit.push({ type: "money", delta: -q.cash, reason: `${q.docName}：${q.name}` });
   if (q.receive)
     emit.push({ type: "money", delta: q.receive, reason: `${q.docName}回收${q.name}` });
-  if (command.action !== "buy")
+  if (command.action !== "buy") {
+    // 可选参数未提供时不保留 undefined 键，避免断点经 JSON 导出后与重演的记录不同。
+    const terms = Object.fromEntries(
+      Object.entries(command).filter(([key, value]) => key !== "offer" && value !== undefined),
+    );
     draft.services[id] = {
       id,
       terms: CyberwareTermsSchema.parse({
-        ...command,
+        ...terms,
         ...(q.instanceId ? { instanceId: q.instanceId } : {}),
         ...(q.nodeId ? { nodeId: q.nodeId } : {}),
         startAt: q.startsAt,
-        offer: q.offer ?? undefined,
+        ...(q.offer ? { offer: q.offer } : {}),
       }),
       provider: q.providerId,
       providerName: q.provider,
@@ -123,6 +127,7 @@ export function beginService(
       oldPart,
       reason: command.reason,
     };
+  }
   return signals.length > 0 ? { ok: true, emit, notes, signals } : { ok: true, emit, notes };
 }
 
