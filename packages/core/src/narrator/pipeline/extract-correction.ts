@@ -7,7 +7,7 @@ import type { ExtractShape } from "../block";
 import { responseJsonSchema } from "../doc";
 import { equipmentMatches, equipmentMentions } from "../equipment-names";
 import { evidenceMatches } from "../evidence";
-import { pendingDomain } from "../extract-sources";
+import { domainByKind, pendingDomain } from "../extract-sources";
 import { NarrativeDraft } from "../narrative-draft";
 import type { EquipmentReferenceConflict } from "../narrative-equipment";
 import { preservesRepairFields, type RepairPath } from "../repair-preservation";
@@ -398,15 +398,32 @@ export function correctedExtract(
     value = Reflect.get(value, key);
   }
   if (typeof value !== "string" || !value.trim()) return undefined;
-  // 仅同步被校正的同一个持有引用，不从候选整包覆写原核对清单的数量或证据。
-  if (path[0] === "updates" && typeof path[1] === "number" && original.itemFlows) {
+  // 仅同步被校正的引用，不从候选整包覆写原核对清单的数量、引文或其他对象。
+  if (
+    path[0] === "updates" &&
+    typeof path[1] === "number" &&
+    path[2] === "target" &&
+    path[3] === "id"
+  ) {
     const target = original.narrativeChanges.updates[path[1]]?.target;
-    if (target?.kind === "holding" && path[2] === "target" && path[3] === "id") {
+    if (target?.kind === "holding" || target?.kind === "npc") {
       const id = value;
-      const itemFlows = original.itemFlows.map((flow) =>
-        !flow.receipt && flow.id === target.id ? { ...flow, id } : flow,
+      const itemFlows = original.itemFlows?.map((flow) =>
+        target.kind === "holding" && !flow.receipt && flow.id === target.id
+          ? { ...flow, id }
+          : flow,
       );
-      return { ...original, itemFlows, narrativeChanges: candidate.narrativeChanges };
+      const ledgerReview = original.ledgerReview?.map((review) =>
+        review.domain === domainByKind[target.kind] && review.targetId === target.id
+          ? { ...review, targetId: id }
+          : review,
+      );
+      return {
+        ...original,
+        ...(itemFlows ? { itemFlows } : {}),
+        ...(ledgerReview ? { ledgerReview } : {}),
+        narrativeChanges: candidate.narrativeChanges,
+      };
     }
   }
   return { ...original, narrativeChanges: candidate.narrativeChanges };

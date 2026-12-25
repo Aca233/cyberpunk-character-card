@@ -23,7 +23,7 @@ import {
 } from "./extract-correction";
 import { checkCritical, criticalEvents } from "./extract-critical";
 import { lookupMissingContext, requestExtractShape } from "./extract-request";
-import { mergeReview, reviewPlan, verifyLedger } from "./extract-review";
+import { LedgerIssue, mergeReview, reviewPlan, verifyLedger } from "./extract-review";
 import { settleNarrative, withOnsiteMeetings } from "./extract-settlement";
 
 export type { ExtractStageContext } from "./extract-context";
@@ -116,7 +116,7 @@ export async function runExtractAndSettleStage(
     if (complete.revision) throw new Error("断点不能含有未处理的校正指令");
     const pending = complete.narrativeChanges.unresolved.find((r) => r.kind !== "unmodeled_detail");
     if (pending) throw new NarrativeChangeConflictError(`仍需确认：${pending.reason}`);
-    verifyLedger(complete, ctx.ledger, speech.narrative);
+    if (!preparedData.ooc) verifyLedger(complete, ctx.ledger, speech.narrative);
     const result = settleNarrative(ctx, complete);
     if (
       saved &&
@@ -149,7 +149,8 @@ export async function runExtractAndSettleStage(
       return stop(failure, false, false);
     const path = correctionPath(shape, failure);
     const timeConflict = error instanceof WorldTimeConflict;
-    if (!timeConflict && !path && !previous?.settlementFailure)
+    const ledgerIssue = error instanceof LedgerIssue;
+    if (!timeConflict && !ledgerIssue && !path && !previous?.settlementFailure)
       return stop(failure, error instanceof SettlementGap);
     let corrected: ExtractShape | undefined;
     if (error instanceof EquipmentReferenceConflict)
@@ -173,6 +174,7 @@ export async function runExtractAndSettleStage(
         corrected = mergeReview(shape, candidate, plan, speech.narrative);
       }
     }
+    if (!corrected && ledgerIssue) return stop(`${failure}。未改动原账，继续同步可单独复核该行。`);
     if (!corrected && timeConflict)
       return stop(`${failure}。本次已用过一次校正，继续同步可单独核对用时。`);
     if (!corrected) return stop(`校正未解决指定事项或改动了其他事项，未采用。${failure}`);

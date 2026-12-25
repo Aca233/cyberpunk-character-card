@@ -71,14 +71,17 @@ export function changeSources(changes: NarrativeChangeSet, prior?: NarrativeChan
       ...additions(changes.removals, prior?.removals),
     ].map(({ target, evidence }) => ({
       domain: domainByKind[target.kind],
+      id: target.id,
       evidence,
     })),
-    ...additions(changes.creates, prior?.creates).map(({ kind, evidence }) => ({
+    ...additions(changes.creates, prior?.creates).map(({ kind, localId, evidence }) => ({
       domain: domainByKind[kind],
+      id: `new:${localId}`,
       evidence,
     })),
     ...additions(changes.facts, prior?.facts).map((row) => ({
       domain: "facts" as const,
+      id: row.action === "create" ? `new:${row.localId}` : row.id,
       evidence: row.value.evidence?.source === "narrative" ? [row.value.evidence.quote] : undefined,
     })),
   ];

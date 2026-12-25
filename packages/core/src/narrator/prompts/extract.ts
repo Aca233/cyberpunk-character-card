@@ -36,9 +36,9 @@ function stageRules(fields: ExtractSelection, lookup = false, ledger = false): s
 本轮短名只用小写英文字母、数字和连字符，以字母或数字开头。新实体引用写 new:短名，已有实体沿用原 id；候选不全不代表不存在。共享索引仅供核名，不证明在场、持有、安装或成交。计划外物品与义体也要按持有人、型号和别名核对；唯一匹配复用原 id，同件只记一次。无法消歧用 unresolved(missing_context)，不造型号。时间只在 world.timeDelta 记本轮实际经过的总分钟数，短暂停顿可不推进；结束时刻由系统计算，明确抵达才改地点。`,
     "- 逐句判断主体、时态、否定和因果，区分现实与台词、传闻、回忆、比喻、模拟/游戏内事件。地点只写玩家实际停留的终点，不写途经地、方位参照物、目的地或他人的位置。",
     ledger &&
-      "- 交接单每个编号都要在 ledgerReview 核对。每个实际写入域各列一条，quote 从对应账目 evidence 中摘取；没有写入则只列 skip 并解释，不得为迎合交接单虚构变化。无交接单时独立通读定稿查漏。",
+      `- ledgerReview ${lookup ? "按本次复核范围核对" : "逐个核对交接单编号"}。按同一主体和事件关联实际账目，每个写入域各一条。人物、物品等优先填 targetId 定位已有凭据的记录；现金、时钟等全局状态或无法唯一定位时 quote 直接复制该笔 evidence，勿另摘一句。没有写入则只列 skip 并说明原因，不为迎合交接单虚构变化。`,
     lookup
-      ? "- itemFlows 只列本次补交或复核的实物，无则 []。"
+      ? "- 下列规则仅适用于本次指定的补查或复核项。已记账时只关联原记录，不重复提交变化。itemFlows 只列本次补交或复核的实物，无则 []。"
       : "- 通读旁白，itemFlows 只列玩家实物净增减，与 items 逐项对照并引用同一转手原句，无则 []。神态、比喻、收放已有物品不算转手；换装、消耗、改装等专用操作不重复列入。",
     fields.world === true &&
       "- 新地点写 world.newPlaces，场地警戒、增援倒计时与瘫痪硬件写 siteAlerts。",
@@ -122,6 +122,7 @@ export function buildExtractPrompt(
     readonly reopen?: readonly ExtractDomain[];
     readonly lookup?: string | undefined;
     readonly lookupOnly?: boolean;
+    readonly ledgerOnly?: boolean;
     readonly revision?: boolean;
   } = {},
 ): NarratorPrompt &
@@ -163,8 +164,9 @@ export function buildExtractPrompt(
   );
   const modules = route.modules;
   // 每个待补项均指明目标域时，只重开这些域，避免再次交付已确认的现金或物品。
-  const fields: ExtractSelection =
-    routeHints.lookupOnly && routeHints.reopen?.length
+  const fields: ExtractSelection = routeHints.ledgerOnly
+    ? {}
+    : routeHints.lookupOnly && routeHints.reopen?.length
       ? Object.fromEntries(routeHints.reopen.map((domain) => [domain, true]))
       : selectExtractFields(
           world,

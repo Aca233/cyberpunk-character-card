@@ -1115,7 +1115,13 @@ export const LedgerReviewSchema = z.array(
     domain: z
       .enum([...ExtractDomainSchema.options, "skip"])
       .describe("实际记账域；无需写入、与正文不符或界面已结算选 skip"),
-    quote: text.max(600).optional().describe("已记账则摘录对应变化 evidence 中的定稿原句"),
+    targetId: id
+      .optional()
+      .describe("人物、物品等对应对象 id（新建用 new:短名），可唯一定位时复用其凭据"),
+    quote: text
+      .max(600)
+      .optional()
+      .describe("现金、时钟等全局状态、无对象 id 或同一对象多笔时，复制对应账目的一条定稿引文"),
     reason: text.max(200).optional().describe("skip 必须具体说明原因"),
   }),
 );
