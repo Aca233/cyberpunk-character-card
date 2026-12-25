@@ -18,6 +18,7 @@ import {
   isItemEffective,
   itemAvailability,
   NETWORK_MODE_LABELS,
+  expandMountedModels as npcCyberwareEntries,
   removeFromRig,
   resolveArchetypeId,
   resolveCyberwareGrade,
@@ -132,16 +133,7 @@ type NpcChromeEntry = {
   readonly mountId?: string | undefined;
 };
 
-/** 型号清单用于检索；有精确实例的型号绝不再补默认侧。 */
-export function npcCyberwareEntries(
-  ids: readonly string[],
-  mounts?: readonly NpcCyberwareMount[],
-): NpcChromeEntry[] {
-  return ids.flatMap<NpcChromeEntry>((id) => {
-    const exact = mounts?.filter((m) => m.id === id);
-    return exact?.length ? exact : [{ id }];
-  });
-}
+export { npcCyberwareEntries };
 
 /** 装备台与运行时共用同一投影，保留同型号的不同实例。 */
 export function npcChromeLoadout(
@@ -1182,7 +1174,11 @@ export function scanTacticalProfile(
   const hasBallisticGearArmor =
     gearEffects.protection.torso === "ballistic" || gearEffects.protection.head === "ballistic";
   const hasAccel = chromeDefs.some((d) => d.accelerator || d.activeDrive === "sandevistan");
-  const hasArmWeapon = chromeDefs.some((d) => d.slot === "arms");
+  const armWeapon = chromeDefs.find((d) => {
+    const arch = resolveArchetypeId(d);
+    return arch === "cyberarm_heavy" || arch === "forearm_weapon_module";
+  });
+  const hasArmWeapon = Boolean(armWeapon);
   const hasBehaviorChip = chromeDefs.some((d) => d.behaviorChip);
   const isHeavyFbc = rig.chassisType === "fbc_heavy" || rig.chassisType === "fbc_industrial";
   const highGradeChrome = chromeDefs.filter(
@@ -1302,7 +1298,7 @@ export function scanTacticalProfile(
     );
   }
   if (hasArmWeapon) {
-    const armName = chromeDefs.find((d) => d.slot === "arms")?.name ?? "内置手臂武装";
+    const armName = armWeapon?.name ?? "内置手臂武装";
     tips.push(`隐蔽武装${armName}：哪怕空手也有贴身致命输出，别放松近距戒备`);
   }
   if (hasDeck) {

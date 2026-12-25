@@ -41,7 +41,8 @@ export function resolveArchetypeId(def: CyberwareDef): string {
   if (id === "thermal-arm-mod" || id === "emp-arm-mod" || id === "toxin-arm-mod") {
     return "arm_weapon_element_mod";
   }
-  if (id === "behavioral-faceplate" || id === "maelstrom-multi-optic") {
+  if (id === "behavioral-faceplate") return "mimic_faceplate";
+  if (id === "maelstrom-multi-optic") {
     return "multi_optic_faceplate";
   }
   if (def.behaviorChip) return "behavior_chip_socket";
@@ -161,7 +162,36 @@ export function resolveDefaultNodes(def: CyberwareDef, armSide?: ArmSide): reado
   return [first ?? "torso"];
 }
 
-/** 将一批已装义体（如开局预设、NPC 列表或旧状态）编译为完整挂点制 BodyRig */
+/** 换壳 → 生长副臂/机械尾 → 安装派生接口的主件 → 其余组件。 */
+export function cyberwareInstallRank(def: CyberwareDef | undefined): number {
+  if (!def) return 4;
+  const arch = archetypeOf(resolveArchetypeId(def));
+  if (arch?.fbcChassis) return 0;
+  if (arch?.spawnsNodes?.length) return 1;
+  if (arch?.spawnsMounts?.length) return 2;
+  return 3;
+}
+
+/** 明确挂点优先；只有没有任何实例记录的型号才使用目录默认侧。 */
+export function expandMountedModels(
+  ids: readonly string[],
+  mounts?: readonly {
+    readonly id: string;
+    readonly nodeId: string;
+    readonly mountId?: string | undefined;
+  }[],
+) {
+  return ids.flatMap<{
+    readonly id: string;
+    readonly nodeId?: string | undefined;
+    readonly mountId?: string | undefined;
+  }>((id) => {
+    const exact = mounts?.filter((entry) => entry.id === id);
+    return exact?.length ? exact : [{ id }];
+  });
+}
+
+/** 将一批已装义体（如开局预设、NPC 列表）编译为完整挂点制 BodyRig */
 export function buildRigFromInstalled(
   installed: readonly {
     readonly id: string;
@@ -192,26 +222,9 @@ export function buildRigFromInstalled(
   }
 
   // 先装主架（确保派生挂点先就位，再装子挂点改件）
-  const ordered = [...installed].sort((a, b) => {
-    const da = catalog.get(a.id);
-    const db = catalog.get(b.id);
-    const aa = da ? archetypeOf(resolveArchetypeId(da)) : undefined;
-    const ab = db ? archetypeOf(resolveArchetypeId(db)) : undefined;
-    const rank = (arch: typeof aa) => {
-      if (!arch) return 5;
-      if (arch.fbcChassis) return 0;
-      if (arch.spawnsMounts?.length || arch.spawnsNodes?.length) return 2;
-      if (
-        arch.mountId === "weapon_mod" ||
-        arch.mountId === "forearm_weapon_bay" ||
-        arch.mountId === "calf_holster_bay"
-      ) {
-        return 4;
-      }
-      return 3;
-    };
-    return rank(aa) - rank(ab);
-  });
+  const ordered = [...installed].sort(
+    (a, b) => cyberwareInstallRank(catalog.get(a.id)) - cyberwareInstallRank(catalog.get(b.id)),
+  );
 
   for (const entry of ordered) {
     const def = catalog.get(entry.id);

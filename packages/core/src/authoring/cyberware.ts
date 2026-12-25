@@ -88,6 +88,8 @@ function categoryAndSlotForArchetype(archetypeId: string): {
       if (arch.mountId === "arm_frame") {
         return { category: "arms", slot: "arms", exclusiveGroup: "armMount" };
       }
+      if (arch.mountId === "forearm_weapon_bay") return { category: "extremities", slot: "arms" };
+      if (arch.mountId === "shoulder_anchor") return { category: "extremities", slot: "skeleton" };
       return { category: "extremities", slot: "hands" };
     case "legs":
       if (arch.mountId === "leg_frame") {
@@ -98,13 +100,15 @@ function categoryAndSlotForArchetype(archetypeId: string): {
       if (arch.mountId === "intimate_front") {
         return { category: "lifestyle", slot: "integumentary", exclusiveGroup: "intimateCore" };
       }
-      if (arch.mountId === "pelvic_skeleton" || arch.mountId === "tailbone_anchor") {
+      if (arch.mountId === "pelvic_skeleton") {
         return { category: "torso", slot: "skeleton" };
       }
+      if (arch.mountId === "tail_tip" || arch.mountId === "tailbone_anchor")
+        return { category: "extremities", slot: "skeleton" };
       return { category: "lifestyle", slot: "integumentary" };
     case "mod":
       if (arch.mountId === "chip_slots") return { category: "neural", slot: "frontalCortex" };
-      if (arch.mountId === "optic_lens") return { category: "optics", slot: "eyes" };
+      if (arch.mountId === "optic_lens") return { category: "sensory", slot: "eyes" };
       if (arch.mountId === "calf_holster_bay" || arch.mountId === "sole_mod") {
         return { category: "extremities", slot: "legs" };
       }

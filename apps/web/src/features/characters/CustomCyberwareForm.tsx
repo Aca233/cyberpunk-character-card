@@ -94,7 +94,7 @@ function categoryAndSlotForSelection(
     if (mountId === "eyeball") {
       return { category: "optics", slot: "eyes", defaultExclusiveGroup: "optics" };
     }
-    return { category: "optics", slot: "eyes" };
+    return { category: "sensory", slot: "eyes" };
   }
   if (groupId === "face_sense") {
     return { category: "sensory", slot: "eyes" };
@@ -105,7 +105,7 @@ function categoryAndSlotForSelection(
     }
     return { category: "torso", slot: "skeleton" };
   }
-  if (groupId === "arms") {
+  if (groupId === "arms" || groupId === "extra_arms") {
     if (mountId === "arm_frame") {
       return { category: "arms", slot: "arms", defaultExclusiveGroup: "armMount" };
     }
@@ -115,6 +115,9 @@ function categoryAndSlotForSelection(
     if (mountId === "aux") {
       return { category: "lifestyle", slot: "integumentary" };
     }
+    if (mountId === "forearm_weapon_bay" || mountId === "weapon_mod")
+      return { category: "extremities", slot: "arms" };
+    if (mountId === "shoulder_anchor") return { category: "extremities", slot: "skeleton" };
     return { category: "extremities", slot: "hands" };
   }
   if (groupId === "legs") {
@@ -130,6 +133,7 @@ function categoryAndSlotForSelection(
     return { category: "extremities", slot: "legs" };
   }
   if (groupId === "pelvis") {
+    if (mountId === "tailbone_anchor") return { category: "extremities", slot: "skeleton" };
     if (mountId === "intimate_front") {
       return {
         category: "lifestyle",

@@ -7,7 +7,7 @@ import {
 } from "../../schemas/body-rig";
 import { RaritySchema } from "../economy/schema";
 
-/** 义体部位，按原作分类；每个部位能装几件见 SLOT_CAPACITY */
+/** 义体陈列分类；实际装配以各解剖挂点为准。 */
 export const CYBERWARE_SLOTS = [
   "frontalCortex",
   "eyes",
@@ -87,7 +87,7 @@ export const EXTENSION_ZONE_LABELS: Readonly<Record<ExtensionZoneId, string>> = 
   neural: "脑机与神经",
   sensory: "面容与感官",
   torso: "躯干与防护",
-  extremities: "手掌与足部",
+  extremities: "肢体与末端改件",
   lifestyle: "外观与生活",
 };
 
@@ -110,7 +110,7 @@ export const CYBERWARE_CATEGORY_LABELS: Readonly<Record<CyberwareCategoryId, str
   cyberdeck: "网络接入仓",
   spineDrive: "脊柱主驱",
   optics: "主义眼",
-  arms: "手臂义肢/武装",
+  arms: "手臂主架",
   legDrive: "腿部驱动",
   skinArmor: "表皮主甲",
   ...EXTENSION_ZONE_LABELS,
@@ -165,7 +165,7 @@ export const EXCLUSIVE_GROUP_LABELS: Readonly<Record<ExclusiveGroup, string>> = 
   spineDrive: "脊柱主驱",
   capacityCore: "神经缓冲桥",
   optics: "主义眼",
-  armMount: "手臂义肢/武装",
+  armMount: "手臂主架",
   legDrive: "腿部驱动",
   skinArmor: "表皮主甲",
   fullBorg: "躯体底盘（FBC）",
@@ -202,6 +202,8 @@ export interface ExclusiveProbe {
 /** 推断一件义体所属的物理互斥组；优先读声明字段，自定义件按分类/部位特征兜底。 */
 export function cyberwareExclusiveGroup(def: ExclusiveProbe): ExclusiveGroup | null {
   if (def.exclusiveGroup) return def.exclusiveGroup;
+  // 前臂武器和快拆改件虽使用手臂槽位，却不占整臂主架。
+  if (def.category === "extremities") return null;
   if (def.category === "chassis") return "fullBorg";
   if (def.category === "cyberdeck") return "cyberdeck";
   if (def.category === "optics") return "optics";
@@ -232,7 +234,7 @@ export function cyberwareCategoryOf(def: ExclusiveProbe): CyberwareCategoryId {
   if (group === "intimateCore") return "lifestyle";
   if (def.slot === "eyes") return "sensory";
   if (def.slot === "frontalCortex" || def.slot === "nervous") return "neural";
-  if (def.slot === "hands" || def.slot === "legs") return "extremities";
+  if (def.slot === "hands" || def.slot === "legs" || def.slot === "arms") return "extremities";
   return "torso";
 }
 
@@ -790,8 +792,14 @@ export const CyberwareTermsSchema = z.object({
     .optional()
     .describe("自带的未安装实物 ID；不能把型号目录当成自己已持有的零件"),
   replace: z.string().min(1).optional().describe("玩家选定换下的已装型号；满槽不能自行选择"),
+  nodeId: z
+    .string()
+    .min(1)
+    .max(64)
+    .optional()
+    .describe("单件安装的解剖节点，如 right_leg、extra_arm_r；预约后固定，不改装另一侧"),
   armSide: ArmSideSchema.optional().describe(
-    "手臂义体装配侧别：left 左臂、right 右臂、both 双臂同款",
+    "仅指定单侧手臂时可用 left 或 right；双侧需两件实物、分别安装",
   ),
   disposition: z
     .enum(["keep", "sell", "scrap"])

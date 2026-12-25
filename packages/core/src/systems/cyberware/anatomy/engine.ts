@@ -1,4 +1,4 @@
-import { archetypeOf, type CyberwareArchetype } from "../catalog";
+import { archetypeOf, type CyberwareArchetype, findMountCatalogEntry } from "../catalog";
 import { type DerivedHazard, deriveRigHazards, type ModelLookup } from "../telemetry";
 import { createFbcSubtreeNodes } from "./blueprint";
 import type {
@@ -150,24 +150,6 @@ export function clampCoolant(rig: BodyRig): void {
   rig.coolantCharges = Math.min(rig.coolantCharges, capacity);
 }
 
-const MOUNT_LABEL_FALLBACK: Readonly<Record<string, string>> = {
-  weapon_mod: "臂武元素/功能改件口",
-  forearm_weapon_bay: "前臂内置武器舱",
-  calf_holster_bay: "小腿内置暗格",
-  sole_mod: "足底快拆接驳口",
-  optic_lens: "义眼快拆镜头口",
-  intimate_front: "盆底改造舱",
-  intimate_mod: "盆底快拆感官模组口",
-  tailbone_anchor: "尾椎锚点",
-  tail_tip: "尾端功能件",
-  back_frame: "背部外挂支架位",
-  arm_frame: "手臂主架",
-  leg_frame: "下肢主架",
-  shoulder_anchor: "肩胛承力锚点",
-  pelvic_skeleton: "骨盆承重骨架",
-  chassis_frame: "全机械机架底盘",
-};
-
 const CHASSIS_REMOVAL_REASON = "全身义体机架不能单独拆卸，请通过全身换壳手术更换底盘";
 
 function isChassis(item: InstalledItem): boolean {
@@ -193,7 +175,12 @@ function planInstall(
     affectedChildren,
     surgery,
   });
-  if (!node) return reject(`目标解剖节点 ${spec.nodeId} 不存在`);
+  if (!node) {
+    if (spec.nodeId === "tail") return reject("需先在骨盆尾椎安装机械尾");
+    if (spec.nodeId === "extra_arm_l" || spec.nodeId === "extra_arm_r")
+      return reject("需先在脊柱安装背部双副臂支架");
+    return reject(`目标解剖节点 ${spec.nodeId} 不存在`);
+  }
   const allowed = spec.allowedNodes?.length ? spec.allowedNodes : archetype.allowedNodes;
   if (!allowed.includes("*") && !allowed.includes(node.id)) {
     return reject(`${archetype.name}不能安装在「${node.label}」`);
@@ -219,9 +206,10 @@ function planInstall(
     return reject(`「${node.label}」已截肢缺损，须先安装整肢主架后才能加装此组件`);
   }
   if (!mount) {
-    if (mountId === "weapon_mod") return reject(`「${node.label}」需要带改件口的机械臂`);
-    const label = MOUNT_LABEL_FALLBACK[mountId] ?? mountId;
-    return reject(`「${node.label}」当前没有「${label}」挂点（须先完成对应机械主架/基座改造派生）`);
+    const entry = findMountCatalogEntry(node.id, mountId)?.mount;
+    return reject(
+      `「${node.label}」没有「${entry?.label ?? mountId}」${entry?.spawnedHint ? `，${entry.spawnedHint}` : ""}`,
+    );
   }
 
   const replacing = new Set(spec.replaceInstanceIds ?? []);
@@ -491,7 +479,11 @@ export function installOnRig(
     node.integrity = "intact";
     delete node.juryRigged;
     node.tissueState = rig.chassisType === "human" ? "replaced" : "fbc";
-  } else if (archetype.tissueUpgrade && node.tissueState !== "fbc") {
+  } else if (
+    archetype.tissueUpgrade &&
+    node.tissueState !== "fbc" &&
+    !(node.tissueState === "replaced" && archetype.tissueUpgrade === "augmented")
+  ) {
     node.tissueState = archetype.tissueUpgrade;
   }
   if (archetype.setsOsseointegration) {

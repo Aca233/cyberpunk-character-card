@@ -1862,8 +1862,6 @@ const MOUNT_KIND_LABELS: Readonly<Record<cyberwareRules.MountKind, string>> = {
   aux: "附着位",
 };
 
-const AUX_DEFAULT_NODES = new Set(["torso", "face_sense", "pelvis"]);
-
 type ArmoryRegionId =
   | "all"
   | "fbc"
@@ -1897,14 +1895,27 @@ const ARMORY_REGIONS: readonly {
   { id: "aux", short: "通用", label: "全身微创与通用改件" },
 ];
 
-function armoryRegionForNodes(
-  allowedNodes: readonly string[],
-  isFbc: boolean,
-): ConcreteArmoryRegionId {
-  if (isFbc) return "fbc";
-  if (allowedNodes.includes("*")) return "aux";
-  const first = allowedNodes[0];
-  switch (first) {
+// 共享舱仅替换同类主控，不能为了腾空间顺带拆掉无关组件。
+function canSwapInPlace(
+  mount: cyberwareRules.MountPoint,
+  arch: cyberwareRules.CyberwareArchetype,
+  preview: cyberwareRules.InstallPreview,
+): boolean {
+  if (preview.light !== "red" || !preview.blockers.length) return false;
+  return preview.blockers.every(
+    (item) =>
+      mount.kind === "exclusive" ||
+      mount.kind === "layer" ||
+      arch.replacesNodes?.includes(item.nodeId) ||
+      Boolean(
+        arch.controller &&
+          cyberwareRules.archetypeOf(item.archetypeId)?.controller === arch.controller,
+      ),
+  );
+}
+
+function armoryRegionForNode(node: string): ConcreteArmoryRegionId {
+  switch (node) {
     case "head_brain":
       return "head_brain";
     case "spine":
@@ -2181,18 +2192,26 @@ export function CyberwareShelf({
     return Boolean(arch?.fbcChassis) || categoryOfOffer(o) === "chassis";
   };
 
-  // 为任意义体解析它当前应装入的解剖节点、挂点、所属图鉴分区以及（若为子挂点/派生部位）缺失父架提示
-  const resolveOfferPlacement = (o: Offer, globalMode: boolean) => {
+  // 总览只陈列一次，分区检索则覆盖该型号实际允许的每个部位。
+  const regionsOf = (o: Offer): ConcreteArmoryRegionId[] => {
+    if (isFbcOffer(o)) return ["fbc"];
+    const { allowedNodes, mountId } = archInfoOfOffer(o);
+    const nodes = allowedNodes.includes("*")
+      ? ["*", ...Object.keys(rig.nodes).filter((id) => rig.nodes[id]?.mounts[mountId])]
+      : allowedNodes;
+    return [...new Set(nodes.map(armoryRegionForNode))];
+  };
+
+  // 选中具体部位时，即使搜索到改件也不能偷偷回退到另一侧。
+  const resolveOfferPlacement = (o: Offer) => {
     const { def, archId, arch, mountId: offerMountId, allowedNodes } = archInfoOfOffer(o);
     const fbcOffer = isFbcOffer(o);
-    const regionId = armoryRegionForNodes(allowedNodes, fbcOffer);
     if (fbcOffer) {
       return {
         fbcOffer: true,
         archId,
         arch,
         allowedNodes,
-        regionId,
         targetNodeId: "torso",
         targetMountId: "chassis_frame",
         targetMount: null as cyberwareRules.MountPoint | null,
@@ -2202,28 +2221,23 @@ export function CyberwareShelf({
       };
     }
 
-    let targetNodeId: string;
-    if (
-      !globalMode &&
-      activeNode &&
-      (allowedNodes.includes("*") || allowedNodes.includes(activeNode.id)) &&
-      activeNode.mounts[offerMountId]
-    ) {
-      targetNodeId = activeNode.id;
-    } else {
-      const mountedInst = Object.values(rig.items).find((inst) => inst.modelId === o.id);
-      if (mountedInst && rig.nodes[mountedInst.nodeId]) {
-        targetNodeId = mountedInst.nodeId;
-      } else {
-        const defaults = cyberwareRules.resolveDefaultNodes(def, o.defaultArmSide);
-        const candidates = allowedNodes.includes("*")
-          ? ["torso", "face_sense", "pelvis", "head_brain"]
-          : [...defaults, ...allowedNodes];
-        const withMount = candidates.find((n) => Boolean(rig.nodes[n]?.mounts[offerMountId]));
-        const withNode = candidates.find((n) => Boolean(rig.nodes[n]));
-        targetNodeId = withMount ?? withNode ?? defaults[0] ?? allowedNodes[0] ?? "torso";
-      }
-    }
+    const defaults = cyberwareRules.resolveDefaultNodes(def, o.defaultArmSide);
+    const nodes = allowedNodes.includes("*") ? Object.keys(rig.nodes) : allowedNodes;
+    const inRegion = (id: string) => armoryRegionForNode(id) === allRegionFilter;
+    const candidates = [...new Set([...defaults, ...nodes])].filter((id) => nodes.includes(id));
+    const scoped =
+      isAllView && candidates.some(inRegion) ? candidates.filter(inRegion) : candidates;
+    const mounted = Object.values(rig.items).find(
+      (inst) => inst.modelId === o.id && scoped.includes(inst.nodeId),
+    );
+    const targetNodeId =
+      activeNode && nodes.includes(activeNode.id)
+        ? activeNode.id
+        : (mounted?.nodeId ??
+          scoped.find((id) => rig.nodes[id]?.mounts[offerMountId]) ??
+          scoped.find((id) => rig.nodes[id]) ??
+          scoped[0] ??
+          "torso");
 
     const nodeObj = rig.nodes[targetNodeId];
     const targetMount = nodeObj?.mounts[offerMountId] ?? null;
@@ -2244,7 +2258,6 @@ export function CyberwareShelf({
       archId,
       arch,
       allowedNodes,
-      regionId,
       targetNodeId,
       targetMountId: offerMountId,
       targetMount,
@@ -2270,10 +2283,6 @@ export function CyberwareShelf({
     if (selectedMountId !== "all") {
       return mountId === selectedMountId;
     }
-    // 全部挂点视图下，微创通用件仅在躯干/面容/骨盆默认展示，避免淹没四肢/义眼主架；点任意节点的「微创附着位」即可展开全部微创件
-    if (isWildcard && !AUX_DEFAULT_NODES.has(activeNode.id)) {
-      return false;
-    }
     return true;
   };
 
@@ -2295,9 +2304,9 @@ export function CyberwareShelf({
   const regionCounts = new Map<ConcreteArmoryRegionId, number>();
   if (isAllView) {
     for (const { active: o } of allViewFoldedEntries) {
-      const { allowedNodes } = archInfoOfOffer(o);
-      const rid = armoryRegionForNodes(allowedNodes, isFbcOffer(o));
-      regionCounts.set(rid, (regionCounts.get(rid) ?? 0) + 1);
+      for (const rid of regionsOf(o)) {
+        regionCounts.set(rid, (regionCounts.get(rid) ?? 0) + 1);
+      }
     }
   }
 
@@ -2308,10 +2317,7 @@ export function CyberwareShelf({
     : isAllView
       ? allRegionFilter === "all"
         ? allViewBaseOptions
-        : allViewBaseOptions.filter((o) => {
-            const { allowedNodes } = archInfoOfOffer(o);
-            return armoryRegionForNodes(allowedNodes, isFbcOffer(o)) === allRegionFilter;
-          })
+        : allViewBaseOptions.filter((o) => regionsOf(o).some((id) => id === allRegionFilter))
       : kind === "custom"
         ? customScope === "all"
           ? allCustomOptions
@@ -2324,7 +2330,7 @@ export function CyberwareShelf({
   const filteredOffers = sourceOptions.filter((o) => {
     if (grade && gradeOfOffer(o) !== grade) return false;
     if (!normalizedQuery) return true;
-    const placement = resolveOfferPlacement(o, true);
+    const placement = resolveOfferPlacement(o);
     const extraFbc = placement.fbcOffer ? "fbc 全身 全身义体 机架 底盘" : "";
     const hay = [
       o.name,
@@ -2332,6 +2338,8 @@ export function CyberwareShelf({
       o.ability,
       placement.nodeLabel,
       placement.mountLabel,
+      ...(placement.arch?.spawnsMounts ?? []).map((m) => m.label),
+      ...(placement.arch?.spawnsNodes ?? []).map((n) => n.label),
       extraFbc,
       o.deckProfile ?? "",
       ...(o.deckTraits ?? []),
@@ -2475,7 +2483,11 @@ export function CyberwareShelf({
       if (!targetNode) continue;
       const mount = targetNode.mounts[offerMountId];
       if (!mount) {
-        setEditorNotice(`「${targetNode.label}」暂无「${offerMountId}」挂点，须先装对应父架派生`);
+        const entry = cyberwareRules.findMountCatalogEntry(targetNodeId, offerMountId)?.mount;
+        setEditorNotice(
+          entry?.spawnedHint ??
+            `「${targetNode.label}」暂无「${entry?.label ?? offerMountId}」挂点`,
+        );
         return;
       }
       // 跳过已装有同款的目标侧（双侧同装时只补另一侧）
@@ -2499,12 +2511,7 @@ export function CyberwareShelf({
         models,
       );
       if (preview.light === "red") {
-        const replaceable =
-          preview.blockers.length > 0 &&
-          (mount.kind === "exclusive" ||
-            mount.kind === "layer" ||
-            Boolean(arch.replacesNodes?.length));
-        if (!replaceable) {
+        if (!canSwapInPlace(mount, arch, preview)) {
           setEditorNotice(preview.reason);
           return;
         }
@@ -2875,7 +2882,7 @@ export function CyberwareShelf({
   const useGlobalPlacement = isAllView || isGlobalSearch;
 
   const renderOfferCard = ({ active: o, groupId, variants }: (typeof displayEntries)[number]) => {
-    const placement = resolveOfferPlacement(o, useGlobalPlacement);
+    const placement = resolveOfferPlacement(o);
     const {
       fbcOffer,
       archId,
@@ -2909,14 +2916,9 @@ export function CyberwareShelf({
             models,
           )
         : null;
-    const replaceable =
-      Boolean(preview && preview.light === "red" && preview.blockers.length > 0) &&
-      Boolean(
-        targetMount &&
-          (targetMount.kind === "exclusive" ||
-            targetMount.kind === "layer" ||
-            arch?.replacesNodes?.length),
-      );
+    const replaceable = Boolean(
+      targetMount && arch && preview && canSwapInPlace(targetMount, arch, preview),
+    );
     const missingParent = !mountedOnThisNode && !fbcOffer && Boolean(missingParentHint);
     const blocked =
       missingParent ||
@@ -3157,10 +3159,7 @@ export function CyberwareShelf({
     isAllView && !isGlobalSearch && allRegionFilter === "all"
       ? ARMORY_REGIONS.map((region) => ({
           region,
-          entries: displayEntries.filter(({ active: o }) => {
-            const { allowedNodes } = archInfoOfOffer(o);
-            return armoryRegionForNodes(allowedNodes, isFbcOffer(o)) === region.id;
-          }),
+          entries: displayEntries.filter(({ active: o }) => regionsOf(o)[0] === region.id),
         })).filter((g) => g.entries.length > 0)
       : null;
 

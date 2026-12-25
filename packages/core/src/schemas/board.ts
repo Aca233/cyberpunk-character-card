@@ -6,7 +6,11 @@ import {
   previewInstallOnRig,
 } from "../systems/cyberware/anatomy/engine";
 import type { ChassisType } from "../systems/cyberware/anatomy/schema";
-import { resolveArchetypeId, resolveDefaultNodes } from "../systems/cyberware/anatomy/sync";
+import {
+  resolveArchetypeId,
+  resolveDefaultNodes,
+  cyberwareInstallRank as startCyberwareRank,
+} from "../systems/cyberware/anatomy/sync";
 import { archetypeOf } from "../systems/cyberware/catalog";
 import {
   ArmSideSchema,
@@ -575,16 +579,7 @@ export function boardIssues(board: Board): string[] {
   return issues;
 }
 
-/** 角色卡校验与建档重放共用装配顺序，父件必须先于依赖它派生挂点的改件。 */
-export function startCyberwareRank(def: CyberwareDef | undefined): number {
-  if (!def) return 5;
-  const arch = archetypeOf(resolveArchetypeId(def));
-  if (!arch) return 5;
-  if (arch.fbcChassis) return 0;
-  if (arch.spawnsMounts?.length || arch.spawnsNodes?.length) return 2;
-  const mountId = def.mountId ?? arch.mountId;
-  return ["weapon_mod", "forearm_weapon_bay", "calf_holster_bay"].includes(mountId) ? 4 : 3;
-}
+export { startCyberwareRank };
 
 export interface BoardTables {
   readonly cyberware: readonly CyberwareDef[];

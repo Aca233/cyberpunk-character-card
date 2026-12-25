@@ -56,7 +56,7 @@ export interface SpawnedNodeSpec {
   readonly mounts: readonly SpawnedMountSpec[];
 }
 
-/** 规则层原型（40 个常规原型 + 5 个万能兜底原型） */
+/** 规则层原型（含自创义体兜底原型） */
 export interface CyberwareArchetype {
   readonly id: string;
   readonly name: string;
@@ -92,7 +92,7 @@ export interface CyberwareArchetype {
   readonly visibility: VisibilityLevel;
   readonly armorLayer?: "subdermal" | "skin" | "frame" | undefined;
   /** 同一部位只能有一个同类控制器，其他组件仍可共用舱室。 */
-  readonly controller?: "deck" | "bridge" | "pain";
+  readonly controller?: "deck" | "bridge" | "pain" | "intimate";
   readonly activeDrive?: ActiveDriveKind | undefined;
   /** 是否属于兜底万能原型（自创/非标编译使用） */
   readonly exotic?: boolean | undefined;
@@ -398,7 +398,7 @@ export const CYBERWARE_ARCHETYPES: readonly CyberwareArchetype[] = [
   },
   {
     id: "multi_optic_faceplate",
-    name: "跨节点多目/行为印记面甲",
+    name: "跨节点多目面甲",
     group: "face",
     allowedNodes: ["face_sense"],
     mountId: "jaw_voice",
@@ -411,9 +411,24 @@ export const CYBERWARE_ARCHETYPES: readonly CyberwareArchetype[] = [
     tissueUpgrade: "replaced",
     replacesNodes: ["left_eye", "right_eye"],
     visibility: "overt",
-    summary: "覆盖上颌与双眼的整体机械面甲或行为印记伪装面罩，跨节点接管双眼视觉。",
+    summary: "覆盖上颌与双眼的整体机械面甲，跨节点接管双眼视觉。",
   },
-
+  {
+    id: "mimic_faceplate",
+    name: "面部拟态与声纹同步面板",
+    group: "face",
+    allowedNodes: ["face_sense"],
+    mountId: "jaw_voice",
+    defaultVolume: 1,
+    minVolume: 1,
+    carrierScope: "modular_transferable",
+    ewResistance: "high_elec",
+    surgeryTier: "major",
+    healDays: 3,
+    tissueUpgrade: "augmented",
+    visibility: "subtle",
+    summary: "沿下颌联动面部微肌与声带，模拟已采集的容貌和声纹，不替换眼球，也不提供光学扫描。",
+  },
   // ======================== 4. 耳颌面容 ========================
   {
     id: "audio_suite",
@@ -746,7 +761,7 @@ export const CYBERWARE_ARCHETYPES: readonly CyberwareArchetype[] = [
     healDays: 2,
     tissueUpgrade: "augmented",
     visibility: "hidden",
-    summary: "光学迷彩或全息换貌覆膜，开启时高耗电并产生核心温升。",
+    summary: "光学迷彩或全息换貌覆膜，近距观察或快速移动时轮廓容易暴露。",
   },
   {
     id: "skin_armor_chrome",
@@ -805,7 +820,7 @@ export const CYBERWARE_ARCHETYPES: readonly CyberwareArchetype[] = [
   },
   {
     id: "cyberarm_heavy",
-    name: "重型战斗义臂（大猩猩/螳螂刀/重炮）",
+    name: "重型战斗义臂（大猩猩/螳螂刀/单分子线）",
     group: "arms",
     allowedNodes: ["left_arm", "right_arm"],
     mountId: "arm_frame",
@@ -826,7 +841,7 @@ export const CYBERWARE_ARCHETYPES: readonly CyberwareArchetype[] = [
     id: "forearm_weapon_module",
     name: "前臂内置武器模块",
     group: "arms",
-    allowedNodes: ["left_arm", "right_arm"],
+    allowedNodes: ["left_arm", "right_arm", "extra_arm_l", "extra_arm_r"],
     mountId: "forearm_weapon_bay",
     defaultVolume: 1.5,
     minVolume: 1,
@@ -835,13 +850,13 @@ export const CYBERWARE_ARCHETYPES: readonly CyberwareArchetype[] = [
     surgeryTier: "modular",
     healDays: 0,
     visibility: "subtle",
-    summary: "装在机械臂前臂武器舱内的单分子线、螳螂刀组、微型发射器或指节组件。",
+    summary: "射弹发射器、腕炮等快拆武器，需同侧机械臂武器舱，不替换整条手臂。",
   },
   {
     id: "arm_weapon_element_mod",
     name: "臂武元素/功能快拆改件",
     group: "mod",
-    allowedNodes: ["left_arm", "right_arm"],
+    allowedNodes: ["left_arm", "right_arm", "extra_arm_l", "extra_arm_r"],
     mountId: "weapon_mod",
     defaultVolume: 0.5,
     minVolume: 0.5,
@@ -971,6 +986,7 @@ export const CYBERWARE_ARCHETYPES: readonly CyberwareArchetype[] = [
   {
     id: "intimate_rebuild",
     name: "盆底亲密与感官重建",
+    controller: "intimate",
     group: "pelvis",
     allowedNodes: ["pelvis"],
     mountId: "intimate_front",
@@ -1250,7 +1266,7 @@ export const BODY_MOUNT_CATALOG: readonly CustomNodeGroup[] = [
         operation: "modular",
         defaultArchetypeId: "optic_lens_mod",
         archetypeIds: ["optic_lens_mod"],
-        spawnedHint: "需先装高端战术义眼派生",
+        spawnedHint: "需先在同侧安装带快拆镜头口的战术义眼",
       },
       {
         mountId: "aux",
@@ -1281,7 +1297,7 @@ export const BODY_MOUNT_CATALOG: readonly CustomNodeGroup[] = [
         kind: "bay",
         operation: "surgical",
         defaultArchetypeId: "voice_jaw_mod",
-        archetypeIds: ["voice_jaw_mod", "multi_optic_faceplate"],
+        archetypeIds: ["voice_jaw_mod", "mimic_faceplate", "multi_optic_faceplate"],
       },
       {
         mountId: "nasal",
@@ -1430,7 +1446,7 @@ export const BODY_MOUNT_CATALOG: readonly CustomNodeGroup[] = [
         operation: "modular",
         defaultArchetypeId: "forearm_weapon_module",
         archetypeIds: ["forearm_weapon_module"],
-        spawnedHint: "需先装机械臂主架或 FBC 派生",
+        spawnedHint: "需先安装同侧机械臂主架或全身机架（FBC）",
       },
       {
         mountId: "weapon_mod",
@@ -1439,7 +1455,7 @@ export const BODY_MOUNT_CATALOG: readonly CustomNodeGroup[] = [
         operation: "modular",
         defaultArchetypeId: "arm_weapon_element_mod",
         archetypeIds: ["arm_weapon_element_mod"],
-        spawnedHint: "需先装机械臂主架或 FBC 派生",
+        spawnedHint: "需先安装同侧机械臂主架或全身机架（FBC）",
       },
       {
         mountId: "subdermal",
@@ -1464,6 +1480,59 @@ export const BODY_MOUNT_CATALOG: readonly CustomNodeGroup[] = [
         operation: "surgical",
         defaultArchetypeId: "cosmetic_aux",
         archetypeIds: ["cosmetic_aux", "exotic_payload"],
+      },
+    ],
+  },
+  {
+    id: "extra_arms",
+    label: "背部副臂（支架派生）",
+    nodeIds: ["extra_arm_l", "extra_arm_r"],
+    bilateral: ["extra_arm_l", "extra_arm_r"],
+    mounts: [
+      {
+        mountId: "arm_frame",
+        label: "副臂主架",
+        kind: "exclusive",
+        operation: "modular",
+        defaultArchetypeId: "cyberarm_light",
+        archetypeIds: ["cyberarm_light"],
+        spawnedHint: "需先在脊柱安装背部双副臂支架",
+      },
+      {
+        mountId: "palm_interface",
+        label: "末端工具手",
+        kind: "bay",
+        operation: "modular",
+        defaultArchetypeId: "palm_interface_mod",
+        archetypeIds: ["palm_interface_mod"],
+        spawnedHint: "需先在脊柱安装背部双副臂支架",
+      },
+      {
+        mountId: "forearm_weapon_bay",
+        label: "前臂内置武器舱",
+        kind: "bay",
+        operation: "modular",
+        defaultArchetypeId: "forearm_weapon_module",
+        archetypeIds: ["forearm_weapon_module"],
+        spawnedHint: "需先在这条副臂安装轻型义臂主架",
+      },
+      {
+        mountId: "weapon_mod",
+        label: "臂武元素/功能改件口",
+        kind: "bay",
+        operation: "modular",
+        defaultArchetypeId: "arm_weapon_element_mod",
+        archetypeIds: ["arm_weapon_element_mod"],
+        spawnedHint: "需先在这条副臂安装轻型义臂主架",
+      },
+      {
+        mountId: "aux",
+        label: "副臂微创附着位",
+        kind: "aux",
+        operation: "modular",
+        defaultArchetypeId: "cosmetic_aux",
+        archetypeIds: ["cosmetic_aux", "exotic_payload"],
+        spawnedHint: "需先在脊柱安装背部双副臂支架",
       },
     ],
   },
@@ -1495,7 +1564,7 @@ export const BODY_MOUNT_CATALOG: readonly CustomNodeGroup[] = [
         operation: "modular",
         defaultArchetypeId: "intimate_mod_addon",
         archetypeIds: ["intimate_mod_addon"],
-        spawnedHint: "需先装盆底改造舱主件派生",
+        spawnedHint: "需先安装盆底感官主件（午夜绅士或午夜佳人等）",
       },
       {
         mountId: "tailbone_anchor",
@@ -1560,7 +1629,7 @@ export const BODY_MOUNT_CATALOG: readonly CustomNodeGroup[] = [
         operation: "modular",
         defaultArchetypeId: "calf_holster_module",
         archetypeIds: ["calf_holster_module"],
-        spawnedHint: "需先装机械腿主架或 FBC 派生",
+        spawnedHint: "需先安装同侧义腿主架或全身机架（FBC）",
       },
       {
         mountId: "sole_mod",
@@ -1569,7 +1638,7 @@ export const BODY_MOUNT_CATALOG: readonly CustomNodeGroup[] = [
         operation: "modular",
         defaultArchetypeId: "sole_mod_addon",
         archetypeIds: ["sole_mod_addon"],
-        spawnedHint: "需先装机械腿主架或 FBC 派生",
+        spawnedHint: "需先安装同侧义腿主架或全身机架（FBC）",
       },
       {
         mountId: "subdermal",
@@ -1609,7 +1678,7 @@ export const BODY_MOUNT_CATALOG: readonly CustomNodeGroup[] = [
         operation: "modular",
         defaultArchetypeId: "tail_tip_mod",
         archetypeIds: ["tail_tip_mod"],
-        spawnedHint: "需先装尾椎锚点机械尾派生",
+        spawnedHint: "需先在骨盆尾椎安装机械尾",
       },
       {
         mountId: "aux",
@@ -1618,7 +1687,7 @@ export const BODY_MOUNT_CATALOG: readonly CustomNodeGroup[] = [
         operation: "modular",
         defaultArchetypeId: "cosmetic_aux",
         archetypeIds: ["cosmetic_aux", "exotic_payload"],
-        spawnedHint: "需先装尾椎锚点机械尾派生",
+        spawnedHint: "需先在骨盆尾椎安装机械尾",
       },
     ],
   },
@@ -1683,9 +1752,6 @@ export function findMountCatalogGroup(nodeId: string, mountId?: string): CustomN
   }
   if (nodeId === "*") {
     return BODY_MOUNT_CATALOG.find((g) => g.id === "any") ?? firstGroup;
-  }
-  if (nodeId === "extra_arm_l" || nodeId === "extra_arm_r") {
-    return BODY_MOUNT_CATALOG.find((g) => g.id === "arms") ?? firstGroup;
   }
   return (
     BODY_MOUNT_CATALOG.find((g) => g.id === nodeId || g.nodeIds.includes(nodeId)) ?? torsoGroup

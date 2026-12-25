@@ -73,7 +73,12 @@ export function LooseMountPicker({
     candidates.find((choice) => choice.empty) ??
     candidates[0];
   if (!target) {
-    return <small>{choices[0]?.preview.reason ?? "当前身体没有适配挂点"}</small>;
+    const [nodeId] = part.allowedNodes;
+    const hint =
+      nodeId && part.mountId
+        ? cyberwareRules.findMountCatalogEntry(nodeId, part.mountId)?.mount.spawnedHint
+        : undefined;
+    return <small>{choices[0]?.preview.reason ?? hint ?? "当前身体没有适配挂点"}</small>;
   }
   const needsClinic = !target.modular && !doc;
   const install = () => {
