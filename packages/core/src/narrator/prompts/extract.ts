@@ -42,6 +42,8 @@ function stageRules(fields: ExtractSelection, lookup = false, ledger = false): s
       : "- 通读旁白，itemFlows 只列玩家实物净增减，与 items 逐项对照并引用同一转手原句，无则 []。神态、比喻、收放已有物品不算转手；换装、消耗、改装等专用操作不重复列入。",
     fields.world === true &&
       "- 新地点写 world.newPlaces，场地警戒、增援倒计时与瘫痪硬件写 siteAlerts。",
+    (fields.items || fields.society) &&
+      "- 数量、剩余用量、累计到账、欠费等同一项只填一种口径。只知道增减填 Delta，明确最终总数才填终值，不把本次增减当成总数。",
     fields.cash &&
       "- 只记真实资金转移，不把量词、用时、机会、报价或承诺当钱。cash.deltas 一句多笔也逐笔分开，引用各自金额的旁白，同句分笔各给独立 id。明确余额写 balance 并附 evidence。实物与钱分别核对；登记商店买卖同时填 itemFlows.shop 和 cash.deltas[].link（kind=shop、id 为商店、goods 列商品 id），由系统扣库存，勿再填 shopStock。委托实际到账同时更新 paid，欠款只记真实成立或清偿，诊所手术记录拆装或维修及实付或回收所得（卖旧件标 sellOld，不重复写拆件），均按对应 link 关联；无关收支分开。",
     fields.items &&

@@ -60,6 +60,15 @@ export function requireState<T>(value: T | undefined | null, label: string): T {
 }
 
 type Update = NarrativeChangeSet["updates"][number];
+type SourceRow = Update | NarrativeChangeSet["removals"][number];
+const amountLabels: Record<string, string> = {
+  quantity: "数量",
+  remaining: "剩余用量",
+  paid: "累计到账",
+  balanceDue: "欠费",
+  eddies: "现金余额",
+  time: "时间",
+};
 // 工况与整机开关不是同一字段；同款左右实例也各有独立的最终值。
 function bodyPatchKey(row: Update) {
   const patch = row.set && "bodyPatch" in row.set && row.set.bodyPatch;
@@ -79,6 +88,8 @@ type Operation<K extends OperationStateId> = ReturnType<(typeof operationStateSc
 interface Group {
   target: NarrativeChangeTarget;
   set: Record<string, unknown>;
+  // 终值与差量都出现时，保留终值的原行，矛盾只允许复核对应记录。
+  totals: Map<string, SourceRow>;
   delta: Map<string, Map<string, number>>;
   evidence: Set<string>;
 }
@@ -435,11 +446,7 @@ export class NarrativeDraft {
   }
 
   groupUpdates() {
-    const rows: Update[] = [...this.changes.updates];
-    for (const { target, evidence } of this.changes.removals) {
-      if (target.kind === "holding")
-        rows.push({ target: { kind: "holding", id: target.id }, set: { quantity: 0 }, evidence });
-    }
+    const rows = this.changes.updates;
     // 逐笔收支与对账余额并存时，只应用差量；余额留给核销阶段比对。
     const hasPayments = rows.some(
       (row) =>
@@ -461,10 +468,19 @@ export class NarrativeDraft {
         continue;
       scoped([domainByKind[kind]], () => this.groupRow(row), row);
     }
+    for (const row of this.changes.removals) {
+      if (row.target.kind !== "holding") continue;
+      const end: Update = {
+        target: { kind: "holding", id: row.target.id },
+        set: { quantity: 0 },
+        evidence: row.evidence,
+      };
+      scoped(["items"], () => this.groupRow(end, row), row);
+    }
     this.checkRemovals();
   }
 
-  private groupRow(row: Update) {
+  private groupRow(row: Update, sourceRow: SourceRow = row) {
     const { kind } = row.target;
     const ref = kind === "holding" ? row.target.id.replace(/^holding:player:/, "") : row.target.id;
     if (!ref || Object.hasOwn(Object.prototype, ref))
@@ -508,25 +524,32 @@ export class NarrativeDraft {
     const group: Group = this.groups.get(key) ?? {
       target,
       set: {},
+      totals: new Map(),
       delta: new Map(),
       evidence: new Set(),
     };
     for (const e of row.evidence ?? []) group.evidence.add(e);
-    // 旧断点可能同时记录结束时刻与经过分钟。收齐、去重并合计之后再比对，行序不影响结果。
+    // 先合并，再按真实基线核对终值与净增减，不依赖提交顺序。现金有独立的逐笔对账规则。
     const clock = (field: string) => kind === "world" && field === "time";
     for (const [field, value] of Object.entries(set)) {
       if (
-        (group.delta.has(field) && !clock(field)) ||
+        (kind === "economy" && group.delta.has(field)) ||
         (Object.hasOwn(group.set, field) && !equalDomainValue(group.set[field], value))
       ) {
         if (clock(field)) throw new WorldTimeConflict("本轮记录了不同的结束时刻");
         throw new NarrativeChangeConflictError(`${kind} ${id} 的 ${field} 出现互斥的最终值或差量`);
       }
       group.set[field] = value;
+      if (typeof value === "number" && Object.hasOwn(amountLabels, field))
+        group.totals.set(field, sourceRow);
     }
     for (const [field, amount] of delta) {
-      if (typeof amount !== "number" || (Object.hasOwn(group.set, field) && !clock(field)))
-        throw new NarrativeChangeConflictError(`${kind} ${id} 的 ${field} 同时给出了最终值和差量`);
+      if (typeof amount !== "number" || !Number.isSafeInteger(amount))
+        throw new NarrativeChangeConflictError(
+          `${id} 的${amountLabels[field] ?? field}增减量超出安全整数范围`,
+        );
+      if (kind === "economy" && Object.hasOwn(group.set, field))
+        throw new NarrativeChangeConflictError("现金余额与收支须分笔登记");
       const entries = group.delta.get(field) ?? new Map<string, number>();
       const source = row.evidence?.map(normalizeEvidenceText).filter(Boolean).sort().join("\n");
       const identity = row.id
@@ -599,8 +622,16 @@ export class NarrativeDraft {
         }
         if (!Number.isSafeInteger(value) || value < 0)
           throw new NarrativeChangeConflictError(
-            `${kind} ${id} 的 ${field} 结果超出范围（基线 ${start}，结果 ${total}）`,
+            `${id} 的${amountLabels[field] ?? field}结果超出范围（基线 ${start}，结果 ${total}）`,
           );
+        if (Object.hasOwn(group.set, field) && group.set[field] !== value) {
+          const conflict = new NarrativeChangeConflictError(
+            `${id} 的${amountLabels[field] ?? field}记录不一致：原值 ${start}，按增减应为 ${value}，填报终值 ${group.set[field]}`,
+          );
+          conflict.domains = [domainByKind[kind]];
+          conflict.row = group.totals.get(field);
+          throw conflict;
+        }
         fields[field] = value;
       }
       const evidence = [...group.evidence];
