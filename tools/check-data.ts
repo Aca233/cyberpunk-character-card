@@ -258,7 +258,27 @@ unique(
   "人物卡",
   (npcs as readonly { id: string }[]).map((n) => n.id),
 );
-// 人物卡的身体：原作人物都要写；装备和义体只能用物品表、义体表里有的，并满足义体互斥与神经承载约束
+const npcChromeCatalog = cyberwareRules.cyberwareCatalog(gameData);
+function npcRigHealthIssues(n: (typeof npcs)[number], prefix: string): string[] {
+  if (!n.body?.cyberware.length) return [];
+  const rig = npcRules.ensureNpcBodyRig(n, gameData);
+  const issues: string[] = [];
+  for (const item of Object.values(rig.items)) {
+    const status = cyberwareRules.itemAvailability(rig, item);
+    if (!status.usable)
+      issues.push(
+        `${prefix}：${npcChromeCatalog.get(item.modelId)?.name ?? item.modelId} 开局不可用：${status.reason}`,
+      );
+  }
+  for (const hz of cyberwareRules.deriveRigHazards(rig, npcChromeCatalog)) {
+    if (hz.kind === "cascade") {
+      issues.push(`${prefix}：${hz.title}`);
+    }
+  }
+  return issues;
+}
+
+// 人物卡的身体：原作人物都要写；装备和义体只能用物品表、义体表里有的，并满足挂点和开局可用性要求
 const allNpcCards = [...npcs, vMaleNpcVariant];
 for (const n of allNpcCards) {
   if (n.alias !== undefined && n.alias.trim().toLowerCase() === n.name.trim().toLowerCase()) {
@@ -273,6 +293,7 @@ for (const n of allNpcCards) {
   for (const problem of npcRules.bodyProblems(n.body, gameData, n.id)) {
     errors.push(`人物 ${n.id} 的身体配置：${problem}`);
   }
+  errors.push(...npcRigHealthIssues(n, `人物 ${n.id} 的 BodyRig`));
 }
 unique(
   "委托模板",
@@ -337,6 +358,10 @@ for (const o of openings) {
           scenarioCyberwareIds,
           "义体",
         );
+        for (const problem of npcRules.bodyProblems(n.body, gameData, n.id)) {
+          errors.push(`剧本 ${o.id} 人物 ${n.id} 的身体配置：${problem}`);
+        }
+        errors.push(...npcRigHealthIssues(n, `剧本 ${o.id} 人物 ${n.id} 的 BodyRig`));
       }
     }
   }
