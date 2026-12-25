@@ -20,10 +20,25 @@ export interface ChangelogEntry {
 
 export const CHANGELOG_ENTRIES: readonly ChangelogEntry[] = [
   {
+    version: "v1.5.6",
+    date: "2026-12-25",
+    title: "1.5.6 游戏时间同步修复",
+    latest: true,
+    items: [
+      {
+        tag: "修复",
+        text: "修复同步模型同时填写结束时刻和经过分钟导致回合卡住的问题。现在模型只填写经过的分钟数，游戏负责计算结束时刻。",
+      },
+      {
+        tag: "优化",
+        text: "因此卡住的回合可点「继续同步」。两份时间一致时直接核对，只推进一次；不一致时单独复核用时，保留正文、地点和其他账目。",
+      },
+    ],
+  },
+  {
     version: "v1.5.5",
     date: "2026-12-25",
     title: "1.5.5 剧情同步与断点恢复",
-    latest: true,
     items: [
       {
         tag: "修复",
