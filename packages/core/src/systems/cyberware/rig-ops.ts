@@ -24,7 +24,7 @@ import { clinicMoodLock, prepareClinicQuotes } from "./quote";
 import { type CyberwarePart, type CyberwareState, type Ripperdoc, TRADE_IN_RATE } from "./schema";
 import { serviceWorld } from "./service";
 import { bindRigPart, ensureClinic, releaseRigPart, takeClinicPart } from "./stock";
-import { fbcAftercare } from "./surgery";
+import { fbcAftercare, surgeryDuration } from "./surgery";
 import { driveKindOf } from "./telemetry";
 import type {
   RigConfigCommand,
@@ -351,11 +351,7 @@ export function applyRigInstall(
   if (!selfInstall && !command.doc)
     return { ok: false, reason: "外科手术或购买义体需要在义体医生诊所进行" };
   const visit = command.doc
-    ? rigClinic(draft, command.doc, ctx, (doc) => {
-        if (chassis) return 480;
-        if (selfInstall) return 0;
-        return tier === "modular" ? 15 : tier === "outpatient" ? doc.serviceMinutes.install : 180;
-      })
+    ? rigClinic(draft, command.doc, ctx, (doc) => (selfInstall ? 0 : surgeryDuration(tier, doc)))
     : undefined;
   if (visit && !visit.ok) return visit;
   const doc = visit?.doc;

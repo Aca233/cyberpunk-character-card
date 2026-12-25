@@ -117,7 +117,7 @@ function matchesRegion(item: ShelfItem, region: AnatomyRegionId): boolean {
   if (def.isFbc) return item.category === "chassis";
   if (item.category === "chassis") return false;
   if (item.allowedNodes.includes("*")) {
-    return regionForCategory(item.category) === region;
+    return item.offers.some((offer) => def.nodeIds.includes(offer.nodeId));
   }
   return item.allowedNodes.some((nid) => def.nodeIds.includes(nid));
 }
@@ -129,7 +129,7 @@ function money(n: number): string {
 function mountLabelFor(rig: cyberwareRules.BodyRig, nodeId: string, mountId: string): string {
   return (
     rig.nodes[nodeId]?.mounts[mountId]?.label ??
-    Object.values(rig.nodes).find((n) => n.mounts[mountId])?.mounts[mountId]?.label ??
+    cyberwareRules.findMountCatalogEntry(nodeId, mountId)?.mount.label ??
     (mountId === "chassis_frame" ? "全机械机架底盘" : mountId)
   );
 }
@@ -175,6 +175,7 @@ export function Ripperdoc({
         credit: boolean,
         options?: {
           readonly armSide?: cyberwareRules.ArmSide;
+          readonly nodeId?: string;
           readonly replace?: string;
           readonly disposition?: "sell" | "keep";
           readonly forNpc?: string;
@@ -226,6 +227,7 @@ export function Ripperdoc({
     setCatFilter("all");
     setRegionFilter("all");
     setMountFilter(null);
+    setSelectedNodeId("");
     setGradeFilter("all");
     setOnlyInStock(false);
     setOnlyAffordable(false);
@@ -307,13 +309,32 @@ export function Ripperdoc({
   const neuralRisk = view.humanity.stage !== "stable" && !view.humanity.suppressed;
   const hasCriticalHazard = telemetry.hazards.some((h) => h.severity === "critical");
 
-  // 货架按当前选择的侧别取报价，未选侧时沿用核心层优先空位的推荐。
+  const region = ANATOMY_REGIONS.find((r) => r.id === regionFilter);
+  const selected = mountFilter?.nodeId ?? selectedNodeId;
+  const targetNode =
+    region && !region.isFbc && !targetCompanion
+      ? region.nodeIds.includes(selected) && rig.nodes[selected]
+        ? selected
+        : region.defaultNodeId
+      : "";
+
+  const chooseNode = (id: string) => {
+    setSelectedNodeId(id);
+    if (regionFilter !== "all") setRegionFilter(regionForNode(id));
+    setMountFilter((prev) =>
+      prev && rig.nodes[id]?.mounts[prev.mountId] ? { nodeId: id, mountId: prev.mountId } : null,
+    );
+  };
+
+  // 货架、报价和下单始终使用同一侧。全部货架未指定侧别时才采用空位推荐。
   const quotedShelf = useMemo(
     () =>
       doc.shelf.map((item) => {
-        if (targetCompanion)
+        if (targetCompanion) {
+          const target = item.companionTargets[targetCompanion.id];
           return {
             ...item,
+            nodeId: target?.nodeId ?? item.nodeId,
             installed: false,
             installedNodes: [],
             net: item.price,
@@ -321,12 +342,21 @@ export function Ripperdoc({
             replaces: null,
             replacesId: null,
             replaceInstanceIds: [],
-            locked: doc.companionLock ?? (item.inStock < 1 ? "诊所没有这件义体的实际现货" : null),
+            locked:
+              doc.companionLock ??
+              (item.inStock < 1
+                ? "诊所没有这件义体的实际现货"
+                : target
+                  ? target.locked
+                  : "同伴不在场"),
           };
-        const offer = item.offers.find((o) => o.nodeId === selectedNodeId);
-        return offer ? { ...item, ...offer } : item;
+        }
+        const offer = item.offers.find((o) => o.nodeId === (targetNode || selected));
+        return offer
+          ? { ...item, ...offer, installed: item.installedNodes.includes(offer.nodeId) }
+          : item;
       }),
-    [doc.shelf, doc.companionLock, targetCompanion, selectedNodeId],
+    [doc.shelf, doc.companionLock, targetCompanion, targetNode, selected],
   );
 
   const creditFrozen = Boolean(doc.debt?.overdue);
@@ -430,12 +460,7 @@ export function Ripperdoc({
           }
         }
       }
-      const shelf = doc.shelf.filter((item) => {
-        if (def.isFbc) return item.category === "chassis";
-        if (item.category === "chassis") return false;
-        if (item.allowedNodes.includes("*")) return regionForCategory(item.category) === def.id;
-        return item.allowedNodes.some((nid) => def.nodeIds.includes(nid));
-      }).length;
+      const shelf = doc.shelf.filter((item) => matchesRegion(item, def.id)).length;
       map.set(def.id, { installed, shelf, hazard });
     }
     return map;
@@ -482,8 +507,10 @@ export function Ripperdoc({
   }, [rig, cyberById, telemetry.availability]);
 
   const filteredInstalled = useMemo(() => {
-    if (mountFilter || catFilter === "parts") return [];
+    if (mountFilter || catFilter === "parts" || (targetCompanion && catFilter !== "installed"))
+      return [];
     return rigInstalledRows.filter((row) => {
+      if (targetNode && row.nodeId !== targetNode) return false;
       if (regionFilter !== "all" && catFilter !== "installed") {
         const reg = ANATOMY_REGIONS.find((r) => r.id === regionFilter);
         if (reg?.isFbc) {
@@ -498,11 +525,32 @@ export function Ripperdoc({
         .toLowerCase()
         .includes(normalizedQuery);
     });
-  }, [rigInstalledRows, catFilter, regionFilter, mountFilter, gradeFilter, normalizedQuery]);
+  }, [
+    rigInstalledRows,
+    targetCompanion,
+    catFilter,
+    regionFilter,
+    mountFilter,
+    gradeFilter,
+    normalizedQuery,
+    targetNode,
+  ]);
 
   const filteredShelf = useMemo(() => {
     if (catFilter === "installed" || catFilter === "parts") return [];
     return quotedShelf.filter((item) => {
+      if (targetNode && item.nodeId !== targetNode) {
+        // 机械尾尚未安装时，在骨盆页展示带有明确前置提示的尾端件，不允许下单。
+        if (
+          !(
+            targetNode === "pelvis" &&
+            !rig.nodes.tail &&
+            item.mountId === "tail_tip" &&
+            item.locked
+          )
+        )
+          return false;
+      }
       if (mountFilter) {
         const nodeOk =
           item.allowedNodes.includes("*") || item.allowedNodes.includes(mountFilter.nodeId);
@@ -514,12 +562,19 @@ export function Ripperdoc({
       if (onlyInStock && item.inStock <= 0) return false;
       if (onlyAffordable && item.net > eddies + availableCredit) return false;
       if (!normalizedQuery) return true;
-      return `${item.name} ${item.categoryLabel} ${item.gradeLabel} ${item.ability}`
+      const mount = mountLabelFor(rig, item.nodeId, item.mountId);
+      const arch = cyberwareRules.archetypeOf(item.archetypeId);
+      const extensions = [...(arch?.spawnsMounts ?? []), ...(arch?.spawnsNodes ?? [])]
+        .map((m) => m.label)
+        .join(" ");
+      return `${item.name} ${item.categoryLabel} ${item.gradeLabel} ${mount} ${extensions} ${item.ability}`
         .toLowerCase()
         .includes(normalizedQuery);
     });
   }, [
     quotedShelf,
+    targetNode,
+    rig,
     catFilter,
     regionFilter,
     mountFilter,
@@ -625,7 +680,11 @@ export function Ripperdoc({
       const credit = short && creditable(item);
       const { replaces: replaceName, locked: effectiveLock } = item;
       const { installedNodes, nodeId: chosenNodeId } = item;
-      const allowedNodes = item.offers.map((o) => o.nodeId);
+      const allowedNodes = item.offers.filter((o) => rig.nodes[o.nodeId]).map((o) => o.nodeId);
+      const chosenLabel = targetCompanion
+        ? (item.companionTargets[targetCompanion.id]?.label ?? "暂无适配部位")
+        : (rig.nodes[chosenNodeId]?.label ??
+          (chosenNodeId === "tail" ? "机械尾" : item.categoryLabel));
       const mounted =
         !targetCompanion &&
         Object.values(rig.items).find(
@@ -684,7 +743,7 @@ export function Ripperdoc({
             </div>
             <div className={rip.showcaseFootBar}>
               <span className={rip.showcaseSlotChip}>
-                {rig.nodes[chosenNodeId]?.label ?? item.categoryLabel} · {targetMountLabel}
+                {chosenLabel} · {targetMountLabel}
               </span>
               <span
                 className={rip.showcaseStockChip}
@@ -744,7 +803,7 @@ export function Ripperdoc({
                       type="button"
                       className={rip.variantPill}
                       data-active={chosenNodeId === nid || undefined}
-                      onClick={() => setSelectedNodeId(nid)}
+                      onClick={() => chooseNode(nid)}
                     >
                       {rig.nodes[nid]?.label ?? nid}
                       {installedNodes.includes(nid) ? " ✓" : ""}
@@ -775,7 +834,7 @@ export function Ripperdoc({
                   ? `同伴手术 · ${targetCompanion.name}`
                   : !mounted && rigPreview && item.replaceInstanceIds.length > 0
                     ? `替换旧件（${item.replaceInstanceIds.length} 件）`
-                    : `${rig.nodes[chosenNodeId]?.label ?? chosenNodeId} · ${targetMountLabel}`}
+                    : `${chosenLabel} · ${targetMountLabel}`}
               </strong>
             </div>
             {!mounted && (
@@ -835,8 +894,8 @@ export function Ripperdoc({
                 {targetCompanion
                   ? `为 ${targetCompanion.name} 手术 · €$ ${money(item.price)}`
                   : credit
-                    ? `赊账装入「${rig.nodes[chosenNodeId]?.label ?? chosenNodeId}」`
-                    : `装入「${rig.nodes[chosenNodeId]?.label ?? chosenNodeId}」· €$ ${money(item.net)}`}
+                    ? `赊账装入「${chosenLabel}」`
+                    : `装入「${chosenLabel}」· €$ ${money(item.net)}`}
               </Button>
             )}
           </div>
@@ -1179,6 +1238,7 @@ export function Ripperdoc({
                         setMountFilter(null);
                         setCatFilter("all");
                         setRegionFilter("all");
+                        setSelectedNodeId("");
                       }}
                     >
                       全部货架
@@ -1246,7 +1306,7 @@ export function Ripperdoc({
               </div>
 
               <div className={rip.filterRow}>
-                {catFilter !== "installed" && companions.length > 0 && (
+                {catFilter !== "installed" && catFilter !== "parts" && companions.length > 0 && (
                   <div className={rip.rarityRow} style={{ marginRight: 8 }}>
                     <button
                       type="button"
@@ -1262,7 +1322,10 @@ export function Ripperdoc({
                         type="button"
                         className={rip.filterChip}
                         aria-pressed={targetCompanion?.id === comp.id}
-                        onClick={() => setInstallForNpcId(comp.id)}
+                        onClick={() => {
+                          setMountFilter(null);
+                          setInstallForNpcId(comp.id);
+                        }}
                       >
                         给 {comp.name} 装
                       </button>
@@ -1397,14 +1460,7 @@ export function Ripperdoc({
                                     type="button"
                                     className={rip.mountNodeTab}
                                     aria-pressed={active}
-                                    onClick={() => {
-                                      setSelectedNodeId(n.id);
-                                      setMountFilter((prev) =>
-                                        prev && n.mounts[prev.mountId]
-                                          ? { nodeId: n.id, mountId: prev.mountId }
-                                          : null,
-                                      );
-                                    }}
+                                    onClick={() => chooseNode(n.id)}
                                   >
                                     <span>{n.label}</span>
                                     {nHazard && <span className={rip.nodeWarnDot}>⚠</span>}
@@ -1840,7 +1896,10 @@ export function Ripperdoc({
                   void run(() => {
                     if (targetCompanion) {
                       return onBuy
-                        ? onBuy(confirming.item.id, false, { forNpc: targetCompanion.id })
+                        ? onBuy(confirming.item.id, false, {
+                            forNpc: targetCompanion.id,
+                            nodeId: confirming.nodeId,
+                          })
                         : Promise.resolve();
                     }
                     if (onRigInstall) {
@@ -1872,8 +1931,11 @@ export function Ripperdoc({
           }
         >
           <p>
-            目标挂点：{rig.nodes[confirming.nodeId]?.label ?? confirming.nodeId} ·{" "}
-            {mountLabelFor(rig, confirming.nodeId, confirming.item.mountId)}
+            目标挂点：
+            {targetCompanion
+              ? confirming.item.companionTargets[targetCompanion.id]?.label
+              : (rig.nodes[confirming.nodeId]?.label ?? confirming.nodeId)}{" "}
+            · {mountLabelFor(rig, confirming.nodeId, confirming.item.mountId)}
             {" ｜ "}
             {confirming.item.gradeLabel}
           </p>

@@ -4,7 +4,7 @@ import { type Command, defineAction } from "../../kernel/system";
 import type { WorldState } from "../../kernel/world";
 import { EconomyStateSchema } from "../economy";
 import { shopMood } from "../inventory";
-import { NPC_CHROME_MAX } from "../npc/schema";
+import type { NpcState } from "../npc/schema";
 import { merchantAt, WorldClockStateSchema } from "../world";
 import {
   ChassisTypeSchema,
@@ -20,15 +20,9 @@ import {
   quoteCyberware,
   visibleClinicClosureReason,
 } from "./quote";
-import {
-  ArmSideSchema,
-  type CyberwareCommand,
-  CyberwareStateSchema,
-  checkCyberwareInstall,
-  cyberwareConflicts,
-  cyberwareExclusiveGroup,
-} from "./schema";
+import { ArmSideSchema, type CyberwareCommand, CyberwareStateSchema } from "./schema";
 import { actualStock, clinicState } from "./stock";
+import { companionRig, planSingleInstall, surgeryDuration } from "./surgery";
 
 /** 在义体医生那里买一件装上；物理互斥时只替换已确认的旧件；credit 是钱不够时赊账；传 forNpc 时直接给同行同伴安装 */
 export const BuyCyberwareActionSchema = z.strictObject({
@@ -36,6 +30,7 @@ export const BuyCyberwareActionSchema = z.strictObject({
   doc: z.string().min(1).max(100),
   id: z.string().min(1).max(64),
   armSide: ArmSideSchema.optional(),
+  nodeId: z.string().min(1).max(64).optional(),
   replace: z.string().min(1).max(64).optional(),
   disposition: z.enum(["sell", "keep"]).optional(),
   credit: z.boolean().optional(),
@@ -114,34 +109,6 @@ type RipperdocAction =
   | z.infer<typeof RepayRipperdocActionSchema>
   | z.infer<typeof RepairCyberwareActionSchema>;
 
-const CompanionChromeProbeSchema = z
-  .object({
-    npcs: z
-      .record(
-        z.string(),
-        z.object({
-          id: z.string(),
-          name: z.string(),
-          alive: z.boolean().default(true),
-          met: z.boolean().default(false),
-          following: z.boolean().default(false),
-          vitals: z
-            .object({
-              condition: z.string().optional(),
-            })
-            .nullable()
-            .optional(),
-          body: z
-            .object({
-              cyberware: z.array(z.string()).default([]),
-            })
-            .optional(),
-        }),
-      )
-      .default({}),
-  })
-  .catch({ npcs: {} });
-
 /** 校验同伴在诊所接受手术的共同前提：诊所存在、非交火、在场营业、有手术台与医生、未拒诊、同伴健康同行 */
 function checkCompanionClinic(
   world: WorldState,
@@ -178,7 +145,7 @@ function checkCompanionClinic(
   const mood = shopMood(world, data, doc);
   const lock = clinicMoodLock(mood);
   if (lock) return { ok: false as const, reason: lock };
-  const npc = CompanionChromeProbeSchema.parse(stateOf(world, "npc") ?? {}).npcs[npcId];
+  const npc = stateOf<NpcState>(world, "npc").npcs[npcId];
   if (!npc?.met || !npc.alive) return { ok: false as const, reason: "找不到这位在场的同伴" };
   if (!npc.following) {
     return { ok: false as const, reason: `${npc.name}当前没有与你同行，先结伴同行再安排手术` };
@@ -215,8 +182,6 @@ function ripperdocCommands(
             .map((part) => part.model),
         ]),
       ];
-      const chrome = npc.body?.cyberware ?? [];
-      if (chrome.includes(action.id)) return `${npc.name}已经装了这件义体`;
       if (!shelf.includes(action.id)) return `${doc.name}的货架上没有这件义体`;
       if (actualStock(state, doc, action.id, world.time, data) < 1) {
         return `${doc.name}的这件义体现货售罄，无法为同伴安装`;
@@ -224,35 +189,14 @@ function ripperdocCommands(
       const catalog = cyberwareCatalog(data);
       const def = catalog.get(action.id);
       if (!def) return `义体表里没有 ${action.id}`;
-      const installedDefs = chrome.flatMap((c) => {
-        const d = catalog.get(c);
-        return d ? [d] : [];
-      });
-      const conflict = cyberwareConflicts(def, installedDefs);
-      const removedIds = conflict.ok ? [] : conflict.blockers.map((b) => b.id);
-      const removedSet = new Set(removedIds);
-      const kept = removedIds.length === 0 ? chrome : chrome.filter((c) => !removedSet.has(c));
-      const keptDefs = installedDefs.filter((d) => !removedSet.has(d.id));
-      const postCheck = checkCyberwareInstall(def, keptDefs);
-      if (!postCheck.ok) return `${npc.name}无法安装${def.name}：${postCheck.reason}`;
-      if (kept.length >= NPC_CHROME_MAX) {
-        return `${npc.name}的义体槽已达上限（最多 ${NPC_CHROME_MAX} 件）`;
-      }
+      const rig = companionRig(npc, catalog);
+      const plan = planSingleInstall(rig, def, { armSide: action.armSide, nodeId: action.nodeId });
+      if (!plan.ok) return `${npc.name}无法安装${def.name}：${plan.reason}`;
       const price = Math.round((def.price * doc.priceFactor * (mood?.factor ?? 1)) / 100) * 100;
       const eddies = EconomyStateSchema.parse(stateOf(world, "economy")).eddies;
       if (eddies < price) {
         return `欧元不够：为${npc.name}安装${def.name}需要 ${price.toLocaleString("en-US")} 欧元`;
       }
-      const targetGroup = cyberwareExclusiveGroup(def);
-      const surgeryMinutes =
-        targetGroup === "fullBorg"
-          ? 480
-          : targetGroup === "spineDrive" ||
-              targetGroup === "armMount" ||
-              targetGroup === "capacityCore" ||
-              def.slot === "legs"
-            ? 180
-            : doc.serviceMinutes.install;
       const out: Command[] = [];
       if (price > 0) {
         out.push({
@@ -262,11 +206,17 @@ function ripperdocCommands(
         });
       }
       out.push({ type: "cyberware.consumeStock", doc: doc.id, id: action.id });
-      out.push({ type: "npcChrome", id: npc.id, action: "install", cyberware: action.id });
+      out.push({
+        type: "npcChrome",
+        id: npc.id,
+        action: "install",
+        cyberware: action.id,
+        nodeId: plan.nodeId,
+      });
       out.push({
         type: "world.rest",
         mode: "none",
-        minutes: surgeryMinutes,
+        minutes: surgeryDuration(plan.tier, doc),
         reason: `在${doc.name}陪同${npc.name}完成${def.name}安装手术`,
       });
       return out;
@@ -291,6 +241,7 @@ function ripperdocCommands(
       doc: action.doc,
       id: action.id,
       ...(action.armSide ? { armSide: action.armSide } : {}),
+      ...(action.nodeId ? { nodeId: action.nodeId } : {}),
       ...(action.replace
         ? {
             replace: action.replace,

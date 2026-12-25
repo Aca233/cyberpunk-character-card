@@ -1,6 +1,7 @@
 import { stateOf } from "../../domains";
 import type { ViewContext } from "../../kernel/system";
 import { RARITY_LABELS } from "../economy";
+import type { NpcState } from "../npc/schema";
 import { formatGameTime, merchantAt, WorldClockStateSchema } from "../world";
 import { installConstraints } from "./anatomy/engine";
 import { CYBERWARE_GRADE_LABELS } from "./anatomy/schema";
@@ -26,6 +27,7 @@ import {
   EXCLUSIVE_GROUP_LABELS,
   SLOT_LABELS,
 } from "./schema";
+import { companionRig, planSingleInstall } from "./surgery";
 import { bonusText } from "./view";
 
 /** 当前地点开着的义体医生；不在诊所时是 null */
@@ -42,6 +44,9 @@ export function ripperdocView({ world, data }: ViewContext) {
   const { clinic, catalog: parts, mood, stock } = context;
   const rig = ensureBodyRig(state, parts);
   const instances = Object.values(rig.items);
+  const companions = Object.values(stateOf<NpcState | undefined>(world, "npc")?.npcs ?? {})
+    .filter((npc) => npc.met && npc.following && npc.alive)
+    .map((npc) => ({ id: npc.id, rig: companionRig(npc, parts) }));
   const buyback = Object.fromEntries(
     installed.map(({ id }) => {
       const def = parts.get(id);
@@ -124,6 +129,15 @@ export function ripperdocView({ world, data }: ViewContext) {
       const nodes = allowedNodes.includes("*")
         ? Object.keys(rig.nodes).filter((n) => rig.nodes[n]?.mounts[mountId])
         : allowedNodes.filter((n) => rig.nodes[n]);
+      // 只有目标唯一且部位尚未派生的改件需要保留锁定报价；通用件不列出尚不存在的侧别。
+      if (
+        !nodes.length &&
+        allowedNodes.length === 1 &&
+        allowedNodes[0] &&
+        allowedNodes[0] !== "*"
+      ) {
+        nodes.push(allowedNodes[0]);
+      }
       const installedNodes = instances.filter((i) => i.modelId === id).map((i) => i.nodeId);
       // 逐挂点算实际冲突，不把另一侧上的同组型号当作待售旧件。标价、确认、结算均按实例折抵。
       const offers = nodes.map((nodeId) => {
@@ -197,6 +211,21 @@ export function ripperdocView({ world, data }: ViewContext) {
           price,
           inStock,
           offers,
+          companionTargets: Object.fromEntries(
+            companions.map(({ id, rig: body }) => {
+              const plan = planSingleInstall(body, def, {});
+              return [
+                id,
+                plan.ok
+                  ? {
+                      nodeId: plan.nodeId,
+                      label: body.nodes[plan.nodeId]?.label ?? plan.nodeId,
+                      locked: null,
+                    }
+                  : { nodeId: null, label: null, locked: plan.reason },
+              ];
+            }),
+          ),
           installedNodes,
           ...preferred,
           ability: def.ability,
@@ -205,7 +234,7 @@ export function ripperdocView({ world, data }: ViewContext) {
           accelerator: def.accelerator,
           deckProfile: def.deckProfile,
           deckTraits: def.deckTraits?.map((t) => DECK_TRAIT_LABELS[t]),
-          installed: installedNodes.length > 0,
+          installed: installedNodes.includes(preferred.nodeId),
         },
       ];
     }),

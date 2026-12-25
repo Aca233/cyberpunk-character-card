@@ -6,15 +6,8 @@ import type { CombatState } from "../combat";
 import { invalidQuote, type QuoteFailure, tradeEvidence } from "../commerce";
 import { merchantAt, type WorldClockState } from "../world";
 import { applyBodyPatch } from "./anatomy/engine";
-import { projectInstalledFromRig } from "./anatomy/sync";
-import {
-  applyDebt,
-  cyberwareCatalog,
-  install,
-  installedCyberwareProbes,
-  remove,
-  ripperdocList,
-} from "./apply";
+import { ensureBodyRig, projectInstalledFromRig } from "./anatomy/sync";
+import { applyDebt, cyberwareCatalog, install, remove, ripperdocList } from "./apply";
 import { type CyberwareQuote, clinicProvider, DoctorRosterSchema, quoteCyberware } from "./quote";
 import {
   type CyberwareCommand,
@@ -22,12 +15,9 @@ import {
   type CyberwareState,
   CyberwareStateSchema,
   CyberwareTermsSchema,
-  checkCyberwareInstall,
-  cyberwareExclusiveGroup,
-  defaultArmSideFor,
 } from "./schema";
 import { clinicState, ensureClinic, takeClinicPart } from "./stock";
-import { fbcAftercare, fbcRecoveryNote } from "./surgery";
+import { fbcAftercare, fbcRecoveryNote, planSingleInstall } from "./surgery";
 import type { ServiceCommand } from "./workshop-schema";
 
 export function serviceWorld(draft: Draft<CyberwareState>, ctx: SystemContext) {
@@ -114,6 +104,7 @@ export function beginService(
       terms: CyberwareTermsSchema.parse({
         ...command,
         ...(q.instanceId ? { instanceId: q.instanceId } : {}),
+        ...(q.nodeId ? { nodeId: q.nodeId } : {}),
         startAt: q.startsAt,
         offer: q.offer ?? undefined,
       }),
@@ -196,14 +187,11 @@ function progressIssue(
     const catalog = cyberwareCatalog(data);
     const def = catalog.get(physical.model);
     if (!def) return invalidQuote(`义体表里没有 ${physical.model}`);
-    if (state.installed.some((c) => c.id === def.id))
-      return { ok: false, reason: `${def.name}已经装着了` };
-    const installed = installedCyberwareProbes(state.installed, catalog);
-    const armSide =
-      cyberwareExclusiveGroup(def) === "armMount"
-        ? (service.terms.armSide ?? defaultArmSideFor(def))
-        : undefined;
-    const check = checkCyberwareInstall(armSide ? { ...def, armSide } : def, installed);
+    // 旧件已经在手术开始时按授权拆下，恢复/完成时只能使用原来确认的挂点。
+    const check = planSingleInstall(ensureBodyRig(state, catalog), def, {
+      nodeId: service.terms.nodeId,
+      armSide: service.terms.armSide,
+    });
     if (!check.ok) return check;
   } else if (service.terms.action === "repair" && service.part) {
     const physical = state.parts[service.part];
@@ -242,36 +230,26 @@ export function finishService(
     const physical = service.part ? draft.parts[service.part] : undefined;
     if (!physical || physical.holder !== `service:${id}`)
       return { ok: false, reason: "手术所需实物已不在当前订单中" };
-    const result = install(
-      draft,
-      physical.model,
-      cyberwareCatalog(ctx.data),
-      service.endsAt,
-      {
-        price: 0,
-        eddies: 0,
-        part: physical.id,
-        ...(service.terms.armSide ? { armSide: service.terms.armSide } : {}),
-      },
-      service.terms.armSide,
-    );
+    const catalog = cyberwareCatalog(ctx.data);
+    const installedDef = catalog.get(physical.model);
+    if (!installedDef) return invalidQuote(`义体表里没有 ${physical.model}`);
+    const plan = planSingleInstall(ensureBodyRig(draft, catalog), installedDef, {
+      nodeId: service.terms.nodeId,
+      armSide: service.terms.armSide,
+    });
+    if (!plan.ok) return plan;
+    const result = install(draft, physical.model, catalog, service.endsAt, {
+      part: physical.id,
+      nodeId: plan.nodeId,
+    });
     if (!result.ok) return result;
     emit.push(...(result.emit ?? []));
     finishNotes.push(...(result.notes ?? []));
-    const catalog = cyberwareCatalog(ctx.data);
-    const installedDef = catalog.get(physical.model);
-    const installedGroup = installedDef ? cyberwareExclusiveGroup(installedDef) : null;
-    if (installedGroup === "fullBorg") {
-      const name = installedDef?.name ?? physical.model;
-      emit.push(...fbcAftercare(name, service.endsAt));
-      finishNotes.push(fbcRecoveryNote(name));
-    } else if (
-      installedGroup === "spineDrive" ||
-      installedGroup === "armMount" ||
-      installedGroup === "capacityCore" ||
-      installedDef?.slot === "legs"
-    ) {
-      const recoveryNote = `刚完成${installedDef?.name ?? physical.model}侵入式安装，12 小时内手术切口与神经接口仍在适应期`;
+    if (plan.tier === "transplant") {
+      emit.push(...fbcAftercare(installedDef.name, service.endsAt));
+      finishNotes.push(fbcRecoveryNote(installedDef.name));
+    } else if (plan.tier === "major") {
+      const recoveryNote = `刚完成${installedDef.name}侵入式安装，12 小时内手术切口与神经接口仍在适应期`;
       emit.push({
         type: "health.recovery",
         until: service.endsAt + 12 * 60,
@@ -434,6 +412,7 @@ export function applyService(
     const request = {
       ...command.request,
       ...(q.instanceId ? { instanceId: q.instanceId } : {}),
+      ...(q.nodeId ? { nodeId: q.nodeId } : {}),
       startAt,
     };
     draft.services[command.id] = {

@@ -7,20 +7,20 @@ import {
   removeFromRig,
 } from "../systems/cyberware/anatomy/engine";
 import {
+  cyberwareInstallRank,
   ensureBodyRig,
   projectInstalledFromRig,
   resolveArchetypeId,
   resolveDefaultNodes,
   resolveMountId,
 } from "../systems/cyberware/anatomy/sync";
-import { applyBoost, cyberwareCatalog, installedCyberwareProbes } from "../systems/cyberware/apply";
+import { applyBoost, cyberwareCatalog } from "../systems/cyberware/apply";
 import { archetypeOf } from "../systems/cyberware/catalog";
 import {
   type ArmSide,
   brokenChromeIds,
   type CyberwareDef,
   type CyberwareState,
-  checkCyberwareInstall,
   cyberwareExclusiveGroup,
 } from "../systems/cyberware/schema";
 import { bindRigPart, partId, releaseRigPart } from "../systems/cyberware/stock";
@@ -135,7 +135,10 @@ export function applyChrome(
     }
     if (state.behaviorChips) delete state.behaviorChips[id];
   }
-  for (const { id, set } of changes) {
+  const installOrder = [...changes].sort(
+    (a, b) => cyberwareInstallRank(catalog.get(a.id)) - cyberwareInstallRank(catalog.get(b.id)),
+  );
+  for (const { id, set } of installOrder) {
     if (set.installed === false || (!set.installed && !set.armSide)) continue;
     const entry = state.installed.find((row) => row.id === id);
     const def = requireState(catalog.get(id), `义体 ${id}`);
@@ -273,14 +276,7 @@ export function applyChrome(
   const installedChanged =
     beforeIds.length !== afterIds.length || beforeIds.some((id, idx) => afterIds[idx] !== id);
   if (installedChanged) {
-    // 同组拆装全部落到草稿后再验槽位，不能因抽取顺序误拒替换，或默认挤掉另一侧。
-    const probes = installedCyberwareProbes(state.installed, catalog);
-    for (const probe of probes) {
-      if (beforeIds.includes(probe.id)) continue;
-      const checked = checkCyberwareInstall(probe, probes);
-      if (!checked.ok)
-        throw new NarrativeChangeConflictError(`义体 ${probe.id}：${checked.reason}`);
-    }
+    // fitModel 已逐件按真实挂点校验，不能再用全身型号分组拦截异侧或副臂。
     // 只有实际换壳会新增感官剥离。已适应机架后再加装普通件，不重新发病。
     const newChassis = state.installed
       .filter((entry) => !beforeIds.includes(entry.id))

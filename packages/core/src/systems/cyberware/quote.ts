@@ -5,24 +5,16 @@ import { invalidQuote, merchantProvider, type QuoteFailure } from "../commerce";
 import { EconomyStateSchema, MONEY_CAP } from "../economy";
 import { type ShopMood, shopMood } from "../inventory";
 import { merchantAt, WorldClockStateSchema } from "../world";
-import {
-  cyberwareCatalog,
-  installedCyberwareProbes,
-  repairCost,
-  replacementFor,
-  ripperdocList,
-  tradeInValue,
-} from "./apply";
+import { ensureBodyRig } from "./anatomy/sync";
+import { cyberwareCatalog, repairCost, ripperdocList, tradeInValue } from "./apply";
 import {
   type CyberwareState,
   CyberwareStateSchema,
   type CyberwareTerms,
-  checkCyberwareInstall,
-  cyberwareExclusiveGroup,
-  defaultArmSideFor,
   type Ripperdoc,
 } from "./schema";
 import { actualStock, clinicState, initialClinicStaff } from "./stock";
+import { planSingleInstall, surgeryDuration } from "./surgery";
 
 export const DoctorRosterSchema = z.object({
   npcs: z
@@ -112,6 +104,7 @@ export type CyberwareQuoteRequest = CyberwareTerms;
 export interface CyberwareQuote {
   readonly action: CyberwareQuoteRequest["action"];
   readonly instanceId?: string;
+  readonly nodeId?: string;
   readonly doc: string;
   readonly docName: string;
   readonly provider: string;
@@ -181,7 +174,6 @@ export function prepareClinicQuotes(
   const catalog = cyberwareCatalog(data);
   const mood = shopMood(world, data, doc);
   const eddies = EconomyStateSchema.parse(stateOf(world, "economy")).eddies;
-  const installedProbes = installedCyberwareProbes(state.installed, catalog);
   const stock = (model: string) => actualStock(state, doc, model, world.time, data, clinic.stock);
   return {
     world,
@@ -195,7 +187,6 @@ export function prepareClinicQuotes(
     catalog,
     mood,
     eddies,
-    installedProbes,
     stock,
   };
 }
@@ -232,7 +223,6 @@ export function quoteAtClinic(
     catalog,
     mood,
     eddies,
-    installedProbes,
     stock,
   } = context;
   if (lock) return { ok: false, reason: lock };
@@ -243,19 +233,18 @@ export function quoteAtClinic(
   const targetModel =
     request.part && state.parts[request.part] ? state.parts[request.part]?.model : request.id;
   const targetDef = targetModel ? catalog.get(targetModel) : undefined;
-  const targetGroup = targetDef ? cyberwareExclusiveGroup(targetDef) : null;
+  if (request.nodeId && request.action !== "install")
+    return invalidQuote("只有安装订单能指定解剖节点");
+  const plan =
+    request.action === "install" && targetDef
+      ? planSingleInstall(ensureBodyRig(state, catalog), targetDef, request)
+      : undefined;
+  if (plan && !plan.ok) return plan;
   const duration =
     request.action === "buy" || request.action === "repay"
       ? 0
-      : request.action === "install"
-        ? targetGroup === "fullBorg"
-          ? 480
-          : targetGroup === "spineDrive" ||
-              targetGroup === "armMount" ||
-              targetGroup === "capacityCore" ||
-              targetDef?.slot === "legs"
-            ? 180
-            : doc.serviceMinutes.install
+      : plan
+        ? surgeryDuration(plan.tier, doc)
         : doc.serviceMinutes[request.action];
   const endsAt = startsAt + duration;
   const needsChair = duration > 0;
@@ -355,33 +344,14 @@ export function quoteAtClinic(
       return invalidQuote("只买下义体不拆旧、不安装自带件");
     if (!request.part && stock(def.id) < 1)
       return { ok: false, reason: `${doc.name}没有${def.name}的实际现货，须等待有来源的供货` };
-    if (installed && request.action === "install")
-      return { ok: false, reason: `${def.name}已经装着了` };
     if (owned?.condition === "damaged")
       return { ok: false, reason: "自带件已损坏，需先维修再安装" };
-    const isArm = targetGroup === "armMount";
-    const candidate = isArm ? { ...def, armSide: request.armSide ?? defaultArmSideFor(def) } : def;
     if (request.replace) {
-      const old = replacementFor(candidate, installedProbes, request.replace);
-      if (!old)
-        return isArm
-          ? invalidQuote("指定换下的义体与手术侧别不符，不能回收另一侧的旧件")
-          : { ok: false, reason: "指定换下的义体没有装在对应部位或互斥组，不能替换" };
+      const old = catalog.get(request.replace);
+      if (!old) return invalidQuote("指定换下的型号不存在");
       if (!disposition) return invalidQuote(`尚未填写玩家授权的${old.name}保留、出售或报废去向`);
-      const after = checkCyberwareInstall(candidate, installedProbes, { ignoreIds: [old.id] });
-      if (!after.ok) {
-        return { ok: false, reason: `换下${old.name}后仍无法安装：${after.reason}` };
-      }
       replaces = { id: old.id, name: old.name };
       tradeIn = disposition === "sell" ? tradeInValue(old) : 0;
-    } else if (request.action === "install") {
-      const check = checkCyberwareInstall(candidate, installedProbes);
-      if (!check.ok) {
-        return { ok: false, reason: check.reason };
-      }
-      if (disposition) {
-        return invalidQuote("折抵旧件需要指定实际换下的义体");
-      }
     } else if (disposition) {
       return invalidQuote("折抵旧件需要指定实际换下的义体");
     }
@@ -455,6 +425,7 @@ export function quoteAtClinic(
     ok: true,
     quote: {
       ...common,
+      ...(plan ? { nodeId: plan.nodeId } : {}),
       ...(instanceId ? { instanceId } : {}),
       disposition: disposition ?? null,
       action: request.action,

@@ -26,10 +26,6 @@ import {
   type CyberwareDef,
   type CyberwareState,
   checkCyberwareInstall,
-  cyberwareConflicts,
-  cyberwareExclusiveGroup,
-  defaultArmSideFor,
-  type ExclusiveProbe,
   REPAIR_RATE,
   type Ripperdoc,
   type RipperdocDebtCommand,
@@ -104,52 +100,13 @@ function installedDefinitions(
   });
 }
 
-/** 拆件前确定两臂归属，避免移除一件后把剩下的单臂重新解释成双臂。 */
-export function installedCyberwareProbes(
-  installed: InstalledParts,
-  catalog: ReadonlyMap<string, CyberwareDef>,
-) {
-  const probes = installedDefinitions(installed, catalog);
-  const sides = resolveArmSides(probes);
-  for (const probe of probes) probe.armSide = sides.get(probe.id);
-  return probes;
-}
-
-/** 手臂只能换下与手术侧别重叠的组件，不能仅凭同属 arms 槽回收另一侧。 */
-export function replacementFor<T extends ExclusiveProbe>(
-  candidate: ExclusiveProbe,
-  installed: readonly T[],
-  id: string,
-): T | undefined {
-  const group = cyberwareExclusiveGroup(candidate);
-  if (group === "armMount") {
-    const conflict = cyberwareConflicts(candidate, installed);
-    return conflict.ok ? undefined : conflict.blockers.find((old) => old.id === id);
-  }
-  const old = installed.find((item) => item.id === id);
-  if (!old) return undefined;
-  const previous = cyberwareExclusiveGroup(old);
-  const compatible = old.slot === candidate.slot || (group !== null && previous === group);
-  return compatible ? old : undefined;
-}
-
-export interface Purchase {
-  readonly price: number;
-  /** 身上现有的欧元 */
-  readonly eddies: number;
-  readonly event?: string | undefined;
-  readonly replace?: string | undefined;
-  readonly part?: string | undefined;
-  readonly armSide?: ArmSide | undefined;
-}
-
-/** 装上一件义体；支持精确解剖节点/挂点装配（开局建档/重放）与传统兼容路径。 */
+/** 开局按预设装配；服务订单只装入已交付的那一件，收费与拆旧均在开始手术时处理。 */
 export function install(
   draft: Draft<CyberwareState>,
   id: string,
   catalog: ReadonlyMap<string, CyberwareDef>,
   now: number,
-  purchase?: Purchase,
+  purchase?: { readonly part: string; readonly nodeId: string },
   explicitArmSide?: ArmSide,
   explicitNodeId?: string,
   explicitMountId?: string,
@@ -234,15 +191,60 @@ export function install(
     return { ok: true };
   };
 
-  // 挂点制精确节点开局装配路径（支持左右独立/双侧同款/衍生节点与子挂点改件）
-  if (explicitNodeId && !purchase) {
+  const exactNode = purchase?.nodeId ?? explicitNodeId;
+  if (exactNode) {
+    const physical = purchase ? draft.parts[purchase.part] : undefined;
+    if (purchase && (!physical || physical.model !== id || !physical.holder.startsWith("service:")))
+      return { ok: false, reason: "手术所需实物不在订单中" };
     if (!draft.rig) draft.rig = ensureBodyRig(draft, catalog);
     const rig = draft.rig;
-    const result = installAt(rig, explicitNodeId, 0);
+    const result = installAt(rig, exactNode, purchase ? now : 0);
     if (!result.ok) return result;
     clampCoolant(rig);
     draft.installed = projectInstalledFromRig(rig, catalog);
-    const key = `body:${id}:${explicitNodeId}:${now}`;
+    const item = Object.values(rig.items).find(
+      (i) => i.modelId === id && i.nodeId === exactNode && i.mountId === mountId,
+    );
+    if (!item) return { ok: false, reason: "未找到刚安装的义体实例" };
+    const key = `body:${id}:${exactNode}:${now}`;
+    const part = physical ?? {
+      id: key,
+      model: id,
+      holder: "installed",
+      location: null,
+      condition: "intact" as const,
+      source: "初始已安装义体",
+      at: now,
+    };
+    bindRigPart(part, item);
+    if (!physical) draft.parts[key] = part;
+    return {
+      ok: true,
+      notes: [`${rig.nodes[exactNode]?.label ?? exactNode}装上${def.name}`],
+      emit,
+      signals: ["cyberware.changed"],
+    };
+  }
+  const armSide = explicitArmSide;
+  if (draft.installed.some((c) => c.id === id)) {
+    return { ok: false, reason: `${def.name}已经装着了` };
+  }
+  const notes: string[] = [];
+  const candidate = armSide ? { ...def, armSide } : def;
+  const installed = installedDefinitions(draft.installed, catalog);
+  const check = checkCyberwareInstall(candidate, installed);
+  if (!check.ok) return { ok: false, reason: check.reason };
+  const resolvedArmSide = resolveArmSides([...installed, candidate]).get(id);
+  if (!draft.rig) draft.rig = ensureBodyRig(draft, catalog);
+  const targetNodes = resolveDefaultNodes(def, resolvedArmSide ?? armSide);
+  for (const nodeId of targetNodes) {
+    const result = installAt(draft.rig, nodeId, 0);
+    if (!result.ok) return result;
+  }
+  draft.installed = projectInstalledFromRig(draft.rig, catalog);
+  for (const item of Object.values(draft.rig.items)) {
+    if (item.modelId !== id) continue;
+    const key = `body:${id}:${item.nodeId}:${now}`;
     draft.parts[key] = {
       id: key,
       model: id,
@@ -252,92 +254,10 @@ export function install(
       source: "初始已安装义体",
       at: now,
     };
-    const item = Object.values(rig.items).find(
-      (i) => i.modelId === id && i.nodeId === explicitNodeId && i.mountId === mountId,
-    );
-    if (item) bindRigPart(draft.parts[key], item);
-    const nodeLabel = rig.nodes[explicitNodeId]?.label ?? explicitNodeId;
-    return {
-      ok: true,
-      notes: [`${nodeLabel}装上${def.name}`],
-      emit,
-      signals: ["cyberware.changed"],
-    };
-  }
-
-  const targetGroup = cyberwareExclusiveGroup(def);
-  const armSide =
-    targetGroup === "armMount"
-      ? (explicitArmSide ?? purchase?.armSide ?? (purchase ? defaultArmSideFor(def) : undefined))
-      : undefined;
-  if (draft.installed.some((c) => c.id === id)) {
-    return { ok: false, reason: `${def.name}已经装着了` };
-  }
-  if (purchase && purchase.price > purchase.eddies) {
-    return {
-      ok: false,
-      reason: `欧元不够：${def.name}要 ${purchase.price}，身上只有 ${purchase.eddies}`,
-    };
-  }
-  const notes: string[] = [];
-  const candidate = armSide ? { ...def, armSide } : def;
-  // 创角可按顺序装两件未标侧别的手臂；手术拆换前则必须先固定原来的归属。
-  const installed = purchase
-    ? installedCyberwareProbes(draft.installed, catalog)
-    : installedDefinitions(draft.installed, catalog);
-  const old = purchase?.replace
-    ? replacementFor(candidate, installed, purchase.replace)
-    : undefined;
-  if (purchase?.replace && !old)
-    return { ok: false, reason: "指定换下的义体与目标义体的部位、侧别或互斥组不符" };
-  const remainingProbes = old ? installed.filter((c) => c.id !== old.id) : installed;
-  const check = checkCyberwareInstall(candidate, remainingProbes);
-  if (!check.ok) {
-    return { ok: false, reason: check.reason };
-  }
-  const resolvedArmSide = resolveArmSides([...remainingProbes, candidate]).get(id);
-  if (old) {
-    const removed = remove(draft, old.id, catalog, now);
-    if (!removed.ok) return removed;
-    notes.push(`换下${old.name}`);
-  }
-  // 先从旧清单构建挂点树，再落入新件，避免惰性初始化提前试装并跳过真实校验。
-  if (!draft.rig) draft.rig = ensureBodyRig(draft, catalog);
-  const targetNodes = resolveDefaultNodes(def, resolvedArmSide ?? armSide);
-  for (const nodeId of targetNodes) {
-    const result = installAt(draft.rig, nodeId, purchase ? now : 0);
-    if (!result.ok) return result;
-  }
-  draft.installed = projectInstalledFromRig(draft.rig, catalog);
-  const physical = purchase?.part ? draft.parts[purchase.part] : undefined;
-  const instances = Object.values(draft.rig.items).filter((i) => i.modelId === id);
-  for (const [index, item] of instances.entries()) {
-    const key = `body:${id}:${item.nodeId}:${now}`;
-    const part =
-      index === 0 && physical
-        ? physical
-        : {
-            id: key,
-            model: id,
-            holder: "installed",
-            location: null,
-            condition: "intact" as const,
-            source: physical?.source ?? "初始已安装义体",
-            at: now,
-          };
-    bindRigPart(part, item);
-    if (part !== physical) draft.parts[key] = part;
+    bindRigPart(draft.parts[key], item);
   }
   const sideNote = armSide ? `（${ARM_SIDE_LABELS[armSide]}）` : "";
   notes.push(`${SLOT_LABELS[def.slot]}装上${def.name}${sideNote}`);
-  if (purchase && purchase.price > 0) {
-    emit.push({
-      type: "money",
-      delta: -purchase.price,
-      reason: `安装义体：${def.name}`,
-      ...(purchase.event ? { event: purchase.event } : {}),
-    });
-  }
   return { ok: true, notes, emit, signals: ["cyberware.changed"] };
 }
 

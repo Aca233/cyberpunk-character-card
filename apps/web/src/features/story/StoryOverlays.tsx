@@ -247,6 +247,7 @@ export function StoryOverlays({
                         credit,
                         doc: doc.id,
                         ...(options?.armSide ? { armSide: options.armSide } : {}),
+                        ...(options?.nodeId ? { nodeId: options.nodeId } : {}),
                         ...(options?.replace ? { replace: options.replace } : {}),
                         ...(options?.disposition ? { disposition: options.disposition } : {}),
                         ...(options?.forNpc ? { forNpc: options.forNpc } : {}),
