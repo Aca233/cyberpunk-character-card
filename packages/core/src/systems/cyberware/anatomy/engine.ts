@@ -1,12 +1,6 @@
 import { archetypeOf, type CyberwareArchetype } from "../catalog";
-import {
-  type DerivedHazard,
-  deriveCascadeDisabledNodes,
-  deriveRigHazards,
-  type ModelLookup,
-  stepThermal,
-} from "../telemetry";
-import { basePowerForChassis, createFbcSubtreeNodes } from "./blueprint";
+import { type DerivedHazard, deriveRigHazards, type ModelLookup } from "../telemetry";
+import { createFbcSubtreeNodes } from "./blueprint";
 import type {
   BodyPatch,
   BodyRig,
@@ -28,7 +22,6 @@ export interface InstallSpec {
   /** 自创义体自定义允许挂载的节点列表（缺省回退原型 allowedNodes） */
   readonly allowedNodes?: readonly string[] | undefined;
   readonly volumeCost?: number | undefined;
-  readonly powerDraw?: 0 | 1 | 2 | 3 | undefined;
   readonly provenance?: Provenance | undefined;
   readonly firmware?: FirmwareState | undefined;
   readonly defects?: readonly ItemDefect[] | undefined;
@@ -37,7 +30,7 @@ export interface InstallSpec {
 }
 
 export interface InstallPreview {
-  /** 绿灯合规 / 黄灯可强装（含新增隐患或离线熔断）/ 红灯物理硬墙冲突 */
+  /** 绿灯合规 / 黄灯需确认风险/ 红灯物理硬墙冲突 */
   readonly light: "green" | "yellow" | "red";
   readonly canInstall: boolean;
   readonly nodeId: string;
@@ -50,12 +43,8 @@ export interface InstallPreview {
   readonly blockers: readonly InstalledItem[];
   /** 若拆下旧件或整换父节点，受影响的子件 */
   readonly affectedChildren: readonly InstalledItem[];
-  /** 装入后预计新增的实时隐患（力学锚点、单侧偏重、供电离线、干扰、暴露暗伤） */
   readonly addedHazards: readonly DerivedHazard[];
-  /** 装入后该件是否会因供电超限进入 offline 休眠 */
-  readonly willStartOffline: boolean;
-  readonly nextOnlinePower: number;
-  readonly nextMaxPower: number;
+  readonly conversion?: ReturnType<typeof convertRigToFbc>;
   readonly reason: string;
 }
 
@@ -72,25 +61,15 @@ export function usedMountVolume(rig: BodyRig, mount: MountPoint): number {
   return roundVol(sum);
 }
 
-/** 为自创/魔改义体执行物理守恒钳制（Clamp）：不得低于原型最低容积与最低供电下限 */
+/** 为自创/魔改义体执行物理守恒钳制（Clamp）：不得低于原型最低容积 */
 export function clampByArchetype(
   archetype: CyberwareArchetype,
   requestedVolume?: number,
-  requestedPower?: number,
-): { readonly volumeCost: number; readonly powerDraw: 0 | 1 | 2 | 3 } {
+): { readonly volumeCost: number } {
   const volumeCost = roundVol(
     Math.max(archetype.minVolume, requestedVolume ?? archetype.defaultVolume),
   );
-  const rawPower = Math.max(
-    archetype.minPower,
-    Math.min(3, Math.round(requestedPower ?? archetype.defaultPower)),
-  );
-  const powerDraw = (
-    rawPower === 0 || rawPower === 1 || rawPower === 2 || rawPower === 3
-      ? rawPower
-      : archetype.minPower
-  ) as 0 | 1 | 2 | 3;
-  return { volumeCost, powerDraw };
+  return { volumeCost };
 }
 
 function collectSpawnedChildren(rig: BodyRig, rootInstanceId: string): InstalledItem[] {
@@ -161,82 +140,14 @@ function nextInstanceId(rig: BodyRig, modelId: string): string {
   return `inst:${modelId}:${seq}`;
 }
 
-function focusPriority(rig: BodyRig, item: InstalledItem): number {
-  const activeProfile = rig.profiles.find((p) => p.id === rig.activeProfileId) ?? rig.profiles[0];
-  const focus = activeProfile?.focusMode ?? "physical";
-  if (focus === "netrunning") {
-    if (item.archetypeId === "neural_cyberdeck") return 0;
-    if (item.nodeId === "head_brain") return 1;
-    if (item.nodeId === "left_eye" || item.nodeId === "right_eye") return 2;
-    if (item.nodeId === "face_sense") return 3;
-    return 4;
-  }
-  if (item.nodeId === "spine") return 0;
-  if (item.nodeId === "left_arm" || item.nodeId === "right_arm") return 1;
-  if (item.nodeId === "left_leg" || item.nodeId === "right_leg") return 2;
-  if (item.nodeId === "torso") return 3;
-  return 4;
-}
-
-/** 重算整具躯体的最大供电、冷却液槽与在线/离线熔断（绝不拦截安装，超限项自动 offline） */
-export function rebalancePower(rig: BodyRig): void {
-  let bonus = 0;
-  let maxCoolant = 0;
+/** 只在拆换、战损时收紧余量，修复不会凭空补液。 */
+export function clampCoolant(rig: BodyRig): void {
+  let capacity = 0;
   for (const item of Object.values(rig.items)) {
-    if (item.integrity === "disabled" || item.integrity === "destroyed") continue;
-    const arch = archetypeOf(item.archetypeId);
-    if (arch?.powerBonus) bonus += arch.powerBonus;
-    if (arch?.coolantBonus) maxCoolant += arch.coolantBonus;
+    if (item.integrity !== "disabled" && item.integrity !== "destroyed")
+      capacity += archetypeOf(item.archetypeId)?.coolantBonus ?? 0;
   }
-  rig.maxPower = basePowerForChassis(rig.chassisType) + bonus;
-  if (rig.coolantCharges > maxCoolant) rig.coolantCharges = maxCoolant;
-
-  const activeProfile = rig.profiles.find((p) => p.id === rig.activeProfileId) ?? rig.profiles[0];
-  const preferredOrder = activeProfile?.enabledItemIds ?? [];
-  const preferredRank = new Map(preferredOrder.map((id, i) => [id, i]));
-  const hasExplicitPlan = preferredOrder.length > 0;
-  const cascade = deriveCascadeDisabledNodes(rig);
-
-  // 排序：显式配电方案优先 → 未定制时按当前专注模式（常规/潜网）优先级 → 低功耗项
-  const ordered = Object.values(rig.items).sort((a, b) => {
-    const ra = preferredRank.has(a.instanceId) ? (preferredRank.get(a.instanceId) ?? 0) : 9999;
-    const rb = preferredRank.has(b.instanceId) ? (preferredRank.get(b.instanceId) ?? 0) : 9999;
-    if (ra !== rb) return ra - rb;
-    if (!hasExplicitPlan) {
-      const fa = focusPriority(rig, a);
-      const fb = focusPriority(rig, b);
-      if (fa !== fb) return fa - fb;
-    }
-    if (a.online !== b.online) return a.online ? -1 : 1;
-    return a.powerDraw - b.powerDraw;
-  });
-
-  let budget = rig.maxPower;
-  for (const item of ordered) {
-    if (
-      item.integrity === "disabled" ||
-      item.integrity === "destroyed" ||
-      cascade.has(item.nodeId)
-    ) {
-      item.online = false;
-      continue;
-    }
-    if (item.powerDraw === 0) {
-      item.online = true;
-      continue;
-    }
-    // 若当前方案已有显式勾选清单，则未在清单中且已手动关闭的件不自动唤醒
-    if (hasExplicitPlan && !preferredRank.has(item.instanceId)) {
-      item.online = false;
-      continue;
-    }
-    if (budget >= item.powerDraw) {
-      item.online = true;
-      budget -= item.powerDraw;
-    } else {
-      item.online = false;
-    }
-  }
+  rig.coolantCharges = Math.min(rig.coolantCharges, capacity);
 }
 
 const MOUNT_LABEL_FALLBACK: Readonly<Record<string, string>> = {
@@ -308,6 +219,7 @@ function planInstall(
     return reject(`「${node.label}」已截肢缺损，须先安装整肢主架后才能加装此组件`);
   }
   if (!mount) {
+    if (mountId === "weapon_mod") return reject(`「${node.label}」需要带改件口的机械臂`);
     const label = MOUNT_LABEL_FALLBACK[mountId] ?? mountId;
     return reject(`「${node.label}」当前没有「${label}」挂点（须先完成对应机械主架/基座改造派生）`);
   }
@@ -330,19 +242,34 @@ function planInstall(
     return reject(`拆换后「${node.label}·${mount.label}」将不再存在`);
   }
 
-  const { volumeCost, powerDraw } = clampByArchetype(archetype, spec.volumeCost, spec.powerDraw);
+  const { volumeCost } = clampByArchetype(archetype, spec.volumeCost);
   const exclusive = mount.kind === "exclusive" || mount.kind === "layer";
   const existing = mount.installedItemIds.flatMap((id) => {
     const item = rig.items[id];
     return item && !removedIds.has(id) ? [item] : [];
   });
-  const used = roundVol(existing.reduce((sum, item) => sum + item.volumeCost, 0));
   if (!exclusive && volumeCost > mount.capacity) {
     return reject(
       `「${node.label}·${mount.label}」容积不足（需 ${volumeCost} / 总容积 ${mount.capacity}）`,
     );
   }
-  const blockers = exclusive || roundVol(used + volumeCost) > mount.capacity ? existing : [];
+  // 先腾出必换的同类主控，再补足确实短缺的空间，不能默认清空整个共享舱。
+  const sameController = (other: InstalledItem) =>
+    archetype.controller && archetypeOf(other.archetypeId)?.controller === archetype.controller;
+  const blockers = exclusive ? existing : existing.filter(sameController);
+  if (!exclusive) {
+    const remaining = existing.filter((item) => !blockers.includes(item));
+    let needed = roundVol(
+      remaining.reduce((sum, item) => sum + item.volumeCost, volumeCost) - mount.capacity,
+    );
+    if (needed > 0) {
+      for (const item of remaining.sort((a, b) => b.volumeCost - a.volumeCost)) {
+        blockers.push(item);
+        needed = roundVol(needed - item.volumeCost);
+        if (needed <= 0) break;
+      }
+    }
+  }
 
   // 双向互斥：独立件要先拆接管者，接管者要先拆覆盖范围内的独立件或旧接管者。
   const targets = archetype.replacesNodes ?? [];
@@ -367,7 +294,7 @@ function planInstall(
       return reject(`「${node.label}」存在跨节点接管冲突，须先拆换 ${names}`, blockers);
     }
     return reject(
-      exclusive
+      exclusive || blockers.some(sameController)
         ? `「${node.label}·${mount.label}」已有 ${names}，须先指定拆换`
         : `「${node.label}·${mount.label}」剩余容积不足（需 ${volumeCost} / 总容积 ${mount.capacity}），须先拆下 ${names}`,
       blockers,
@@ -380,7 +307,6 @@ function planInstall(
     surgery,
     fittingLimb,
     volumeCost,
-    powerDraw,
     replacing,
     affectedChildren,
   };
@@ -399,7 +325,7 @@ function claimReplacedNodes(
   }
 }
 
-/** 货架批量查询：只检查物理约束，可拆换的冲突件单列，不试装、不计算隐患与供电。 */
+/** 货架批量查询：只检查物理约束，可拆换的冲突件单列，不试装、不计算隐患。 */
 export function installConstraints(
   rig: BodyRig,
   spec: InstallSpec,
@@ -414,16 +340,12 @@ export function installConstraints(
   return { block: plan.blockers.length ? null : plan.reason, blockers: plan.blockers };
 }
 
-/** 毫秒级本地三色术前预演（绿合规 / 黄强装隐患 / 红物理硬墙） */
+/** 本地术前预演（绿可装 / 黄需留意 / 红冲突） */
 export function previewInstallOnRig(
   rig: BodyRig,
   spec: InstallSpec,
   models?: ReadonlyMap<string, ModelLookup>,
 ): InstallPreview {
-  const currentOnlinePower = Object.values(rig.items).reduce(
-    (sum: number, item: InstalledItem) => sum + (item.online ? item.powerDraw : 0),
-    0,
-  );
   const archetype = archetypeOf(spec.archetypeId);
   if (!archetype) {
     return {
@@ -437,25 +359,18 @@ export function previewInstallOnRig(
       blockers: [],
       affectedChildren: [],
       addedHazards: [],
-      willStartOffline: false,
-      nextOnlinePower: currentOnlinePower,
-      nextMaxPower: rig.maxPower,
       reason: `未知义体原型 ${spec.archetypeId}`,
     };
   }
   const mountId = spec.mountId ?? archetype.mountId;
 
-  // FBC 全身机架换壳专项术前预演（模拟 convertRigToFbc，准确展示新供电上限与换壳保留/退回情况）
+  // FBC 全身机架换壳专项术前预演（模拟 convertRigToFbc，准确展示换壳保留/退回情况）
   if (archetype.fbcChassis && archetype.fbcChassis !== "human") {
     const sim = JSON.parse(JSON.stringify(rig)) as BodyRig;
     const converted = convertRigToFbc(
       sim,
       archetype.fbcChassis as Exclude<ChassisType, "human">,
       new Set(),
-      0,
-    );
-    const nextOnlinePower = Object.values(sim.items).reduce(
-      (sum: number, item: InstalledItem) => sum + (item.online ? item.powerDraw : 0),
       0,
     );
     return {
@@ -469,13 +384,8 @@ export function previewInstallOnRig(
       blockers: [],
       affectedChildren: [],
       addedHazards: [],
-      willStartOffline: false,
-      nextOnlinePower,
-      nextMaxPower: sim.maxPower,
-      reason:
-        converted.returnedToStock.length > 0
-          ? `全身换壳手术：供电上限升至 ${sim.maxPower}，保留 ${converted.retained.length} 件兼容模块，${converted.returnedToStock.length} 件不兼容旧件将无菌拆下留包`
-          : `全身换壳手术：供电上限升至 ${sim.maxPower}，四肢与躯干升级为快拆接口`,
+      conversion: converted,
+      reason: `全身换壳：保留 ${converted.retained.length} 件，拆回 ${converted.returnedToStock.length} 件。术后需 72 小时适应新身体。`,
     };
   }
 
@@ -491,14 +401,11 @@ export function previewInstallOnRig(
       blockers: plan.blockers,
       affectedChildren,
       addedHazards: [],
-      willStartOffline: false,
-      nextOnlinePower: currentOnlinePower,
-      nextMaxPower: rig.maxPower,
       reason: plan.reason,
     };
   }
 
-  // 在深拷贝副本上试装，精确对比前后实时隐患与供电熔断
+  // 在深拷贝副本上试装，对比安装前后的提醒
   const beforeHazards = new Set(deriveRigHazards(rig, models).map((h) => h.id));
   const sim = JSON.parse(JSON.stringify(rig)) as BodyRig;
   const installed = installOnRig(sim, spec, 0);
@@ -512,20 +419,11 @@ export function previewInstallOnRig(
       blockers: [],
       affectedChildren,
       addedHazards: [],
-      willStartOffline: false,
-      nextOnlinePower: currentOnlinePower,
-      nextMaxPower: rig.maxPower,
       reason: installed.reason,
     };
   }
   const afterHazards = deriveRigHazards(sim, models).filter((h) => !beforeHazards.has(h.id));
-  const newItem = sim.items[installed.instanceId];
-  const willStartOffline = Boolean(newItem && !newItem.online && newItem.powerDraw > 0);
-  const nextOnlinePower = Object.values(sim.items).reduce(
-    (sum: number, item: InstalledItem) => sum + (item.online ? item.powerDraw : 0),
-    0,
-  );
-  const isYellow = afterHazards.length > 0 || willStartOffline || spec.provenance === "salvaged";
+  const isYellow = afterHazards.length > 0 || spec.provenance === "salvaged";
   return {
     light: isYellow ? "yellow" : "green",
     canInstall: true,
@@ -535,15 +433,11 @@ export function previewInstallOnRig(
     blockers: [],
     affectedChildren,
     addedHazards: afterHazards,
-    willStartOffline,
-    nextOnlinePower,
-    nextMaxPower: sim.maxPower,
     reason: isYellow
-      ? (afterHazards[0]?.title ??
-        (willStartOffline ? "供电超限，装入后将默认处于离线休眠" : "黑市二手拆机件可能潜藏暗伤"))
+      ? (afterHazards[0]?.title ?? "二手拆机件可能潜藏暗伤")
       : surgery.osseointegrationUpgrade
         ? "已具备骨整合基座，可快速接口校准换代"
-        : "物理挂点与力学/供电校验合规",
+        : "可直接安装",
   };
 }
 
@@ -566,7 +460,7 @@ export function installOnRig(
   const mountId = spec.mountId ?? archetype.mountId;
   const plan = planInstall(rig, spec, archetype, mountId);
   if (!plan.ok) return { ok: false, reason: plan.reason };
-  const { node, mount, surgery, fittingLimb, volumeCost, powerDraw, replacing } = plan;
+  const { node, mount, surgery, fittingLimb, volumeCost, replacing } = plan;
   const removed: InstalledItem[] = [];
   for (const oldId of replacing) {
     if (!rig.items[oldId]) continue; // 被先拆的父件连带回收
@@ -585,8 +479,6 @@ export function installOnRig(
     provenance: spec.provenance ?? "factory",
     firmware: spec.firmware ?? "stock",
     volumeCost,
-    powerDraw,
-    online: true,
     integrity: "intact",
     installedAt: now,
     defects: spec.defects ? [...spec.defects] : [],
@@ -635,7 +527,6 @@ export function installOnRig(
           parentNodeId: sn.parentNodeId,
           tissueState: sn.tissueState,
           integrity: "intact",
-          thermalZone: sn.thermalZone,
           spawnedByItemId: instanceId,
           mounts: Object.fromEntries(
             sn.mounts.map((m) => [
@@ -658,7 +549,7 @@ export function installOnRig(
   claimReplacedNodes(rig, item, archetype);
 
   // 若有术后愈合天数，写入或合并同节点带自动清除时间戳的愈合工况（避免同节点重复堆叠）
-  if (surgery.healDays > 0 && now > 0) {
+  if (!archetype.fbcChassis && surgery.healDays > 0 && now > 0) {
     const nextExpires = now + surgery.healDays * 1440;
     const existingHeal = rig.conditions.find((c) => c.kind === "healing" && c.nodeId === node.id);
     if (existingHeal) {
@@ -681,15 +572,10 @@ export function installOnRig(
     }
   }
 
-  // 将新件加入当前配电方案优先序列并重算供电熔断
-  const activeProfile = rig.profiles.find((p) => p.id === rig.activeProfileId) ?? rig.profiles[0];
-  if (activeProfile && !activeProfile.enabledItemIds.includes(instanceId)) {
-    activeProfile.enabledItemIds.push(instanceId);
-  }
   if (archetype.coolantBonus) {
     rig.coolantCharges = Math.min(6, rig.coolantCharges + archetype.coolantBonus);
   }
-  rebalancePower(rig);
+  clampCoolant(rig);
 
   return {
     ok: true,
@@ -746,12 +632,9 @@ export function removeFromRig(
   delete rig.items[instanceId];
   removed.unshift(item);
 
-  // 清除绑定该件的工况与配电列表
+  // 清除绑定该件的工况
   rig.conditions = rig.conditions.filter((c) => c.sourceItemId !== instanceId);
-  for (const profile of rig.profiles) {
-    profile.enabledItemIds = profile.enabledItemIds.filter((id) => id !== instanceId);
-  }
-  rebalancePower(rig);
+  clampCoolant(rig);
   return { ok: true, removed };
 }
 
@@ -800,11 +683,12 @@ export function convertRigToFbc(
       m.installedItemIds = [];
     }
   }
-  for (const item of retained) {
+  for (const item of retained.splice(0)) {
     const targetNode = rig.nodes[item.nodeId];
     const targetMount = targetNode?.mounts[item.mountId];
     if (targetNode && targetMount) {
       rig.items[item.instanceId] = item;
+      retained.push(item);
       targetMount.installedItemIds.push(item.instanceId);
       const arch = archetypeOf(item.archetypeId);
       if (arch) claimReplacedNodes(rig, item, arch);
@@ -813,86 +697,22 @@ export function convertRigToFbc(
     }
   }
 
-  rig.conditions = rig.conditions.filter((c) => c.kind !== "healing");
+  rig.conditions = rig.conditions.filter(
+    (c) => c.kind !== "healing" && (!c.sourceItemId || rig.items[c.sourceItemId]),
+  );
   if (now > 0) {
     rig.conditions.push({
       id: `fbc-remap:${now}`,
       kind: "healing",
-      label: "FBC 生物舱神经重映射适应期（预计 14 天）",
-      severity: "severe",
+      label: "全身换壳：神经重映射适应中（72 小时）",
+      severity: "moderate",
       nodeId: "head_brain",
       resolveBy: "auto_date",
-      expiresAt: now + 14 * 1440,
+      expiresAt: now + 72 * 60,
     });
   }
-  rig.coolantCharges = chassisType === "fbc_heavy" ? 3 : chassisType === "fbc_industrial" ? 2 : 0;
-  rebalancePower(rig);
+  clampCoolant(rig);
   return { retained, returnedToStock };
-}
-
-export function switchPowerProfile(rig: BodyRig, profileId: string): boolean {
-  const target = rig.profiles.find((p) => p.id === profileId);
-  if (!target) return false;
-  rig.activeProfileId = profileId;
-  rebalancePower(rig);
-  return true;
-}
-
-export function toggleItemOnline(
-  rig: BodyRig,
-  instanceId: string,
-  online: boolean,
-):
-  | { readonly ok: true; readonly yieldedIds: readonly string[] }
-  | { readonly ok: false; readonly reason: string } {
-  const item = rig.items[instanceId];
-  if (!item) return { ok: false, reason: `未找到已安装义体 ${instanceId}` };
-  if (item.integrity === "disabled" || item.integrity === "destroyed") {
-    return { ok: false, reason: "该义体已重损或报废，无法开机" };
-  }
-  const activeProfile = rig.profiles.find((p) => p.id === rig.activeProfileId) ?? rig.profiles[0];
-  const beforeOnline = new Set(
-    Object.values(rig.items)
-      .filter((i) => i.online && i.powerDraw > 0)
-      .map((i) => i.instanceId),
-  );
-
-  // 每次手动开关，都以当前真实在线耗电件作为基准，避免之前排队但未开机的件偷偷自动唤醒
-  if (activeProfile) {
-    activeProfile.enabledItemIds = [...beforeOnline];
-  }
-
-  if (online) {
-    item.online = true;
-    if (activeProfile) {
-      activeProfile.enabledItemIds = [
-        instanceId,
-        ...activeProfile.enabledItemIds.filter((id) => id !== instanceId),
-      ];
-    }
-  } else {
-    item.online = false;
-    if (activeProfile) {
-      activeProfile.enabledItemIds = activeProfile.enabledItemIds.filter((id) => id !== instanceId);
-    }
-  }
-
-  // 若玩家把所有耗电件都关掉了，不要把 enabledItemIds 留空触发自动全开
-  if (!online && activeProfile && activeProfile.enabledItemIds.length === 0) {
-    return { ok: true, yieldedIds: [] };
-  }
-
-  rebalancePower(rig);
-  // 同步回写仍在线的耗电件，避免已让位的低优先级件下次乱跳
-  if (activeProfile) {
-    activeProfile.enabledItemIds = activeProfile.enabledItemIds.filter(
-      (id) => rig.items[id]?.online,
-    );
-  }
-  const yieldedIds = [...beforeOnline].filter(
-    (id) => id !== instanceId && rig.items[id] && !rig.items[id]?.online,
-  );
-  return { ok: true, yieldedIds };
 }
 
 export function setNetworkMode(rig: BodyRig, mode: NetworkMode): void {
@@ -907,13 +727,14 @@ function locatePatchItem(
     readonly nodeId?: string | undefined;
   },
 ): InstalledItem | undefined {
-  if (patch.instanceId) return rig.items[patch.instanceId];
-  if (patch.modelId) {
-    return Object.values(rig.items).find(
-      (i) => i.modelId === patch.modelId && (!patch.nodeId || i.nodeId === patch.nodeId),
-    );
-  }
-  return undefined;
+  if (!patch.instanceId && !patch.modelId) return undefined;
+  const matches = Object.values(rig.items).filter(
+    (i) =>
+      (!patch.instanceId || patch.instanceId === i.instanceId) &&
+      (!patch.modelId || patch.modelId === i.modelId) &&
+      (!patch.nodeId || patch.nodeId === i.nodeId),
+  );
+  return matches.length === 1 ? matches[0] : undefined;
 }
 
 /** 原子应用 LLM 或战斗结算输出的 BodyPatch（校验存在性后纯函数安全落库） */
@@ -927,20 +748,19 @@ export function applyBodyPatch(
       if (item) {
         item.integrity = patch.integrity;
         if (patch.integrity === "disabled" || patch.integrity === "destroyed") {
-          item.online = false;
           delete item.juryRigged;
         }
-        rebalancePower(rig);
+        clampCoolant(rig);
         return {
           ok: true,
           note: `义体 ${item.modelId} 状态变为 ${patch.integrity}：${patch.reason}`,
         };
       }
-      if (patch.nodeId && rig.nodes[patch.nodeId]) {
+      if (!patch.instanceId && !patch.modelId && patch.nodeId && rig.nodes[patch.nodeId]) {
         const node = rig.nodes[patch.nodeId];
         if (node) {
           node.integrity = patch.integrity;
-          rebalancePower(rig);
+          clampCoolant(rig);
           return {
             ok: true,
             note: `节点 ${node.label} 状态变为 ${patch.integrity}：${patch.reason}`,
@@ -957,15 +777,15 @@ export function applyBodyPatch(
         }
         item.integrity = patch.integrity;
         delete item.juryRigged;
-        rebalancePower(rig);
+        clampCoolant(rig);
         return { ok: true, note: `修复义体 ${item.modelId}：${patch.reason}` };
       }
-      if (patch.nodeId && rig.nodes[patch.nodeId]) {
+      if (!patch.instanceId && !patch.modelId && patch.nodeId && rig.nodes[patch.nodeId]) {
         const node = rig.nodes[patch.nodeId];
         if (node && node.integrity !== "destroyed") {
           node.integrity = patch.integrity;
           delete node.juryRigged;
-          rebalancePower(rig);
+          clampCoolant(rig);
           return { ok: true, note: `修复节点 ${node.label}：${patch.reason}` };
         }
       }
@@ -978,35 +798,11 @@ export function applyBodyPatch(
       }
       item.integrity = "degraded";
       item.juryRigged = true;
-      item.online = true;
-      rebalancePower(rig);
+      clampCoolant(rig);
       return {
         ok: true,
         note: `战地土法急救强启 ${item.modelId}（噪音大、易二次崩裂且回厂维修翻倍）`,
       };
-    }
-    case "addHeat": {
-      const prev = rig.thermal[patch.zone];
-      rig.thermal[patch.zone] = stepThermal(prev, patch.steps);
-      return {
-        ok: true,
-        note: `${patch.zone} 热区升温至 ${rig.thermal[patch.zone]}：${patch.reason}`,
-      };
-    }
-    case "coolZone": {
-      if (patch.useCoolant) {
-        if (rig.coolantCharges <= 0) {
-          return { ok: false, reason: "当前没有可用的主动冷却液罐" };
-        }
-        rig.coolantCharges -= 1;
-        rig.thermal[patch.zone] = "normal";
-        return {
-          ok: true,
-          note: `喷射冷却液瞬间清空 ${patch.zone} 过热（伴随滚烫蒸汽与热成像暴露）`,
-        };
-      }
-      rig.thermal[patch.zone] = stepThermal(rig.thermal[patch.zone], -1);
-      return { ok: true, note: `${patch.zone} 热区回落至 ${rig.thermal[patch.zone]}` };
     }
     case "revealDefect": {
       const item = locatePatchItem(rig, patch);
@@ -1021,14 +817,6 @@ export function applyBodyPatch(
     case "setNetworkMode": {
       rig.networkMode = patch.mode;
       return { ok: true, note: `联网模式切换为 ${patch.mode}：${patch.reason}` };
-    }
-    case "setOnline": {
-      const item = locatePatchItem(rig, patch);
-      if (!item) return { ok: false, reason: "未找到对应义体实例" };
-      const toggled = toggleItemOnline(rig, item.instanceId, patch.online);
-      return toggled.ok
-        ? { ok: true, note: `${item.modelId} 切换为 ${patch.online ? "在线" : "离线"}` }
-        : toggled;
     }
     case "addCondition": {
       if (!rig.conditions.some((c) => c.id === patch.condition.id)) {
@@ -1072,15 +860,14 @@ export function applyBodyPatch(
       }
       for (const item of Object.values(rig.items)) {
         if (affected.has(item.nodeId)) {
-          item.online = false;
           item.integrity = "destroyed";
           delete item.juryRigged;
         }
       }
-      rebalancePower(rig);
+      clampCoolant(rig);
       return {
         ok: true,
-        note: `节点「${target.label}」截肢/缺失（挂载义体全部离线报废）：${patch.reason}`,
+        note: `节点「${target.label}」截肢/缺失（挂载义体全部报废）：${patch.reason}`,
       };
     }
   }

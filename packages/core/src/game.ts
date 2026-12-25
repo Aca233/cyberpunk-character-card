@@ -33,6 +33,7 @@ import type { bulletinsView } from "./systems/city";
 import type { combatView } from "./systems/combat";
 import {
   type ArmSide,
+  activeDriveStatus,
   type bodyRigView,
   type CyberwareDef,
   CyberwareStateSchema,
@@ -44,7 +45,6 @@ import {
   type ripperdocDebtsView,
   ripperdocList,
   type ripperdocView,
-  sandevistanOf,
   type sandevistanView,
 } from "./systems/cyberware";
 import type { moneyView } from "./systems/economy";
@@ -325,7 +325,7 @@ function mergeKits(loadouts: readonly Loadout[]): Kit {
   };
 }
 
-/** 结合玩家自选义体结算行装自带义体：避免同部位互斥、空间超限或承载越顶 */
+/** 结合玩家自选义体结算行装自带义体：避免与玩家明确选择的部件冲突 */
 function resolveStartKit(
   kit: Kit,
   boardCyberware: readonly string[],
@@ -549,7 +549,7 @@ export function newGameWorld(
   const allBoardChromeIds = [...mountedIds, ...boardCyberware];
   const kit =
     adjustedKit && resolveStartKit(adjustedKit, allBoardChromeIds, boardSides, effectiveCyberware);
-  // 按「机架 → 承重锚点 → 派生父件 → 普通件 → 子挂点改件」排序，保证父挂点/衍生节点先于子改件落位
+  // 按「机架 → 派生父件 → 普通件 → 子挂点改件」排序，保证父挂点/衍生节点先于子改件落位
   const installRank = (id: string) => startCyberwareRank(catalogById.get(id));
   const boardChromeCommands = [
     ...boardMounts.map((m) => ({
@@ -731,16 +731,16 @@ function homeSeed(content: GameContent, origin: string | undefined): unknown[] {
     : [];
 }
 
-/** 装着、没坏的第一件加速义体；定义搬进了 cyberware 系统，这里转出保持导出名不变 */
+/** 装着且当前可启动的第一件主动主驱。 */
 export { sandevistanOf } from "./systems/cyberware";
 
-/** 这一轮能不能开斯安威斯坦；能开时返回 null，否则返回原因 */
+/** 快捷启动的拦截原因；能开时返回 null。 */
 export function sandevistanBlock(
   world: WorldState,
   _records: readonly LogRecord[],
   data: Readonly<Record<string, unknown>>,
 ): string | null {
-  return sandevistanOf(world, data) ? null : "没装能用的加速义体";
+  return activeDriveStatus(world, data).reason;
 }
 
 /**

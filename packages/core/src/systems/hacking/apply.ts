@@ -144,7 +144,7 @@ export function deckOf(
   );
 }
 
-/** 物理装仓决定芯片去留；供电、热保护与干线决定可用硬件；物理断网只限制联网动作。 */
+/** 物理装仓决定芯片去留；战损与上级干线决定可用硬件；物理断网只限制联网动作。 */
 export function playerDeckHardware(
   cyberware: CyberwareState,
   data: Readonly<Record<string, unknown>>,
@@ -178,9 +178,7 @@ export function playerDeckHardware(
     ? null
     : !physical
       ? "未安装或已损坏"
-      : items.some((i) => i.modelId === physical.id && !i.online)
-        ? "供电休眠(offline)"
-        : "热保护降频或中枢干线瘫痪";
+      : "接入仓或上级神经干线受损，需维修";
   return {
     ...info,
     physical: physical && {
@@ -348,7 +346,7 @@ export function syncDeck(draft: Hacking, ctx: SystemContext): PlayerDeck {
 
 /** 随游戏时间推进自然散热 */
 export function coolThermalOverTime(draft: Hacking, span: TimeSpan, ctx: SystemContext): void {
-  // 热区自然冷却可能恢复接入仓，不一定另发 cyberware.changed。
+  // 接入仓的连续上传热负荷独立结算。
   const found = syncDeck(draft, ctx);
   if (draft.thermal.heat <= 0) {
     draft.thermal.updatedAt = span.to;

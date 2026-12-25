@@ -72,7 +72,7 @@ export const CORE_SLOT_LABELS: Readonly<Record<CoreSlotId, string>> = {
   skinArmor: "表皮主甲",
 };
 
-/** 下层 5 个扩展与外观分区（4 个有限人体空间功能区 + 1 个零承载外观生活区） */
+/** 扩展与外观分类，仅用于浏览，不限制全身件数 */
 export const EXTENSION_ZONE_IDS = [
   "neural",
   "sensory",
@@ -121,29 +121,9 @@ export const CYBERWARE_DEFENSES = ["surge", "thermal", "ice"] as const;
 export const CyberwareDefenseSchema = z.enum(CYBERWARE_DEFENSES);
 export type CyberwareDefense = z.infer<typeof CyberwareDefenseSchema>;
 
-/** 全身义体（FBC）底盘的承载与躯干/四肢扩容配置 */
-export const ChassisProfileSchema = z.object({
-  hardCap: z.number().int().min(30).max(150),
-  safeCap: z.number().int().min(0).max(120),
-  /** 是否属于高压重装战甲（常驻超载压迫状态） */
-  constantOverload: z.boolean().optional(),
-  /** 躯干与防护区额外格数（默认 +2） */
-  torsoBonus: z.number().int().min(0).max(6).optional(),
-  /** 手掌与足部区额外格数（默认 +1） */
-  extremityBonus: z.number().int().min(0).max(6).optional(),
-});
-export type ChassisProfile = z.infer<typeof ChassisProfileSchema>;
-
-const DEFAULT_FBC_CHASSIS_PROFILE: ChassisProfile = {
-  hardCap: 70,
-  safeCap: 48,
-  torsoBonus: 2,
-  extremityBonus: 1,
-};
-
 /**
  * 物理互斥组：
- * - 上层 8 核心主位（含装植减缩 capacityCore 与接入仓/脊柱主驱互斥）；
+ * - 上层 8 核心主位（神经桥、接入仓、脊柱主驱可组合）；
  * - 扩展区仅保留 5 组直觉 100% 明确的同类器官互斥。
  */
 export const EXCLUSIVE_GROUPS = [
@@ -183,7 +163,7 @@ export const EXCLUSIVE_GROUP_LIMIT: Readonly<Record<ExclusiveGroup, number>> = {
 export const EXCLUSIVE_GROUP_LABELS: Readonly<Record<ExclusiveGroup, string>> = {
   cyberdeck: "网络接入仓",
   spineDrive: "脊柱主驱",
-  capacityCore: "神经扩容主控",
+  capacityCore: "神经缓冲桥",
   optics: "主义眼",
   armMount: "手臂义肢/武装",
   legDrive: "腿部驱动",
@@ -263,28 +243,6 @@ export function cyberwareExtensionZone(def: ExclusiveProbe): ExtensionZoneId | n
 
 export function isLifestyleCyberware(def: ExclusiveProbe): boolean {
   return cyberwareCategoryOf(def) === "lifestyle";
-}
-
-/** 4 个功能扩展区的真实人体空间上限；外观与生活不设格数上限（返回 null） */
-export function extensionZoneLimit(
-  zone: ExtensionZoneId,
-  fbc: boolean | ChassisProfile | null,
-): number | null {
-  const torsoBonus = typeof fbc === "boolean" ? (fbc ? 2 : 0) : fbc ? (fbc.torsoBonus ?? 2) : 0;
-  const extremityBonus =
-    typeof fbc === "boolean" ? (fbc ? 1 : 0) : fbc ? (fbc.extremityBonus ?? 1) : 0;
-  switch (zone) {
-    case "neural":
-      return 4;
-    case "sensory":
-      return 3;
-    case "torso":
-      return 5 + torsoBonus;
-    case "extremities":
-      return 4 + extremityBonus;
-    case "lifestyle":
-      return null;
-  }
 }
 
 export type CyberwareConflictResult<T extends ExclusiveProbe = ExclusiveProbe> =
@@ -431,8 +389,8 @@ export function cyberwareMountHint(
         badge: ARM_SIDE_LABELS[def.armSide],
         detail:
           def.armSide === "both"
-            ? "左右双臂成套装配（按 1 套承载计）"
-            : `仅装于${ARM_SIDE_LABELS[def.armSide]}（单臂按 60% 承载计）`,
+            ? "左右双臂同款，两侧分别装配"
+            : `仅装于${ARM_SIDE_LABELS[def.armSide]}，另一侧独立装配`,
       };
     }
     const single = isSingleArmCyberware(def);
@@ -450,19 +408,19 @@ export function cyberwareMountHint(
     }
     return {
       badge: "双臂同款",
-      detail: "可装单臂（60% 承载）或双臂同款（100% 承载）",
+      detail: "可装单臂、双臂同款或左右混搭",
     };
   }
   if (group === "optics") {
     return {
-      badge: "双眼成对",
-      detail: "主视觉义眼模组（双目成对生效）",
+      badge: "左右眼独立",
+      detail: "可单侧换装，另一只眼独立工作",
     };
   }
   if (group === "legDrive") {
     return {
-      badge: "双腿成对",
-      detail: "双腿成套驱动改造",
+      badge: "左右腿独立",
+      detail: "左右腿分别装配，按实际部位生效",
     };
   }
   return null;
@@ -480,39 +438,6 @@ export function cyberwareConflicts<T extends ExclusiveProbe>(
 ): CyberwareConflictResult<T> {
   const group = cyberwareExclusiveGroup(candidate);
   if (!group) return { ok: true };
-
-  // 装植减缩器（capacityCore）与网络接入仓、脊柱主驱互相排斥
-  if (group === "capacityCore") {
-    const blockers = installed.filter((item) => {
-      if (item.id === candidate.id) return false;
-      const g = cyberwareExclusiveGroup(item);
-      return g === "capacityCore" || g === "cyberdeck" || g === "spineDrive";
-    });
-    if (blockers.length > 0) {
-      return {
-        ok: false,
-        group: "capacityCore",
-        limit: 1,
-        label: "主控总线（装植减缩器不可与接入仓或脊柱主驱并存）",
-        blockers,
-      };
-    }
-    return { ok: true };
-  }
-  if (group === "cyberdeck" || group === "spineDrive") {
-    const capBlockers = installed.filter(
-      (item) => item.id !== candidate.id && cyberwareExclusiveGroup(item) === "capacityCore",
-    );
-    if (capBlockers.length > 0) {
-      return {
-        ok: false,
-        group: "capacityCore",
-        limit: 1,
-        label: "神经扩容主控（装植减缩器占据主控总线，需先卸下才能装接入仓或脊柱主驱）",
-        blockers: capBlockers,
-      };
-    }
-  }
 
   // 手臂左右侧真实独立判定
   if (group === "armMount" && candidate.armSide) {
@@ -553,9 +478,6 @@ export function cyberwareConflicts<T extends ExclusiveProbe>(
 export interface LoadProbe extends ExclusiveProbe {
   readonly humanityCost?: number | undefined;
   readonly iconic?: boolean | undefined;
-  readonly capacityBonus?: number | undefined;
-  readonly safeLineBonus?: number | undefined;
-  readonly chassisProfile?: ChassisProfile | undefined;
 }
 
 export type CyberwareInstallCheck<T extends LoadProbe = LoadProbe> =
@@ -564,17 +486,15 @@ export type CyberwareInstallCheck<T extends LoadProbe = LoadProbe> =
     }
   | {
       readonly ok: false;
-      readonly kind: "conflict" | "zoneFull";
+      readonly kind: "conflict";
       readonly reason: string;
       readonly blockers?: readonly T[] | undefined;
-      readonly zone?: ExtensionZoneId | undefined;
     };
 
 /**
  * 挂点制之外的快速物理校验（创角/NPC/自然语言装拆共用）：
- * 1. 物理互斥（同类主位 / 左右臂 / 器官互斥组）；
- * 2. 4 个功能扩展区的真实人体空间上限（外观生活区无上限）；
- * 不再保留旧版神经承载 hardCap 拦截（供电超限由 BodyRig 自动 offline 处理，不拦手术）。
+ * 物理互斥（同类主位 / 左右臂 / 器官互斥组）；
+ * 挂点容积与安装基座由装配引擎检查，不再叠加抽象区域配额。
  */
 export function checkCyberwareInstall<T extends LoadProbe>(
   candidate: LoadProbe,
@@ -592,28 +512,6 @@ export function checkCyberwareInstall<T extends LoadProbe>(
       reason: `「${conflict.label}」已有 ${conflict.blockers.map((b) => b.name).join("、")}，需先替换或卸下`,
       blockers: conflict.blockers,
     };
-  }
-
-  const nextList: LoadProbe[] = [...remaining, candidate];
-  let fbcProfile: ChassisProfile | null = null;
-  for (const item of nextList) {
-    if (cyberwareExclusiveGroup(item) === "fullBorg") {
-      fbcProfile = item.chassisProfile ?? DEFAULT_FBC_CHASSIS_PROFILE;
-    }
-  }
-
-  const zone = cyberwareExtensionZone(candidate);
-  if (zone) {
-    const limit = extensionZoneLimit(zone, fbcProfile);
-    const count = nextList.filter((item) => cyberwareExtensionZone(item) === zone).length;
-    if (limit !== null && count > limit) {
-      return {
-        ok: false,
-        kind: "zoneFull",
-        zone,
-        reason: `「${EXTENSION_ZONE_LABELS[zone]}」物理空间已满（${limit}/${limit}），需先卸下同区旧件${fbcProfile ? "" : "或换装 FBC 全身躯壳"}`,
-      };
-    }
   }
 
   return { ok: true };
@@ -726,7 +624,7 @@ export const CyberwareDefSchema = z.object({
   rarity: RaritySchema,
   /** 义体医生的参考价，含安装费 */
   price: z.number().int().min(0),
-  /** 装着时人性上限降低多少 */
+  /** 目录中的改造强度标记，不扣减人性或限制装配 */
   humanityCost: z.number().int().min(0).max(20),
   /** 装上后角色真的能做到什么；写给模型，也显示在侧栏 */
   ability: z.string().min(1),
@@ -753,8 +651,6 @@ export const CyberwareDefSchema = z.object({
   allowedNodes: z.array(z.string().trim().min(1).max(64)).min(1).optional(),
   /** 工业规格（民用廉价 / 商用标准 / 军用特规） */
   grade: CyberwareGradeSchema.optional(),
-  /** 整数供电消耗（0 无源 / 1 轻载 / 2 中载 / 3 重载） */
-  powerDraw: z.union([z.literal(0), z.literal(1), z.literal(2), z.literal(3)]).optional(),
   /** 占挂点容积（0.2 / 0.5 / 1 / 1.5 等） */
   volumeCost: z.number().min(0).max(10).optional(),
   /** 显式默认目标节点列表（支持单侧或双侧） */
@@ -776,12 +672,6 @@ export const CyberwareDefSchema = z.object({
   category: CyberwareCategoryIdSchema.optional(),
   /** 手臂义体默认装配侧别（单臂型写 left，成对型不填或写 both） */
   defaultArmSide: ArmSideSchema.optional(),
-  /** 神经承载硬上限扩容值（如装植减缩器 +20） */
-  capacityBonus: z.number().int().min(1).max(40).optional(),
-  /** 神经安全线提升值（如免疫抑制泵/稳态阻尼器 +4，装植减缩器 +18） */
-  safeLineBonus: z.number().int().min(1).max(30).optional(),
-  /** 全身义体（FBC）底盘的专属承载与空间配置 */
-  chassisProfile: ChassisProfileSchema.optional(),
   /** 同族元素变体折叠分组 id（如 gorilla-arms） */
   variantGroup: z.string().min(1).max(60).optional(),
   /** 元素变体键（physical / thermal / electric / toxic） */
@@ -955,7 +845,7 @@ export const CyberwareSupplySchema = z.object({
 });
 
 export const CyberwareStateSchema = z.object({
-  /** 挂点制动态解剖树（唯一事实源：节点树、挂点、实例、配电方案、6 热区、节点工况） */
+  /** 挂点制动态解剖树（唯一事实源：节点树、挂点、实例、主驱冷却、节点工况） */
   rig: BodyRigSchema.optional(),
   behaviorChips: z.record(z.string(), BehaviorChipStateSchema).optional(),
   installed: z

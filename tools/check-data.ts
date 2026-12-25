@@ -207,11 +207,6 @@ for (const c of cyberware) {
     if (!arch) {
       errors.push(`义体 ${c.id}：archetypeId「${c.archetypeId}」不在原型目录中`);
     } else {
-      if (c.powerDraw !== undefined && c.powerDraw < arch.minPower) {
-        errors.push(
-          `义体 ${c.id}：powerDraw(${c.powerDraw}) 低于原型 ${arch.id} 下限(${arch.minPower})`,
-        );
-      }
       if (c.volumeCost !== undefined && c.volumeCost < arch.minVolume) {
         errors.push(
           `义体 ${c.id}：volumeCost(${c.volumeCost}) 低于原型 ${arch.id} 下限(${arch.minVolume})`,
@@ -220,7 +215,6 @@ for (const c of cyberware) {
     }
   }
   if (!c.grade) errors.push(`义体 ${c.id}：缺少工业规格 grade`);
-  if (c.powerDraw === undefined) errors.push(`义体 ${c.id}：缺少供电消耗 powerDraw`);
   if (c.volumeCost === undefined) errors.push(`义体 ${c.id}：缺少挂点容积 volumeCost`);
   if (!c.visibility) errors.push(`义体 ${c.id}：缺少社会可见度 visibility`);
 }

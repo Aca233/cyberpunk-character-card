@@ -22,7 +22,6 @@ export function createHumanNodes(): Record<string, BodyNode> {
       label: "大脑 / 神经中枢",
       tissueState: "organic",
       integrity: "intact",
-      thermalZone: "core",
       mounts: mountsOf([
         mount("neural_hub", "颅内神经总线舱", "bay", 4, "surgical"),
         mount("chip_slots", "脑机芯片快拆插槽", "bay", 3, "modular"),
@@ -35,7 +34,6 @@ export function createHumanNodes(): Record<string, BodyNode> {
       parentNodeId: "head_brain",
       tissueState: "organic",
       integrity: "intact",
-      thermalZone: "core",
       mounts: mountsOf([
         mount("eyeball", "左眼球位", "exclusive", 1, "surgical"),
         mount("aux", "微创附着位", "aux", 0.5, "surgical"),
@@ -47,7 +45,6 @@ export function createHumanNodes(): Record<string, BodyNode> {
       parentNodeId: "head_brain",
       tissueState: "organic",
       integrity: "intact",
-      thermalZone: "core",
       mounts: mountsOf([
         mount("eyeball", "右眼球位", "exclusive", 1, "surgical"),
         mount("aux", "微创附着位", "aux", 0.5, "surgical"),
@@ -59,7 +56,6 @@ export function createHumanNodes(): Record<string, BodyNode> {
       parentNodeId: "head_brain",
       tissueState: "organic",
       integrity: "intact",
-      thermalZone: "core",
       mounts: mountsOf([
         mount("ears", "耳部听觉位", "exclusive", 1, "surgical"),
         mount("jaw_voice", "下颌/声带位", "bay", 2, "surgical"),
@@ -73,7 +69,6 @@ export function createHumanNodes(): Record<string, BodyNode> {
       parentNodeId: "head_brain",
       tissueState: "organic",
       integrity: "intact",
-      thermalZone: "core",
       mounts: mountsOf([
         mount("spine_core", "脊柱主驱干线", "exclusive", 1, "surgical"),
         mount("back_frame", "背部外挂支架位", "exclusive", 1, "surgical"),
@@ -86,7 +81,6 @@ export function createHumanNodes(): Record<string, BodyNode> {
       parentNodeId: "spine",
       tissueState: "organic",
       integrity: "intact",
-      thermalZone: "core",
       mounts: mountsOf([
         mount("skeleton", "躯干骨骼强化层", "layer", 1, "surgical"),
         mount("organs_bay", "胸腹脏器模块舱", "bay", 4, "surgical"),
@@ -102,7 +96,6 @@ export function createHumanNodes(): Record<string, BodyNode> {
       parentNodeId: "torso",
       tissueState: "organic",
       integrity: "intact",
-      thermalZone: "arm_l",
       mounts: mountsOf([
         mount("shoulder_anchor", "左肩承力锚点", "layer", 1, "surgical"),
         mount("arm_frame", "左臂主架", "exclusive", 1, "surgical"),
@@ -118,7 +111,6 @@ export function createHumanNodes(): Record<string, BodyNode> {
       parentNodeId: "torso",
       tissueState: "organic",
       integrity: "intact",
-      thermalZone: "arm_r",
       mounts: mountsOf([
         mount("shoulder_anchor", "右肩承力锚点", "layer", 1, "surgical"),
         mount("arm_frame", "右臂主架", "exclusive", 1, "surgical"),
@@ -134,7 +126,6 @@ export function createHumanNodes(): Record<string, BodyNode> {
       parentNodeId: "spine",
       tissueState: "organic",
       integrity: "intact",
-      thermalZone: "core",
       mounts: mountsOf([
         mount("pelvic_skeleton", "骨盆承力锚点", "layer", 1, "surgical"),
         mount("intimate_front", "盆底改造舱", "bay", 2, "surgical"),
@@ -150,7 +141,6 @@ export function createHumanNodes(): Record<string, BodyNode> {
       parentNodeId: "pelvis",
       tissueState: "organic",
       integrity: "intact",
-      thermalZone: "leg_l",
       mounts: mountsOf([
         mount("leg_frame", "左腿主架", "exclusive", 1, "surgical"),
         mount("foot_sole", "左足底改造舱", "bay", 1.5, "surgical"),
@@ -165,7 +155,6 @@ export function createHumanNodes(): Record<string, BodyNode> {
       parentNodeId: "pelvis",
       tissueState: "organic",
       integrity: "intact",
-      thermalZone: "leg_r",
       mounts: mountsOf([
         mount("leg_frame", "右腿主架", "exclusive", 1, "surgical"),
         mount("foot_sole", "右足底改造舱", "bay", 1.5, "surgical"),
@@ -183,22 +172,8 @@ export function createHumanBodyRig(): BodyRig {
   return {
     chassisType: "human",
     networkMode: "connected",
-    maxPower: 6,
-    activeProfileId: "default",
-    profiles: [
-      { id: "default", name: "常规运行", focusMode: "physical", enabledItemIds: [] },
-      { id: "netrun", name: "潜网模式", focusMode: "netrunning", enabledItemIds: [] },
-    ],
     nodes: createHumanNodes(),
     items: {},
-    thermal: {
-      core: "normal",
-      arm_l: "normal",
-      arm_r: "normal",
-      leg_l: "normal",
-      leg_r: "normal",
-      extra: "normal",
-    },
     conditions: [],
     coolantCharges: 0,
   };
@@ -255,8 +230,4 @@ export function createFbcSubtreeNodes(
     };
   }
   return out;
-}
-
-export function basePowerForChassis(chassisType: ChassisType): number {
-  return chassisType === "human" ? 6 : 12;
 }

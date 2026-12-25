@@ -2,10 +2,10 @@ import type { Draft } from "immer";
 import type { ApplyOutcome, Command, SystemContext } from "../../kernel/system";
 import type { WorldClockState } from "../world";
 import {
+  clampCoolant,
   convertRigToFbc,
   installOnRig,
   previewInstallOnRig,
-  rebalancePower,
   removeFromRig,
 } from "./anatomy/engine";
 import type { ChassisType } from "./anatomy/schema";
@@ -40,7 +40,7 @@ import {
 } from "./schema";
 import { beginService, finishService, serviceWorld } from "./service";
 import { bindRigPart, releaseRigPart } from "./stock";
-import { isItemEffective, stepThermal } from "./telemetry";
+import { DRIVE_COOLDOWN_MINUTES, driveKindOf, itemAvailability, recentBoosts } from "./telemetry";
 
 const catalogs = new WeakMap<object, ReadonlyMap<string, CyberwareDef>>();
 
@@ -129,11 +129,7 @@ export function replacementFor<T extends ExclusiveProbe>(
   const old = installed.find((item) => item.id === id);
   if (!old) return undefined;
   const previous = cyberwareExclusiveGroup(old);
-  const compatible =
-    old.slot === candidate.slot ||
-    (group !== null && previous === group) ||
-    (group === "capacityCore" && (previous === "cyberdeck" || previous === "spineDrive")) ||
-    ((group === "cyberdeck" || group === "spineDrive") && previous === "capacityCore");
+  const compatible = old.slot === candidate.slot || (group !== null && previous === group);
   return compatible ? old : undefined;
 }
 
@@ -195,13 +191,12 @@ export function install(
         provenance: "factory",
         firmware: "stock",
         volumeCost: 1,
-        powerDraw: 0,
-        online: true,
         integrity: "intact",
         installedAt: now,
         defects: [],
       };
       chassisMount.installedItemIds = [instId];
+      rig.coolantCharges = Math.min(6, rig.coolantCharges + (arch.coolantBonus ?? 0));
       return { ok: true };
     }
     const spec = {
@@ -211,7 +206,6 @@ export function install(
       mountId,
       allowedNodes: def.allowedNodes,
       volumeCost: def.volumeCost,
-      powerDraw: def.powerDraw,
     };
     const preview = previewInstallOnRig(rig, spec, catalog);
     const target = `${id}（${nodeId}.${mountId}）`;
@@ -246,7 +240,7 @@ export function install(
     const rig = draft.rig;
     const result = installAt(rig, explicitNodeId, 0);
     if (!result.ok) return result;
-    rebalancePower(rig);
+    clampCoolant(rig);
     draft.installed = projectInstalledFromRig(rig, catalog);
     const key = `body:${id}:${explicitNodeId}:${now}`;
     draft.parts[key] = {
@@ -373,9 +367,7 @@ export function remove(
   return { ok: true, partId: part.id, notes: [`卸下${name}`], signals: ["cyberware.changed"] };
 }
 
-const BOOST_STRAIN_WINDOW = 60;
-
-/** 开启可用主动爆发主驱（斯安威斯坦 / 狂暴）：同时推高核心热区，短时间连开触发反噬 */
+/** 主驱先成功爆发，再结算冷却和神经反噬。 */
 export function applyBoost(
   draft: Draft<CyberwareState>,
   id: string,
@@ -384,9 +376,7 @@ export function applyBoost(
   broken: readonly string[],
 ): ApplyOutcome {
   const def = catalog.get(id);
-  const arch = def ? archetypeOf(resolveArchetypeId(def)) : undefined;
-  const driveKind =
-    def?.activeDrive ?? arch?.activeDrive ?? (def?.accelerator ? "sandevistan" : null);
+  const driveKind = def ? driveKindOf(resolveArchetypeId(def), def) : null;
   if (!def || !driveKind)
     return { ok: false, reason: `${def?.name ?? id}不是可主动开启的主驱义体` };
   if (!draft.installed.some((c) => c.id === id))
@@ -395,30 +385,19 @@ export function applyBoost(
   if (!draft.rig) draft.rig = ensureBodyRig(draft, catalog);
   const rig = draft.rig;
   const rigInstances = Object.values(rig.items).filter((i) => i.modelId === id);
-  if (rigInstances.length > 0 && !rigInstances.some((i) => isItemEffective(rig, i))) {
-    const first = rigInstances[0];
-    const node = first ? rig.nodes[first.nodeId] : undefined;
-    if (first && !first.online) {
-      return { ok: false, reason: `${def.name}当前处于供电休眠状态，请先在义体终端切换上线` };
-    }
-    if (node && rig.thermal[node.thermalZone] === "throttled") {
-      return { ok: false, reason: `${def.name}所在热区处于热保护降频，须冷却后才能再次开启` };
-    }
-    return { ok: false, reason: `${def.name}当前不可用（受损或上级干线瘫痪）` };
-  }
-  rig.thermal.core = stepThermal(rig.thermal.core, 1);
-  const prevRecent = (draft.boostHistory ?? []).filter(
-    (t) => now - t < BOOST_STRAIN_WINDOW && t <= now,
-  );
-  const recentAt = [...prevRecent, now];
+  const status = rigInstances.map((i) => itemAvailability(rig, i, undefined, now, def));
+  if (!status.some((s) => s.usable))
+    return { ok: false, reason: `${def.name}：${status[0]?.reason ?? "没有对应的已装实例"}` };
+  const recentAt = [...recentBoosts(draft.boostHistory, now), now];
   draft.boostHistory = recentAt;
   draft.boost = { id, lastAt: now };
   if (recentAt.length >= 3) {
+    rig.driveCooldownUntil = now + DRIVE_COOLDOWN_MINUTES;
     if (driveKind === "berserk") {
       return {
         ok: true,
         notes: [
-          `一小时内第 ${recentAt.length} 次强开${def.name}：肾上腺素与痛觉阻断反扑，肌肉痉挛、眼前发黑且核心热区升温`,
+          `一小时内第 ${recentAt.length} 次强开${def.name}：肾上腺素与痛觉阻断反扑，肌肉痉挛、眼前发黑，主驱冷却 ${DRIVE_COOLDOWN_MINUTES} 分钟`,
         ],
         emit: [
           {
@@ -435,7 +414,7 @@ export function applyBoost(
     return {
       ok: true,
       notes: [
-        `一小时内第 ${recentAt.length} 次强开${def.name}：神经回路剧烈发烫，鼻血、耳鸣与视野重影袭来`,
+        `一小时内第 ${recentAt.length} 次强开${def.name}：神经回路剧烈发烫，鼻血、耳鸣与视野重影袭来，主驱冷却 ${DRIVE_COOLDOWN_MINUTES} 分钟`,
       ],
       emit: [
         {
@@ -453,7 +432,7 @@ export function applyBoost(
     return {
       ok: true,
       notes: [
-        `开启${def.name}（短时间内再次超频，${driveKind === "berserk" ? "胸口发烫、脉搏狂跳" : "太阳穴发烫、神经发紧"}，继续连开易诱发反噬）`,
+        `开启${def.name}（短时间内再次超频，${driveKind === "berserk" ? "胸口发烫、脉搏狂跳" : "太阳穴发烫、神经发紧"}，再次启动会引发神经反噬与主驱冷却）`,
       ],
     };
   }

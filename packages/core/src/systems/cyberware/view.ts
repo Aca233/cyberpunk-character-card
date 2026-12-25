@@ -28,7 +28,7 @@ import {
   resolveArmSides,
   SLOT_LABELS,
 } from "./schema";
-import { type ModelLookup, rigTelemetrySummary } from "./telemetry";
+import { boostWarning, driveKindOf, type ModelLookup, rigTelemetrySummary } from "./telemetry";
 
 export function cyberwareModelLookup(
   catalog: ReadonlyMap<string, CyberwareDef>,
@@ -42,6 +42,8 @@ export function cyberwareModelLookup(
       ability: def.ability,
       grade: resolveCyberwareGrade(def),
       archetypeId: archId,
+      activeDrive: def.activeDrive,
+      accelerator: def.accelerator,
       armor: def.armor,
       visibility: def.visibility ?? archetypeOf(archId)?.visibility,
     });
@@ -49,7 +51,7 @@ export function cyberwareModelLookup(
   return out;
 }
 
-/** 挂点制动态解剖树视图：完整节点树 + 遥测三图层摘要 + AI 裁决《躯体工况简报》 */
+/** 挂点制解剖树、当前可用性与叙事简报 */
 export function bodyRigView({ world, data }: ViewContext) {
   const state = CyberwareStateSchema.parse(stateOf(world, "cyberware") ?? {});
   const catalog = cyberwareCatalog(data);
@@ -59,13 +61,15 @@ export function bodyRigView({ world, data }: ViewContext) {
   const humanityStageLabel = humanityRaw
     ? STAGE_LABELS[neuralStage(HumanityStateSchema.parse(humanityRaw))]
     : undefined;
-  const telemetry = rigTelemetrySummary(rig, models);
+  const telemetry = rigTelemetrySummary(rig, models, world.time);
+  const driveWarning = boostWarning(state.boostHistory, world.time);
   const briefing = compileBodyBriefing(rig, {
     models,
     humanityStageLabel,
+    driveWarning,
     now: world.time,
   });
-  return { rig, telemetry, briefing };
+  return { rig, telemetry, briefing, driveWarning };
 }
 
 export function cyberwarePartsView({ world, data }: ViewContext) {
@@ -92,7 +96,6 @@ export function cyberwarePartsView({ world, data }: ViewContext) {
         archetypeId: archId,
         allowedNodes: def ? resolveAllowedNodes(def) : [],
         mountId: def ? resolveMountId(def) : null,
-        powerDraw: def?.powerDraw ?? arch?.defaultPower ?? 0,
         volumeCost: def?.volumeCost ?? arch?.defaultVolume ?? 1,
         ability: def?.ability ?? null,
         art: def?.art ?? null,
@@ -103,7 +106,7 @@ export function cyberwarePartsView({ world, data }: ViewContext) {
 
 /** 义体的特殊机制效果，例如护甲或斯安威斯坦/狂暴动作格；没有时是空字符串 */
 export function bonusText(def: CyberwareDef): string {
-  const drive = def.activeDrive ?? (def.accelerator ? "sandevistan" : null);
+  const drive = driveKindOf(resolveArchetypeId(def), def);
   return [
     ...(def.armor ? ["保护范围与承受能力按现场伤害判断"] : []),
     ...(drive === "sandevistan" ? ["神经加速爆发，受设备与现实空间条件约束"] : []),
@@ -136,8 +139,7 @@ export function cyberwareView({ world, data }: ViewContext) {
     const archId = def ? resolveArchetypeId(def) : "cosmetic_aux";
     const arch = archetypeOf(archId);
     const grade = def ? resolveCyberwareGrade(def) : "civilian";
-    const activeDrive =
-      def?.activeDrive ?? arch?.activeDrive ?? (def?.accelerator ? "sandevistan" : null);
+    const activeDrive = driveKindOf(archId, def);
     const armSide = armSideMap.get(c.id) ?? null;
     return {
       id: c.id,
@@ -150,7 +152,6 @@ export function cyberwareView({ world, data }: ViewContext) {
       archetypeId: archId,
       grade,
       gradeLabel: CYBERWARE_GRADE_LABELS[grade],
-      powerDraw: def?.powerDraw ?? arch?.defaultPower ?? 0,
       volumeCost: def?.volumeCost ?? arch?.defaultVolume ?? 1,
       armSide,
       armSideLabel: armSide ? ARM_SIDE_LABELS[armSide] : null,
@@ -159,9 +160,6 @@ export function cyberwareView({ world, data }: ViewContext) {
       rarity: def?.rarity ?? null,
       iconic: def?.iconic ?? false,
       humanityCost: def?.humanityCost ?? 0,
-      capacityBonus: def?.capacityBonus,
-      safeLineBonus: def?.safeLineBonus,
-      chassisProfile: def?.chassisProfile,
       smartLink: def?.smartLink ?? false,
       carryBonus: def?.carryBonus,
       defenses: def?.defenses,

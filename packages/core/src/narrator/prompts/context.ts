@@ -9,13 +9,12 @@ import { evaluatePhysicsBoundaries, type NarrativeIntensity } from "../../physic
 import type { TurnInput } from "../../schemas/turn";
 import { CombatStateSchema, mentionsCombat } from "../../systems/combat";
 import {
+  boostWarning,
   brokenChromeIds,
   CyberwareStateSchema,
-  computePowerStats,
   cyberwareCatalog,
   deriveRigHazards,
   ensureBodyRig,
-  THERMAL_STATE_LABELS,
 } from "../../systems/cyberware";
 import { EconomyStateSchema } from "../../systems/economy/schema";
 import {
@@ -224,7 +223,7 @@ ${content}
 }
 
 export function formatInput(input: TurnInput): string {
-  const boost = input.sandevistan ? "【开斯安威斯坦】" : "";
+  const boost = input.sandevistan ? "【启动已装主动主驱】" : "";
   const reply = input.replyTo !== undefined ? `【回复消息 #${input.replyTo}】` : "";
   return input.mode
     ? `【${MODE_LABELS[input.mode]}】${boost}${reply}${input.text}`
@@ -684,7 +683,7 @@ export function uiActionsSection(
   if (stage === "extract") {
     return `【上一轮之后已在界面完成并结算的操作（严禁重复记账）】\n以下操作已经写入快照。正文再次提及只作承接，仅记录新增后果。\n${lines}`;
   }
-  return `【上一轮之后玩家刚刚在界面完成的操作（必须写进本轮正文）】\n在发本轮行动前，玩家刚在界面上完成了以下操作（钱、货、装备、义体与状态已由代码实际结算完毕）。请在写本轮正文时把这些刚发生的举动顺理成章、具体自然地写进开头或行文里（例如刚在柜台买下某物收进包里、刚装好义体、刚换上衣服等，不要跳过去不提，也不要用“界面/系统”等出戏词；如果刚叠装了高负荷义体且【当前状态】已进入高压重改或极限超载，同时如实写出刚下手术台时的神经排异与负荷反应）：\n${lines}`;
+  return `【上一轮之后玩家刚刚在界面完成的操作（必须写进本轮正文）】\n在发本轮行动前，玩家刚在界面上完成了以下操作（钱、货、装备、义体与状态已由代码实际结算完毕）。请在写本轮正文时把这些刚发生的举动顺理成章、具体自然地写进开头或行文里（例如刚在柜台买下某物收进包里、刚装好义体、刚换上衣服等，不要跳过去不提，也不要用“界面/系统”等出戏词；若有明确的术后反应，按当前状态描写，不按装机数量追加惩罚）：\n${lines}`;
 }
 
 /** 按阶段拼局面：状态、阶段可见的情境节、商品报价、场景记忆、物理约束、原剧时间线与开场 */
@@ -771,24 +770,8 @@ export function situation(
 export function boostNote(view: NarrativeView, plan: NarratorPlan): string | undefined {
   if (plan.input.sandevistan !== true || !view.sandevistan) return undefined;
   const { name } = view.sandevistan;
-  const rig = view.bodyRig?.rig;
-  const telemetry = view.bodyRig?.telemetry;
-  const coreHeat = rig?.thermal.core ?? "normal";
-  const heatWarn =
-    coreHeat === "overheated" || coreHeat === "throttled"
-      ? `脊柱与中枢热区已处于「${THERMAL_STATE_LABELS[coreHeat]}」${view.humanity.suppressed ? "，虽有压制剂兜底但硬件散热已逼近极限" : "且未在压制剂药效内"}，强开加速极易直接触发鼻血、耳鸣色散、脊柱过热剧痛或强制热保护停机。`
-      : coreHeat === "warm" || rig?.chassisType !== "human" || telemetry?.power.overDemand
-        ? `当前躯体处于高压工况（${[
-            rig?.chassisType && rig.chassisType !== "human" ? "FBC 全身机架" : null,
-            coreHeat === "warm" ? "核心热区已温热" : null,
-            telemetry?.power.overDemand
-              ? `供电满载 ${telemetry.power.onlineDraw}/${telemetry.power.maxPower}`
-              : null,
-          ]
-            .filter(Boolean)
-            .join(" · ")}），连续开启或同步并发其他高压硬件易起过热、排异与感官失真。`
-        : "";
-  return `【斯安威斯坦时刻】\n玩家要求开启${name}。根据实际距离、身体动作、设备状态和对手反应判断能完成什么，不设固定动作格；快速破解的上传、装填和物体运动各有实际耗时。${heatWarn}写出加速感知和动作的可见结果；高压/过热下出现的鼻血、感官色散、热区升温或神经症状如实写出并由后续记账（可通过 bodyPatches 记入 addHeat），不按固定次数抽象扣点。`;
+  const warning = view.bodyRig?.driveWarning;
+  return `【主动主驱】\n玩家要求开启${name}。按距离、实际动作与对手反应兑现能力，上传、装填和物体移动各有实际耗时。${warning ? `${warning}。先兑现本次爆发，再写反噬。` : ""}实际启动只登记一次 boosted，冷却和连开症状由系统结算。`;
 }
 
 const NARRATIVE_VEHICLE =
@@ -803,18 +786,13 @@ function playerRigStress(world: WorldState, data: Readonly<Record<string, unknow
   const cyber = CyberwareStateSchema.safeParse(stateOf(world, "cyberware") ?? {});
   if (!cyber.success || (!cyber.data.rig && cyber.data.installed.length === 0)) return null;
   const rig = ensureBodyRig(cyber.data, cyberwareCatalog(data ?? {}));
-  const power = computePowerStats(rig);
   const hazards = deriveRigHazards(rig);
-  const hasHotZone = Object.values(rig.thermal).some(
-    (t) => t === "overheated" || t === "throttled",
-  );
+  const highStrain = Boolean(boostWarning(cyber.data.boostHistory, world.time));
   const hasCriticalHazard = hazards.some((h) => h.severity === "critical");
   return {
     isFbc: rig.chassisType !== "human",
-    overDemand: power.overDemand,
-    hasHotZone,
     hasCriticalHazard,
-    highStress: rig.chassisType !== "human" || power.overDemand || hasHotZone || hasCriticalHazard,
+    highStress: rig.chassisType !== "human" || highStrain || hasCriticalHazard,
     installedCount: Object.keys(rig.items).length,
   };
 }

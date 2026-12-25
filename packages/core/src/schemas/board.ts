@@ -10,7 +10,6 @@ import { resolveArchetypeId, resolveDefaultNodes } from "../systems/cyberware/an
 import { archetypeOf } from "../systems/cyberware/catalog";
 import {
   ArmSideSchema,
-  ChassisProfileSchema,
   type CyberwareCategoryId,
   CyberwareCategoryIdSchema,
   type CyberwareDef,
@@ -313,7 +312,6 @@ export const StartCyberwareSchema = z.object({
   activeDrive: ActiveDriveKindSchema.optional(),
   archetypeId: z.string().min(1).optional(),
   grade: CyberwareGradeSchema.optional(),
-  powerDraw: z.union([z.literal(0), z.literal(1), z.literal(2), z.literal(3)]).optional(),
   volumeCost: z.number().min(0).max(10).optional(),
   visibility: VisibilityLevelSchema.optional(),
   deckProfile: line(60).optional(),
@@ -329,9 +327,6 @@ export const StartCyberwareSchema = z.object({
   mountId: z.string().trim().min(1).max(64).optional(),
   /** 自创义体允许装配的解剖节点列表（支持左右双侧或自定义单部位限定） */
   allowedNodes: z.array(z.string().trim().min(1).max(64)).min(1).optional(),
-  capacityBonus: z.number().int().min(1).max(40).optional(),
-  safeLineBonus: z.number().int().min(1).max(30).optional(),
-  chassisProfile: ChassisProfileSchema.optional(),
   smartLink: z.boolean().optional(),
   carryBonus: z.number().int().min(1).max(3).optional(),
   defenses: z.array(CyberwareDefenseSchema).optional(),
@@ -586,7 +581,6 @@ export function startCyberwareRank(def: CyberwareDef | undefined): number {
   const arch = archetypeOf(resolveArchetypeId(def));
   if (!arch) return 5;
   if (arch.fbcChassis) return 0;
-  if (arch.providesAnchor) return 1;
   if (arch.spawnsMounts?.length || arch.spawnsNodes?.length) return 2;
   const mountId = def.mountId ?? arch.mountId;
   return ["weapon_mod", "forearm_weapon_bay", "calf_holster_bay"].includes(mountId) ? 4 : 3;
@@ -628,7 +622,6 @@ export function normalizeBoard(
           ...(item.mountId ? { mountId: item.mountId } : {}),
           ...(item.allowedNodes?.length ? { allowedNodes: item.allowedNodes } : {}),
           ...(item.grade ? { grade: item.grade } : {}),
-          ...(item.powerDraw !== undefined ? { powerDraw: item.powerDraw } : {}),
           ...(item.volumeCost !== undefined ? { volumeCost: item.volumeCost } : {}),
           ...(item.visibility ? { visibility: item.visibility } : {}),
           iconic: false,
@@ -636,9 +629,6 @@ export function normalizeBoard(
           ...(item.exclusiveGroup ? { exclusiveGroup: item.exclusiveGroup } : {}),
           ...(item.category ? { category: item.category } : {}),
           ...(item.defaultArmSide ? { defaultArmSide: item.defaultArmSide } : {}),
-          ...(item.capacityBonus !== undefined ? { capacityBonus: item.capacityBonus } : {}),
-          ...(item.safeLineBonus !== undefined ? { safeLineBonus: item.safeLineBonus } : {}),
-          ...(item.chassisProfile ? { chassisProfile: item.chassisProfile } : {}),
           ...(item.smartLink ? { smartLink: true } : {}),
           ...(item.carryBonus !== undefined ? { carryBonus: item.carryBonus } : {}),
           ...(item.defenses ? { defenses: item.defenses } : {}),
@@ -672,15 +662,11 @@ export function normalizeBoard(
         ...(def.activeDrive ? { activeDrive: def.activeDrive } : {}),
         ...(def.archetypeId ? { archetypeId: def.archetypeId } : {}),
         ...(def.grade ? { grade: def.grade } : {}),
-        ...(def.powerDraw !== undefined ? { powerDraw: def.powerDraw } : {}),
         ...(def.volumeCost !== undefined ? { volumeCost: def.volumeCost } : {}),
         ...(def.visibility ? { visibility: def.visibility } : {}),
         ...(def.deckProfile ? { deckProfile: def.deckProfile } : {}),
         ...(group ? { exclusiveGroup: group } : {}),
         ...(def.defaultArmSide ? { defaultArmSide: def.defaultArmSide } : {}),
-        ...(def.capacityBonus !== undefined ? { capacityBonus: def.capacityBonus } : {}),
-        ...(def.safeLineBonus !== undefined ? { safeLineBonus: def.safeLineBonus } : {}),
-        ...(def.chassisProfile ? { chassisProfile: def.chassisProfile } : {}),
         ...(def.smartLink ? { smartLink: true } : {}),
         ...(def.carryBonus !== undefined ? { carryBonus: def.carryBonus } : {}),
         ...(def.defenses ? { defenses: def.defenses } : {}),
@@ -703,7 +689,7 @@ export function normalizeBoard(
     });
   }
 
-  // 在实时 BodyRig 解剖挂点树上按「机架 → 锚点 → 派生父件 → 普通件 → 子挂点改件」顺序校验全部物理约束
+  // 在实时 BodyRig 解剖挂点树上按「机架 → 派生父件 → 普通件 → 子挂点改件」顺序校验全部物理约束
   const rig = createHumanBodyRig();
   const modelLookup = new Map(normalizedPairs.map((p) => [p.def.id, p.def]));
   const ordered = [...normalizedPairs].sort(
@@ -740,8 +726,6 @@ export function normalizeBoard(
           provenance: "factory",
           firmware: "stock",
           volumeCost: 1,
-          powerDraw: 0,
-          online: true,
           integrity: "intact",
           installedAt: 0,
           defects: [],
@@ -759,7 +743,6 @@ export function normalizeBoard(
         mountId,
         allowedNodes: def.allowedNodes,
         volumeCost: def.volumeCost,
-        powerDraw: def.powerDraw,
       };
       const preview = previewInstallOnRig(rig, spec, modelLookup);
       if (!preview.canInstall) {
@@ -818,7 +801,6 @@ export function customCyberwareDefs(
           ? { allowedNodes: [item.nodeId] }
           : {}),
       ...(item.grade ? { grade: item.grade } : {}),
-      ...(item.powerDraw !== undefined ? { powerDraw: item.powerDraw } : {}),
       ...(item.volumeCost !== undefined ? { volumeCost: item.volumeCost } : {}),
       ...(item.visibility ? { visibility: item.visibility } : {}),
       iconic: false,
@@ -826,9 +808,6 @@ export function customCyberwareDefs(
       ...(item.exclusiveGroup ? { exclusiveGroup: item.exclusiveGroup } : {}),
       ...(item.category ? { category: item.category } : {}),
       ...(item.defaultArmSide ? { defaultArmSide: item.defaultArmSide } : {}),
-      ...(item.capacityBonus !== undefined ? { capacityBonus: item.capacityBonus } : {}),
-      ...(item.safeLineBonus !== undefined ? { safeLineBonus: item.safeLineBonus } : {}),
-      ...(item.chassisProfile ? { chassisProfile: item.chassisProfile } : {}),
       ...(item.smartLink ? { smartLink: true } : {}),
       ...(item.carryBonus !== undefined ? { carryBonus: item.carryBonus } : {}),
       ...(item.defenses ? { defenses: item.defenses } : {}),

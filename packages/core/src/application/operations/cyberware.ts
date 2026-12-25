@@ -3,7 +3,7 @@ import { defineOperationModule } from "../../kernel/system";
 
 import { containerHolderTag, physicalTransferIssue } from "../../shared/containers";
 import { cyberwareActions } from "../../systems/cyberware/actions";
-import { rebalancePower } from "../../systems/cyberware/anatomy/engine";
+import { clampCoolant } from "../../systems/cyberware/anatomy/engine";
 import {
   applyBoost,
   applyCyberware,
@@ -181,11 +181,10 @@ export const cyberwareOperations = defineOperationModule<
         for (const item of Object.values(draft.rig.items)) {
           if (item.modelId === command.id) {
             item.integrity = command.broken ? "disabled" : "intact";
-            if (command.broken) item.online = false;
-            else delete item.juryRigged;
+            delete item.juryRigged;
           }
         }
-        rebalancePower(draft.rig);
+        clampCoolant(draft.rig);
       }
       return { ok: true, signals: ["cyberware.changed"] };
     }
@@ -347,6 +346,6 @@ export const cyberwareOperations = defineOperationModule<
     },
   },
   tick(draft, span, ctx) {
-    tickWorkshop(draft, span.to, Math.max(0, span.to - span.from), ctx);
+    tickWorkshop(draft, span.to, ctx);
   },
 });

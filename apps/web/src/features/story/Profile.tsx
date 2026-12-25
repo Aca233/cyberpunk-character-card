@@ -908,21 +908,16 @@ function ScanTacticalView({
               <span
                 className={styles.subVal}
                 data-tone={
-                  scan.rigSummary.damagedCount > 0 || scan.rigSummary.hotZones.length > 0
+                  scan.rigSummary.damagedCount > 0 ||
+                  scan.rigSummary.usableCount < scan.rigSummary.itemCount
                     ? "warn"
                     : undefined
                 }
               >
                 {[
                   scan.rigSummary.chassisLabel,
-                  `供电 ${scan.rigSummary.onlinePower}/${scan.rigSummary.maxPower}`,
-                  scan.rigSummary.offlineCount > 0
-                    ? `${scan.rigSummary.offlineCount} 件休眠`
-                    : null,
+                  `可用 ${scan.rigSummary.usableCount}/${scan.rigSummary.itemCount} 件`,
                   scan.rigSummary.networkMode === "air_gapped" ? "物理断网" : null,
-                  scan.rigSummary.hotZones.length > 0
-                    ? `热区 ${scan.rigSummary.hotZones.join("、")}`
-                    : null,
                   scan.rigSummary.damagedCount > 0
                     ? `战损 ${scan.rigSummary.damagedCount} 处`
                     : null,
@@ -1148,25 +1143,12 @@ function ScanTacticalView({
                         c.online === false ||
                         (c.integrity && c.integrity !== "intact")) && (
                         <div className={styles.progMeta}>
-                          {c.nodes && c.nodes.length > 0 ? (
-                            <span className={styles.metaItem}>{c.nodes.join("/")}</span>
+                          {c.statuses?.length ? (
+                            <span className={styles.metaItem}>{c.statuses.join("、")}</span>
                           ) : (
                             c.slot && <span className={styles.metaItem}>{c.slot}</span>
                           )}
                           {c.gradeLabel && <span className={styles.metaItem}>{c.gradeLabel}</span>}
-                          {typeof c.powerDraw === "number" && c.powerDraw > 0 && (
-                            <span className={styles.metaItem}>供电{c.powerDraw}</span>
-                          )}
-                          {c.online === false && (
-                            <span className={styles.metaItem} data-tone="warn">
-                              离线休眠
-                            </span>
-                          )}
-                          {c.integrity && c.integrity !== "intact" && c.integrityLabel && (
-                            <span className={styles.metaItem} data-tone="warn">
-                              {c.integrityLabel}
-                            </span>
-                          )}
                           {c.netTag === "deck" && <span className={styles.metaItem}>接入仓</span>}
                           {c.netTag === "selfIce" && (
                             <span className={styles.metaItem} data-tone="warn">

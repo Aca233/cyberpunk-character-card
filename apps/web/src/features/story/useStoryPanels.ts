@@ -162,16 +162,18 @@ export function useStoryPanels({
       if (c.broken) return false;
       if (!rigItems) return true;
       const instances = rigItems.filter((item) => item.modelId === c.id);
-      return instances.length === 0 || instances.some((item) => item.online);
+      return instances.some(
+        (item) => view?.bodyRig?.telemetry.availability[item.instanceId]?.usable,
+      );
     });
-  }, [eyeParts, view?.bodyRig?.rig]);
+  }, [eyeParts, view?.bodyRig]);
   const checkOptics = useCallback(() => {
     if (intactEye) return true;
     const hasOffline = eyeParts.some((c) => !c.broken);
     warn(
       "scan",
       hasOffline
-        ? "义眼当前处于离线休眠状态，请先在躯体终端上线后再扫描"
+        ? "义眼或上级部位已损坏，修复后才能扫描"
         : eyeParts.some((c) => c.broken)
           ? "义眼打坏了，扫描不了；先去义体医生处修好"
           : "没装义眼，扫描不了；去义体医生那里装一副",

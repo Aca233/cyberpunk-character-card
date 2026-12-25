@@ -300,7 +300,6 @@ export interface BoardCyberwareOption {
   readonly nodeId?: string;
   readonly mountId?: string;
   readonly allowedNodes?: readonly string[];
-  readonly powerDraw?: 0 | 1 | 2 | 3;
   readonly volumeCost?: number;
   readonly visibility?: cyberwareRules.VisibilityLevel;
   readonly activeDrive?: cyberwareRules.ActiveDriveKind;
@@ -313,9 +312,6 @@ export interface BoardCyberwareOption {
   readonly accelerator?: boolean;
   readonly exclusiveGroup?: cyberwareRules.ExclusiveGroup;
   readonly defaultArmSide?: cyberwareRules.ArmSide;
-  readonly capacityBonus?: number;
-  readonly safeLineBonus?: number;
-  readonly chassisProfile?: cyberwareRules.ChassisProfile;
   readonly variantGroup?: string;
   readonly variantKey?: cyberwareRules.ElementVariantKey;
   readonly smartLink?: boolean;

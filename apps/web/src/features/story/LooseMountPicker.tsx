@@ -30,7 +30,6 @@ function mountChoices(rig: cyberwareRules.BodyRig, part: LoosePart) {
       mountId,
       allowedNodes,
       volumeCost: part.volumeCost,
-      powerDraw: part.powerDraw,
     });
     return [
       {

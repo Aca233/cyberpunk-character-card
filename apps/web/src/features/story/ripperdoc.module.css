@@ -592,17 +592,6 @@
   font-weight: 700;
 }
 
-.cardLoadTag {
-  padding: 0 5px;
-  border: 1px solid rgb(94 246 255 / 26%);
-  background: rgb(94 246 255 / 8%);
-  font-family: var(--font-mono);
-  font-size: 10.5px;
-  font-weight: 600;
-  color: var(--cp-cyan);
-  font-variant-numeric: tabular-nums;
-}
-
 .cardMetaTag {
   color: var(--cp-text-dim);
 }
@@ -803,23 +792,6 @@
   letter-spacing: 0.02em;
 }
 
-.inspectorLoadChip {
-  display: inline-flex;
-  align-items: center;
-  gap: 5px;
-  padding: 2px 8px;
-  border: 1px solid rgb(94 246 255 / 32%);
-  background: rgb(94 246 255 / 10%);
-  color: var(--cp-text-dim);
-  font-family: var(--font-ui);
-  font-size: 11.5px;
-}
-
-.inspectorLoadChip b {
-  font-family: var(--font-mono);
-  color: var(--cp-cyan);
-}
-
 .inspectorAbility {
   margin: 0;
   font-size: 13px;
@@ -833,8 +805,8 @@
   margin-right: 2px;
 }
 
-/* 可视化术后神经承载预演条 */
-.loadDeltaBox {
+/* 术前装配预览 */
+.surgeryPreviewBox {
   display: grid;
   gap: 6px;
   padding: 9px 11px;
@@ -843,19 +815,19 @@
   background: var(--cp-surface-inset);
 }
 
-.loadDeltaBox[data-tone="warn"] {
+.surgeryPreviewBox[data-tone="warn"] {
   border-color: rgb(252 238 10 / 34%);
   border-left-color: var(--cp-yellow);
 }
 
-.loadDeltaBox[data-tone="bad"] {
+.surgeryPreviewBox[data-tone="bad"] {
   border-color: rgb(255 0 60 / 48%);
   border-left-color: var(--cp-danger);
   background: rgb(38 10 18 / 78%);
 }
 
-.loadDeltaHead,
-.loadDeltaFoot {
+.surgeryPreviewHead,
+.surgeryPreviewFoot {
   display: flex;
   align-items: baseline;
   justify-content: space-between;
@@ -864,97 +836,13 @@
   font-variant-numeric: tabular-nums;
 }
 
-.loadDeltaLabel {
+.surgeryPreviewLabel {
   font-size: 11.5px;
   font-weight: 600;
   color: var(--cp-text-dim);
 }
 
-.loadDeltaNums {
-  display: inline-flex;
-  align-items: baseline;
-  gap: 5px;
-  font-family: var(--font-mono);
-  font-size: 12.5px;
-  color: var(--cp-text-dim);
-}
-
-.loadDeltaNums b {
-  font-size: 14px;
-  color: var(--cp-cyan);
-}
-
-.loadDeltaBox[data-tone="warn"] .loadDeltaNums b {
-  color: var(--cp-yellow);
-}
-
-.loadDeltaBox[data-tone="bad"] .loadDeltaNums b {
-  color: #ff6b85;
-}
-
-.loadDeltaTag {
-  font-style: normal;
-  padding: 0 5px;
-  font-size: 11px;
-  font-weight: 700;
-  background: rgb(94 246 255 / 14%);
-  color: var(--cp-cyan);
-}
-
-.loadDeltaBox[data-tone="warn"] .loadDeltaTag {
-  background: rgb(252 238 10 / 16%);
-  color: var(--cp-yellow);
-}
-
-.loadDeltaBox[data-tone="bad"] .loadDeltaTag {
-  background: rgb(255 0 60 / 22%);
-  color: #ff7a92;
-}
-
-.loadDeltaTrack {
-  position: relative;
-  height: 7px;
-  background: rgb(255 255 255 / 10%);
-  overflow: hidden;
-}
-
-.loadDeltaBase,
-.loadDeltaGain,
-.loadDeltaSave {
-  position: absolute;
-  top: 0;
-  bottom: 0;
-}
-
-.loadDeltaBase {
-  left: 0;
-  background: var(--cp-cyan);
-}
-
-.loadDeltaGain {
-  background: var(--cp-yellow);
-  box-shadow: 0 0 8px rgb(252 238 10 / 50%);
-}
-
-.loadDeltaBox[data-tone="bad"] .loadDeltaGain {
-  background: var(--cp-danger);
-  box-shadow: 0 0 8px rgb(255 0 60 / 60%);
-}
-
-.loadDeltaSave {
-  background: var(--cp-success);
-}
-
-.loadDeltaSafeMark {
-  position: absolute;
-  top: -1px;
-  bottom: -1px;
-  width: 2px;
-  background: var(--cp-yellow);
-  opacity: 0.85;
-}
-
-.loadDeltaFoot {
+.surgeryPreviewFoot {
   font-size: 11px;
   color: var(--cp-text-dim);
 }
@@ -1215,8 +1103,8 @@
   color: var(--cp-cyan);
 }
 
-/* BodyRig 挂点制诊所供电与工况顶栏（取代旧版 NeuralLoadBar） */
-.rigPowerBar {
+/* 身体与手术概览 */
+.rigSummaryBar {
   position: relative;
   isolation: isolate;
   display: flex;
@@ -1229,20 +1117,20 @@
   --box-line: var(--cp-red-dim);
 }
 
-.rigPowerBar[data-tone="warn"] {
+.rigSummaryBar[data-tone="warn"] {
   --box-line: var(--cp-yellow-dim);
 }
 
-.rigPowerBar[data-tone="bad"] {
+.rigSummaryBar[data-tone="bad"] {
   --box-line: var(--cp-danger);
 }
 
-.rigPowerBar > :not(:first-child) {
+.rigSummaryBar > :not(:first-child) {
   position: relative;
   z-index: 1;
 }
 
-.rigPowerLeft {
+.rigSummaryLeft {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
@@ -1346,32 +1234,7 @@
   font-weight: 700;
 }
 
-.rigPipTrack {
-  display: inline-flex;
-  align-items: center;
-  gap: 2.5px;
-  padding: 3px 5px;
-  background: var(--cp-surface-deep);
-  border: 1px solid var(--cp-line-subtle);
-}
-
-.rigPip {
-  width: 7px;
-  height: 11px;
-  background: rgb(255 255 255 / 10%);
-}
-
-.rigPip[data-on="true"] {
-  background: var(--cp-cyan);
-  box-shadow: 0 0 6px rgb(94 246 255 / 55%);
-}
-
-.rigPip[data-warn="true"] {
-  background: var(--cp-yellow);
-  box-shadow: 0 0 6px rgb(252 238 10 / 48%);
-}
-
-.rigPowerNum {
+.rigSummaryNum {
   font-family: var(--font-mono);
   font-size: 13px;
   font-weight: 700;
@@ -1379,11 +1242,7 @@
   font-variant-numeric: tabular-nums;
 }
 
-.rigPowerNum[data-warn="true"] {
-  color: var(--cp-yellow);
-}
-
-.rigPowerRight {
+.rigSummaryRight {
   display: flex;
   flex-wrap: wrap;
   align-items: center;

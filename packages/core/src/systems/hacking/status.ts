@@ -43,7 +43,7 @@ export const hackingStatus: readonly SystemStatus[] = [
           `网络接入仓：${h.deckName}当前不可用（${h.deckUnavailableReason}）；${
             h.airGapped
               ? "物理断网期间免疫敌方黑客远程黑入，但无法发起任何无线快速破解、远程入侵或潜网接入"
-              : "请先在义体终端切换供电上线或冷却后再发起快速破解与潜网接入"
+              : "修复接入仓与受损部位后再发起快速破解与潜网接入"
           }`,
         );
         return lines;

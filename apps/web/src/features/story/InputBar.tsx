@@ -97,7 +97,15 @@ export function InputBar({
   readonly reply?: { readonly name: string; readonly text: string } | undefined;
   readonly onCancelReply?: (() => void) | undefined;
   /** 角色已安装且未损坏的加速义体 */
-  readonly sandevistan?: { readonly id: string; readonly name: string } | null | undefined;
+  readonly sandevistan?:
+    | {
+        readonly id: string;
+        readonly name: string;
+        readonly warning?: string | null;
+        readonly kind?: string;
+      }
+    | null
+    | undefined;
   /** 角色已安装且完好的网络接入仓 */
   readonly hacking?: HackingView | null | undefined;
   /** 当前在场可点选的破解目标 */
@@ -369,7 +377,7 @@ export function InputBar({
   const placeholder = reply
     ? `回复 ${reply.name}（可直接答应接活、谈条件或回绝…）`
     : boostOn && sandevistan
-      ? `写下 ${sandevistan.name} 慢动作内的连贯动作…`
+      ? `写下启动 ${sandevistan.name} 后的行动…`
       : busy
         ? "正在推演本轮剧情，可先起草下一步行动…"
         : "写下你的行动、对白或想法…";
@@ -502,14 +510,16 @@ export function InputBar({
         <div className={styles.composerBody}>
           {boostOn && sandevistan && (
             <div className={styles.boostBanner} role="status">
-              <span className={styles.boostTag}>{"OVERCLOCK // 时间压缩"}</span>
+              <span className={styles.boostTag}>
+                {sandevistan.kind === "berserk" ? "狂暴" : "神经加速"}
+              </span>
               <span className={styles.boostBannerText}>
-                <b>{sandevistan.name}</b> 已启动超频 · 写下这一瞬间的连贯慢动作行动
+                <b>{sandevistan.name}</b> · {sandevistan.warning ?? "将在本次行动中启动"}
               </span>
               <button
                 type="button"
                 className={styles.replyClose}
-                aria-label="取消斯安威斯坦超频"
+                aria-label="取消主驱启动"
                 title="取消超频"
                 onClick={() => {
                   onDraft({ sandevistan: false });
@@ -709,7 +719,11 @@ export function InputBar({
                   <span className={styles.boostBtnInner}>
                     <Asset id="cyber.os" height={12} tint="currentColor" />
                     <span>{sandevistan.name}</span>
-                    {boostOn && <span className={styles.boostLiveTag}>超频中</span>}
+                    {sandevistan.warning ? (
+                      <span>再开反噬</span>
+                    ) : (
+                      boostOn && <span className={styles.boostLiveTag}>待启动</span>
+                    )}
                   </span>
                 </Button>
               )}

@@ -56,7 +56,7 @@ import { startAnchor } from "./StartMapPicker";
 
 /**
  * 创角步骤面板内的上下文选择器：出身、过往履历、核心特质、负面缺陷、开局行装、义体货架。
- * 无点数上限束缚，仅受槽位容量与义体神经负荷（人性值 × 耐受档位）约束。
+ * 按实际安装部位和空间试装。
  */
 
 export interface PickerProps {
@@ -2139,7 +2139,6 @@ export function CyberwareShelf({
     ...(o.archetypeId ? { archetypeId: o.archetypeId } : {}),
     ...(o.mountId ? { mountId: o.mountId } : {}),
     ...(o.allowedNodes?.length ? { allowedNodes: [...o.allowedNodes] } : {}),
-    ...(o.powerDraw !== undefined ? { powerDraw: o.powerDraw } : {}),
     ...(o.volumeCost !== undefined ? { volumeCost: o.volumeCost } : {}),
     ...(o.visibility ? { visibility: o.visibility } : {}),
     ...(o.activeDrive ? { activeDrive: o.activeDrive } : {}),
@@ -2379,7 +2378,6 @@ export function CyberwareShelf({
       ...(parsedRarity.success ? { rarity: parsedRarity.data } : {}),
       ...(o.archetypeId ? { archetypeId: o.archetypeId } : {}),
       ...(o.grade ? { grade: o.grade } : {}),
-      ...(o.powerDraw !== undefined ? { powerDraw: o.powerDraw } : {}),
       ...(o.volumeCost !== undefined ? { volumeCost: o.volumeCost } : {}),
       ...(o.visibility ? { visibility: o.visibility } : {}),
       ...(o.activeDrive ? { activeDrive: o.activeDrive } : {}),
@@ -2438,7 +2436,7 @@ export function CyberwareShelf({
     commit({ ...board, cyberware: nextList });
     return organicOnly.length
       ? `已换装「${chassis.name}」全身机架，已自动卸下 ${organicOnly.length} 件纯血肉限定组件`
-      : `已换装「${chassis.name}」全身机架，基础供电与快拆挂点已同步升级`;
+      : `已换装「${chassis.name}」全身机架，四肢与躯干已换为快拆接口`;
   };
 
   const equipOnNodes = (o: Offer, targetNodeIds: readonly string[]) => {
@@ -2497,7 +2495,6 @@ export function CyberwareShelf({
           mountId: offerMountId,
           allowedNodes,
           volumeCost: o.volumeCost,
-          powerDraw: o.powerDraw,
         },
         models,
       );
@@ -2564,7 +2561,6 @@ export function CyberwareShelf({
       ...(o.mountId ? { mountId: o.mountId } : {}),
       ...(o.allowedNodes?.length ? { allowedNodes: [...o.allowedNodes] } : {}),
       ...(o.grade ? { grade: o.grade } : {}),
-      ...(o.powerDraw !== undefined ? { powerDraw: o.powerDraw } : {}),
       ...(o.volumeCost !== undefined ? { volumeCost: o.volumeCost } : {}),
       ...(o.visibility ? { visibility: o.visibility } : {}),
       ...(o.activeDrive ? { activeDrive: o.activeDrive } : {}),
@@ -2599,7 +2595,6 @@ export function CyberwareShelf({
       ...(saved.archetypeId ? { archetypeId: saved.archetypeId } : {}),
       ...(saved.mountId ? { mountId: saved.mountId } : {}),
       ...(saved.allowedNodes?.length ? { allowedNodes: saved.allowedNodes } : {}),
-      ...(saved.powerDraw !== undefined ? { powerDraw: saved.powerDraw } : {}),
       ...(saved.volumeCost !== undefined ? { volumeCost: saved.volumeCost } : {}),
       ...(saved.visibility ? { visibility: saved.visibility } : {}),
       ...(saved.activeDrive ? { activeDrive: saved.activeDrive } : {}),
@@ -2668,7 +2663,6 @@ export function CyberwareShelf({
             mountId: targetMountId,
             allowedNodes,
             volumeCost: saved.volumeCost,
-            powerDraw: saved.powerDraw,
           },
           models,
         );
@@ -2826,8 +2820,7 @@ export function CyberwareShelf({
                   <div className={styles.mpMountedRow}>
                     <span className={styles.mpMountedName}>{name}</span>
                     <span className={styles.mpMountedMeta}>
-                      {inst.powerDraw > 0 ? `⚡${inst.powerDraw}` : "无源"}
-                      {!inst.online && inst.powerDraw > 0 ? " · 休眠" : ""}
+                      {cyberwareRules.itemAvailability(rig, inst).label}
                       {!removable && inherentActiveIds.has(inst.modelId) ? " · 标配" : ""}
                     </span>
                     {removable && (
@@ -2912,7 +2905,6 @@ export function CyberwareShelf({
               mountId: targetMountId,
               allowedNodes,
               volumeCost: o.volumeCost,
-              powerDraw: o.powerDraw,
             },
             models,
           )
@@ -2936,8 +2928,7 @@ export function CyberwareShelf({
       : fbcOffer
         ? fbcWarning
         : preview?.light === "yellow"
-          ? (preview.addedHazards[0]?.title ??
-            (preview.willStartOffline ? "供电超限，装入后将待机休眠" : null))
+          ? preview.reason
           : null;
     const replaceName =
       replaceable && preview?.blockers[0]
@@ -2962,7 +2953,6 @@ export function CyberwareShelf({
         (inst) => inst.modelId === o.id && inst.nodeId === cardTwinNodeId,
       );
 
-    const powerDraw = o.powerDraw ?? arch?.defaultPower ?? 0;
     const gradeLabel =
       o.gradeLabel ??
       (o.grade ? cyberwareRules.CYBERWARE_GRADE_LABELS[o.grade] : null) ??
@@ -3056,12 +3046,8 @@ export function CyberwareShelf({
                       {gradeLabel}
                     </span>
                   )}
-                  {powerDraw > 0 && <span className={styles.shelfTileCost}>⚡{powerDraw}</span>}
                 </div>
-                {(arch?.spawnsMounts?.length ||
-                  arch?.spawnsNodes?.length ||
-                  arch?.providesAnchor ||
-                  arch?.powerBonus) && (
+                {(arch?.spawnsMounts?.length || arch?.spawnsNodes?.length) && (
                   <div className={styles.mpFeatureTags}>
                     {arch?.spawnsMounts?.length ? (
                       <span className={styles.mpFeatureTag} data-tone="cyan">
@@ -3071,16 +3057,6 @@ export function CyberwareShelf({
                     {arch?.spawnsNodes?.length ? (
                       <span className={styles.mpFeatureTag} data-tone="yellow">
                         派生：{arch.spawnsNodes.map((n) => n.label).join("、")}
-                      </span>
-                    ) : null}
-                    {arch?.providesAnchor ? (
-                      <span className={styles.mpFeatureTag} data-tone="ok">
-                        承重锚点
-                      </span>
-                    ) : null}
-                    {arch?.powerBonus ? (
-                      <span className={styles.mpFeatureTag} data-tone="ok">
-                        供电 +{arch.powerBonus}
                       </span>
                     ) : null}
                   </div>
@@ -3276,7 +3252,7 @@ export function CyberwareShelf({
             </div>
           </div>
           <span className={styles.mpNodeMeta}>
-            换装后供电基线跃升至 12+，四肢与躯干升级为快拆接口（无法保留纯血肉限定组件）
+            保留脑舱兼容件，四肢与躯干升级为快拆接口（无法保留纯血肉限定组件）
           </span>
           {mountedFbcItem && (
             <div className={styles.mpMountedRow}>
@@ -3366,25 +3342,6 @@ export function CyberwareShelf({
                   <span className={styles.mpHazardText}>
                     ⚠ {nodeHazards.map((h) => h.title).join("；")}
                   </span>
-                  <div className={styles.mpHeadActions}>
-                    {nodeHazards
-                      .flatMap((h) => cyberwareRules.resolveStructuralFixTargets(rig, h))
-                      .filter(
-                        (t, idx, arr) =>
-                          arr.findIndex((x) => x.nodeId === t.nodeId && x.mountId === t.mountId) ===
-                          idx,
-                      )
-                      .map((target) => (
-                        <button
-                          key={`${target.nodeId}:${target.mountId}`}
-                          type="button"
-                          className={styles.mpHazardJump}
-                          onClick={() => jumpToNodeMount(target.nodeId, target.mountId)}
-                        >
-                          {target.label} →
-                        </button>
-                      ))}
-                  </div>
                 </div>
               )}
 
@@ -3403,9 +3360,6 @@ export function CyberwareShelf({
                         <strong className={styles.mpMountedChipName}>{name}</strong>
                         {mountLabel && (
                           <span className={styles.mpMountedChipMount}>{mountLabel}</span>
-                        )}
-                        {inst.powerDraw > 0 && (
-                          <span className={styles.mpMountedChipPow}>⚡{inst.powerDraw}</span>
                         )}
                         {removable && (
                           <button

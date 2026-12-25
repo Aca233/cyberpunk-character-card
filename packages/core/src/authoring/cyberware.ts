@@ -33,7 +33,6 @@ const CyberwareDraftReplySchema = z.strictObject({
   nodeId: z.string().trim().min(1).max(64).optional(),
   mountId: z.string().trim().min(1).max(64).optional(),
   grade: CyberwareGradeSchema.default("commercial"),
-  powerDraw: z.number().int().min(0).max(3).default(1),
   volumeCost: z.number().min(0.2).max(4).default(1),
   visibility: VisibilityLevelSchema.default("subtle"),
   armor: z.boolean().default(false),
@@ -96,7 +95,7 @@ function categoryAndSlotForArchetype(archetypeId: string): {
       }
       return { category: "extremities", slot: "legs" };
     case "pelvis":
-      if (arch.interferenceGroup === "intimate_core") {
+      if (arch.mountId === "intimate_front") {
         return { category: "lifestyle", slot: "integumentary", exclusiveGroup: "intimateCore" };
       }
       if (arch.mountId === "pelvic_skeleton" || arch.mountId === "tailbone_anchor") {
@@ -122,7 +121,7 @@ function buildCyberwarePrompt(request: CyberwareGenerateRequest): LlmMessage[] {
   }).join("\n");
   const archetypeLines = CYBERWARE_ARCHETYPES.map(
     (a) =>
-      `- ${a.id}（${a.name}，节点=${a.allowedNodes.join("/")}，挂点=${a.mountId}，最低容积=${a.minVolume}，最低供电=${a.minPower}）：${a.summary}`,
+      `- ${a.id}（${a.name}，节点=${a.allowedNodes.join("/")}，挂点=${a.mountId}，最低容积=${a.minVolume}）：${a.summary}`,
   ).join("\n");
 
   const lockedEntry =
@@ -133,7 +132,7 @@ function buildCyberwarePrompt(request: CyberwareGenerateRequest): LlmMessage[] {
   const system = [
     "你在为《赛博朋克 2077》夜之城挂点制义体系统编译一件原创或地下魔改义体。",
     "只输出单个纯 JSON 对象，不要 Markdown 代码块或任何解释。",
-    "【物理守恒铁律】高威力、高防护或非人改造必须伴随合理的供电消耗、容积占用或显式物理/社交代价（发热、安检拦截、供电吃紧、感官疏离、缺锚自伤等），严禁产出零代价万能神装。",
+    "高威力、高防护和非人改造应有具体的使用边界或代价（安检、精度、体型、感官等）。正常使用不另购加固件，不设计功耗与配电。",
     "若属于骨盆枢纽改造（骨盆承力锚点 pelvic_skeleton、盆底改造舱 intimate_front、盆底快拆感官模组 intimate_mod、尾椎锚点 tailbone_anchor、骨盆皮下/表皮/微创）、机械尾端改件（tail_tip）或非标改造，请准确填写真实 nodeId、mountId 与最贴近的 archetypeId。",
     lockedEntry
       ? `【锁定目标挂点】玩家已明确锁定挂点「${lockedEntry.group.label} · ${lockedEntry.mount.label}」（nodeId="${request.targetNodeId}", mountId="${request.targetMountId}"），必须严格围绕此挂点设计义体，archetypeId 优先从 [${lockedEntry.mount.archetypeIds.join(", ")}] 中选择。`
@@ -250,22 +249,12 @@ function parseCyberwareReply(
     finalMountId = arch.mountId;
   }
 
-  // 防膨胀物理护栏 Clamp：强制锁定不低于原型的最低容积与最低供电下限
-  const clamped = clampByArchetype(arch, draft.volumeCost, draft.powerDraw);
+  // 防膨胀物理护栏 Clamp：强制锁定不低于原型的最低容积
+  const clamped = clampByArchetype(arch, draft.volumeCost);
   const { category, slot, exclusiveGroup } = categoryAndSlotForArchetype(arch.id);
   const isLifestyle = category === "lifestyle";
   const isFbc = Boolean(arch.fbcChassis);
-  const humanityCost = isLifestyle
-    ? 0
-    : isFbc
-      ? 14
-      : clamped.powerDraw === 0
-        ? 2
-        : clamped.powerDraw === 1
-          ? 4
-          : clamped.powerDraw === 2
-            ? 7
-            : 10;
+  const humanityCost = isLifestyle ? 0 : isFbc ? 14 : arch.activeDrive ? 10 : 4;
 
   const id = `custom-cw-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 5)}`;
   const cyberware: StartCyberware = {
@@ -280,7 +269,6 @@ function parseCyberwareReply(
     mountId: finalMountId,
     allowedNodes: [...finalAllowedNodes],
     grade: draft.grade,
-    powerDraw: clamped.powerDraw,
     volumeCost: clamped.volumeCost,
     visibility: draft.visibility,
     ability: draft.ability,

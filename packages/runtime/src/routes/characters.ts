@@ -105,7 +105,6 @@ function mapCyberwareOffer(def: (typeof cyberware)[number], packId: string | und
   const archetypeId = cyberwareRules.resolveArchetypeId(def);
   const arch = cyberwareRules.archetypeOf(archetypeId);
   const grade = cyberwareRules.resolveCyberwareGrade(def);
-  const powerDraw = def.powerDraw ?? arch?.minPower ?? 0;
   const volumeCost = def.volumeCost ?? arch?.minVolume ?? 1;
   return {
     id: def.id,
@@ -131,13 +130,9 @@ function mapCyberwareOffer(def: (typeof cyberware)[number], packId: string | und
     ...(def.allowedNodes?.length ? { allowedNodes: def.allowedNodes } : {}),
     grade,
     gradeLabel: cyberwareRules.CYBERWARE_GRADE_LABELS[grade],
-    powerDraw,
     volumeCost,
     ...(def.visibility ? { visibility: def.visibility } : {}),
     ...(def.defaultArmSide ? { defaultArmSide: def.defaultArmSide } : {}),
-    ...(def.capacityBonus !== undefined ? { capacityBonus: def.capacityBonus } : {}),
-    ...(def.safeLineBonus !== undefined ? { safeLineBonus: def.safeLineBonus } : {}),
-    ...(def.chassisProfile ? { chassisProfile: def.chassisProfile } : {}),
     ...(def.variantGroup ? { variantGroup: def.variantGroup } : {}),
     ...(def.variantKey ? { variantKey: def.variantKey } : {}),
     ...(def.smartLink ? { smartLink: true } : {}),

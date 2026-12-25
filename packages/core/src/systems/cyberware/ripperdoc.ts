@@ -135,7 +135,6 @@ export function ripperdocView({ world, data }: ViewContext) {
           mountId,
           allowedNodes,
           volumeCost: def.volumeCost,
-          powerDraw: def.powerDraw,
         });
         const replaced = mounted ? [] : blockers;
         const tradeIn = rigTradeIn(price, replaced, (model) => buyback[model] ?? 0);
@@ -179,7 +178,6 @@ export function ripperdocView({ world, data }: ViewContext) {
           allowedNodes,
           defaultNodes,
           mountId,
-          powerDraw: def.powerDraw ?? arch?.defaultPower ?? 0,
           volumeCost: def.volumeCost ?? arch?.defaultVolume ?? 1,
           grade,
           gradeLabel: CYBERWARE_GRADE_LABELS[grade],
@@ -189,9 +187,6 @@ export function ripperdocView({ world, data }: ViewContext) {
           iconic: def.iconic,
           humanityCost: def.humanityCost,
           defaultArmSide: def.defaultArmSide,
-          capacityBonus: def.capacityBonus,
-          safeLineBonus: def.safeLineBonus,
-          chassisProfile: def.chassisProfile,
           variantGroup: def.variantGroup,
           variantKey: def.variantKey,
           exclusiveGroup: cyberwareExclusiveGroup(def),

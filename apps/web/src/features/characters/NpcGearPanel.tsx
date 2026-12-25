@@ -10,7 +10,7 @@ import type { BoardData } from "../../api/client";
 import { ActionButton } from "../../ui/ActionButton";
 import { cssUrl } from "../../ui/Asset";
 import { CellFrame } from "../../ui/FrameBox";
-import { BodyRigMiniTree, BodyRigPowerBar, type CyberSlot } from "../story/CyberDoll";
+import { BodyRigMiniTree, BodyRigSummaryBar, type CyberSlot } from "../story/CyberDoll";
 import { CyberwareShelf, LoadoutPicker, removeRigInstancesFromBoard } from "./CreatorSteps";
 import { boardRigSummary, emptyBoard } from "./creator";
 import wb from "./workbench.module.css";
@@ -32,8 +32,8 @@ export interface NpcGearPanelProps {
 
 /**
  * NPC 装备与义体装配面板：
- * 直接复用角色创建 Step 03 的同一套 BodyRig 组件（BodyRigPowerBar / BodyRigMiniTree / CyberwareShelf / LoadoutPicker），
- * 保持完全一致的挂点解剖树、供电/隐患预演与全量目录交互。
+ * 直接复用角色创建 Step 03 的同一套 BodyRig 组件（BodyRigSummaryBar / BodyRigMiniTree / CyberwareShelf / LoadoutPicker），
+ * 保持完全一致的挂点解剖树、装配预演与全量目录交互。
  */
 export function NpcGearPanel({
   data,
@@ -98,7 +98,6 @@ export function NpcGearPanel({
                 ...(def.archetypeId ? { archetypeId: def.archetypeId } : {}),
                 ...(def.allowedNodes?.length ? { allowedNodes: [...def.allowedNodes] } : {}),
                 ...(def.grade ? { grade: def.grade } : {}),
-                ...(def.powerDraw !== undefined ? { powerDraw: def.powerDraw } : {}),
                 ...(def.volumeCost !== undefined ? { volumeCost: def.volumeCost } : {}),
                 ...(def.custom ? { custom: true } : {}),
                 ...(def.packId ? { packId: def.packId } : {}),
@@ -113,9 +112,6 @@ export function NpcGearPanel({
                       ...(!nodeId ? { armSide: def.defaultArmSide } : {}),
                     }
                   : {}),
-                ...(def.capacityBonus !== undefined ? { capacityBonus: def.capacityBonus } : {}),
-                ...(def.safeLineBonus !== undefined ? { safeLineBonus: def.safeLineBonus } : {}),
-                ...(def.chassisProfile ? { chassisProfile: def.chassisProfile } : {}),
               };
             })();
         return {
@@ -250,7 +246,7 @@ export function NpcGearPanel({
 
       {subTab === "topology" && (
         <div className={wb.v2ChromeStack}>
-          <BodyRigPowerBar
+          <BodyRigSummaryBar
             rig={rigInfo.rig}
             telemetry={rigInfo.telemetry}
             onSelectFbc={() => setActiveNodeId("fbc")}

@@ -2,7 +2,7 @@ import { archetypeOf } from "../catalog";
 import type { ArmSide, CyberwareDef, CyberwareState } from "../schema";
 import { cyberwareCategoryOf, cyberwareExclusiveGroup } from "../schema";
 import { createHumanBodyRig } from "./blueprint";
-import { convertRigToFbc, installOnRig, rebalancePower } from "./engine";
+import { clampCoolant, convertRigToFbc, installOnRig } from "./engine";
 import type { BodyRig, ChassisType, CyberwareGrade, InstalledItem } from "./schema";
 
 /** 从工业规格或旧稀有度推导工业规格标签（民用/商用/军用） */
@@ -191,7 +191,7 @@ export function buildRigFromInstalled(
     }
   }
 
-  // 先装骨骼锚点与主架（确保派生挂点先就位，再装子挂点改件）
+  // 先装主架（确保派生挂点先就位，再装子挂点改件）
   const ordered = [...installed].sort((a, b) => {
     const da = catalog.get(a.id);
     const db = catalog.get(b.id);
@@ -200,7 +200,6 @@ export function buildRigFromInstalled(
     const rank = (arch: typeof aa) => {
       if (!arch) return 5;
       if (arch.fbcChassis) return 0;
-      if (arch.providesAnchor) return 1;
       if (arch.spawnsMounts?.length || arch.spawnsNodes?.length) return 2;
       if (
         arch.mountId === "weapon_mod" ||
@@ -235,13 +234,15 @@ export function buildRigFromInstalled(
           provenance: "factory",
           firmware: "stock",
           volumeCost: 1,
-          powerDraw: 0,
-          online: true,
           integrity: entry.broken ? "disabled" : "intact",
           installedAt: entry.installedAt ?? 0,
           defects: [],
         };
         mount.installedItemIds.push(instId);
+        rig.coolantCharges = Math.min(
+          6,
+          rig.coolantCharges + (archetypeOf(archId)?.coolantBonus ?? 0),
+        );
       }
       continue;
     }
@@ -252,12 +253,7 @@ export function buildRigFromInstalled(
     for (const nodeId of nodes) {
       const node = rig.nodes[nodeId];
       if (!node) continue;
-      // 若指定挂点不存在（例如在未装机械臂时挂改件），兜底退到 aux
-      const mountId = node.mounts[preferredMount]
-        ? preferredMount
-        : node.mounts[arch.mountId]
-          ? arch.mountId
-          : "aux";
+      const mountId = preferredMount;
       const res = installOnRig(
         rig,
         {
@@ -267,7 +263,6 @@ export function buildRigFromInstalled(
           mountId,
           ...(allowedNodes?.length ? { allowedNodes } : {}),
           volumeCost: def.volumeCost,
-          powerDraw: def.powerDraw,
         },
         0,
       );
@@ -275,13 +270,12 @@ export function buildRigFromInstalled(
         const item = rig.items[res.instanceId];
         if (item) {
           item.integrity = "disabled";
-          item.online = false;
         }
       }
     }
   }
 
-  rebalancePower(rig);
+  clampCoolant(rig);
   return rig;
 }
 

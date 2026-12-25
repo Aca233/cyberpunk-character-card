@@ -80,21 +80,6 @@ export function beginService(
     old.location = doc.location;
     if (q.disposition === "scrap") old.condition = "scrapped";
     if (q.disposition === "sell") clinic.revision += 1;
-    if (command.action === "remove") {
-      const catalog = cyberwareCatalog(ctx.data);
-      const hasFullBorg = draft.installed.some((c) => {
-        const d = catalog.get(c.id);
-        return d && cyberwareExclusiveGroup(d) === "fullBorg";
-      });
-      if (!hasFullBorg) {
-        emit.push({
-          type: "humanity.sync",
-          id: "chrome-overload",
-          action: "clear",
-          reason: "卸下全身义体机架后，肢体异化感回落",
-        });
-      }
-    }
   }
   if (physical && command.action !== "buy") {
     const object = draft.parts[physical];

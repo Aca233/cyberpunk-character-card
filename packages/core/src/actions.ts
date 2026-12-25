@@ -63,7 +63,7 @@ export const PlayerActionSchema = z.discriminatedUnion("type", [
   RepayRipperdocActionSchema,
   /** 请义体医生修好一件打坏的义体 */
   RepairCyberwareActionSchema,
-  /** 挂点制 BodyRig 配电方案切换、单件上下线、物理断网、冷却液泄热、战地急救与排雷 */
+  /** 挂点制 BodyRig 物理断网、主驱冷却、战地急救与排雷 */
   RigConfigActionSchema,
   /** 挂点制精确节点手术安装或快拆直装 */
   RigInstallActionSchema,

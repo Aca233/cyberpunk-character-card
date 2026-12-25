@@ -11,7 +11,6 @@ import {
   FirmwareStateSchema,
   NetworkModeSchema,
   ProvenanceSchema,
-  ThermalZoneSchema,
 } from "./anatomy/schema";
 import { cyberwareCatalog, ripperdocList } from "./apply";
 import {
@@ -52,12 +51,10 @@ export const RemoveCyberwareActionSchema = z.strictObject({
   forNpc: z.string().min(1).max(64).optional(),
 });
 
-/** 毫秒级本地 BodyRig 配电/联网/散热/战地急救/拆机排雷操作 */
+/** 毫秒级本地 BodyRig 联网/主驱冷却/战地急救/拆机排雷操作 */
 export const RigConfigActionSchema = z.strictObject({
   type: z.literal("cyberwareRigConfig"),
   action: z.enum([
-    "switchProfile",
-    "toggleOnline",
     "setNetworkMode",
     "useCoolant",
     "juryRig",
@@ -65,11 +62,8 @@ export const RigConfigActionSchema = z.strictObject({
     "fixDefect",
     "sellPart",
   ]),
-  profileId: z.string().min(1).max(64).optional(),
   instanceId: z.string().min(1).max(120).optional(),
-  online: z.boolean().optional(),
   mode: NetworkModeSchema.optional(),
-  zone: ThermalZoneSchema.optional(),
   doc: z.string().min(1).max(100).optional(),
   defectId: z.string().min(1).max(120).optional(),
   part: z.string().min(1).max(120).optional(),

@@ -356,8 +356,8 @@ export function CyberItemCell({
   );
 }
 
-/** 挂点制 BodyRig 实时供电与隐患预演顶栏（创角页与 NPC 义体编辑共用） */
-export function BodyRigPowerBar({
+/** 挂点制 BodyRig 装配预览顶栏（创角页与 NPC 义体编辑共用） */
+export function BodyRigSummaryBar({
   rig: precomputedRig,
   telemetry: precomputedTelemetry,
   installed = [],
@@ -384,7 +384,6 @@ export function BodyRigPowerBar({
     readonly humanityCost?: number | undefined;
     readonly grade?: cyberwareRules.CyberwareGrade | undefined;
     readonly archetypeId?: string | undefined;
-    readonly powerDraw?: 0 | 1 | 2 | 3 | undefined;
     readonly volumeCost?: number | undefined;
     readonly armor?: boolean | undefined;
     readonly category?: cyberwareRules.CyberwareCategoryId | undefined;
@@ -411,7 +410,6 @@ export function BodyRigPowerBar({
         ...(o.category ? { category: o.category } : {}),
         ...(o.grade ? { grade: o.grade } : {}),
         ...(o.archetypeId ? { archetypeId: o.archetypeId } : {}),
-        ...(o.powerDraw !== undefined ? { powerDraw: o.powerDraw } : {}),
         ...(o.volumeCost !== undefined ? { volumeCost: o.volumeCost } : {}),
         armor: Boolean(o.armor),
       });
@@ -442,18 +440,14 @@ export function BodyRigPowerBar({
   const hasCritical = telemetry.hazards.some((h) => h.severity === "critical");
   const tone: "ok" | "warn" | "bad" = hasCritical
     ? "bad"
-    : telemetry.hazards.length > 0 || telemetry.power.offlineCount > 0
+    : telemetry.hazards.length > 0
       ? "warn"
       : "ok";
-  const totalCells = Math.max(6, Math.min(20, telemetry.power.maxPower));
+  const total = Object.keys(rig.items).length;
   const firstHazard = telemetry.hazards[0];
 
   return (
-    <section
-      className={neural.loadBarShell}
-      data-tone={tone}
-      aria-label={`义体供电 ${telemetry.power.onlineDraw}/${telemetry.power.maxPower}`}
-    >
+    <section className={neural.loadBarShell} data-tone={tone} aria-label="身体改造总览">
       <CellFrame />
       <div className={neural.loadBarMain}>
         <div className={neural.loadBarRow}>
@@ -477,33 +471,10 @@ export function BodyRigPowerBar({
               cyberwareRules.CHASSIS_TYPE_LABELS[rig.chassisType]
             )}
           </span>
-          <div
-            className={neural.powerCellsTrack}
-            role="progressbar"
-            aria-valuenow={telemetry.power.onlineDraw}
-            aria-valuemin={0}
-            aria-valuemax={telemetry.power.maxPower}
-          >
-            {Array.from({ length: totalCells }, (_, idx) => idx + 1).map((cellNum) => {
-              const filled = cellNum <= telemetry.power.onlineDraw;
-              return (
-                <span
-                  key={`pw-cell-${cellNum}`}
-                  className={neural.powerCell}
-                  data-on={filled ? "true" : undefined}
-                  data-tone={filled ? tone : undefined}
-                />
-              );
-            })}
-          </div>
           <span className={neural.loadReadout} data-tone={tone}>
             <span className={neural.loadReadoutVal}>
-              ⚡{telemetry.power.onlineDraw}
-              <span className={neural.loadReadoutCap}>/{telemetry.power.maxPower}</span>
+              {total ? `${telemetry.usableCount}/${total} 件可用` : "尚未改造"}
             </span>
-            {telemetry.power.offlineCount > 0 && (
-              <span className={neural.loadReadoutState}>{telemetry.power.offlineCount} 件休眠</span>
-            )}
           </span>
           {firstHazard && (
             <span className={neural.loadReason} data-tone={hasCritical ? "bad" : "warn"}>
@@ -520,7 +491,7 @@ export function BodyRigPowerBar({
 
 /**
  * 创角与 NPC 装备台共用的 BodyRig 迷你纵向解剖树（精确单节点选择）：
- * - 直接反映角色实时 BodyRig 树结构、左右独立节点、动态派生附肢/子挂点与力学隐患；
+ * - 直接反映角色实时 BodyRig 树结构、左右独立节点、动态派生附肢/子挂点与装配情况；
  * - 点击任意解剖节点（如左上肢/右上肢/左眼/右眼/左副臂/机械尾）即在右侧展开该节点所有挂点槽位。
  */
 export function BodyRigMiniTree({
@@ -921,9 +892,6 @@ export function BodyRigMiniTree({
                   >
                     <span className={neural.miniInstalledNode}>{nodeShort}</span>
                     <span className={neural.miniInstalledName}>{name}</span>
-                    {inst.powerDraw > 0 && (
-                      <span className={neural.miniInstalledPow}>⚡{inst.powerDraw}</span>
-                    )}
                   </button>
                   {onUnmountItem && (
                     <button

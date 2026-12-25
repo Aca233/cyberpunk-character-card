@@ -2,26 +2,22 @@ import {
   type BodyRig,
   CHASSIS_TYPE_LABELS,
   CYBERWARE_GRADE_LABELS,
-  FOCUS_MODE_LABELS,
-  INTEGRITY_STATE_LABELS,
   NETWORK_MODE_LABELS,
   PROVENANCE_LABELS,
-  THERMAL_STATE_LABELS,
-  THERMAL_ZONE_LABELS,
-  THERMAL_ZONES,
 } from "./anatomy/schema";
 import { archetypeOf } from "./catalog/archetypes";
 import {
-  computePowerStats,
   deriveCascadeDisabledNodes,
   deriveRigHazards,
-  isItemEffective,
+  driveKindOf,
+  itemAvailability,
   type ModelLookup,
 } from "./telemetry";
 
 export interface BriefingOptions {
   readonly models: ReadonlyMap<string, ModelLookup>;
   readonly humanityStageLabel?: string | undefined;
+  readonly driveWarning?: string | null | undefined;
   readonly now?: number | undefined;
 }
 
@@ -39,16 +35,14 @@ function shortAbility(text: string | undefined, max = 72): string {
  */
 export function compileBodyBriefing(rig: BodyRig, options: BriefingOptions): string {
   const { models, humanityStageLabel, now } = options;
-  const power = computePowerStats(rig);
   const cascade = deriveCascadeDisabledNodes(rig);
   const hazards = deriveRigHazards(rig, models);
-  const activeProfile = rig.profiles.find((p) => p.id === rig.activeProfileId) ?? rig.profiles[0];
 
   const lines: string[] = [];
 
   // 1. 躯体概览
   lines.push(
-    `[躯体概览] ${CHASSIS_TYPE_LABELS[rig.chassisType]} | 模式：${activeProfile?.name ?? "常规运行"}（${FOCUS_MODE_LABELS[activeProfile?.focusMode ?? "physical"]}）| 供电：${power.onlineDraw}/${power.maxPower}${power.offlineCount > 0 ? `（${power.offlineCount} 件休眠）` : ""} | 联网：${NETWORK_MODE_LABELS[rig.networkMode]}${rig.coolantCharges > 0 ? ` | 冷却液：${rig.coolantCharges} 次` : ""}`,
+    `[躯体概览] ${CHASSIS_TYPE_LABELS[rig.chassisType]} | ${NETWORK_MODE_LABELS[rig.networkMode]}${rig.coolantCharges > 0 ? ` | 冷却液：${rig.coolantCharges} 次` : ""}`,
   );
 
   // 2. 有效能力（显式左右侧、来源与规格）
@@ -67,55 +61,26 @@ export function compileBodyBriefing(rig: BodyRig, options: BriefingOptions): str
     const tag = [grade, prov, item.firmware === "corp_locked" ? "公司资产锁" : null]
       .filter(Boolean)
       .join("·");
-    const effective = isItemEffective(rig, item, cascade);
+    const status = itemAvailability(rig, item, cascade, now, model);
 
     const visibility = model?.visibility ?? arch?.visibility ?? "hidden";
     if (visibility === "overt") {
       overtParts.push(`${nodeLabel}外露「${name}」`);
     }
 
-    if (effective) {
-      if (arch?.interferenceGroup === "pain_override") hasPainBlock = true;
-      const modsOnNode =
-        item.mountId === "arm_frame"
-          ? Object.values(rig.items)
-              .filter(
-                (sub) =>
-                  sub.nodeId === item.nodeId &&
-                  (sub.mountId === "weapon_mod" || sub.mountId === "forearm_weapon_bay") &&
-                  isItemEffective(rig, sub, cascade),
-              )
-              .map((sub) => models.get(sub.modelId)?.name ?? sub.modelId)
-          : [];
-      if (item.mountId === "weapon_mod" || item.mountId === "forearm_weapon_bay") {
-        // 附着在机械臂上的改件已在臂部行合并展示，避免重复刷屏
-        if (
-          Object.values(rig.items).some(
-            (p) =>
-              p.nodeId === item.nodeId &&
-              p.mountId === "arm_frame" &&
-              isItemEffective(rig, p, cascade),
-          )
-        ) {
-          continue;
-        }
-      }
-      const modSuffix = modsOnNode.length > 0 ? `，已装${modsOnNode.join("、")}` : "";
-      const integrityNote = item.integrity === "degraded" ? "（轻损，发热偏高）" : "";
+    if (status.usable) {
+      if (arch?.controller === "pain") hasPainBlock = true;
+      const integrityNote = status.reason ? `（${status.label}：${status.reason}）` : "";
+      const warning =
+        driveKindOf(item.archetypeId, model) && options.driveWarning
+          ? `；${options.driveWarning}`
+          : "";
       const ability = shortAbility(model?.ability ?? arch?.summary);
       effectiveLines.push(
-        `- ${nodeLabel}（${name}${tag ? `·${tag}` : ""}${modSuffix}）${integrityNote}：${ability}`,
+        `- ${nodeLabel}（${name}${tag ? `·${tag}` : ""}）${integrityNote}：${ability}${warning}`,
       );
     } else {
-      const reason =
-        item.integrity === "disabled" || item.integrity === "destroyed"
-          ? INTEGRITY_STATE_LABELS[item.integrity]
-          : cascade.has(item.nodeId)
-            ? "上级干线瘫痪"
-            : !item.online
-              ? "供电休眠(offline)"
-              : "热保护降频";
-      effectiveLines.push(`- ${nodeLabel}（${name}）：[不可用·${reason}]`);
+      effectiveLines.push(`- ${nodeLabel}（${name}）：[${status.label}·${status.reason}]`);
     }
   }
 
@@ -132,7 +97,7 @@ export function compileBodyBriefing(rig: BodyRig, options: BriefingOptions): str
   }
 
   if (effectiveLines.length > 0) {
-    lines.push("[有效能力（显式左右侧）]", ...effectiveLines);
+    lines.push("[已装义体与可用性（显式左右侧）]", ...effectiveLines);
   } else {
     lines.push("[有效能力] 纯原生肉身，未安装植入体。");
   }
@@ -158,28 +123,25 @@ export function compileBodyBriefing(rig: BodyRig, options: BriefingOptions): str
   // 4. 活跃风险与强制底线
   const riskLines: string[] = [];
   for (const h of hazards) {
-    if (h.kind === "heat" || h.kind === "condition") continue;
+    if (
+      h.kind === "condition" &&
+      rig.conditions.some((c) => c.kind === "healing" && h.id === `cond:${c.id}`)
+    )
+      continue;
     const prefix = h.severity === "critical" ? "[强制代价]" : "[风险提示]";
-    riskLines.push(`- ${prefix} ${h.title}：${h.rulingHint ?? h.detail}`);
+    riskLines.push(`- ${prefix} ${h.title}：${h.detail}`);
   }
   if (riskLines.length > 0) {
     lines.push("[活跃风险与强制底线]", ...riskLines);
   }
 
-  // 5. 热区警告
-  const hotZones = THERMAL_ZONES.filter((z) => rig.thermal[z] !== "normal").map(
-    (z) => `${THERMAL_ZONE_LABELS[z]}[${THERMAL_STATE_LABELS[rig.thermal[z]]}]`,
-  );
-  if (hotZones.length > 0) {
-    lines.push(`[热区警告] ${hotZones.join("；")}`);
-  }
-
-  // 6. 医疗状态（节点术后愈合）
+  // 5. 医疗状态（节点术后愈合）
   const healingLines = rig.conditions
     .filter((c) => c.kind === "healing")
     .map((c) => {
       if (now !== undefined && c.expiresAt !== undefined && c.expiresAt > now) {
         const daysLeft = Math.max(1, Math.ceil((c.expiresAt - now) / 1440));
+        if (c.id.startsWith("fbc-remap:")) return `${c.label}，剧烈对抗易发生感官失调`;
         return `${c.label}（剩余约 ${daysLeft} 天），剧烈发力易致接口缝线崩裂出血`;
       }
       return c.label;
@@ -188,7 +150,7 @@ export function compileBodyBriefing(rig: BodyRig, options: BriefingOptions): str
     lines.push(`[医疗状态] ${healingLines.join("；")}`);
   }
 
-  // 7. 感官叙事滤镜
+  // 6. 感官叙事滤镜
   const filters: string[] = [];
   if (hasPainBlock) {
     filters.push("开启痛觉阻断：受创时以冷静失真的生理读数描写，淡化肉体剧痛但可能忽视致命失血");

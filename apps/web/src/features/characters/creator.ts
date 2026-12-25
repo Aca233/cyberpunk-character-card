@@ -354,9 +354,6 @@ export interface BoardRigSummary {
   readonly models: ReadonlyMap<string, cyberwareRules.ModelLookup>;
   readonly chassisLabel: string;
   readonly hasFbc: boolean;
-  readonly onlineDraw: number;
-  readonly maxPower: number;
-  readonly offlineCount: number;
   readonly hazardCount: number;
   readonly criticalCount: number;
   readonly tone: "ok" | "warn" | "bad";
@@ -364,7 +361,7 @@ export interface BoardRigSummary {
   readonly summary: string;
 }
 
-/** 汇总角色当前已装配义体（含未被顶替的出身标配）的 BodyRig 挂点供电与物理隐患摘要 */
+/** 汇总角色当前已装配义体（含未被顶替的出身标配）的 BodyRig 装配与可用性摘要 */
 export function boardRigSummary(
   card: CharacterCard,
   data?: Pick<BoardData, "cyberware" | "loadouts" | "names">,
@@ -396,10 +393,8 @@ export function boardRigSummary(
       archetypeId?: string | undefined;
       mountId?: string | undefined;
       allowedNodes?: readonly string[] | undefined;
-      powerDraw?: 0 | 1 | 2 | 3 | undefined;
       volumeCost?: number | undefined;
       armor?: boolean | undefined;
-      chassisProfile?: cyberwareRules.ChassisProfile | undefined;
       exclusiveGroup?: cyberwareRules.ExclusiveGroup | undefined;
       ability?: string | undefined;
     };
@@ -440,11 +435,6 @@ export function boardRigSummary(
       ...((def?.allowedNodes ?? entry.raw?.allowedNodes)?.length
         ? { allowedNodes: [...(def?.allowedNodes ?? entry.raw?.allowedNodes ?? [])] }
         : {}),
-      ...(def?.powerDraw !== undefined
-        ? { powerDraw: def.powerDraw }
-        : entry.raw?.powerDraw !== undefined
-          ? { powerDraw: entry.raw.powerDraw }
-          : {}),
       ...(def?.volumeCost !== undefined
         ? { volumeCost: def.volumeCost }
         : entry.raw?.volumeCost !== undefined
@@ -498,29 +488,18 @@ export function boardRigSummary(
 
   const rig = cyberwareRules.buildRigFromInstalled(installed, catalog);
   const telemetry = cyberwareRules.rigTelemetrySummary(rig, models);
-  const { onlineDraw, maxPower, offlineCount } = telemetry.power;
+  const total = Object.keys(rig.items).length;
   const criticalCount = telemetry.hazards.filter((h) => h.severity === "critical").length;
   const hazardCount = telemetry.hazards.length;
   const hasFbc = rig.chassisType !== "human" || fullBorgName !== null;
   const chassisLabel = fullBorgName ?? cyberwareRules.CHASSIS_TYPE_LABELS[rig.chassisType];
-  const tone: "ok" | "warn" | "bad" =
-    criticalCount > 0 ? "bad" : hazardCount > 0 || offlineCount > 0 ? "warn" : "ok";
-  const label =
-    installed.length === 0
-      ? "原生肉身"
-      : criticalCount > 0
-        ? `⚡${onlineDraw}/${maxPower} · ${criticalCount} 隐患`
-        : offlineCount > 0
-          ? `⚡${onlineDraw}/${maxPower} · ${offlineCount} 休眠`
-          : `⚡${onlineDraw}/${maxPower} · 稳态`;
+  const tone: "ok" | "warn" | "bad" = criticalCount > 0 ? "bad" : hazardCount > 0 ? "warn" : "ok";
+  const label = total ? `${telemetry.usableCount}/${total} 件可用` : "原生肉身";
   const summary =
-    installed.length === 0
-      ? "纯原生肉身，未安装额外义体。"
-      : criticalCount > 0
-        ? `${telemetry.hazards.find((h) => h.severity === "critical")?.title ?? "存在结构承重隐患"}——实战重发力易伤接口，可在诊所补装锚点消除。`
-        : offlineCount > 0
-          ? `供电已满（${onlineDraw}/${maxPower}），${offlineCount} 件义体开局将待机休眠，可随时切换配电方案或加装储能电池。`
-          : `供电充裕（${onlineDraw}/${maxPower}），各解剖挂点力学与供电运行平稳。`;
+    telemetry.hazards[0]?.title ??
+    (total
+      ? `${chassisLabel} · 已装 ${total} 件，按部位查看能力与改件。`
+      : "纯原生肉身，尚未安装义体。");
 
   return {
     rig,
@@ -528,9 +507,6 @@ export function boardRigSummary(
     models,
     chassisLabel,
     hasFbc,
-    onlineDraw,
-    maxPower,
-    offlineCount,
     hazardCount,
     criticalCount,
     tone,
@@ -1030,7 +1006,6 @@ export function mergeCreatorCatalog(
       ...(item.nodeId ? { nodeId: item.nodeId } : {}),
       ...(item.mountId ? { mountId: item.mountId } : {}),
       ...(item.allowedNodes?.length ? { allowedNodes: item.allowedNodes } : {}),
-      ...(item.powerDraw !== undefined ? { powerDraw: item.powerDraw } : {}),
       ...(item.volumeCost !== undefined ? { volumeCost: item.volumeCost } : {}),
       ...(item.visibility ? { visibility: item.visibility } : {}),
       ...(item.activeDrive ? { activeDrive: item.activeDrive } : {}),
@@ -1040,9 +1015,6 @@ export function mergeCreatorCatalog(
       ...(item.accelerator ? { accelerator: true } : {}),
       ...(item.exclusiveGroup ? { exclusiveGroup: item.exclusiveGroup } : {}),
       ...(item.defaultArmSide ? { defaultArmSide: item.defaultArmSide } : {}),
-      ...(item.capacityBonus !== undefined ? { capacityBonus: item.capacityBonus } : {}),
-      ...(item.safeLineBonus !== undefined ? { safeLineBonus: item.safeLineBonus } : {}),
-      ...(item.chassisProfile ? { chassisProfile: item.chassisProfile } : {}),
       ...(item.smartLink ? { smartLink: true } : {}),
       ...(item.carryBonus !== undefined ? { carryBonus: item.carryBonus } : {}),
       ...(item.defenses ? { defenses: item.defenses } : {}),
@@ -1172,14 +1144,10 @@ export function exportLocalWorkshopPack(
             ...(c.mountId ? { mountId: c.mountId } : {}),
             ...(c.allowedNodes?.length ? { allowedNodes: c.allowedNodes } : {}),
             ...(c.grade ? { grade: c.grade } : {}),
-            ...(c.powerDraw !== undefined ? { powerDraw: c.powerDraw } : {}),
             ...(c.volumeCost !== undefined ? { volumeCost: c.volumeCost } : {}),
             ...(c.visibility ? { visibility: c.visibility } : {}),
             ...(c.activeDrive ? { activeDrive: c.activeDrive } : {}),
             ...(c.defaultArmSide ? { defaultArmSide: c.defaultArmSide } : {}),
-            ...(c.capacityBonus !== undefined ? { capacityBonus: c.capacityBonus } : {}),
-            ...(c.safeLineBonus !== undefined ? { safeLineBonus: c.safeLineBonus } : {}),
-            ...(c.chassisProfile ? { chassisProfile: c.chassisProfile } : {}),
             ...(c.smartLink ? { smartLink: true } : {}),
             ...(c.carryBonus !== undefined ? { carryBonus: c.carryBonus } : {}),
             ...(c.defenses ? { defenses: c.defenses } : {}),
@@ -1406,8 +1374,8 @@ export const CREATOR_STEPS: readonly CreatorStepMeta[] = [
     index: 3,
     code: "03",
     label: "义体与行装",
-    title: "义体挂点装配、供电规划与开局行装",
-    lead: "在解剖挂点装配义体并规划供电与承重锚点，同时自由敲定启动资金、随身武器、随身物品与专属座驾。",
+    title: "身体改造与开局行装",
+    lead: "选择想要的义体和安装部位，自由搭配左右肢体，再决定启动资金、随身行装和座驾。",
   },
   {
     id: "connections",

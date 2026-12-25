@@ -8,24 +8,22 @@ import {
   CHASSIS_TYPE_LABELS,
   CYBERWARE_GRADE_LABELS,
   type CyberwareDef,
-  computePowerStats,
+  clampCoolant,
   convertRigToFbc,
   cyberwareCatalog,
   deriveRigHazards,
   INTEGRITY_STATE_LABELS,
   installConstraints,
   installOnRig,
+  isItemEffective,
+  itemAvailability,
   NETWORK_MODE_LABELS,
-  rebalancePower,
   removeFromRig,
   resolveArchetypeId,
   resolveCyberwareGrade,
   resolveDefaultNodes,
   resolveMountId,
   SLOT_LABELS,
-  THERMAL_STATE_LABELS,
-  THERMAL_ZONE_LABELS,
-  THERMAL_ZONES,
 } from "../cyberware";
 import { RARITY_LABELS, type Rarity } from "../economy";
 import { BODY_PART_LABELS, type BodyPart, INJURY_HEAL_MINUTES } from "../health";
@@ -179,11 +177,7 @@ export function summarizeNpcRig(
   rig: BodyRig,
   catalog: ReadonlyMap<string, CyberwareDef>,
 ): NpcRigSummary {
-  const power = computePowerStats(rig);
   const items = Object.values(rig.items);
-  const hotZones = THERMAL_ZONES.filter((z) => rig.thermal[z] !== "normal").map(
-    (z) => `${THERMAL_ZONE_LABELS[z]}${THERMAL_STATE_LABELS[rig.thermal[z]]}`,
-  );
   const damagedCount = items.filter((i) => i.integrity !== "intact").length;
   const hazards = deriveRigHazards(rig, catalog);
   return {
@@ -191,10 +185,8 @@ export function summarizeNpcRig(
     chassisLabel: CHASSIS_TYPE_LABELS[rig.chassisType],
     networkMode: rig.networkMode,
     networkLabel: NETWORK_MODE_LABELS[rig.networkMode],
-    onlinePower: power.onlineDraw,
-    maxPower: power.maxPower,
-    offlineCount: power.offlineCount,
-    hotZones,
+    usableCount: items.filter((i) => isItemEffective(rig, i)).length,
+    itemCount: items.length,
     damagedCount,
     hazardCount: hazards.length,
     hazards: hazards.slice(0, 4).map((h) => h.title),
@@ -718,13 +710,15 @@ export function applyNpcBody(
             provenance: "factory",
             firmware: "stock",
             volumeCost: 1,
-            powerDraw: 0,
-            online: true,
             integrity: "intact",
             installedAt: now,
             defects: [],
           };
           mount.installedItemIds = [instId];
+          rig.coolantCharges = Math.min(
+            6,
+            rig.coolantCharges + (archetypeOf(archId)?.coolantBonus ?? 0),
+          );
         } else {
           const nodes = command.nodeId ? [command.nodeId] : resolveDefaultNodes(def);
           for (const nodeId of nodes) {
@@ -735,7 +729,6 @@ export function applyNpcBody(
               mountId,
               allowedNodes: def.allowedNodes,
               volumeCost: def.volumeCost,
-              powerDraw: def.powerDraw,
             };
             const { block, blockers } = installConstraints(rig, spec);
             if (block) return { ok: false, reason: `${npc.name} 无法安装 ${def.name}：${block}` };
@@ -757,7 +750,7 @@ export function applyNpcBody(
           if (!res.ok) return res;
         }
       }
-      rebalancePower(rig);
+      clampCoolant(rig);
       const loadout = npcChromeLoadout(
         Object.values(rig.items).map(({ modelId, nodeId, mountId }) => ({
           id: modelId,
@@ -959,7 +952,7 @@ export interface ChromeDetail {
   readonly archetypeId?: string | undefined;
   readonly grade?: CyberwareDef["grade"] | undefined;
   readonly gradeLabel?: string | undefined;
-  readonly powerDraw?: number | undefined;
+  readonly statuses?: string[] | undefined;
   readonly online?: boolean | undefined;
   readonly integrity?: "intact" | "degraded" | "disabled" | "destroyed" | undefined;
   readonly integrityLabel?: string | undefined;
@@ -984,8 +977,13 @@ export function chromeDetails(ids: readonly string[], data: Data, rig?: BodyRig)
     const archId = resolveArchetypeId(def);
     const grade = resolveCyberwareGrade(def);
     const rigItems = rig ? Object.values(rig.items).filter((item) => item.modelId === id) : [];
-    const primary = rigItems[0];
-    const anyOnline = rigItems.length > 0 ? rigItems.some((item) => item.online) : undefined;
+    const statuses = rig
+      ? rigItems.map((item) => ({
+          node: rig.nodes[item.nodeId]?.label ?? item.nodeId,
+          ...itemAvailability(rig, item),
+        }))
+      : [];
+    const anyOnline = statuses.length ? statuses.some((status) => status.usable) : undefined;
     const worstIntegrity =
       rigItems.length > 0
         ? rigItems.some((i) => i.integrity === "destroyed")
@@ -1008,7 +1006,9 @@ export function chromeDetails(ids: readonly string[], data: Data, rig?: BodyRig)
       archetypeId: archId,
       grade,
       gradeLabel: CYBERWARE_GRADE_LABELS[grade],
-      powerDraw: primary?.powerDraw ?? def.powerDraw ?? 0,
+      statuses: statuses.map(
+        (status) => `${status.node}·${status.label}${status.reason ? `（${status.reason}）` : ""}`,
+      ),
       ...(anyOnline !== undefined ? { online: anyOnline } : {}),
       ...(worstIntegrity !== undefined
         ? { integrity: worstIntegrity, integrityLabel: INTEGRITY_STATE_LABELS[worstIntegrity] }
@@ -1026,7 +1026,12 @@ function chromeText(list: readonly ChromeDetail[], stage?: "narrate" | "extract"
     return list.map((c) => `${c.name}[${c.id}]`).join("、");
   }
   return list
-    .map((c) => (c.ability ? `${c.name}（${c.slot}：${c.ability.replace(/。$/, "")}）` : c.name))
+    .map((c) => {
+      const where = c.statuses?.join("、") || c.slot;
+      return c.ability && c.online !== false
+        ? `${c.name}（${where}：${c.ability.replace(/。$/, "")}）`
+        : `${c.name}（${where}）`;
+    })
     .join("、");
 }
 
@@ -1107,12 +1112,8 @@ export function bodyLine(
     const rigBits: string[] = [];
     if (summary.chassisType !== "human") rigBits.push(summary.chassisLabel);
     if (summary.networkMode === "air_gapped") rigBits.push("物理断网");
-    if (summary.onlinePower > 0 || summary.offlineCount > 0) {
-      rigBits.push(
-        `供电${summary.onlinePower}/${summary.maxPower}${summary.offlineCount > 0 ? `（${summary.offlineCount}件休眠）` : ""}`,
-      );
-    }
-    if (summary.hotZones.length > 0) rigBits.push(`热区:${summary.hotZones.join("、")}`);
+    if (summary.usableCount < summary.itemCount)
+      rigBits.push(`可用 ${summary.usableCount}/${summary.itemCount}`);
     if (summary.damagedCount > 0) rigBits.push(`战损:${summary.damagedCount}处`);
     if (rigBits.length > 0) segments.push(`躯体工况：${rigBits.join(" · ")}`);
   }
@@ -1162,6 +1163,9 @@ export function scanTacticalProfile(
   const rigSummary = summarizeNpcRig(rig, catalog);
   const installed = projectNpcCyberwareFromRig(rig);
   const chromeDefs = installed
+    .filter((id) =>
+      Object.values(rig.items).some((i) => i.modelId === id && isItemEffective(rig, i)),
+    )
     .map((id) => catalog.get(id))
     .filter((d): d is NonNullable<typeof d> => d !== undefined);
   const chrome = chromeDetails(installed, effectiveData, rig);
@@ -1267,15 +1271,11 @@ export function scanTacticalProfile(
   if (rig.networkMode === "air_gapped") {
     tips.push("目标已物理断网：无线快速破解无效，但对方也失去智能武器网络联动");
   }
-  if (rigSummary.hotZones.length > 0) {
-    tips.push(`局部过热（${rigSummary.hotZones.join("、")}）：持续施压易触发降频或故障`);
-  }
   if (rigSummary.damagedCount > 0) {
     summaryBits.push(`${rigSummary.damagedCount} 处义体战损`);
   }
-  if (rigSummary.offlineCount > 0) {
-    summaryBits.push(`${rigSummary.offlineCount} 件义体离线`);
-  }
+  if (rigSummary.usableCount < rigSummary.itemCount)
+    summaryBits.push(`${rigSummary.itemCount - rigSummary.usableCount} 件义体不可用`);
 
   if (hasAccel) {
     const accelName = chromeDefs.find((d) => d.accelerator)?.name ?? "神经加速义体";

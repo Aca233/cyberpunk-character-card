@@ -6,8 +6,8 @@ import { ArcsStateSchema } from "../../systems/arcs";
 import { CombatStateSchema, mentionsCombat } from "../../systems/combat";
 import { CommerceStateSchema } from "../../systems/commerce/schema";
 import {
+  boostWarning,
   CyberwareStateSchema,
-  computePowerStats,
   cyberwareCatalog,
   deriveRigHazards,
   ensureBodyRig,
@@ -218,15 +218,10 @@ export function routeExtractDomains(
   if (cyber.success && (cyber.data.rig || cyber.data.installed.length > 0) && options.data) {
     const catalog = cyberwareCatalog(options.data);
     const rig = ensureBodyRig(cyber.data, catalog);
-    const power = computePowerStats(rig);
     const hazards = deriveRigHazards(rig);
-    const hasHotZone = Object.values(rig.thermal).some(
-      (t) => t === "overheated" || t === "throttled",
-    );
     if (
       rig.chassisType !== "human" ||
-      power.overDemand ||
-      hasHotZone ||
+      boostWarning(cyber.data.boostHistory, world.time) ||
       hazards.some((h) => h.severity === "critical")
     ) {
       activeIds.add("cyberpsychosis");

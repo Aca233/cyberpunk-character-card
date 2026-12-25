@@ -29,13 +29,6 @@ const GRADE_OPTIONS: readonly {
   { grade: "military", label: "军用特规", rarity: "legendary" },
 ];
 
-const POWER_OPTIONS: readonly { readonly value: 0 | 1 | 2 | 3; readonly label: string }[] = [
-  { value: 0, label: "无源 (0)" },
-  { value: 1, label: "低功耗 (⚡1)" },
-  { value: 2, label: "中功耗 (⚡2)" },
-  { value: 3, label: "高功耗 (⚡3)" },
-];
-
 const VOLUME_OPTIONS: readonly { readonly value: number; readonly label: string }[] = [
   { value: 0.2, label: "超微 (0.2)" },
   { value: 0.5, label: "微型 (0.5)" },
@@ -339,9 +332,6 @@ export function CustomCyberwareForm({
   );
   const [art, setArt] = useState<string | undefined>(() => initial?.art);
   const [customImage, setCustomImage] = useState<string | undefined>(() => initial?.customImage);
-  const [powerDraw, setPowerDraw] = useState<0 | 1 | 2 | 3>(() =>
-    initial?.powerDraw !== undefined ? initial.powerDraw : (initArch?.defaultPower ?? 0),
-  );
   const [volumeCost, setVolumeCost] = useState<number>(() =>
     initial?.volumeCost !== undefined ? initial.volumeCost : (initArch?.defaultVolume ?? 1),
   );
@@ -368,7 +358,6 @@ export function CustomCyberwareForm({
     setArchetypeId(nextArchId);
     const arch = cyberwareRules.archetypeOf(nextArchId);
     if (!arch) return;
-    setPowerDraw(arch.defaultPower);
     setVolumeCost(arch.defaultVolume);
     setExtraArmor(Boolean(arch.armorLayer));
     setActiveBoost(Boolean(arch.activeDrive));
@@ -434,7 +423,6 @@ export function CustomCyberwareForm({
       else if (draft.rarity) setGrade(gradeForRarity(draft.rarity));
       setExtraArmor(Boolean(draft.armor));
       setActiveBoost(Boolean(draft.accelerator || draft.activeDrive));
-      if (draft.powerDraw !== undefined) setPowerDraw(draft.powerDraw);
       if (draft.volumeCost !== undefined) setVolumeCost(draft.volumeCost);
       if (draft.art) setArt(draft.art);
 
@@ -492,13 +480,19 @@ export function CustomCyberwareForm({
     rarity: isFbc && grade === "military" ? "legendary" : mappedRarity,
     grade,
     worldSpawn,
-    humanityCost: category === "lifestyle" ? 0 : isFbc ? 14 : powerDraw * 3,
+    humanityCost:
+      category === "lifestyle"
+        ? 0
+        : isFbc
+          ? 14
+          : cyberwareRules.archetypeOf(archetypeId)?.activeDrive
+            ? 10
+            : 4,
     ability: ability.trim() || "自定义义体模块",
     archetypeId,
     nodeId: primaryNodeId,
     mountId: activeMount.mountId,
     allowedNodes: [...allowedNodes],
-    powerDraw,
     volumeCost,
     ...(isArmor ? { armor: true } : {}),
     ...(isAccelerator ? { accelerator: true } : {}),
@@ -713,10 +707,9 @@ export function CustomCyberwareForm({
           aria-expanded={showAdvanced}
           onClick={() => setShowAdvanced((v) => !v)}
         >
-          <span>高级参数（机制 / 功耗 / 容积 / 图标）</span>
+          <span>高级参数（机制 / 容积 / 图标）</span>
           <span className={styles.customAdvancedSummary}>
-            {powerDraw > 0 ? `⚡${powerDraw}` : "无源"} · 容积 {volumeCost} ·{" "}
-            {worldSpawn ? "夜之城流通" : "仅自用"} {showAdvanced ? "▴" : "▾"}
+            容积 {volumeCost} · {worldSpawn ? "夜之城流通" : "仅自用"} {showAdvanced ? "▴" : "▾"}
           </span>
         </button>
 
@@ -770,27 +763,6 @@ export function CustomCyberwareForm({
                 </fieldset>
               </div>
             )}
-
-            <div className={styles.field}>
-              <span>
-                供电消耗
-                <small>
-                  当前 {powerDraw > 0 ? `⚡${powerDraw}` : "无源（0）"}（超限自动待机休眠）
-                </small>
-              </span>
-              <div className={styles.shelfFilter}>
-                {POWER_OPTIONS.map((opt) => (
-                  <Button
-                    key={opt.value}
-                    small
-                    pressed={powerDraw === opt.value}
-                    onClick={() => setPowerDraw(opt.value)}
-                  >
-                    {opt.label}
-                  </Button>
-                ))}
-              </div>
-            </div>
 
             <div className={styles.field}>
               <span>

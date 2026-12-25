@@ -24,6 +24,7 @@ import {
   cyberwareExclusiveGroup,
 } from "../systems/cyberware/schema";
 import { bindRigPart, partId, releaseRigPart } from "../systems/cyberware/stock";
+import { fbcSymptom } from "../systems/cyberware/surgery";
 import { isItemEffective } from "../systems/cyberware/telemetry";
 import type { Limb } from "../systems/health/schema";
 import { applySyncHumanity } from "../systems/humanity/apply";
@@ -81,7 +82,6 @@ function fitModel(
         mountId: resolveMountId(def),
         allowedNodes: def.allowedNodes,
         volumeCost: def.volumeCost,
-        powerDraw: def.powerDraw,
       },
       now,
     );
@@ -240,6 +240,7 @@ export function applyChrome(
     !Object.values(rig.items).some((i) => i.modelId === state.boost?.id && isItemEffective(rig, i))
   )
     state.boost = null;
+  let driveStarted = false;
   for (const { id, set } of changes) {
     if (set.installed === false) continue;
     if (set.armSide || set.installed || set.boosted !== undefined) {
@@ -252,6 +253,8 @@ export function applyChrome(
     }
     if (set.boosted === false && state.boost?.id === id) state.boost = null;
     if (!set.boosted) continue;
+    if (driveStarted) throw new NarrativeChangeConflictError("同一行动不能重复登记主驱启动");
+    driveStarted = true;
     const outcome = applyBoost(state, id, catalog, d.time, brokenChromeIds(state));
     if (!outcome.ok) throw new NarrativeChangeConflictError(outcome.reason);
     if (outcome.notes) d.notes.push(...outcome.notes);
@@ -278,34 +281,13 @@ export function applyChrome(
       if (!checked.ok)
         throw new NarrativeChangeConflictError(`义体 ${probe.id}：${checked.reason}`);
     }
-    const fullBorgDef = state.installed
+    // 只有实际换壳会新增感官剥离。已适应机架后再加装普通件，不重新发病。
+    const newChassis = state.installed
+      .filter((entry) => !beforeIds.includes(entry.id))
       .map((entry) => catalog.get(entry.id))
       .find((def) => def && cyberwareExclusiveGroup(def) === "fullBorg");
-    if (fullBorgDef) {
-      const synced = applySyncHumanity(
-        d.edit("humanity"),
-        {
-          type: "humanity.sync",
-          id: "chrome-overload",
-          action: "set",
-          stage: "unstable",
-          symptom: `全身义体（${fullBorgDef.name}）带来持续肢体异化与感官剥离，需休养与免疫压制`,
-          reason: `完成全身义体机架「${fullBorgDef.name}」改造`,
-        },
-        d.time,
-      );
-      if (synced.ok && synced.notes) d.notes.push(...synced.notes);
-    } else if (d.current("humanity").symptoms.some((s) => s.id === "chrome-overload")) {
-      const synced = applySyncHumanity(
-        d.edit("humanity"),
-        {
-          type: "humanity.sync",
-          id: "chrome-overload",
-          action: "clear",
-          reason: "解除全身义体机架后，肢体异化感回落",
-        },
-        d.time,
-      );
+    if (newChassis) {
+      const synced = applySyncHumanity(d.edit("humanity"), fbcSymptom(newChassis.name), d.time);
       if (synced.ok && synced.notes) d.notes.push(...synced.notes);
     }
   }

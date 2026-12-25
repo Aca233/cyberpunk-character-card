@@ -115,7 +115,7 @@ export async function runPlannerStage(ctx: PrepareStageContext, search: Prepared
       context.reply && `正在回复：${JSON.stringify(context.reply).slice(0, 400)}`,
       ...context.actions.slice(-5).map((a) => `已结算：${a.summary.slice(0, 180)}`),
       plan.input.travel && `已选路线：${JSON.stringify(plan.input.travel)}`,
-      plan.input.sandevistan && "玩家请求开启加速义体",
+      plan.input.sandevistan && "玩家请求启动当前主动主驱",
       "【近期对话节选】",
       ...recent.slice(compact ? -1 : -3),
     ]

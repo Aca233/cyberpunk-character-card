@@ -37,7 +37,8 @@ export async function runPrepareStage(ctx: PrepareStageContext): Promise<Prepare
       : undefined;
   if (ooc) decided.push("场外提问，直接回答玩家，不推进剧情。");
   if (!ooc && !inFlashback) {
-    if (plan.input.sandevistan && !activeBoost) decided.push("当前没有已安装且完好的加速义体。");
+    if (plan.input.sandevistan && !activeBoost)
+      decided.push("主动主驱不可用，按躯体简报说明原因，不结算本次启动。");
     if (plan.input.travel) {
       const route = preflightTravel(world, deps.data ?? {}, plan.input.travel, {
         rng: deps.rng,

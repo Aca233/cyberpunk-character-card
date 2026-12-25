@@ -47,32 +47,6 @@ export const MOUNT_OPERATION_LABELS: Readonly<Record<MountOperation, string>> = 
   modular: "机械快拆",
 };
 
-/** 局部热区（6 个独立分区） */
-export const THERMAL_ZONES = ["core", "arm_l", "arm_r", "leg_l", "leg_r", "extra"] as const;
-export const ThermalZoneSchema = z.enum(THERMAL_ZONES);
-export type ThermalZone = z.infer<typeof ThermalZoneSchema>;
-
-export const THERMAL_ZONE_LABELS: Readonly<Record<ThermalZone, string>> = {
-  core: "核心躯干",
-  arm_l: "左臂",
-  arm_r: "右臂",
-  leg_l: "左腿",
-  leg_r: "右腿",
-  extra: "外挂附肢",
-};
-
-/** 热区四档温度状态 */
-export const THERMAL_STATES = ["normal", "warm", "overheated", "throttled"] as const;
-export const ThermalStateSchema = z.enum(THERMAL_STATES);
-export type ThermalState = z.infer<typeof ThermalStateSchema>;
-
-export const THERMAL_STATE_LABELS: Readonly<Record<ThermalState, string>> = {
-  normal: "正常",
-  warm: "升温",
-  overheated: "过热",
-  throttled: "热保护降频",
-};
-
 /** 躯体机架形态 */
 export const CHASSIS_TYPES = [
   "human",
@@ -100,16 +74,6 @@ export type NetworkMode = z.infer<typeof NetworkModeSchema>;
 export const NETWORK_MODE_LABELS: Readonly<Record<NetworkMode, string>> = {
   connected: "常规联网",
   air_gapped: "物理断网",
-};
-
-/** 中枢主导模式 */
-export const FOCUS_MODES = ["physical", "netrunning"] as const;
-export const FocusModeSchema = z.enum(FOCUS_MODES);
-export type FocusMode = z.infer<typeof FocusModeSchema>;
-
-export const FOCUS_MODE_LABELS: Readonly<Record<FocusMode, string>> = {
-  physical: "现实躯体主导",
-  netrunning: "潜网脑机主导",
 };
 
 /** 工业规格（替代网游稀有度） */
@@ -250,7 +214,6 @@ export const BodyNodeSchema = z.object({
   integrity: IntegrityStateSchema.default("intact"),
   juryRigged: z.boolean().optional(),
   hasOsseointegrationBase: z.boolean().optional(),
-  thermalZone: ThermalZoneSchema,
   spawnedByItemId: z.string().min(1).optional(),
   replacedByItemId: z.string().min(1).optional(),
   mounts: z.record(z.string(), MountPointSchema).default({}),
@@ -267,23 +230,12 @@ export const InstalledItemSchema = z.object({
   provenance: ProvenanceSchema.default("factory"),
   firmware: FirmwareStateSchema.default("stock"),
   volumeCost: z.number().min(0).max(10),
-  powerDraw: z.union([z.literal(0), z.literal(1), z.literal(2), z.literal(3)]),
-  online: z.boolean().default(true),
   integrity: IntegrityStateSchema.default("intact"),
   juryRigged: z.boolean().optional(),
   installedAt: z.number().int().default(0),
   defects: z.array(ItemDefectSchema).default([]),
 });
 export type InstalledItem = z.infer<typeof InstalledItemSchema>;
-
-/** 配电与中枢方案 */
-export const PowerProfileSchema = z.object({
-  id: z.string().min(1),
-  name: z.string().min(1).max(30),
-  focusMode: FocusModeSchema.default("physical"),
-  enabledItemIds: z.array(z.string().min(1)).default([]),
-});
-export type PowerProfile = z.infer<typeof PowerProfileSchema>;
 
 /** 义体域自身工况（与 health / humanity 联动，不重复造轮子） */
 export const BODY_CONDITION_KINDS = [
@@ -308,36 +260,18 @@ export const BodyConditionSchema = z.object({
 export type BodyCondition = z.infer<typeof BodyConditionSchema>;
 
 /** 挂点制动态解剖树主体（玩家与同伴统一复用） */
-export const BodyRigSchema = z.object({
-  chassisType: ChassisTypeSchema.default("human"),
-  networkMode: NetworkModeSchema.default("connected"),
-  maxPower: z.number().int().min(4).max(24).default(6),
-  activeProfileId: z.string().min(1).default("default"),
-  profiles: z
-    .array(PowerProfileSchema)
-    .default([{ id: "default", name: "常规运行", focusMode: "physical", enabledItemIds: [] }]),
-  nodes: z.record(z.string(), BodyNodeSchema),
-  items: z.record(z.string(), InstalledItemSchema).default({}),
-  thermal: z
-    .object({
-      core: ThermalStateSchema.default("normal"),
-      arm_l: ThermalStateSchema.default("normal"),
-      arm_r: ThermalStateSchema.default("normal"),
-      leg_l: ThermalStateSchema.default("normal"),
-      leg_r: ThermalStateSchema.default("normal"),
-      extra: ThermalStateSchema.default("normal"),
-    })
-    .default({
-      core: "normal",
-      arm_l: "normal",
-      arm_r: "normal",
-      leg_l: "normal",
-      leg_r: "normal",
-      extra: "normal",
-    }),
-  conditions: z.array(BodyConditionSchema).default([]),
-  coolantCharges: z.number().int().min(0).max(6).default(0),
-});
+export const BodyRigSchema = z.strictObject(
+  {
+    chassisType: ChassisTypeSchema.default("human"),
+    networkMode: NetworkModeSchema.default("connected"),
+    driveCooldownUntil: z.number().int().optional(),
+    nodes: z.record(z.string(), BodyNodeSchema),
+    items: z.record(z.string(), InstalledItemSchema).default({}),
+    conditions: z.array(BodyConditionSchema).default([]),
+    coolantCharges: z.number().int().min(0).max(6).default(0),
+  },
+  { error: "义体结构包含旧版配电、热区或未知字段，无法读取此存档" },
+);
 export type BodyRig = z.infer<typeof BodyRigSchema>;
 
 /** LLM 实战结算原子增量补丁（绝不允许覆盖整棵 BodyRig） */
@@ -366,18 +300,6 @@ export const BodyPatchSchema = z.discriminatedUnion("op", [
     reason: z.string().min(1).max(160),
   }),
   z.strictObject({
-    op: z.literal("addHeat"),
-    zone: ThermalZoneSchema,
-    steps: z.number().int().min(1).max(3).default(1),
-    reason: z.string().min(1).max(160),
-  }),
-  z.strictObject({
-    op: z.literal("coolZone"),
-    zone: ThermalZoneSchema,
-    useCoolant: z.boolean().optional(),
-    reason: z.string().min(1).max(160),
-  }),
-  z.strictObject({
     op: z.literal("revealDefect"),
     instanceId: z.string().min(1).optional(),
     modelId: z.string().min(1).optional(),
@@ -387,13 +309,6 @@ export const BodyPatchSchema = z.discriminatedUnion("op", [
   z.strictObject({
     op: z.literal("setNetworkMode"),
     mode: NetworkModeSchema,
-    reason: z.string().min(1).max(160),
-  }),
-  z.strictObject({
-    op: z.literal("setOnline"),
-    instanceId: z.string().min(1).optional(),
-    modelId: z.string().min(1).optional(),
-    online: z.boolean(),
     reason: z.string().min(1).max(160),
   }),
   z.strictObject({

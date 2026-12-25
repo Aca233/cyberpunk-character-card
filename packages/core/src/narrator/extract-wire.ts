@@ -449,7 +449,7 @@ const BodyBucketSchema = z
       .array(
         z.strictObject({
           patch: BodyPatchSchema.describe(
-            "仅玩家的挂点工况增量。战损用 damagePart，按实例逐件写 instanceId 或唯一的 modelId + nodeId；仅解剖节点本身受损才单写 nodeId。热区用 addHeat / coolZone。",
+            "仅玩家的挂点工况增量。战损用 damagePart，按实例逐件写 instanceId 或唯一的 modelId + nodeId；仅解剖节点本身受损才单写 nodeId。主驱成功发动只写一次 boosted:true，由系统结算冷却和反噬，不重复写症状。",
           ),
           evidence: evidence
             .unwrap()
@@ -1389,7 +1389,6 @@ export function wireDocToNarrativeExtract(doc: ExtractWireDoc): {
         ("instanceId" in p && p.instanceId) ||
         ("modelId" in p && p.modelId) ||
         ("nodeId" in p && p.nodeId) ||
-        ("zone" in p && p.zone) ||
         "bodyrig";
       pushUpdate("cyberware", targetId, { bodyPatch: p }, undefined, row.evidence);
     }

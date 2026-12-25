@@ -15,7 +15,7 @@
   color: var(--cp-text);
 }
 
-/* ———— 顶部供电与工况遥测条 ———— */
+/* ———— 顶部身体概览 ———— */
 
 .topBar {
   position: relative;
@@ -44,7 +44,7 @@
   z-index: 1;
 }
 
-.powerGroup {
+.summaryGroup {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
@@ -202,54 +202,6 @@
   flex-direction: column;
   gap: 5px;
   margin-top: 6px;
-}
-
-.powerMeter {
-  display: inline-flex;
-  align-items: center;
-  gap: 7px;
-}
-
-.powerTrack {
-  display: inline-flex;
-  align-items: center;
-  gap: 2.5px;
-  padding: 3px 5px;
-  background: var(--cp-surface-deep);
-  border: 1px solid var(--cp-line-subtle);
-}
-
-.powerPip {
-  width: 7px;
-  height: 11px;
-  background: rgb(255 255 255 / 10%);
-}
-
-.powerPip[data-on="true"] {
-  background: var(--cp-cyan);
-  box-shadow: 0 0 6px rgb(94 246 255 / 55%);
-}
-
-.powerPip[data-warn="true"] {
-  background: var(--cp-yellow);
-  box-shadow: 0 0 6px rgb(252 238 10 / 48%);
-}
-
-.powerVal {
-  font-family: var(--font-mono);
-  font-size: 13px;
-  font-weight: 700;
-  font-variant-numeric: tabular-nums;
-  color: var(--cp-cyan);
-}
-
-.powerVal[data-warn="true"] {
-  color: var(--cp-yellow);
-}
-
-.powerCap {
-  color: var(--cp-text-dim);
-  font-weight: 500;
 }
 
 .offlineJump {
@@ -469,15 +421,6 @@
     ellipse 52% 62% at 50% 50%,
     rgb(255 97 88 / 11%) 0%,
     rgb(94 246 255 / 5%) 42%,
-    rgb(11 7 13 / 95%) 80%
-  );
-}
-
-.mapPane[data-layer="thermal"] {
-  background: radial-gradient(
-    ellipse 52% 62% at 50% 50%,
-    rgb(255 120 48 / 18%) 0%,
-    rgb(255 0 60 / 8%) 42%,
     rgb(11 7 13 / 95%) 80%
   );
 }
@@ -806,10 +749,6 @@
 
 .holoBase[data-active] {
   opacity: 0.94;
-}
-
-.mapPane[data-layer="thermal"] .holoBase[data-active] {
-  filter: drop-shadow(0 0 14px rgb(255 110 50 / 48%)) saturate(1.15);
 }
 
 .mapPane[data-layer="armor"] .holoBase[data-active] {
@@ -1208,13 +1147,6 @@
 
 .locLink:hover {
   text-decoration: underline;
-  color: var(--cp-yellow);
-}
-
-.powTag {
-  font-family: var(--font-mono);
-  font-size: 11px;
-  font-weight: 700;
   color: var(--cp-yellow);
 }
 
@@ -1792,13 +1724,6 @@
   white-space: nowrap;
 }
 
-.vItemPower {
-  font-family: var(--font-mono);
-  font-size: 9.5px;
-  font-weight: 700;
-  color: var(--cp-cyan);
-}
-
 .vItemState {
   padding: 0 3.5px;
   font-size: 9px;
@@ -1876,13 +1801,6 @@
   font-weight: 700;
   letter-spacing: 0.06em;
   color: var(--cp-yellow);
-}
-
-.emptyMountRow[data-missing-anchor="true"] {
-  border-style: solid;
-  border-color: rgb(255 0 60 / 58%);
-  background: rgb(38 10 18 / 84%);
-  color: #ffb0be;
 }
 
 /* 窄容器（含桌面端左侧角栏抽屉）与移动端：上方全息图/树状图无缝适配 */

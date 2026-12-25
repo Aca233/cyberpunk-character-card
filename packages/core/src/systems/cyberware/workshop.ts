@@ -9,7 +9,7 @@ import { cyberwareCatalog, ripperdocList } from "./apply";
 import type { CyberwareState } from "./schema";
 import { applyService } from "./service";
 import { ensureClinic, visitClinics } from "./stock";
-import { coolThermalZones, expireBodyConditions } from "./telemetry";
+import { expireBodyConditions } from "./telemetry";
 import type { WorkshopCommand } from "./workshop-schema";
 
 export function advanceSupplies(draft: Draft<CyberwareState>, now: number, ctx: SystemContext) {
@@ -241,18 +241,13 @@ function restockClinics(draft: Draft<CyberwareState>, now: number, ctx: SystemCo
   }
 }
 
-export function tickWorkshop(
-  draft: Draft<CyberwareState>,
-  now: number,
-  elapsedMinutes: number,
-  ctx: SystemContext,
-) {
+export function tickWorkshop(draft: Draft<CyberwareState>, now: number, ctx: SystemContext) {
   visitClinics(draft, ctx);
   advanceSupplies(draft, now, ctx);
   restockClinics(draft, now, ctx);
   if (draft.rig) {
-    const inCombat = Boolean((ctx.read("combat") as { active?: unknown } | undefined)?.active);
-    coolThermalZones(draft.rig, elapsedMinutes, inCombat);
+    if (draft.rig.driveCooldownUntil !== undefined && draft.rig.driveCooldownUntil <= now)
+      delete draft.rig.driveCooldownUntil;
     expireBodyConditions(draft.rig, now);
   }
 }

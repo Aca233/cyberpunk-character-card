@@ -1,7 +1,7 @@
 import { z } from "zod";
 import { stateOf } from "../../domains";
 import { defineAction } from "../../kernel/system";
-import { CyberwareStateSchema, cyberwareCatalog } from "../cyberware";
+import { CyberwareStateSchema, cyberwareCatalog, isItemEffective } from "../cyberware";
 import { HealthStateSchema } from "../health";
 import { InventoryStateSchema, itemCatalog, withWorldObjects } from "../inventory";
 import { isChipSlotted } from "../shards/schema";
@@ -65,13 +65,14 @@ export const npcActions = {
       if (eyes.length === 0) return "没装义眼，扫描不了；去义体医生那里装一副";
       if (eyes.every((c) => c.broken)) return "义眼打坏了，扫描不了；先去修好";
       if (cyber.rig) {
-        const rigItems = Object.values(cyber.rig.items);
+        const rig = cyber.rig;
+        const rigItems = Object.values(rig.items);
         const hasOnlineEye = eyes.some((c) => {
           if (c.broken) return false;
           const instances = rigItems.filter((item) => item.modelId === c.id);
-          return instances.length === 0 || instances.some((item) => item.online);
+          return instances.some((item) => isItemEffective(rig, item));
         });
-        if (!hasOnlineEye) return "义眼当前处于离线休眠状态，请先在躯体终端上线后再扫描";
+        if (!hasOnlineEye) return "义眼或上级部位已损坏，修复后才能扫描";
       }
       return [{ type: "npcScan", id: npc.id }];
     },

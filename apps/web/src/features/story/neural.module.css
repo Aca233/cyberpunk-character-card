@@ -2180,47 +2180,6 @@
   color: var(--cp-yellow);
 }
 
-.powerCellsTrack {
-  display: flex;
-  align-items: center;
-  gap: 3px;
-  flex: 1 1 180px;
-  max-width: 340px;
-  padding: 4px 6px;
-  background: rgb(9 6 12 / 86%);
-  border: 1px solid var(--cp-line-faint);
-  clip-path: polygon(0 0, 100% 0, calc(100% - 5px) 100%, 0 100%);
-}
-
-.powerCell {
-  flex: 1 1 0;
-  height: 11px;
-  background: rgb(255 97 88 / 11%);
-  border: 1px solid rgb(255 97 88 / 16%);
-  transform: skewX(-14deg);
-  transition:
-    background-color 160ms ease,
-    box-shadow 160ms ease;
-}
-
-.powerCell[data-on="true"] {
-  background: linear-gradient(180deg, #8efaff 0%, var(--cp-cyan) 100%);
-  border-color: rgb(180 252 255 / 80%);
-  box-shadow: 0 0 8px rgb(94 246 255 / 55%);
-}
-
-.powerCell[data-on="true"][data-tone="warn"] {
-  background: linear-gradient(180deg, #fff67a 0%, var(--cp-yellow) 100%);
-  border-color: rgb(255 245 140 / 85%);
-  box-shadow: 0 0 8px rgb(252 238 10 / 50%);
-}
-
-.powerCell[data-on="true"][data-tone="bad"] {
-  background: linear-gradient(180deg, #ff6b82 0%, var(--cp-danger) 100%);
-  border-color: rgb(255 120 140 / 85%);
-  box-shadow: 0 0 8px rgb(255 0 60 / 55%);
-}
-
 .loadBarChassisHint {
   font-family: var(--font-mono);
   font-size: 10px;
@@ -3933,13 +3892,6 @@
   text-overflow: ellipsis;
   white-space: nowrap;
   font-weight: 600;
-}
-
-.miniInstalledPow {
-  flex: none;
-  font-family: var(--font-mono);
-  font-size: 10.5px;
-  color: var(--cp-cyan);
 }
 
 .miniInstalledDel {

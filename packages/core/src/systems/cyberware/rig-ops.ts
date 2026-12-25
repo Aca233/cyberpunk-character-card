@@ -9,8 +9,6 @@ import {
   removeFromRig,
   resolveSurgeryPlan,
   setNetworkMode,
-  switchPowerProfile,
-  toggleItemOnline,
 } from "./anatomy/engine";
 import { BodyRigSchema, type InstalledItem, type ItemDefect } from "./anatomy/schema";
 import {
@@ -27,6 +25,7 @@ import { type CyberwarePart, type CyberwareState, type Ripperdoc, TRADE_IN_RATE 
 import { serviceWorld } from "./service";
 import { bindRigPart, ensureClinic, releaseRigPart, takeClinicPart } from "./stock";
 import { fbcAftercare } from "./surgery";
+import { driveKindOf } from "./telemetry";
 import type {
   RigConfigCommand,
   RigInstallCommand,
@@ -176,41 +175,6 @@ export function applyRigConfig(
   const rig = draft.rig;
 
   switch (command.action) {
-    case "switchProfile": {
-      if (!command.profileId || !switchPowerProfile(rig, command.profileId)) {
-        return { ok: false, reason: `未找到配电方案 ${command.profileId ?? ""}` };
-      }
-      const active = rig.profiles.find((p) => p.id === rig.activeProfileId);
-      return {
-        ok: true,
-        notes: [`切换配电方案为「${active?.name ?? command.profileId}」`],
-        signals: ["cyberware.changed"],
-      };
-    }
-    case "toggleOnline": {
-      if (!command.instanceId || command.online === undefined) {
-        return { ok: false, reason: "缺少目标义体实例或开关状态" };
-      }
-      const res = toggleItemOnline(rig, command.instanceId, command.online);
-      if (!res.ok) return res;
-      const item = rig.items[command.instanceId];
-      const name = item ? (catalog.get(item.modelId)?.name ?? item.modelId) : command.instanceId;
-      const yieldedNames = res.yieldedIds
-        .map((id) => {
-          const y = rig.items[id];
-          return y ? (catalog.get(y.modelId)?.name ?? y.modelId) : id;
-        })
-        .filter(Boolean);
-      const yieldHint =
-        item?.online && yieldedNames.length > 0
-          ? `（供电已满，自动休眠：${yieldedNames.join("、")}）`
-          : "";
-      return {
-        ok: true,
-        notes: [`${name}已切换为${item?.online ? "在线运行" : "离线休眠"}${yieldHint}`],
-        signals: ["cyberware.changed"],
-      };
-    }
     case "setNetworkMode": {
       if (!command.mode) return { ok: false, reason: "缺少联网模式参数" };
       setNetworkMode(rig, command.mode);
@@ -225,15 +189,18 @@ export function applyRigConfig(
       };
     }
     case "useCoolant": {
-      if (!command.zone) return { ok: false, reason: "缺少目标热区" };
-      const res = applyBodyPatch(rig, {
-        op: "coolZone",
-        zone: command.zone,
-        useCoolant: true,
-        reason: "玩家主动喷射冷却液泄热",
-      });
-      if (!res.ok) return res;
-      return { ok: true, notes: [res.note], signals: ["cyberware.changed"] };
+      if ((rig.driveCooldownUntil ?? ctx.now) <= ctx.now)
+        return { ok: false, reason: "主驱不在冷却中，无需使用冷却液" };
+      if (!Object.values(rig.items).some((i) => driveKindOf(i.archetypeId, catalog.get(i.modelId))))
+        return { ok: false, reason: "未安装主动主驱" };
+      if (rig.coolantCharges <= 0) return { ok: false, reason: "没有可用的冷却液" };
+      rig.coolantCharges--;
+      delete rig.driveCooldownUntil;
+      return {
+        ok: true,
+        notes: ["主驱冷却完成，连续启动记录与神经症状仍保留"],
+        signals: ["cyberware.changed"],
+      };
     }
     case "juryRig": {
       if (!command.instanceId) return { ok: false, reason: "缺少目标义体实例" };
@@ -420,13 +387,12 @@ export function applyRigInstall(
       provenance,
       firmware,
       volumeCost: 1,
-      powerDraw: 0,
-      online: true,
       integrity: "intact",
       installedAt: endsAt,
       defects,
     };
     chassisMount.installedItemIds = [instanceId];
+    rig.coolantCharges = Math.min(6, rig.coolantCharges + (arch?.coolantBonus ?? 0));
     emit.push(...fbcAftercare(def.name, endsAt));
     notes.push(
       `完成全身机架换壳「${def.name}」：保留 ${converted.retained.length} 件兼容件，退回 ${removed.length} 件旧件至背包`,
@@ -439,7 +405,6 @@ export function applyRigInstall(
       mountId,
       allowedNodes: resolveAllowedNodes(def),
       volumeCost: def.volumeCost,
-      powerDraw: def.powerDraw,
       provenance,
       firmware,
       defects,

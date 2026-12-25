@@ -242,7 +242,7 @@ const update = z.union([
   ),
   entity(
     "cyberware",
-    id.describe("义体型号 id（或挂点工况事件对应的节点/热区 id）"),
+    id.describe("义体型号 id（或挂点工况事件对应的节点 id）"),
     {
       installed: z.boolean(),
       armSide: ArmSideSchema,

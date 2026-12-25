@@ -30,7 +30,7 @@ import { useCardTilt } from "../../ui/useCardTilt";
 import { ImageLightbox } from "../images/GeneratedImage";
 import { ImageGenModal } from "../images/ImageGenModal";
 import { characterPortraitOf } from "../story/art";
-import { BodyRigMiniTree, BodyRigPowerBar } from "../story/CyberDoll";
+import { BodyRigMiniTree, BodyRigSummaryBar } from "../story/CyberDoll";
 import { PeoplePicker } from "./CreatorLife";
 import {
   CyberwareShelf,
@@ -351,7 +351,7 @@ export function CharacterCreator({
     }
   };
 
-  // ———— 义体与 BodyRig 供电/隐患汇总 ————
+  // ———— 义体与 BodyRig 装配汇总 ————
   const inherent = inherentCyberware(card, data);
   const activeInherentCount = inherent.filter((i) => !i.replaced).length;
   const rigInfo = boardRigSummary(card, data);
@@ -1102,7 +1102,7 @@ export function CharacterCreator({
 
                 {cyberTab === "topology" && (
                   <div className={wb.v2ChromeStack}>
-                    <BodyRigPowerBar
+                    <BodyRigSummaryBar
                       rig={rigInfo.rig}
                       telemetry={rigInfo.telemetry}
                       onSelectFbc={() => setActiveNodeId("fbc")}
@@ -1343,7 +1343,7 @@ export function CharacterCreator({
 
                 <div className={wb.asideMeter}>
                   <div className={wb.asideMeterHead}>
-                    <span>躯体供电与工况</span>
+                    <span>义体装配</span>
                     <b data-tone={rigInfo.tone}>{rigInfo.label}</b>
                   </div>
                   <p className={wb.humanityNote} data-tone={rigInfo.tone}>

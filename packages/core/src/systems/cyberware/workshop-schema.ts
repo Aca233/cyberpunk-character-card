@@ -5,7 +5,6 @@ import {
   FirmwareStateSchema,
   NetworkModeSchema,
   ProvenanceSchema,
-  ThermalZoneSchema,
 } from "./anatomy/schema";
 import { CyberwareTermsSchema } from "./schema";
 
@@ -95,12 +94,10 @@ export const CyberwareConsumeStockSchema = z.strictObject({
 });
 export type CyberwareConsumeStockCommand = z.infer<typeof CyberwareConsumeStockSchema>;
 
-/** 毫秒级本地 BodyRig 配电/联网/散热/战地急救操作（零延迟、零 LLM 开销） */
+/** 毫秒级本地 BodyRig 联网/主驱冷却/战地急救操作（零延迟、零 LLM 开销） */
 export const RigConfigCommandSchema = z.strictObject({
   type: z.literal("cyberware.rigConfig"),
   action: z.enum([
-    "switchProfile",
-    "toggleOnline",
     "setNetworkMode",
     "useCoolant",
     "juryRig",
@@ -108,11 +105,8 @@ export const RigConfigCommandSchema = z.strictObject({
     "fixDefect",
     "sellPart",
   ]),
-  profileId: z.string().min(1).optional(),
   instanceId: z.string().min(1).optional(),
-  online: z.boolean().optional(),
   mode: NetworkModeSchema.optional(),
-  zone: ThermalZoneSchema.optional(),
   doc: z.string().min(1).optional(),
   defectId: z.string().min(1).optional(),
   part: z.string().min(1).optional(),

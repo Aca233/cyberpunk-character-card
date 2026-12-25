@@ -10,7 +10,7 @@ import { CYBER_BODY_ART, CYBER_BODY_FRAME, CYBER_SLOT_ICON, type CyberSlot } fro
 import { LooseMountPicker } from "./LooseMountPicker";
 import type { View } from "./view";
 
-type LayerMode = "tissue" | "thermal" | "armor";
+type LayerMode = "tissue" | "armor";
 type MapViewMode = "tree" | "holo";
 type InspectorTab = "node" | "all" | "hazards" | "parts";
 type ItemFilter = "all" | "online" | "offline" | "issue";
@@ -157,7 +157,6 @@ interface HoloVisual {
 }
 
 function holoVisualOf(layer: LayerMode, focusNodeId: string | null, hasFbc: boolean): HoloVisual {
-  if (layer === "thermal") return { base: "cyber.bodyCirculatory" };
   if (layer === "armor") return { base: "cyber.bodySkeleton" };
   switch (focusNodeId) {
     case "head_brain":
@@ -230,11 +229,7 @@ function nodeStateOf(
 ): "organic" | "chrome" | "warn" | "bad" {
   if (!summary) return "organic";
   if (summary.cascadeDisabled || summary.tissueState === "amputated") return "bad";
-  if (layer === "thermal") {
-    if (summary.thermalState === "throttled" || summary.thermalState === "overheated") return "bad";
-    if (summary.thermalState === "warm") return "warn";
-    return "organic";
-  }
+  if (summary.integrity === "destroyed" || summary.integrity === "disabled") return "bad";
   if (layer === "armor") {
     return summary.armorTier === "none" ? "organic" : "chrome";
   }
@@ -392,27 +387,18 @@ export function BodyRigTerminal({
     return { leftNodes: left, rightNodes: right };
   }, [rig.nodes]);
 
-  const onlineCount = allItems.filter(
-    (x) => x.inst.online && x.inst.integrity !== "disabled" && x.inst.integrity !== "destroyed",
-  ).length;
-  const offlineCount = allItems.filter(
-    (x) => !x.inst.online && x.inst.integrity !== "disabled" && x.inst.integrity !== "destroyed",
-  ).length;
+  const onlineCount = telemetry.usableCount;
+  const offlineCount = allItems.length - onlineCount;
   const issueCount = allItems.filter(
     (x) =>
       x.inst.integrity !== "intact" || x.inst.defects.some((d) => d.revealed) || x.inst.juryRigged,
   ).length;
 
   const filteredItems = useMemo(() => {
-    if (itemFilter === "online") {
+    if (itemFilter === "online" || itemFilter === "offline") {
       return allItems.filter(
-        (x) => x.inst.online && x.inst.integrity !== "disabled" && x.inst.integrity !== "destroyed",
-      );
-    }
-    if (itemFilter === "offline") {
-      return allItems.filter(
-        (x) =>
-          !x.inst.online && x.inst.integrity !== "disabled" && x.inst.integrity !== "destroyed",
+        ({ inst }) =>
+          Boolean(telemetry.availability[inst.instanceId]?.usable) === (itemFilter === "online"),
       );
     }
     if (itemFilter === "issue") {
@@ -424,7 +410,7 @@ export function BodyRigTerminal({
       );
     }
     return allItems;
-  }, [allItems, itemFilter]);
+  }, [allItems, itemFilter, telemetry.availability]);
 
   const activeNode =
     rig.nodes[selectedNodeId] ??
@@ -478,7 +464,7 @@ export function BodyRigTerminal({
     ? CYBER_BODY_ART[holoVisual.detailSlot].detail
     : undefined;
 
-  const hotZones = cyberwareRules.THERMAL_ZONES.filter((z) => rig.thermal[z] !== "normal");
+  const cooling = telemetry.cooldownMinutes > 0;
   const hasCriticalHazard = telemetry.hazards.some((h) => h.severity === "critical");
   const topTone: "ok" | "warn" | "bad" = hasCriticalHazard
     ? "bad"
@@ -498,7 +484,25 @@ export function BodyRigTerminal({
       setWorking(false);
     }
   };
-
+  const coolantButton = (className: string | undefined) =>
+    onRigConfig &&
+    cooling && (
+      <button
+        type="button"
+        className={className}
+        data-tone="warn"
+        disabled={busy || working || rig.coolantCharges <= 0}
+        title="只解除主驱冷却，不清除连开记录或症状"
+        onClick={() =>
+          void runTask(
+            () => onRigConfig({ type: "cyberwareRigConfig", action: "useCoolant" }),
+            "主驱已冷却，神经反噬风险仍在",
+          )
+        }
+      >
+        使用冷却液 ({rig.coolantCharges})
+      </button>
+    );
   const openClinic = (focus?: {
     readonly category?: cyberwareRules.CyberwareCategoryId | "installed" | "parts" | undefined;
     readonly installedId?: string | undefined;
@@ -571,7 +575,7 @@ export function BodyRigTerminal({
     };
   }, [mapView]);
 
-  /** 递归渲染纵向中枢干线解剖树：清晰展示父子传导干线 + 全名义体胶囊 + 派生子挂点 + 实时隐患 */
+  /** 递归渲染纵向中枢干线解剖树：清晰展示父子传导干线 + 全名义体胶囊 + 派生子挂点 + 实时提醒 */
   const renderAnatomyBranch = (
     node: cyberwareRules.BodyNode,
     depth: number,
@@ -656,11 +660,12 @@ export function BodyRigTerminal({
                     (acc, m) => acc + m.installedItemIds.length,
                     0,
                   );
+                  const status = telemetry.availability[entry.inst.instanceId];
                   return (
                     <span
                       key={entry.inst.instanceId}
                       className={styles.vItemChip}
-                      data-status={damaged ? "bad" : !entry.inst.online ? "offline" : "online"}
+                      data-status={damaged ? "bad" : !status?.usable ? "offline" : "online"}
                     >
                       <CyberItemCell
                         id={entry.inst.modelId}
@@ -669,21 +674,15 @@ export function BodyRigTerminal({
                         rarity={entry.info?.rarity ?? undefined}
                         iconic={entry.info?.iconic}
                         broken={damaged}
-                        on={entry.inst.online}
+                        on={status?.usable ?? false}
                         size={19}
                       />
                       <span className={styles.vItemName}>{name}</span>
-                      {damaged ? (
-                        <span className={styles.vItemState} data-tone="bad">
-                          损毁
+                      {status && status.label !== "可用" && (
+                        <span className={styles.vItemState} data-tone={damaged ? "bad" : "offline"}>
+                          {status.label}
                         </span>
-                      ) : !entry.inst.online ? (
-                        <span className={styles.vItemState} data-tone="offline">
-                          休眠
-                        </span>
-                      ) : entry.inst.powerDraw > 0 ? (
-                        <span className={styles.vItemPower}>⚡{entry.inst.powerDraw}</span>
-                      ) : null}
+                      )}
                       {spawnedMounts.length > 0 && (
                         <span className={styles.vSpawnBadge}>
                           ↳
@@ -706,21 +705,7 @@ export function BodyRigTerminal({
               )}
               {!sum?.cascadeDisabled && nodeHazards.length > 0 && (
                 <span className={styles.vAlertPill} data-tone={hasCritical ? "bad" : "warn"}>
-                  ⚠ {nodeHazards[0]?.kind === "structural" ? "缺锚点" : `${nodeHazards.length}隐患`}
-                </span>
-              )}
-              {layer === "thermal" && sum && (
-                <span
-                  className={styles.vAlertPill}
-                  data-tone={
-                    sum.thermalState === "normal"
-                      ? "cyan"
-                      : sum.thermalState === "warm"
-                        ? "warn"
-                        : "bad"
-                  }
-                >
-                  热区:{cyberwareRules.THERMAL_STATE_LABELS[sum.thermalState]}
+                  ⚠ {nodeHazards.length} 项提醒
                 </span>
               )}
               {layer === "armor" && sum && (
@@ -797,7 +782,7 @@ export function BodyRigTerminal({
     const items = itemsByNode.get(node.id) ?? [];
     const mountsTotal = Object.keys(node.mounts).length;
     const sum = summaryById.get(node.id);
-    const hasOff = items.some((x) => !x.inst.online);
+    const hasOff = items.find((x) => !telemetry.availability[x.inst.instanceId]?.usable);
     const state = nodeStateOf(layer, sum);
     const selected = tab === "node" && activeNode?.id === node.id;
     const primary = items[0];
@@ -833,7 +818,7 @@ export function BodyRigTerminal({
             rarity={primary.info?.rarity ?? undefined}
             iconic={primary.info?.iconic}
             broken={primary.inst.integrity === "disabled" || primary.inst.integrity === "destroyed"}
-            on={primary.inst.online}
+            on={telemetry.availability[primary.inst.instanceId]?.usable ?? false}
             size={34}
           />
         ) : (
@@ -854,7 +839,7 @@ export function BodyRigTerminal({
               {sum && sum.hazardCount > 0
                 ? "⚠"
                 : hasOff
-                  ? "休眠"
+                  ? telemetry.availability[hasOff.inst.instanceId]?.label
                   : `${items.length}/${mountsTotal}`}
             </span>
           </span>
@@ -866,14 +851,12 @@ export function BodyRigTerminal({
 
   const renderItemCard = ({ inst, node, mount, info, arch }: FlatItem, showNodeLink: boolean) => {
     const name = info?.name ?? arch?.name ?? inst.modelId;
+    const status =
+      telemetry.availability[inst.instanceId] ?? cyberwareRules.itemAvailability(rig, inst);
     const damaged = inst.integrity === "disabled" || inst.integrity === "destroyed";
     const revealedDefects = inst.defects.filter((d) => d.revealed);
     const drive = info?.activeDrive ?? arch?.activeDrive ?? null;
-    const isCyberdeck =
-      inst.archetypeId === "cyberdeck_core" ||
-      inst.archetypeId === "cyberdeck_military" ||
-      info?.category === "cyberdeck" ||
-      false;
+    const isCyberdeck = arch?.controller === "deck" || info?.category === "cyberdeck";
     const expanded = expandedCardId === inst.instanceId;
     const desc = info?.ability ?? arch?.summary ?? "";
 
@@ -883,7 +866,7 @@ export function BodyRigTerminal({
         className={styles.itemCard}
         data-rarity={info?.rarity}
         data-iconic={info?.iconic ? "true" : undefined}
-        data-offline={!inst.online && !damaged ? "true" : undefined}
+        data-offline={!status.usable && !damaged ? "true" : undefined}
         data-damaged={damaged ? "true" : undefined}
         onMouseEnter={() => setHoveredNodeId(node.id)}
         onMouseLeave={() => setHoveredNodeId(null)}
@@ -898,7 +881,7 @@ export function BodyRigTerminal({
               rarity={info?.rarity ?? undefined}
               iconic={info?.iconic}
               broken={damaged}
-              on={inst.online && !damaged}
+              on={status.usable && !damaged}
               size={42}
             />
             <div className={styles.itemHeadMeta}>
@@ -908,13 +891,11 @@ export function BodyRigTerminal({
                 </span>
                 <span
                   className={styles.statusBadge}
-                  data-tone={damaged ? "bad" : inst.online ? undefined : "warn"}
+                  data-tone={
+                    status.label === "不可用" ? "bad" : status.label === "可用" ? undefined : "warn"
+                  }
                 >
-                  {damaged
-                    ? cyberwareRules.INTEGRITY_STATE_LABELS[inst.integrity]
-                    : inst.online
-                      ? "在线"
-                      : "休眠"}
+                  {status.label}
                 </span>
               </div>
               <div className={styles.itemMetaLine}>
@@ -932,7 +913,6 @@ export function BodyRigTerminal({
                   </span>
                 )}
                 {info?.gradeLabel && <span>{info.gradeLabel}</span>}
-                {inst.powerDraw > 0 && <span className={styles.powTag}>⚡{inst.powerDraw}</span>}
               </div>
             </div>
           </div>
@@ -949,6 +929,10 @@ export function BodyRigTerminal({
             </button>
           )}
 
+          {status.reason && <div className={styles.defectNote}>{status.reason}</div>}
+          {drive && status.usable && view.bodyRig.driveWarning && (
+            <div className={styles.defectNote}>{view.bodyRig.driveWarning}</div>
+          )}
           {revealedDefects.map((d) => (
             <div key={d.id} className={styles.defectNote}>
               暗伤：{d.description}
@@ -956,36 +940,7 @@ export function BodyRigTerminal({
           ))}
 
           <div className={styles.itemActions}>
-            {inst.powerDraw > 0 && !damaged && onRigConfig && (
-              <button
-                type="button"
-                className={styles.actBtn}
-                data-tone={inst.online ? undefined : "warn"}
-                disabled={busy || working}
-                onClick={() =>
-                  void runTask(
-                    () =>
-                      onRigConfig({
-                        type: "cyberwareRigConfig",
-                        action: "toggleOnline",
-                        instanceId: inst.instanceId,
-                        online: !inst.online,
-                      }),
-                    inst.online
-                      ? `已将「${name}」切换为离线休眠（释放 ⚡${inst.powerDraw}）`
-                      : `已将「${name}」切换为在线运行${
-                          telemetry.power.onlineDraw + inst.powerDraw > telemetry.power.maxPower
-                            ? "（供电满载时已自动休眠其他低优先级件）"
-                            : ""
-                        }`,
-                  )
-                }
-              >
-                {inst.online ? "休眠省电" : "开机运行"}
-              </button>
-            )}
-
-            {drive && inst.online && !damaged && onActionDraft && (
+            {drive && status.usable && !damaged && onActionDraft && (
               <button
                 type="button"
                 className={styles.actBtn}
@@ -1001,8 +956,8 @@ export function BodyRigTerminal({
                 {drive === "berserk" ? "启动狂暴" : "开启加速"}
               </button>
             )}
-
-            {isCyberdeck && inst.online && !damaged && onOpenDeck && (
+            {drive && status.label === "暂不可用" && !showControls && coolantButton(styles.actBtn)}
+            {isCyberdeck && status.usable && !damaged && onOpenDeck && (
               <button type="button" className={styles.actBtn} data-tone="cyan" onClick={onOpenDeck}>
                 管理快速破解
               </button>
@@ -1068,10 +1023,10 @@ export function BodyRigTerminal({
 
   return (
     <div className={styles.root}>
-      {/* 顶部供电与模式条 */}
+      {/* 身体概览 */}
       <header className={styles.topBar} data-tone={topTone}>
         <CellFrame />
-        <div className={styles.powerGroup}>
+        <div className={styles.summaryGroup}>
           <button
             type="button"
             className={styles.chassisBtn}
@@ -1088,32 +1043,14 @@ export function BodyRigTerminal({
             </span>
           </button>
 
-          <div className={styles.powerMeter} title="供电额度：超限不拦手术，超出项休眠">
-            <span className={styles.kicker}>POWER</span>
-            <span className={styles.powerTrack} aria-hidden>
-              {Array.from({ length: Math.max(6, telemetry.power.maxPower) }, (_, i) => i + 1).map(
-                (slotNum) => (
-                  <span
-                    key={`pip-${slotNum}`}
-                    className={styles.powerPip}
-                    data-on={slotNum <= telemetry.power.onlineDraw}
-                    data-warn={
-                      telemetry.power.offlineCount > 0 && slotNum <= telemetry.power.onlineDraw
-                        ? "true"
-                        : undefined
-                    }
-                  />
-                ),
-              )}
+          <span className={styles.statusBadge}>
+            可用 {onlineCount}/{allItems.length} 件
+          </span>
+          {telemetry.limitedCount > 0 && (
+            <span className={styles.statusBadge} data-tone="warn">
+              其中 {telemetry.limitedCount} 件受限
             </span>
-            <span
-              className={styles.powerVal}
-              data-warn={telemetry.power.offlineCount > 0 ? "true" : undefined}
-            >
-              {telemetry.power.onlineDraw}
-              <span className={styles.powerCap}>/{telemetry.power.maxPower}</span>
-            </span>
-          </div>
+          )}
 
           {offlineCount > 0 && (
             <button
@@ -1124,8 +1061,8 @@ export function BodyRigTerminal({
                 setItemFilter("offline");
               }}
             >
-              <span>⚡ {offlineCount} 件休眠</span>
-              <span>管理 →</span>
+              <span>{offlineCount} 件不可用</span>
+              <span>查看 →</span>
             </button>
           )}
         </div>
@@ -1134,14 +1071,14 @@ export function BodyRigTerminal({
           <button
             type="button"
             className={styles.tacBtn}
-            data-tone={rig.networkMode === "air_gapped" || hotZones.length > 0 ? "warn" : undefined}
+            data-tone={rig.networkMode === "air_gapped" || cooling ? "warn" : undefined}
             data-active={showControls}
             onClick={() => setShowControls((v) => !v)}
           >
             {rig.networkMode === "air_gapped"
               ? "战术控制 · 已断网"
-              : hotZones.length > 0
-                ? `战术控制 · 过热`
+              : cooling
+                ? `冷却中 · ${telemetry.cooldownMinutes} 分钟`
                 : "战术控制"}
             {showControls ? " ▴" : " ▾"}
           </button>
@@ -1152,36 +1089,9 @@ export function BodyRigTerminal({
         </div>
       </header>
 
-      {/* 可折叠战术控制条（收纳低频配电方案 / 物理断网 / 冷却液 / AI 简报，保持顶栏清爽） */}
+      {/* 联网、主驱冷却和 AI 简报 */}
       {showControls && (
         <div className={styles.tacticalDrawer}>
-          {onRigConfig && (
-            <div className={styles.segGroup}>
-              {rig.profiles.map((prof) => (
-                <button
-                  key={prof.id}
-                  type="button"
-                  className={styles.segBtn}
-                  data-active={rig.activeProfileId === prof.id}
-                  disabled={busy || working}
-                  onClick={() =>
-                    void runTask(
-                      () =>
-                        onRigConfig({
-                          type: "cyberwareRigConfig",
-                          action: "switchProfile",
-                          profileId: prof.id,
-                        }),
-                      `已切换配电方案：${prof.name}`,
-                    )
-                  }
-                >
-                  {prof.name}
-                </button>
-              ))}
-            </div>
-          )}
-
           {onRigConfig && (
             <button
               type="button"
@@ -1207,27 +1117,7 @@ export function BodyRigTerminal({
             </button>
           )}
 
-          {onRigConfig && hotZones.length > 0 && (
-            <button
-              type="button"
-              className={styles.tacBtn}
-              data-tone="warn"
-              disabled={busy || working || rig.coolantCharges <= 0}
-              onClick={() =>
-                void runTask(
-                  () =>
-                    onRigConfig({
-                      type: "cyberwareRigConfig",
-                      action: "useCoolant",
-                      zone: hotZones[0] ?? "core",
-                    }),
-                  "已喷洒冷却液降低局部过热",
-                )
-              }
-            >
-              冷却液 ({rig.coolantCharges})
-            </button>
-          )}
+          {coolantButton(styles.tacBtn)}
 
           <button
             type="button"
@@ -1315,7 +1205,6 @@ export function BodyRigTerminal({
                   {(
                     [
                       ["tissue", "解剖"],
-                      ["thermal", "热力"],
                       ["armor", "护甲"],
                     ] as const
                   ).map(([key, label]) => (
@@ -1343,7 +1232,7 @@ export function BodyRigTerminal({
             <div className={styles.fbcStripInfo}>
               <span className={styles.fbcStripLabel}>FBC 全身机架底盘</span>
               <span className={styles.fbcStripVal}>
-                {mountedFbcName ?? "原生肉身 · 换壳后供电基线升至 12+ 且四肢躯干转快拆"}
+                {mountedFbcName ?? "原生肉身 · 全身换壳后四肢和躯干可快拆"}
               </span>
             </div>
             <div className={styles.fbcStripActions}>
@@ -1462,12 +1351,12 @@ export function BodyRigTerminal({
               <strong>{allItems.length}</strong> 件 · 共 <strong>{totalMountCount}</strong> 处挂点
             </span>
             <span>
-              在线 <strong>{onlineCount}</strong>/{allItems.length}
+              可用 <strong>{onlineCount}</strong>/{allItems.length}
             </span>
           </footer>
         </section>
 
-        {/* 右侧检视台：选中部位全部挂点 / 全身列表 / 隐患诊断 */}
+        {/* 右侧检视台：选中部位全部挂点 / 全身列表 / 提醒诊断 */}
         <section className={styles.workPane} aria-label="部位挂点与工况检视">
           <CellFrame />
 
@@ -1503,7 +1392,7 @@ export function BodyRigTerminal({
                 aria-pressed={tab === "hazards"}
                 onClick={() => setTab("hazards")}
               >
-                <span>隐患</span>
+                <span>提醒</span>
                 <span
                   className={styles.tabBadge}
                   data-tone={
@@ -1547,9 +1436,6 @@ export function BodyRigTerminal({
                   </div>
                   {activeSummary && (
                     <div className={styles.nodeStats}>
-                      <span>
-                        热区:{cyberwareRules.THERMAL_STATE_LABELS[activeSummary.thermalState]}
-                      </span>
                       {activeSummary.armorTier !== "none" && (
                         <span>
                           护甲:
@@ -1561,29 +1447,12 @@ export function BodyRigTerminal({
                 </div>
 
                 {activeNodeHazards.map((h) => {
-                  const fixTargets = cyberwareRules.resolveStructuralFixTargets(rig, h);
                   return (
                     <div key={h.id} className={styles.nodeHazardNote}>
                       <div>
                         <strong>{h.title}</strong>
-                        <span>{h.rulingHint ?? h.detail}</span>
+                        <span>{h.detail}</span>
                       </div>
-                      {fixTargets.map((target) => (
-                        <button
-                          key={`${target.nodeId}:${target.mountId}`}
-                          type="button"
-                          className={styles.actBtn}
-                          data-tone="warn"
-                          onClick={() =>
-                            openClinic({
-                              nodeId: target.nodeId,
-                              mountId: target.mountId,
-                            })
-                          }
-                        >
-                          {target.label}
-                        </button>
-                      ))}
                     </div>
                   );
                 })}
@@ -1592,9 +1461,6 @@ export function BodyRigTerminal({
                 {(() => {
                   const allMounts = Object.values(activeNode.mounts);
                   const rootMounts = allMounts.filter((m) => !m.spawnedByItemId);
-                  const hasStructuralWarning = activeNodeHazards.some(
-                    (h) => h.kind === "structural",
-                  );
 
                   const isMountOpen = (mount: cyberwareRules.MountPoint) => {
                     const used = mount.installedItemIds.reduce(
@@ -1616,15 +1482,11 @@ export function BodyRigTerminal({
                       mount.kind === "bay" || mount.kind === "aux"
                         ? `容积 ${used}/${mount.capacity}`
                         : cyberwareRules.MOUNT_KIND_LABELS[mount.kind];
-                    const missingAnchor =
-                      hasStructuralWarning &&
-                      (mount.id === "shoulder_anchor" || mount.id === "pelvic_skeleton");
                     return (
                       <button
                         key={`empty-${mount.id}`}
                         type="button"
                         className={styles.emptyMountRow}
-                        data-missing-anchor={missingAnchor ? "true" : undefined}
                         onClick={() =>
                           openClinic({
                             category: clinicCategoryForMount(activeNode.id, mount.id),
@@ -1635,10 +1497,7 @@ export function BodyRigTerminal({
                       >
                         <span className={styles.emptyMountLeft}>
                           <span className={styles.emptyMountPlus}>+</span>
-                          <span>
-                            {mount.label}
-                            {missingAnchor ? "（缺力学锚点）" : ""}
-                          </span>
+                          <span>{mount.label}</span>
                         </span>
                         <span className={styles.emptyMountMeta}>
                           {cyberwareRules.MOUNT_OPERATION_LABELS[mount.operation]} · {capNote}
@@ -1650,7 +1509,7 @@ export function BodyRigTerminal({
                   const openRootMounts = rootMounts.filter(isMountOpen);
                   const extraFbcSlot = activeNode.id === "torso" && rig.chassisType === "human";
                   const openCount = openRootMounts.length + (extraFbcSlot ? 1 : 0);
-                  const emptyVisible = showEmptyMounts || hasStructuralWarning;
+                  const emptyVisible = showEmptyMounts;
 
                   return (
                     <ul className={styles.mountTree}>
@@ -1729,7 +1588,7 @@ export function BodyRigTerminal({
                                     <span>FBC 全身机架底盘（全身换壳）</span>
                                   </span>
                                   <span className={styles.emptyMountMeta}>
-                                    外科移植 · 供电基线 12+
+                                    全身移植 · 术后适应 72 小时
                                   </span>
                                 </button>
                               )}
@@ -1762,7 +1621,7 @@ export function BodyRigTerminal({
                     aria-pressed={itemFilter === "online"}
                     onClick={() => setItemFilter("online")}
                   >
-                    在线 {onlineCount}
+                    可用 {onlineCount}
                   </button>
                   {offlineCount > 0 && (
                     <button
@@ -1772,7 +1631,7 @@ export function BodyRigTerminal({
                       aria-pressed={itemFilter === "offline"}
                       onClick={() => setItemFilter("offline")}
                     >
-                      休眠 {offlineCount}
+                      不可用 {offlineCount}
                     </button>
                   )}
                   {issueCount > 0 && (
@@ -1798,12 +1657,10 @@ export function BodyRigTerminal({
               </>
             )}
 
-            {/* Tab 3: 实时隐患诊断 */}
+            {/* Tab 3: 实时提醒诊断 */}
             {tab === "hazards" &&
               (telemetry.hazards.length === 0 ? (
-                <div className={styles.emptyState}>
-                  全躯体力学锚点、供电与热区状态正常，无派生隐患。
-                </div>
+                <div className={styles.emptyState}>未发现战损、暗伤或术后风险。</div>
               ) : (
                 <div className={styles.hazardList}>
                   {telemetry.hazards.map((h) => {
@@ -1824,7 +1681,7 @@ export function BodyRigTerminal({
                             {h.severity === "critical" ? "危急" : "警示"}
                           </span>
                         </div>
-                        <p className={styles.hazardBody}>{h.rulingHint ?? h.detail}</p>
+                        <p className={styles.hazardBody}>{h.detail}</p>
                         <div className={styles.itemActions}>
                           {targetNodeId && targetNode && (
                             <button
@@ -1838,64 +1695,14 @@ export function BodyRigTerminal({
                               定位 {NODE_SPECS[targetNodeId]?.short ?? targetNode.label}
                             </button>
                           )}
-                          {h.kind === "power" && (
-                            <button
-                              type="button"
-                              className={styles.actBtn}
-                              data-tone="warn"
-                              onClick={() => {
-                                setTab("all");
-                                setItemFilter("offline");
-                              }}
-                            >
-                              管理休眠义体
-                            </button>
-                          )}
-                          {cyberwareRules.resolveStructuralFixTargets(rig, h).map((target) => (
-                            <button
-                              key={`${target.nodeId}:${target.mountId}`}
-                              type="button"
-                              className={styles.actBtn}
-                              data-tone="warn"
-                              onClick={() =>
-                                openClinic({
-                                  nodeId: target.nodeId,
-                                  mountId: target.mountId,
-                                })
-                              }
-                            >
-                              {target.label}
-                            </button>
-                          ))}
-                          {h.kind === "heat" && onRigConfig && rig.coolantCharges > 0 && (
-                            <button
-                              type="button"
-                              className={styles.actBtn}
-                              data-tone="cyan"
-                              disabled={busy || working}
-                              onClick={() =>
-                                void runTask(
-                                  () =>
-                                    onRigConfig({
-                                      type: "cyberwareRigConfig",
-                                      action: "useCoolant",
-                                      zone: hotZones[0] ?? "core",
-                                    }),
-                                  "已喷洒冷却液降温",
-                                )
-                              }
-                            >
-                              立即喷洒冷却液 ({rig.coolantCharges})
-                            </button>
-                          )}
-                          {h.kind === "defect" && (
+                          {(h.kind === "damage" || h.kind === "defect") && (
                             <button
                               type="button"
                               className={styles.actBtn}
                               data-tone="warn"
                               onClick={() => openClinic({ category: "installed" })}
                             >
-                              诊所排雷修复
+                              前往诊所
                             </button>
                           )}
                         </div>
@@ -1937,9 +1744,6 @@ export function BodyRigTerminal({
                             </div>
                             <div className={styles.itemMetaLine}>
                               {part.gradeLabel && <span>{part.gradeLabel}</span>}
-                              {part.powerDraw > 0 && (
-                                <span className={styles.powTag}>⚡{part.powerDraw}</span>
-                              )}
                             </div>
                           </div>
                         </div>

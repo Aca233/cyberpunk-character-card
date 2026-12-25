@@ -306,7 +306,6 @@ export function Ripperdoc({
   const brokenCount = Object.values(rig.items).filter((c) => c.integrity !== "intact").length;
   const neuralRisk = view.humanity.stage !== "stable" && !view.humanity.suppressed;
   const hasCriticalHazard = telemetry.hazards.some((h) => h.severity === "critical");
-  const firstStructuralHazard = telemetry.hazards.find((h) => h.kind === "structural" && h.nodeId);
 
   // 货架按当前选择的侧别取报价，未选侧时沿用核心层优先空位的推荐。
   const quotedShelf = useMemo(
@@ -354,7 +353,6 @@ export function Ripperdoc({
         mountId: confirming.item.mountId,
         allowedNodes: confirming.item.allowedNodes,
         volumeCost: confirming.item.volumeCost,
-        powerDraw: confirming.item.powerDraw,
         provenance: doc.blackMarket ? "salvaged" : "factory",
       },
       rigModels,
@@ -444,6 +442,13 @@ export function Ripperdoc({
   }, [doc.shelf, rig.items, telemetry.nodes]);
 
   const cyberById = useMemo(() => new Map(view.cyberware.map((c) => [c.id, c])), [view.cyberware]);
+  const partList = (items: readonly cyberwareRules.InstalledItem[]) =>
+    items
+      .map(
+        (i) =>
+          `${rig.nodes[i.nodeId]?.label ?? i.nodeId} · ${cyberById.get(i.modelId)?.name ?? i.modelId}`,
+      )
+      .join("、") || "无";
 
   /** 按 BodyRig 真实挂载实例构造「身上已装」清单（左右眼/双臂各独立可单独拆修，计数与树状图 1:1 一致） */
   const rigInstalledRows = useMemo(() => {
@@ -468,13 +473,13 @@ export function Ripperdoc({
         nodeId: inst.nodeId,
         nodeLabel: node?.label ?? inst.nodeId,
         mountLabel: mount?.label ?? inst.mountId,
-        online: inst.online,
+        status:
+          telemetry.availability[inst.instanceId] ?? cyberwareRules.itemAvailability(rig, inst),
         broken,
-        powerDraw: inst.powerDraw,
         volumeCost: inst.volumeCost,
       };
     });
-  }, [rig, cyberById]);
+  }, [rig, cyberById, telemetry.availability]);
 
   const filteredInstalled = useMemo(() => {
     if (mountFilter || catFilter === "parts") return [];
@@ -638,7 +643,6 @@ export function Ripperdoc({
               mountId: item.mountId,
               allowedNodes: item.allowedNodes,
               volumeCost: item.volumeCost,
-              powerDraw: item.powerDraw,
               provenance: doc.blackMarket ? "salvaged" : "factory",
             },
             rigModels,
@@ -701,9 +705,6 @@ export function Ripperdoc({
 
           <div className={rip.inspectorHead}>
             <h3 className={rip.inspectorTitle}>{item.name}</h3>
-            <span className={rip.inspectorLoadChip}>
-              ⚡<b>{item.powerDraw}</b> · 容积 <b>{item.volumeCost}</b>
-            </span>
           </div>
 
           <p className={rip.inspectorAbility}>{item.ability}</p>
@@ -711,7 +712,7 @@ export function Ripperdoc({
           {/* 挂点制节点选择 + 本地毫秒级三色术前预演 */}
           {!targetCompanion && rigPreview && (
             <div
-              className={rip.loadDeltaBox}
+              className={rip.surgeryPreviewBox}
               data-tone={
                 mounted
                   ? "ok"
@@ -722,25 +723,21 @@ export function Ripperdoc({
                       : "ok"
               }
             >
-              <div className={rip.loadDeltaHead}>
-                <span className={rip.loadDeltaLabel}>
-                  挂点术前预演 ·{" "}
+              <div className={rip.surgeryPreviewHead}>
+                <span className={rip.surgeryPreviewLabel}>
+                  术前预览 ·{" "}
                   {mounted
                     ? "当前装配"
                     : rigPreview.light === "green"
-                      ? "绿灯合规"
+                      ? "可以安装"
                       : rigPreview.light === "yellow"
-                        ? "黄灯强装提醒"
-                        : "红灯挂点冲突"}
-                </span>
-                <span className={rip.loadDeltaNums}>
-                  供电 {telemetry.power.onlineDraw} → <b>{rigPreview.nextOnlinePower}</b>/
-                  {rigPreview.nextMaxPower}
+                        ? "需确认"
+                        : "无法直接安装"}
                 </span>
               </div>
               {allowedNodes.length > 1 && (
                 <div className={rip.armChoiceBar}>
-                  <span className={rip.armChoiceLabel}>目标节点</span>
+                  <span className={rip.armChoiceLabel}>安装部位</span>
                   {allowedNodes.map((nid) => (
                     <button
                       key={nid}
@@ -755,7 +752,7 @@ export function Ripperdoc({
                   ))}
                 </div>
               )}
-              <div className={rip.loadDeltaFoot}>
+              <div className={rip.surgeryPreviewFoot}>
                 <span>{mounted ? "已安装在当前挂点" : rigPreview.reason}</span>
                 <span>
                   {cyberwareRules.SURGERY_TIER_LABELS[rigPreview.surgeryTier]}
@@ -764,7 +761,7 @@ export function Ripperdoc({
               </div>
               {rigPreview.addedHazards.length > 0 && (
                 <p className={rip.impactWarn}>
-                  强装新增隐患：{rigPreview.addedHazards.map((h) => h.title).join("；")}
+                  安装提醒：{rigPreview.addedHazards.map((h) => h.title).join("；")}
                 </p>
               )}
             </div>
@@ -896,18 +893,15 @@ export function Ripperdoc({
               </span>
               <span
                 className={rip.showcaseStockChip}
-                data-tone={part.broken ? "bad" : !part.online ? "warn" : "ok"}
+                data-tone={part.broken ? "bad" : part.status.label !== "可用" ? "warn" : "ok"}
               >
-                {part.broken ? "已损毁 · 待修" : !part.online ? "离线休眠" : "在线运行"}
+                {part.status.label}
               </span>
             </div>
           </div>
 
           <div className={rip.inspectorHead}>
             <h3 className={rip.inspectorTitle}>{part.name}</h3>
-            <span className={rip.inspectorLoadChip}>
-              ⚡<b>{part.powerDraw}</b> · 容积 <b>{part.volumeCost}</b>
-            </span>
           </div>
 
           {part.ability && <p className={rip.inspectorAbility}>{part.ability}</p>}
@@ -921,12 +915,10 @@ export function Ripperdoc({
             </div>
             <div className={rip.impactRow}>
               <span>硬件状况</span>
-              <strong data-tone={part.broken ? "bad" : !part.online ? "warn" : "ok"}>
-                {part.broken
-                  ? "已损毁（失去功能）"
-                  : !part.online
-                    ? "离线休眠（未占供电）"
-                    : "在线运行"}
+              <strong
+                data-tone={part.broken ? "bad" : part.status.label !== "可用" ? "warn" : "ok"}
+              >
+                {part.status.reason ?? part.status.label}
               </strong>
             </div>
             {buyback > 0 && (
@@ -1091,20 +1083,14 @@ export function Ripperdoc({
               </div>
             </header>
 
-            {/* BodyRig 挂点供电与工况顶栏（取代旧版 NeuralLoadBar） */}
+            {/* 身体与手术概览 */}
             <section
-              className={rip.rigPowerBar}
-              data-tone={
-                hasCriticalHazard
-                  ? "bad"
-                  : telemetry.hazards.length > 0 || telemetry.power.offlineCount > 0
-                    ? "warn"
-                    : "ok"
-              }
-              aria-label="当前躯体供电与工况"
+              className={rip.rigSummaryBar}
+              data-tone={hasCriticalHazard ? "bad" : telemetry.hazards.length > 0 ? "warn" : "ok"}
+              aria-label="身体与手术概览"
             >
               <CellFrame />
-              <div className={rip.rigPowerLeft}>
+              <div className={rip.rigSummaryLeft}>
                 <button
                   type="button"
                   className={rip.rigChassisBtn}
@@ -1126,65 +1112,25 @@ export function Ripperdoc({
                     {rig.chassisType !== "human" ? "换壳 →" : "装 FBC →"}
                   </span>
                 </button>
-                <span className={rip.rigKicker}>POWER</span>
-                <span className={rip.rigPipTrack} aria-hidden>
-                  {Array.from(
-                    { length: Math.max(6, telemetry.power.maxPower) },
-                    (_, i) => i + 1,
-                  ).map((slotNum) => (
-                    <span
-                      key={`doc-pip-${slotNum}`}
-                      className={rip.rigPip}
-                      data-on={slotNum <= telemetry.power.onlineDraw}
-                      data-warn={
-                        telemetry.power.offlineCount > 0 && slotNum <= telemetry.power.onlineDraw
-                          ? "true"
-                          : undefined
-                      }
-                    />
-                  ))}
+                <span className={rip.rigSummaryNum}>
+                  可用 {telemetry.usableCount}/{rigInstalledRows.length} 件
                 </span>
-                <span
-                  className={rip.rigPowerNum}
-                  data-warn={telemetry.power.offlineCount > 0 ? "true" : undefined}
-                >
-                  {telemetry.power.onlineDraw}/{telemetry.power.maxPower}
-                </span>
-                {telemetry.power.offlineCount > 0 && (
-                  <span className={rip.docBadge} data-tone="warn">
-                    ⚡ {telemetry.power.offlineCount} 件休眠（超限不拦手术）
-                  </span>
-                )}
               </div>
 
-              <div className={rip.rigPowerRight}>
-                {firstStructuralHazard &&
-                  (() => {
-                    const fixTarget = cyberwareRules.resolveStructuralFixTargets(
-                      rig,
-                      firstStructuralHazard,
-                    )[0];
-                    if (!fixTarget) return null;
-                    return (
-                      <button
-                        type="button"
-                        className={rip.rigAlertChip}
-                        data-tone="bad"
-                        onClick={() => {
-                          setCatFilter("all");
-                          setRegionFilter(regionForNode(fixTarget.nodeId));
-                          setMountFilter({
-                            nodeId: fixTarget.nodeId,
-                            mountId: fixTarget.mountId,
-                          });
-                          setSelectedNodeId(fixTarget.nodeId);
-                        }}
-                      >
-                        <span>⚠ {firstStructuralHazard.title}</span>
-                        <span>{fixTarget.label} →</span>
-                      </button>
-                    );
-                  })()}
+              <div className={rip.rigSummaryRight}>
+                {telemetry.hazards.length > 0 && (
+                  <button
+                    type="button"
+                    className={rip.rigAlertChip}
+                    data-tone={hasCriticalHazard ? "bad" : "warn"}
+                    onClick={() => {
+                      setMountFilter(null);
+                      setCatFilter("installed");
+                    }}
+                  >
+                    {telemetry.hazards[0]?.title}
+                  </button>
+                )}
               </div>
             </section>
 
@@ -1413,7 +1359,7 @@ export function Ripperdoc({
                         </span>
                       </div>
                       <span className={rip.fbcRuleHint}>
-                        换壳后供电升至 12+ · 脑舱随行 · 不兼容旧件无菌拆下留包
+                        全身换壳 · 保留脑舱兼容件 · 术后适应 72 小时
                       </span>
                     </div>
                   </section>
@@ -1665,7 +1611,7 @@ export function Ripperdoc({
                                 rarity={c.rarity ?? undefined}
                                 iconic={c.iconic}
                                 broken={c.broken}
-                                on={c.online}
+                                on={c.status.usable}
                                 size={42}
                               />
                               <span className={rip.cardInfo}>
@@ -1673,9 +1619,11 @@ export function Ripperdoc({
                                   <strong className={rip.cardName}>{c.name}</strong>
                                   <span
                                     className={rip.cardBadge}
-                                    data-tone={c.broken ? "bad" : !c.online ? "warn" : "ok"}
+                                    data-tone={
+                                      c.broken ? "bad" : c.status.label !== "可用" ? "warn" : "ok"
+                                    }
                                   >
-                                    {c.broken ? "已损毁" : !c.online ? "休眠" : "在线"}
+                                    {c.status.label}
                                   </span>
                                 </span>
                                 <span className={rip.cardTags}>
@@ -1685,9 +1633,6 @@ export function Ripperdoc({
                                   <span className={rip.cardMetaTag}>
                                     {c.nodeLabel} · {c.mountLabel}
                                   </span>
-                                  {c.powerDraw > 0 && (
-                                    <span className={rip.cardLoadTag}>⚡{c.powerDraw}</span>
-                                  )}
                                 </span>
                                 {c.ability && <span className={rip.cardSnippet}>{c.ability}</span>}
                               </span>
@@ -1777,11 +1722,6 @@ export function Ripperdoc({
                                         >
                                           {item.gradeLabel}
                                         </span>
-                                        {item.powerDraw > 0 && (
-                                          <span className={rip.cardLoadTag}>
-                                            ⚡{item.powerDraw}
-                                          </span>
-                                        )}
                                         {item.inStock <= 0 && (
                                           <span className={rip.cardMetaTag} data-tone="bad">
                                             缺货
@@ -1935,10 +1875,19 @@ export function Ripperdoc({
             目标挂点：{rig.nodes[confirming.nodeId]?.label ?? confirming.nodeId} ·{" "}
             {mountLabelFor(rig, confirming.nodeId, confirming.item.mountId)}
             {" ｜ "}
-            {confirming.item.gradeLabel} · ⚡{confirming.item.powerDraw} · 容积{" "}
-            {confirming.item.volumeCost}
+            {confirming.item.gradeLabel}
           </p>
           <p>{confirming.item.ability}</p>
+          {confirmingPreview?.conversion && (
+            <>
+              <p>随脑舱保留：{partList(confirmingPreview.conversion.retained)}</p>
+              <p>拆回背包：{partList(confirmingPreview.conversion.returnedToStock)}</p>
+              <p>换壳后会出现感官疏离，适应期结束不代表症状自动消失。</p>
+            </>
+          )}
+          {confirmingPreview && !confirmingPreview.conversion && confirmingPreview.healDays > 0 && (
+            <p>术后恢复：约 {confirmingPreview.healDays} 天</p>
+          )}
           {confirmingPreview &&
             (!confirmingPreview.canInstall || confirming.item.mountId === "chassis_frame") && (
               <p>{confirmingPreview.reason}</p>
@@ -1973,10 +1922,10 @@ export function Ripperdoc({
               </div>
             )}
           {confirmingPreview?.affectedChildren.length ? (
-            <p>联动拆下的附属件不计折抵，可用件将退回背包。</p>
+            <p>随旧件拆回背包（不折抵）：{partList(confirmingPreview.affectedChildren)}</p>
           ) : null}
           {confirmingPreview?.addedHazards && confirmingPreview.addedHazards.length > 0 && (
-            <p>强装提示：{confirmingPreview.addedHazards.map((h) => h.title).join("；")}</p>
+            <p>安装提醒：{confirmingPreview.addedHazards.map((h) => h.title).join("；")}</p>
           )}
           {!targetCompanion && owed > 0 && (
             <p>
