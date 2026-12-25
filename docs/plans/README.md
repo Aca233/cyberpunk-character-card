@@ -14,6 +14,7 @@
 - **玩家纠错**：[退回与重发](./undo-and-resend-turn.md) · [手动修复变量](./manual-variable-repair.md) · [剧情服务付款循环](./custom-service-payment-fix.md)
 - **系统联动**：[系统整合与去重](./system-consolidation-and-cleanup.md) · [世界推演草案](./mechanics-linkage-world-simulation.md) · [现实机制总案](./realism-mechanics-master-plan.md) · [警务与物理门禁](./phase7-law-and-physical-realism.md)
 - **势力与对抗**：[加入势力](./faction-membership-light.md) · [势力沙盒](./faction-sandbox-depth.md) · [电子战攻防](./netrunning-balance-overhaul.md)
+- **义体玩法**：[选能力，承担使用它的代价（提案）](./cyberware-gameplay.md) · [解剖树与挂点架构](./cyberware-bodyrig-architecture.md)
 - **人物设定**：[原作 NPC 还原](./canon-npc-restoration.md) · [头像、亲密义体与身体特征](./intimate-cyberware-sensitivity-and-pose-cg.md)
 - **地图与操作**：[地图交互](./map-ui-overhaul.md) · [地名跳转与玩家定位](./map-place-jump-and-player-pin.md) · [快捷破解栏](./deck-quickbar-overhaul.md)
 - **模型与诊断**：[单连接分配多模型](./shared-provider-role-models.md) · [同源转发](./relay-proxy.md) · [反馈与日志导出](./feedback-diagnostics-channel.md) · [综合诊断包](./comprehensive-diagnostics-v2.md)
