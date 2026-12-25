@@ -20,10 +20,25 @@ export interface ChangelogEntry {
 
 export const CHANGELOG_ENTRIES: readonly ChangelogEntry[] = [
   {
+    version: "v1.5.7",
+    date: "2026-12-26",
+    title: "1.5.7 交接单与人物同步修复",
+    latest: true,
+    items: [
+      {
+        tag: "修复",
+        text: "修复同一次见面因引用了不同的正文原句而卡住的问题。同步模型可以直接指明对应的人物或物品，游戏核对记录和正文依据。",
+      },
+      {
+        tag: "优化",
+        text: "遇到交接单报错可点「继续同步」，只复核有问题的编号。已记账的事项只修正关联或补上引文，保留正文和其他记录。",
+      },
+    ],
+  },
+  {
     version: "v1.5.6",
     date: "2026-12-25",
     title: "1.5.6 游戏时间同步修复",
-    latest: true,
     items: [
       {
         tag: "修复",
