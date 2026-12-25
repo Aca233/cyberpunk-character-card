@@ -23,7 +23,13 @@ import {
 } from "./extract-correction";
 import { checkCritical, criticalEvents } from "./extract-critical";
 import { lookupMissingContext, requestExtractShape } from "./extract-request";
-import { LedgerIssue, mergeReview, reviewPlan, verifyLedger } from "./extract-review";
+import {
+  LedgerIssue,
+  mergeReview,
+  normalizeReviews,
+  reviewPlan,
+  verifyLedger,
+} from "./extract-review";
 import { settleNarrative, withOnsiteMeetings } from "./extract-settlement";
 
 export type { ExtractStageContext } from "./extract-context";
@@ -65,6 +71,7 @@ export async function runExtractAndSettleStage(
     saved?.shape ??
     previous?.shape ??
     (preparedData.ooc ? emptyExtract() : await requestExtractShape(ctx, speech));
+  if (!saved && !preparedData.ooc) shape = normalizeReviews(shape, ctx.ledger, b.notes);
   let criticalFailure = previous?.criticalFailure;
   const progress = (): ExtractProgressCheckpoint => ({
     protocolVersion: 3,
@@ -174,11 +181,12 @@ export async function runExtractAndSettleStage(
         corrected = mergeReview(shape, candidate, plan, speech.narrative);
       }
     }
-    if (!corrected && ledgerIssue) return stop(`${failure}。未改动原账，继续同步可单独复核该行。`);
+    if (!corrected && ledgerIssue) return stop(`${failure}。原账未动，继续同步只复核待确认项。`);
     if (!corrected && timeConflict)
       return stop(`${failure}。本次已用过一次校正，继续同步可单独核对用时。`);
     if (!corrected) return stop(`校正未解决指定事项或改动了其他事项，未采用。${failure}`);
     b.checkAborted();
+    corrected = normalizeReviews(corrected, ctx.ledger, b.notes);
     b.notes.push(`已按定稿复核并校正：${failure}`);
     try {
       result = settleAttempt(corrected);
@@ -190,6 +198,9 @@ export async function runExtractAndSettleStage(
       if (
         retryError instanceof NarrativeChangeConflictError &&
         (nextFailure !== failure ||
+          (ledgerIssue &&
+            retryError instanceof LedgerIssue &&
+            retryError.problems.length < error.problems.length) ||
           (error.row && retryError.row && !equalDomainValue(error.row, retryError.row)) ||
           shape.narrativeChanges.unresolved.length >
             corrected.narrativeChanges.unresolved.length) &&

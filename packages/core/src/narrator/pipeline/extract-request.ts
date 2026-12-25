@@ -83,7 +83,7 @@ export type ExtractRetryContext =
   | {
       readonly kind: "heal";
       readonly domains?: readonly ExtractDomain[];
-      readonly ledgerOnly?: boolean;
+      readonly ledgerReview?: boolean;
       readonly failure: string;
       readonly shape: ExtractShape;
     };
@@ -181,8 +181,7 @@ export async function requestExtractShape(
       reopen,
       lookup: lookupQuery(missing),
       lookupOnly: incremental || (retry?.kind === "lookup" && reopen.length === missing.length),
-      ledgerOnly: !!correction?.ledgerOnly,
-      revision: incremental,
+      revision: correction?.ledgerReview ? "ledger" : incremental,
     },
   );
   const supplement: LlmRequest["messages"][number][] = [];
@@ -251,6 +250,8 @@ export async function requestExtractShape(
     if (!retry && result.itemFlows === undefined)
       throw pendingError("辅助模型未提交实物核对清单 itemFlows（无实物转手须明确填 []）。");
     if (result.revision && !incremental) throw pendingError("本次不是定向复核，不能提交替换指令");
+    if (!correction?.ledgerReview && result.ledgerReview?.some((row) => row.sourceKey))
+      throw pendingError("只有复核交接单时可以使用临时原账编号。");
     if (!incremental && result.itemFlows?.some((flow) => flow.delta === 0))
       throw pendingError("实物核对清单不应包含零变化项，无实物转手须填 []。");
     checkUncovered(pendingItems(result), speech.narrative);

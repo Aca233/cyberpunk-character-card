@@ -1118,6 +1118,10 @@ export const LedgerReviewSchema = z.array(
     targetId: id
       .optional()
       .describe("人物、物品等对应对象 id（新建用 new:短名），可唯一定位时复用其凭据"),
+    sourceKey: text
+      .max(24)
+      .optional()
+      .describe("仅复核时选只读原账的 key，直接引用该笔，无须重抄引文"),
     quote: text
       .max(600)
       .optional()
@@ -1212,7 +1216,7 @@ const scopedWires = new Map<string, ScopedWire>();
 export function scopedExtractWire(
   selection: ExtractSelection,
   ledger = false,
-  revision = false,
+  revision: boolean | "ledger" = false,
 ): ScopedWire {
   const key = JSON.stringify([selection, ledger, revision]);
   const cached = scopedWires.get(key);
@@ -1238,9 +1242,16 @@ export function scopedExtractWire(
   const { ledgerReview: _ledger, revision: _revision, ...metadata } = common;
   const sparseSchema = z.strictObject({
     ...fields,
-    ...metadata,
+    ...(revision === "ledger" ? { unresolved: metadata.unresolved } : metadata),
     itemFlows: ItemFlowsSchema,
-    ...(ledger ? { ledgerReview: LedgerReviewSchema } : {}),
+    ...(ledger
+      ? {
+          ledgerReview:
+            revision === "ledger"
+              ? LedgerReviewSchema
+              : z.array(LedgerReviewSchema.element.omit({ sourceKey: true })),
+        }
+      : {}),
     ...(revision ? { revision: RevisionSchema } : {}),
   });
   const wire = { sparseSchema, contract: wireCodec(jsonSchema(sparseSchema)) };
@@ -1722,6 +1733,7 @@ export function normalizeBucketedWireInput(
   };
   const next: JsonObject = { ...raw };
   if (next.itemFlows !== undefined) next.itemFlows = normArr(next.itemFlows);
+  if (next.ledgerReview !== undefined) next.ledgerReview = normArr(next.ledgerReview, (row) => row);
 
   const cash = objectOf(next.cash);
   if (cash) {
