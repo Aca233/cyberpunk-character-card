@@ -1089,7 +1089,21 @@ const buckets = z.strictObject({
 export const ExtractDomainSchema = buckets.keyof();
 export type ExtractDomain = z.infer<typeof ExtractDomainSchema>;
 
+/** 与写入操作分开：由抽取模型按定稿判断事实，只供核对，不直接改背包。 */
+export const ItemFlowsSchema = z
+  .array(
+    z.strictObject({
+      id: id.describe("与 items 同 id，新物件用 new:短名"),
+      delta: amount.describe("净增正、净减负；仅复核撤回误报填 0"),
+      evidence: evidence.unwrap().min(1).describe("转手旁白原句，指代时补引物名"),
+      receipt: z.boolean().optional().describe("仅回显界面已得物品填 true，不再入账"),
+    }),
+  )
+  .describe("玩家实物转手按 id 合并净量，界面回执另列；无则 []");
+export type ItemFlow = z.infer<typeof ItemFlowsSchema>[number];
+
 const common = {
+  itemFlows: ItemFlowsSchema.optional(),
   uncovered: z
     .array(
       z.strictObject({
@@ -1184,7 +1198,8 @@ export function scopedExtractWire(selection: ExtractSelection): ScopedWire {
         .optional();
     }
   }
-  const sparseSchema = z.strictObject({ ...fields, ...common });
+  // 在线请求总要模型明确核对（无则 []）；内部断点和局部修复不凭空补一份空清单。
+  const sparseSchema = z.strictObject({ ...fields, ...common, itemFlows: ItemFlowsSchema });
   const wire = { sparseSchema, contract: wireCodec(jsonSchema(sparseSchema)) };
   if (scopedWires.size >= 32) scopedWires.delete(scopedWires.keys().next().value as string);
   scopedWires.set(key, wire);
@@ -1222,6 +1237,7 @@ function nonEmpty(obj: Record<string, unknown>): Record<string, unknown> | undef
 /** 将按域分桶的 ExtractWireDoc 确定性无损展开为内部 NarrativeChangeSet + 顶层元数据 */
 export function wireDocToNarrativeExtract(doc: ExtractWireDoc): {
   narrativeChanges: NarrativeChangeSet;
+  itemFlows?: ItemFlow[];
   choices?: ExtractWireDoc["choices"];
   sceneMemory?: ExtractWireDoc["sceneMemory"];
   summary?: ExtractWireDoc["summary"];
@@ -1626,6 +1642,7 @@ export function wireDocToNarrativeExtract(doc: ExtractWireDoc): {
       facts,
       unresolved,
     } as unknown as NarrativeChangeSet,
+    ...(doc.itemFlows !== undefined ? { itemFlows: doc.itemFlows } : {}),
     ...(doc.choices !== undefined ? { choices: doc.choices } : {}),
     ...(doc.sceneMemory !== undefined ? { sceneMemory: doc.sceneMemory } : {}),
     ...(doc.summary !== undefined ? { summary: doc.summary } : {}),
@@ -1653,6 +1670,7 @@ export function normalizeBucketedWireInput(
     return list ? list.map(mapItem) : arr;
   };
   const next: JsonObject = { ...raw };
+  if (next.itemFlows !== undefined) next.itemFlows = normArr(next.itemFlows);
 
   const cash = objectOf(next.cash);
   if (cash) {

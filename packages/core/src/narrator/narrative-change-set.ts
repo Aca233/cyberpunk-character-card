@@ -21,6 +21,7 @@ import type { SafehouseState } from "../systems/safehouse/schema";
 import { endScene } from "../systems/world/apply";
 import { createPlace, markVisit, resolveLocation } from "../systems/world/places";
 import type { WorldClockState } from "../systems/world/schema";
+import type { ItemFlow } from "./extract-wire";
 import { applyAssets } from "./narrative-assets";
 import { verifySettlement } from "./narrative-coverage";
 import { NarrativeChangeConflictError, NarrativeDraft, requireState } from "./narrative-draft";
@@ -53,6 +54,7 @@ export interface ApplyNarrativeChangeSetOptions {
   readonly sceneEnd?: boolean | undefined;
   readonly narrative?: string | undefined;
   readonly ledger?: string | undefined;
+  readonly itemFlows?: readonly ItemFlow[] | undefined;
   readonly uiActions?: readonly ActionRecord[];
 }
 
@@ -390,7 +392,7 @@ export function applyNarrativeChangeSet(
     applyAssets(d);
     applySociety(d, options.input, rng);
     applyNetspace(d);
-    verifySettlement(d, options.ledger, options.uiActions ?? [], rng, options.input);
+    verifySettlement(d, options.ledger, options.uiActions ?? [], rng, options.itemFlows);
     applyFacts(d, options.input);
     if (options.sceneEnd) {
       endScene(d.edit("world"), d.time);

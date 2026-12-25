@@ -124,6 +124,7 @@ export function settleNarrative(
         sceneEnd: shape.sceneEnd,
         narrative,
         ledger: ctx.ledger,
+        itemFlows: shape.itemFlows,
         uiActions: actionIds.size
           ? ctx.records.flatMap((row) =>
               row.kind === "action" && actionIds.has(row.seq) ? [row] : [],

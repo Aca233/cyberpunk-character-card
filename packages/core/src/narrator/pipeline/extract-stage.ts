@@ -128,8 +128,8 @@ export async function runExtractAndSettleStage(
     if (saved || preparedData.ooc || !(error instanceof NarrativeChangeConflictError))
       return stop(failure);
     // 装备冲突和遗漏补账只在手动继续时开放，授权来自本次重演，不解析断点中的错误文本。
-    const domain =
-      previous?.settlementFailure && error instanceof SettlementGap ? error.scope : undefined;
+    const gap = previous?.settlementFailure && error instanceof SettlementGap ? error : undefined;
+    const domain = gap?.scope;
     if (error instanceof SettlementGap && !domain) return stop(failure, error.scope !== "body");
     let corrected: ExtractShape | undefined;
     if (error instanceof EquipmentReferenceConflict) {
@@ -146,8 +146,8 @@ export async function runExtractAndSettleStage(
       const candidate = await requestExtractShape(
         ctx,
         speech,
-        domain
-          ? manualCorrectionRequest(shape, domain, failure)
+        gap
+          ? manualCorrectionRequest(shape, gap)
           : {
               kind: "heal",
               failure: `${failure}。仅可修正 narrativeChanges.${path?.join(".")}，其他字段、顺序、证据均须保持不变。`,
@@ -156,15 +156,15 @@ export async function runExtractAndSettleStage(
       );
       corrected = path
         ? correctedExtract(shape, candidate, path)
-        : domain
-          ? mergeManualCorrection(shape, candidate, domain, speech.narrative)
+        : gap
+          ? mergeManualCorrection(shape, candidate, gap, speech.narrative)
           : undefined;
       if (!corrected) return stop(`校正未解决指定事项或改动了其他事项，未采用。${failure}`);
     }
     b.checkAborted();
     b.notes.push(
       domain
-        ? `手动继续，按诊断补账：${failure}`
+        ? `手动继续，已按定稿复核账目：${failure}`
         : error instanceof TravelEvidenceConflictError
           ? `手动继续，已复核并修正地点变更：${failure}`
           : `已按诊断校正引用：${failure}`,
@@ -186,7 +186,13 @@ export async function runExtractAndSettleStage(
         !(retryError instanceof TravelEvidenceConflictError);
       // 合并补账仍缺钱/货时不能冻结其中的错误候选，否则下次继续可能无法移除错货。
       const stillTrading = domain === "trade" && (nextDomain === "cash" || nextDomain === "items");
+      const nextItem =
+        gap?.item &&
+        retryError instanceof SettlementGap &&
+        retryError.item &&
+        retryError.item.flow.id !== gap.item.flow.id;
       if (
+        nextItem ||
         (nextDomain && nextDomain !== domain && !stillTrading) ||
         (!domain && (nextEquipment || (resolvedTravel && Boolean(nextDomain))))
       )

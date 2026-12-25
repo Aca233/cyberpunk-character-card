@@ -3,6 +3,7 @@ import { SceneMemoryUpdateSchema, SceneSummaryProposalSchema } from "../systems/
 import {
   ExtractWireDocSchema,
   extractWireContract,
+  ItemFlowsSchema,
   isBucketedExtractWire,
   normalizeBucketedWireInput,
   wireDocToNarrativeExtract,
@@ -73,6 +74,7 @@ export const MAX_CHOICES = 5;
 /** 提要与选项同次返回，长期事实只在变化集登记一次。 */
 export const NarrativeExtractDocSchema = z.strictObject({
   narrativeChanges: NarrativeChangeSetSchema,
+  itemFlows: ItemFlowsSchema.optional(),
   choices: z
     .array(ChoiceSchema)
     .max(MAX_CHOICES)

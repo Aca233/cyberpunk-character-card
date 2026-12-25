@@ -37,14 +37,19 @@ function stageRules(fields: ExtractSelection, lookup = false): string {
   return [
     `【按定稿同步状态】
 以结算前快照为起点，只记录本轮定稿正文中已发生的结果。目录和路线只供定位，不重新定价、模拟后果或补演。已执行的界面操作已含在快照中，不重复记账。交接单只供查漏；逐项核对正文中的收支、物品、伤亡、时间地点、人员进出和承诺。每项变化附定稿逐字 evidence，不把交接单、意图、猜测或否定当作凭据。
-只返回一个按域分桶的 JSON 对象，无变化的字段省略（接口要求时填 null），明确清空列表才写 []。已发生但协议没有对应字段时逐项在 uncovered 报告域与原句，不能漏掉或改记模糊事实。域名：world 时地/期限/警戒，cash 现金，people 人物/关系，body 身体/义体，items 资产/拆件，combat 战斗，society 委托/消息/势力/通缉/创伤/行程/闪回/赛事/警情/心事/宿敌/住处，netspace 骇入/芯片/超梦，facts 长期事实。对象不明填 unresolved(missing_context) 并附称呼、原句与可确定的 targetKind、targetId；与玩家明确否定、消费上限或选择直接冲突填 hard_conflict。
+只返回一个按域分桶的 JSON 对象。顶层 itemFlows 必填；其他无变化的字段省略（接口要求时填 null），明确清空列表才写 []。已发生但协议没有对应字段时逐项在 uncovered 报告域与原句，不能漏掉或改记模糊事实。域名：world 时地/期限/警戒，cash 现金，people 人物/关系，body 身体/义体，items 资产/拆件，combat 战斗，society 委托/消息/势力/通缉/创伤/行程/闪回/赛事/警情/心事/宿敌/住处，netspace 骇入/芯片/超梦，facts 长期事实。对象不明填 unresolved(missing_context) 并附称呼、原句与可确定的 targetKind、targetId；与玩家明确否定、消费上限或选择直接冲突填 hard_conflict。
 本轮短名只用小写英文字母、数字和连字符，以字母或数字开头。新实体引用写 new:短名，已有实体沿用原 id；候选不全不代表不存在。共享索引仅供核名，不证明在场、持有、安装或成交。计划外物品与义体也要按持有人、型号和别名核对；唯一匹配复用原 id，同件只记一次。无法消歧用 unresolved(missing_context)，不造型号。时间按实际经过的游戏分钟，短暂停顿可不推进；明确抵达才改地点。`,
+    lookup
+      ? "- itemFlows 只列本次补交或复核的实物，无则 []。"
+      : "- 通读旁白，itemFlows 只列玩家实物净增减，与 items 逐项对照并引用同一转手原句，无则 []。神态、比喻、收放已有物品不算转手；换装、消耗、改装等专用操作不重复列入。",
     fields.world === true &&
       "- 新地点写 world.newPlaces，场地警戒、增援倒计时与瘫痪硬件写 siteAlerts。",
     fields.cash &&
       "- 只询价、报价、承诺不算成交。实付与实收（含服务、路费和委托）在 cash.deltas 逐笔记负数与正数；明确写出余额时只填 balance，金额与余额矛盾列入 hard_conflict。钱与交付物分开记，不能漏掉一边。",
     fields.items &&
-      "- items.holdings 记随身总量（含穿戴和快捷栏），常规物品用目录 id；已有独立物件转手只用 itemUpdates.holder；首次取得的独立剧情道具才用 newItems，附含原名的定稿引文；不在此创建装备型号。装备变动记 equipment 最终态；治疗品/手雷按次消耗记 supplyUses，饮食/药物/现场急救记 consumptions，改装与枪匠记 weaponMods / gunsmith，不重复另扣 holdings。",
+      "- items.holdings 记随身总量（含穿戴和快捷栏），常规物品用目录 id；已有独立物件转手只用 itemUpdates.holder；首次取得的独立剧情道具才用 newItems，附含原名的定稿引文；不在此创建装备型号。",
+    (fields.items === true || fields.items?.includes("equipment")) &&
+      "- 装备变动记 equipment 最终态；治疗品/手雷按次消耗记 supplyUses，饮食/药物/现场急救记 consumptions，改装与枪匠记 weaponMods / gunsmith，不重复另扣 holdings。",
     (fields.items === true || fields.items?.includes("parts")) &&
       "- 义体拆件的持有、状况、新增和移除分别记入 items.parts、newParts 和 removeParts。",
     fields.people &&
@@ -196,6 +201,7 @@ export function buildExtractPrompt(
     ? npcEquipmentReference(world, extras.data, true, plan.input.text)
     : undefined;
   const rules = stageRules(fields, routeHints.lookupOnly);
+  const detailedItems = fields.items === true || !!fields.items?.includes("equipment");
   const equipment = equipmentMentionGuide(world, extras.data ?? {}, narrative, true);
   // 两档材料只替换静态目录、城区索引和配图，不重复投影世界或重新检索快照。
   const render = (compact: boolean): Pick<NarratorPrompt, "messages" | "rules"> => {
@@ -206,10 +212,11 @@ export function buildExtractPrompt(
       compact,
     );
     const districtResources =
-      !compact && (fields.world === true || (fields.items && fields.cash && active.has("merchant")))
+      !compact &&
+      (fields.world === true || (detailedItems && fields.cash && active.has("merchant")))
         ? extractDistrictResourcesSection(world, extras.data, false)
         : undefined;
-    const artGuides = extractArtGuides(source, !!fields.items, fields.people === true, compact);
+    const artGuides = extractArtGuides(source, detailedItems, fields.people === true, compact);
     const content = userMessage({
       scene: districtResources ? [...scene, districtResources] : scene,
       input: `【玩家输入】\n${formatInput(plan.input)}`,

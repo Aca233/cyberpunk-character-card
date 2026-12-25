@@ -247,6 +247,10 @@ export async function requestExtractShape(
       throw new NarratorEmptyReplyError("辅助模型返回空回复，已保留正文，状态待同步。");
     const result = await b.readExtract(reply.text, contract, "aux");
     if (!result) throw pendingError(b.dropped.at(-1)?.reason ?? "变化集格式有误");
+    if (!retry && result.itemFlows === undefined)
+      throw pendingError("辅助模型未提交实物核对清单 itemFlows（无实物转手须明确填 []）。");
+    if (!incremental && result.itemFlows?.some((flow) => flow.delta === 0))
+      throw pendingError("实物核对清单不应包含零变化项，无实物转手须填 []。");
     checkUncovered(pendingItems(result), speech.narrative);
     if (missing.length) checkUncovered(missing, speech.narrative, result, prior);
     return result;

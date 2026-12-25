@@ -64,7 +64,7 @@ export function selectExtractFields(
     /枪匠|工坊|改装|加装|拆下|解锁|消音器|瞄准镜|制退器|智能联锁|固锁/.test(text);
   const merchantActive =
     has("merchant") || /停业|歇业|关门|开业|恢复营业|接替|顶班|订货|预订|取消订单/.test(text);
-  const items =
+  const extraItemOps =
     parts ||
     trade ||
     combat ||
@@ -73,9 +73,7 @@ export function selectExtractFields(
     merchantActive ||
     has("safehouse", "suppressant") ||
     route.includeCatalogLookup ||
-    /物品|物件|递出|交给|交还|交付|拿走|拿到|收回|收起|放下|拾起|带走|归还|领到|丢了|失去|取出|取走|掉落|赠予|装备|卸下|穿上|脱下|背包|入手|饮用|喝下|吃掉|吞下|注射|包扎|手雷|投掷/.test(
-      text,
-    );
+    /留置|寄存|存放|装备|卸下|穿上|脱下|饮用|喝下|吃掉|吞下|注射|包扎|手雷|投掷/.test(text);
 
   const fields: ExtractSelection = {
     world:
@@ -104,23 +102,19 @@ export function selectExtractFields(
     /钱|费用|报酬|赔偿|欧元|欧币|酬金|赊账/.test(text)
   )
     fields.cash = true;
-  if (items) {
-    const itemFields: (keyof NonNullable<ExtractWireDoc["items"]>)[] = [
-      "holdings",
-      "removeHoldings",
-      "equipment",
-      "itemUpdates",
-      "newItems",
-      "placements",
-      "shopStock",
-      "supplyUses",
-      "consumptions",
-    ];
-    if (gunsmithActive) itemFields.push("weaponMods", "gunsmith");
-    if (merchantActive) itemFields.push("merchantOps");
-    if (parts) itemFields.push("parts", "newParts", "removeParts");
-    fields.items = itemFields;
-  }
+  // 取得、失去、转交无需命中任何措辞。仅专用操作按需展开。
+  const itemFields: (keyof NonNullable<ExtractWireDoc["items"]>)[] = [
+    "holdings",
+    "removeHoldings",
+    "itemUpdates",
+    "newItems",
+    "placements",
+  ];
+  if (extraItemOps) itemFields.push("equipment", "shopStock", "supplyUses", "consumptions");
+  if (gunsmithActive) itemFields.push("weaponMods", "gunsmith");
+  if (merchantActive) itemFields.push("merchantOps");
+  if (parts) itemFields.push("parts", "newParts", "removeParts");
+  fields.items = itemFields;
   if (combat) fields.combat = true;
   if (body) fields.body = true;
 

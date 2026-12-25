@@ -31,7 +31,8 @@ export function extractReferenceCatalog(
     add("cyberware", "ripperdocs");
 
   // 日常交易需要可直接复用的消耗品 id，但无需附送全城武器、服装和义体表。
-  if (fields.items && data.items !== undefined) add("consumable");
+  if ((fields.items === true || fields.items?.includes("consumptions")) && data.items !== undefined)
+    add("consumable");
   if (
     !compact &&
     data.items !== undefined &&
