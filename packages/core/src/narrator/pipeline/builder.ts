@@ -892,7 +892,7 @@ export class TurnBuilder {
     const second = fixed === undefined ? undefined : contract.decode(fixed);
     if (
       second?.ok &&
-      (!preservesExtractSyntax(text, fixed) || !preservesCashEntries(text, second.extract))
+      (!preservesExtractSyntax(text, fixed) || !preservesCashEntries(fixed, second.extract))
     ) {
       const detail = "格式修复前后的字段与账目无法逐项核对，已保留正文，等待重新同步";
       this.repairResult("extract", detail, false);

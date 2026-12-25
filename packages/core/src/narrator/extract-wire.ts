@@ -26,7 +26,7 @@ import { ChipCategorySchema, ShardKindSchema } from "../systems/shards/schema";
 import { TraumaTierSchema } from "../systems/trauma/schema";
 import { TravelModeSchema, VehicleConditionSchema } from "../systems/travel/schema";
 import { NewPlaceSchema } from "../systems/world/schema";
-import type { NarrativeChangeSet } from "./narrative-schema";
+import { CashLinkSchema, type NarrativeChangeSet } from "./narrative-schema";
 import { type JsonObject, jsonSchema, objectOf, wireCodec } from "./semantic/wire-codec";
 
 const text = z.string().trim().min(1);
@@ -154,12 +154,19 @@ const WorldBucketSchema = z
 
 const CashBucketSchema = z
   .strictObject({
-    balance: count.optional().describe("正文明确写出玩家最终余额时填写（与 deltas 二选一）"),
+    balance: count.optional().describe("定稿写明最终余额时填；同时有逐笔收支则只用于核对合计"),
     deltas: z
       .array(
         z.strictObject({
           id: localId.optional().describe("同额独立收支各用不同短名"),
           delta: amount.describe("实付写负数，实收写正数"),
+          link: CashLinkSchema.optional().describe(
+            "涉及登记商店实物买卖、委托收款、偿债、诊所手术、枪匠时必填",
+          ),
+          separate: z
+            .boolean()
+            .optional()
+            .describe("仅有同额界面回执且定稿明确另有一笔新收支时为 true"),
           evidence,
         }),
       )
@@ -244,6 +251,7 @@ const PeopleBucketSchema = z
               z.strictObject({
                 entry: z.number().int().min(1).describe("快照中的 1 起原序号"),
                 how: text.max(120),
+                nonCash: z.boolean().optional().describe("仅明确免除或非现金抵偿欠款时为 true"),
               }),
             )
             .max(4)
@@ -393,9 +401,7 @@ const BodyBucketSchema = z
         z.strictObject({
           localId,
           owner: id.optional().describe("省略为玩家，人物受伤写人物 id"),
-          tier: DamageTierSchema.optional().describe(
-            "按正文伤势选择擦伤、重伤或致命伤，明确受伤时必填",
-          ),
+          tier: DamageTierSchema.describe("按正文伤势选择擦伤、重伤或致命伤"),
           part: BodyPartSchema.optional().describe("按正文伤处填写受伤部位"),
           cause: text.max(240).describe("具体致伤原因与伤情描述"),
           treated: z.boolean().optional().describe("本轮已当场包扎/急救则写 true"),
@@ -1096,13 +1102,32 @@ export const ItemFlowsSchema = z
       id: id.describe("与 items 同 id，新物件用 new:短名"),
       delta: amount.describe("净增正、净减负；仅复核撤回误报填 0"),
       evidence: evidence.unwrap().min(1).describe("转手旁白原句，指代时补引物名"),
+      shop: id.optional().describe("登记商店实物买卖的商店 id，与 cash.link 对照"),
       receipt: z.boolean().optional().describe("仅回显界面已得物品填 true，不再入账"),
     }),
   )
   .describe("玩家实物转手按 id 合并净量，界面回执另列；无则 []");
 export type ItemFlow = z.infer<typeof ItemFlowsSchema>[number];
 
+/** 交接单是主模型独立提供的查漏表，不是入账凭证。 */
+export const LedgerReviewSchema = z.array(
+  z.strictObject({
+    line: count.min(1).describe("交接单行号，从 1 开始"),
+    domain: z
+      .enum([...ExtractDomainSchema.options, "skip"])
+      .describe("实际记账域；无需写入、与正文不符或界面已结算选 skip"),
+    quote: text.max(600).optional().describe("已记账则摘录对应变化 evidence 中的定稿原句"),
+    reason: text.max(200).optional().describe("skip 必须具体说明原因"),
+  }),
+);
+export const RevisionSchema = z.strictObject({
+  replace: z.array(text.max(24)).max(8).describe("仅列本次要撤销或替换的原行键；只补漏填 []"),
+  reason: text.max(300).describe("依据完整上下文说明错因或为何未发生"),
+  evidence: evidence.unwrap().min(1).describe("判断依据的定稿逐字原句"),
+});
 const common = {
+  ledgerReview: LedgerReviewSchema.optional(),
+  revision: RevisionSchema.optional(),
   itemFlows: ItemFlowsSchema.optional(),
   uncovered: z
     .array(
@@ -1177,8 +1202,12 @@ interface ScopedWire {
 // 键仅由有限的协议字段组成，不含输入、实体或存档数据。复用严格/稀疏协议及其下游编译结果。
 const scopedWires = new Map<string, ScopedWire>();
 
-export function scopedExtractWire(selection: ExtractSelection): ScopedWire {
-  const key = JSON.stringify(selection);
+export function scopedExtractWire(
+  selection: ExtractSelection,
+  ledger = false,
+  revision = false,
+): ScopedWire {
+  const key = JSON.stringify([selection, ledger, revision]);
   const cached = scopedWires.get(key);
   if (cached) return cached;
   const fields: Record<string, z.ZodType> = {};
@@ -1199,7 +1228,14 @@ export function scopedExtractWire(selection: ExtractSelection): ScopedWire {
     }
   }
   // 在线请求总要模型明确核对（无则 []）；内部断点和局部修复不凭空补一份空清单。
-  const sparseSchema = z.strictObject({ ...fields, ...common, itemFlows: ItemFlowsSchema });
+  const { ledgerReview: _ledger, revision: _revision, ...metadata } = common;
+  const sparseSchema = z.strictObject({
+    ...fields,
+    ...metadata,
+    itemFlows: ItemFlowsSchema,
+    ...(ledger ? { ledgerReview: LedgerReviewSchema } : {}),
+    ...(revision ? { revision: RevisionSchema } : {}),
+  });
   const wire = { sparseSchema, contract: wireCodec(jsonSchema(sparseSchema)) };
   if (scopedWires.size >= 32) scopedWires.delete(scopedWires.keys().next().value as string);
   scopedWires.set(key, wire);
@@ -1238,6 +1274,8 @@ function nonEmpty(obj: Record<string, unknown>): Record<string, unknown> | undef
 export function wireDocToNarrativeExtract(doc: ExtractWireDoc): {
   narrativeChanges: NarrativeChangeSet;
   itemFlows?: ItemFlow[];
+  ledgerReview?: z.infer<typeof LedgerReviewSchema>;
+  revision?: z.infer<typeof RevisionSchema>;
   choices?: ExtractWireDoc["choices"];
   sceneMemory?: ExtractWireDoc["sceneMemory"];
   summary?: ExtractWireDoc["summary"];
@@ -1259,6 +1297,7 @@ export function wireDocToNarrativeExtract(doc: ExtractWireDoc): {
     deltaObj?: Record<string, unknown>,
     ev?: string[],
     rowId?: string,
+    cash?: { link?: z.infer<typeof CashLinkSchema> | undefined; separate?: boolean | undefined },
   ) => {
     const set = setObj ? nonEmpty(setObj) : undefined;
     const delta = deltaObj ? nonEmpty(deltaObj) : undefined;
@@ -1268,6 +1307,8 @@ export function wireDocToNarrativeExtract(doc: ExtractWireDoc): {
       ...(set ? { set } : {}),
       ...(delta ? { delta } : {}),
       ...(rowId ? { id: rowId } : {}),
+      ...(cash?.link ? { link: cash.link } : {}),
+      ...(cash?.separate ? { separate: true } : {}),
       ...(ev ? { evidence: ev } : {}),
     });
   };
@@ -1343,6 +1384,7 @@ export function wireDocToNarrativeExtract(doc: ExtractWireDoc): {
         { eddies: row.delta },
         row.evidence ?? doc.cash.evidence,
         row.id,
+        row,
       );
     }
   }
@@ -1642,6 +1684,8 @@ export function wireDocToNarrativeExtract(doc: ExtractWireDoc): {
       facts,
       unresolved,
     } as unknown as NarrativeChangeSet,
+    ...(doc.ledgerReview ? { ledgerReview: doc.ledgerReview } : {}),
+    ...(doc.revision ? { revision: doc.revision } : {}),
     ...(doc.itemFlows !== undefined ? { itemFlows: doc.itemFlows } : {}),
     ...(doc.choices !== undefined ? { choices: doc.choices } : {}),
     ...(doc.sceneMemory !== undefined ? { sceneMemory: doc.sceneMemory } : {}),

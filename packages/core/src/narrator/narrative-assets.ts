@@ -533,6 +533,10 @@ function applySlots(
     );
     if (!res.ok) throw new NarrativeChangeConflictError(res.reason);
     if (res.notes) d.notes.push(...res.notes);
+    for (const fee of res.emit ?? []) {
+      if (fee.type === "money" && typeof fee.delta === "number" && fee.delta < 0)
+        d.smithFees.push({ shop: op.shop, amount: -fee.delta });
+    }
   }
 
   // 7) 商铺经营变更与玩家订货（复用 applyShopBusiness / applyShopOrder）

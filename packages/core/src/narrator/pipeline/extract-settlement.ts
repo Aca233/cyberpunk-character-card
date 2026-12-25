@@ -123,7 +123,6 @@ export function settleNarrative(
         input: plan.input,
         sceneEnd: shape.sceneEnd,
         narrative,
-        ledger: ctx.ledger,
         itemFlows: shape.itemFlows,
         uiActions: actionIds.size
           ? ctx.records.flatMap((row) =>

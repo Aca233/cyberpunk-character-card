@@ -33,19 +33,22 @@ import { extractDistrictResourcesSection } from "./world-catalog";
 
 export const EXTRACT_TEMPERATURE = 0;
 
-function stageRules(fields: ExtractSelection, lookup = false): string {
+function stageRules(fields: ExtractSelection, lookup = false, ledger = false): string {
   return [
     `【按定稿同步状态】
 以结算前快照为起点，只记录本轮定稿正文中已发生的结果。目录和路线只供定位，不重新定价、模拟后果或补演。已执行的界面操作已含在快照中，不重复记账。交接单只供查漏；逐项核对正文中的收支、物品、伤亡、时间地点、人员进出和承诺。每项变化附定稿逐字 evidence，不把交接单、意图、猜测或否定当作凭据。
 只返回一个按域分桶的 JSON 对象。顶层 itemFlows 必填；其他无变化的字段省略（接口要求时填 null），明确清空列表才写 []。已发生但协议没有对应字段时逐项在 uncovered 报告域与原句，不能漏掉或改记模糊事实。域名：world 时地/期限/警戒，cash 现金，people 人物/关系，body 身体/义体，items 资产/拆件，combat 战斗，society 委托/消息/势力/通缉/创伤/行程/闪回/赛事/警情/心事/宿敌/住处，netspace 骇入/芯片/超梦，facts 长期事实。对象不明填 unresolved(missing_context) 并附称呼、原句与可确定的 targetKind、targetId；与玩家明确否定、消费上限或选择直接冲突填 hard_conflict。
 本轮短名只用小写英文字母、数字和连字符，以字母或数字开头。新实体引用写 new:短名，已有实体沿用原 id；候选不全不代表不存在。共享索引仅供核名，不证明在场、持有、安装或成交。计划外物品与义体也要按持有人、型号和别名核对；唯一匹配复用原 id，同件只记一次。无法消歧用 unresolved(missing_context)，不造型号。时间按实际经过的游戏分钟，短暂停顿可不推进；明确抵达才改地点。`,
+    "- 逐句判断主体、时态、否定和因果，区分现实与台词、传闻、回忆、比喻、模拟/游戏内事件。地点只写玩家实际停留的终点，不写途经地、方位参照物、目的地或他人的位置。",
+    ledger &&
+      "- 交接单每个编号都要在 ledgerReview 核对。每个实际写入域各列一条，quote 从对应账目 evidence 中摘取；没有写入则只列 skip 并解释，不得为迎合交接单虚构变化。无交接单时独立通读定稿查漏。",
     lookup
       ? "- itemFlows 只列本次补交或复核的实物，无则 []。"
       : "- 通读旁白，itemFlows 只列玩家实物净增减，与 items 逐项对照并引用同一转手原句，无则 []。神态、比喻、收放已有物品不算转手；换装、消耗、改装等专用操作不重复列入。",
     fields.world === true &&
       "- 新地点写 world.newPlaces，场地警戒、增援倒计时与瘫痪硬件写 siteAlerts。",
     fields.cash &&
-      "- 只询价、报价、承诺不算成交。实付与实收（含服务、路费和委托）在 cash.deltas 逐笔记负数与正数；明确写出余额时只填 balance，金额与余额矛盾列入 hard_conflict。钱与交付物分开记，不能漏掉一边。",
+      "- 只记真实资金转移，不把量词、用时、机会、报价或承诺当钱。cash.deltas 一句多笔也逐笔分开，引用各自金额的旁白，同句分笔各给独立 id。明确余额写 balance 并附 evidence。实物与钱分别核对；登记商店买卖同时填 itemFlows.shop 和 cash.deltas[].link（kind=shop、id 为商店、goods 列商品 id），由系统扣库存，勿再填 shopStock。委托实际到账同时更新 paid，欠款只记真实成立或清偿，诊所手术记录拆装或维修及实付或回收所得（卖旧件标 sellOld，不重复写拆件），均按对应 link 关联；无关收支分开。",
     fields.items &&
       "- items.holdings 记随身总量（含穿戴和快捷栏），常规物品用目录 id；已有独立物件转手只用 itemUpdates.holder；首次取得的独立剧情道具才用 newItems，附含原名的定稿引文；不在此创建装备型号。",
     (fields.items === true || fields.items?.includes("equipment")) &&
@@ -60,7 +63,7 @@ function stageRules(fields: ExtractSelection, lookup = false): string {
       fields.people?.includes("profiles") &&
       "- 既有人物装备或义体清单变动用 people.profiles，沿用真实型号 id。",
     fields.body &&
-      "- 伤势、症状、义体、精神病发作/断片/压制与休整用药记在 body；新伤写 tier、part、cause，NPC 或多人同名编号时填 owner。死亡必须有同一主体的明确死亡原句。",
+      "- 伤势、症状、义体、精神病发作/断片/压制与休整用药记在 body；仅本轮真正的新伤写 tier、part、cause，旧伤不重复建档；核准 owner、部位、侧别。死亡、断肢必须有现实中同一主体不可逆结果的完整旁白；死讯不等于本轮死亡。",
     fields.body &&
       "- 玩家义体战损按 cyberwareLive.instances 核对型号、实例和侧别，逐件写 body.bodyPatches，并引含玩家、部位和损坏结果的完整原句，不重复填 broken 或 brokenChrome。敌人的战损不得记给玩家。",
     fields.combat &&
@@ -122,6 +125,7 @@ export function buildExtractPrompt(
     readonly reopen?: readonly ExtractDomain[];
     readonly lookup?: string | undefined;
     readonly lookupOnly?: boolean;
+    readonly revision?: boolean;
   } = {},
 ): NarratorPrompt &
   ReturnType<typeof scopedExtractWire> & {
@@ -174,7 +178,8 @@ export function buildExtractPrompt(
           !!context.flashback,
           routeHints.reopen,
         );
-  const wire = scopedExtractWire(fields);
+  const checkLedger = !!ledger && (!routeHints.lookupOnly || !!routeHints.revision);
+  const wire = scopedExtractWire(fields, checkLedger, routeHints.revision);
   const format = formatOf(wire.contract);
   const active = new Set(modules.map((m) => m.id));
   if (routeHints.reopen?.includes("body")) active.add("cyberpsychosis");
@@ -200,7 +205,7 @@ export function buildExtractPrompt(
   const npcHint = includeNpcGearGuide
     ? npcEquipmentReference(world, extras.data, true, plan.input.text)
     : undefined;
-  const rules = stageRules(fields, routeHints.lookupOnly);
+  const rules = stageRules(fields, routeHints.lookupOnly, checkLedger);
   const detailedItems = fields.items === true || !!fields.items?.includes("equipment");
   const equipment = equipmentMentionGuide(world, extras.data ?? {}, narrative, true);
   // 两档材料只替换静态目录、城区索引和配图，不重复投影世界或重新检索快照。
@@ -229,7 +234,12 @@ export function buildExtractPrompt(
         extras.decided?.length ? `【本轮操作与条件】\n${extras.decided.join("\n")}` : undefined,
         speech.attribution,
         ledger
-          ? `【正文作者本轮事实交接单（只供查漏，须以定稿正文核对逐字证据）】\n${ledger}`
+          ? `【正文作者本轮事实交接单（只供查漏，须以定稿正文核对逐字证据）】\n${ledger
+              .split("\n")
+              .map((s) => s.trim())
+              .filter(Boolean)
+              .map((s, i) => `${i + 1}. ${s}`)
+              .join("\n")}`
           : undefined,
         `【本轮定稿正文】\n${narrative}`,
       ],

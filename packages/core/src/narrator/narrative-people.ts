@@ -8,12 +8,7 @@ import { INJURY_HEAL_MINUTES } from "../systems/health/injuries";
 import { InjurySchema } from "../systems/health/schema";
 import { applyTie } from "../systems/npc/apply";
 import { applyNpcBody } from "../systems/npc/body";
-import {
-  confirmsDeathNews,
-  memoryBlocked,
-  recordKnowledge,
-  rememberBond,
-} from "../systems/npc/memory";
+import { memoryBlocked, recordKnowledge, rememberBond } from "../systems/npc/memory";
 import { selectNpcPortraitId } from "../systems/npc/portraits";
 import { isNpcOnStage } from "../systems/npc/presence";
 import {
@@ -293,14 +288,8 @@ export function applyPeople(d: NarrativeDraft) {
           d.notes.push(`关于${npc.name}的情报缺少本轮正文证据，未写入玩家认知`);
           continue;
         }
-        const confirmed =
-          entry.death === true &&
-          confirmsDeathNews(
-            npc,
-            d.current("npc").npcs,
-            speech.narrative,
-            quotes.length ? quotes : [entry.text],
-          );
+        // 模型已在完整语境确认披露；离屏状态、来源和时间边界仍由 recordKnowledge 核实。
+        const confirmed = entry.death === true && quotes.length > 0;
         const issue = recordKnowledge(npc, entry, d.time, clock.scene, confirmed);
         if (issue) d.notes.push(issue);
         else accepted.push(entry);
@@ -501,6 +490,10 @@ export function applyBody(d: NarrativeDraft) {
   const previous = d.original("health").lostLimbs;
   if (update) {
     const health = d.edit("health");
+    if (health.condition === "dead" && fields.condition && fields.condition !== "dead")
+      throw new NarrativeChangeConflictError("玩家已经死亡，不能以普通伤势变更复活");
+    if (fields.lostLimbs && previous.some((limb) => !fields.lostLimbs?.includes(limb)))
+      throw new NarrativeChangeConflictError("不能直接删除断肢记录，请通过实际义体修复服务结算");
     Object.assign(health, fields);
     if (fields.painSuppressed === false) health.painSuppressedUntil = null;
   }
@@ -510,25 +503,12 @@ export function applyBody(d: NarrativeDraft) {
     update?.evidence ?? [],
     fields.lostLimbs?.filter((l) => !previous.includes(l)) ?? [],
   );
-  for (const { id, localId, value, evidence } of d.creates("injury")) {
+  for (const { id, value, evidence } of d.creates("injury")) {
     d.runSoft(`新增伤情 ${id}`, evidence, () => {
       const { owner = "player", ...fields } = value;
       const ownerId = d.personOrPlayer(owner);
       const npc = ownerId === "player" ? undefined : d.person(ownerId);
-      if (!fields.tier) {
-        d.changes.facts.push({
-          action: "create",
-          localId,
-          value: {
-            kind: "fact",
-            people: [ownerId],
-            text: `${npc?.name ?? "玩家"}受伤：${fields.cause}`.slice(0, 140),
-            evidence: { source: "narrative", quote: fields.cause },
-          },
-        });
-        d.bind("fact", localId, id);
-        return;
-      }
+      if (!fields.tier) throw new NarrativeChangeConflictError("新增伤势缺少严重程度");
       const injury = InjurySchema.parse({
         ...fields,
         id,

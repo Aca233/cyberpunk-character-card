@@ -5,7 +5,9 @@ import {
   extractWireContract,
   ItemFlowsSchema,
   isBucketedExtractWire,
+  LedgerReviewSchema,
   normalizeBucketedWireInput,
+  RevisionSchema,
   wireDocToNarrativeExtract,
 } from "./extract-wire";
 import { NarrativeChangeSetSchema } from "./narrative-schema";
@@ -75,6 +77,8 @@ export const MAX_CHOICES = 5;
 export const NarrativeExtractDocSchema = z.strictObject({
   narrativeChanges: NarrativeChangeSetSchema,
   itemFlows: ItemFlowsSchema.optional(),
+  ledgerReview: LedgerReviewSchema.optional(),
+  revision: RevisionSchema.optional(),
   choices: z
     .array(ChoiceSchema)
     .max(MAX_CHOICES)
@@ -459,7 +463,7 @@ function normalizeCash(value: unknown): unknown {
 }
 
 /** 整包语法修复时，逐笔核对原文中的余额和增减（兼容按域分桶 cash 与旧版 eddies）。跳过证据字符串内的数字。 */
-export function preservesCashEntries(raw: string, repaired: ExtractShape): boolean {
+export function preservesCashEntries(fixed: unknown, repaired: ExtractShape): boolean {
   const actual: string[] = [];
   for (const row of repaired.narrativeChanges.updates) {
     if (row.target.kind !== "economy") continue;
@@ -468,34 +472,25 @@ export function preservesCashEntries(raw: string, repaired: ExtractShape): boole
     const delta = "delta" in row ? objectOf(row.delta) : undefined;
     if (typeof delta?.eddies === "number") actual.push(`delta:${delta.eddies}`);
   }
-  // 新版分桶格式："cash": { "balance": ..., "deltas": [{ "delta": ... }] }
-  if (/"cash"\s*:/.test(raw) && !/"eddies"\s*:/.test(raw)) {
-    const expected: string[] = [];
-    const tokens = /"(balance|delta)"\s*:\s*("[^"\\]*"|[^},\s"]+)|"(?:[^"\\]|\\.)*"/g;
-    for (const [, key, value] of raw.matchAll(tokens)) {
-      if (!key || !value || value === "null") continue;
-      const amount = cashAmount(value.startsWith('"') ? value.slice(1, -1) : value);
-      if (amount === undefined) return false;
-      expected.push(`${key === "balance" ? "set" : "delta"}:${amount}`);
-    }
-    return expected.length === actual.length && expected.every((entry, i) => entry === actual[i]);
-  }
+  // 调用方已逐 token 比对修复前后语法。这里按 JSON 路径独立比对解码结果，不能误收 itemFlows[].delta。
+  const doc = objectOf(fixed);
+  if (!doc) return false;
   const expected: string[] = [];
-  // economy 的 set、delta 都只有 eddies 一个字段（允许同对象内携带 null 占位键）。无法还原归属或金额时不接受整包重写。
-  const nullField = `"(?:[^"\\\\]|\\\\.)*"\\s*:\\s*null`;
-  const fields = new RegExp(
-    `"(set|delta)"\\s*:\\s*\\{(?:\\s*${nullField}\\s*,)*\\s*"eddies"\\s*:\\s*("[^"\\\\]*"|[^},\\s"]+)(?=\\s*(?:,\\s*${nullField}\\s*)*,?\\s*(?:\\}|$))|"eddies"\\s*:|"(?:[^"\\\\]|\\\\.)*"`,
-    "g",
-  );
-  for (const [token, operation, value] of raw.matchAll(fields)) {
-    if (!operation || !value) {
-      if (token.endsWith(":")) return false;
-      continue;
-    }
-    if (value === "null") continue;
-    const amount = cashAmount(value.startsWith('"') ? value.slice(1, -1) : value);
-    if (amount === undefined) return false;
-    expected.push(`${operation}:${amount}`);
+  const add = (op: string, raw: unknown) => {
+    if (raw == null) return;
+    const value =
+      typeof raw === "number" ? raw : typeof raw === "string" ? cashAmount(raw) : undefined;
+    expected.push(`${op}:${value}`);
+  };
+  const envelope = extractEnvelope(doc);
+  const cash = objectOf(envelope.cash);
+  const list = (value: unknown) => (Array.isArray(value) ? value : [value]);
+  if (cash) {
+    add("set", cash.balance);
+    for (const row of list(cash.deltas)) add("delta", objectOf(row)?.delta);
+  }
+  for (const row of list(objectOf(envelope.narrativeChanges)?.updates)) {
+    for (const key of ["set", "delta"]) add(key, objectOf(objectOf(row)?.[key])?.eddies);
   }
   return expected.length === actual.length && expected.every((entry, i) => entry === actual[i]);
 }

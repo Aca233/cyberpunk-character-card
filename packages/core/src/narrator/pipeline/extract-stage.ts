@@ -10,7 +10,6 @@ import {
   turnNarrativeFingerprint,
 } from "../checkpoint";
 import { SettlementGap } from "../narrative-coverage";
-import { TravelEvidenceConflictError } from "../narrative-dependencies";
 import { NarrativeChangeConflictError } from "../narrative-draft";
 import { EquipmentReferenceConflict } from "../narrative-equipment";
 import { extractSpeech } from "../speech";
@@ -18,13 +17,12 @@ import type { ExtractStageContext } from "./extract-context";
 import {
   correctedExtract,
   correctionPath,
-  manualCorrectionRequest,
   manualEquipmentCorrection,
-  manualTravelCorrection,
-  mergeManualCorrection,
   mergeMissingContextResolution,
 } from "./extract-correction";
+import { checkCritical, criticalEvents } from "./extract-critical";
 import { lookupMissingContext, requestExtractShape } from "./extract-request";
+import { mergeReview, reviewPlan, verifyLedger } from "./extract-review";
 import { settleNarrative, withOnsiteMeetings } from "./extract-settlement";
 
 export type { ExtractStageContext } from "./extract-context";
@@ -66,8 +64,10 @@ export async function runExtractAndSettleStage(
     saved?.shape ??
     previous?.shape ??
     (preparedData.ooc ? emptyExtract() : await requestExtractShape(ctx, speech));
+  let criticalFailure = previous?.criticalFailure;
   const progress = (): ExtractProgressCheckpoint => ({
     protocolVersion: 3,
+    ...(criticalFailure ? { criticalFailure } : {}),
     baseVersion,
     inputKey,
     narrativeFingerprint,
@@ -76,29 +76,34 @@ export async function runExtractAndSettleStage(
     repairs: b.repairs,
     repairUsage: b.repairUsage,
   });
-  const stop = async (reason: string, trade = false): Promise<never> => {
+  const stop = async (reason: string, trade = false, retryable = !saved): Promise<never> => {
     b.checkAborted();
     if (!saved) await ctx.onExtractProgress?.({ ...progress(), settlementFailure: reason });
     throw new NarratorStageError(
       "extract",
       trade ? `正文已保存，交易待同步。${reason}` : `已保留正文，状态同步失败。${reason}`,
-      !saved,
+      retryable,
       saved ? "extracted" : "narrated",
     );
   };
   if (!saved && !previous && !preparedData.ooc) await ctx.onExtractProgress?.(progress());
   if (!saved && !preparedData.ooc) {
-    const context = lookupMissingContext(ctx, shape);
+    const context = !previous?.settlementFailure && lookupMissingContext(ctx, shape);
     if (context && b.claimExtractCorrection()) {
       b.checkAborted();
-      const delta = await requestExtractShape(ctx, speech, { kind: "lookup", context, shape });
-      shape = mergeMissingContextResolution(shape, delta, context);
+      try {
+        const delta = await requestExtractShape(ctx, speech, { kind: "lookup", context, shape });
+        shape = mergeMissingContextResolution(shape, delta, context);
+      } catch (error) {
+        // 补查没有找到可入账对象时保留原待确认行，手动继续可以明确否认，不能反复同样补查。
+        if (error instanceof NarratorStageError) {
+          b.checkAborted();
+          await ctx.onExtractProgress?.({ ...progress(), settlementFailure: error.message });
+        }
+        throw error;
+      }
       await ctx.onExtractProgress?.(progress());
     }
-    const pending = shape.narrativeChanges.unresolved.filter(
-      (row) => row.kind !== "unmodeled_detail",
-    );
-    if (pending.length) return stop(`仍需确认：${pending.map((row) => row.reason).join("；")}`);
   }
   b.checkAborted();
   const settleAttempt = (candidate: ExtractShape): ExtractedCheckpointData => {
@@ -107,6 +112,10 @@ export async function runExtractAndSettleStage(
       saved || preparedData.ooc || ctx.inFlashback
         ? candidate
         : withOnsiteMeetings(ctx, candidate, npcs, speech.lines);
+    if (complete.revision) throw new Error("断点不能含有未处理的校正指令");
+    const pending = complete.narrativeChanges.unresolved.find((r) => r.kind !== "unmodeled_detail");
+    if (pending) throw new NarrativeChangeConflictError(`仍需确认：${pending.reason}`);
+    verifyLedger(complete, ctx.ledger, speech.narrative);
     const result = settleNarrative(ctx, complete);
     if (
       saved &&
@@ -119,85 +128,84 @@ export async function runExtractAndSettleStage(
     return result;
   };
   const noteCount = b.notes.length;
+  let result: ExtractedCheckpointData;
   try {
-    return settleAttempt(shape);
+    result = settleAttempt(shape);
+    if (!saved && criticalFailure) {
+      const risk = criticalEvents(ctx, shape).find((event) => event.key === criticalFailure);
+      if (!risk) throw new Error("断点中的复核事件与原变化不符");
+      const conflict = new NarrativeChangeConflictError(
+        `${risk.subject}的${risk.outcome}未通过独立复核。如系误报只在 revision.replace 列该行，其他字段由本地保留；若是新建敌人则保留原建档、只纠正状态。若确实发生只更正凭据。`,
+      );
+      conflict.domains = [risk.domain];
+      throw conflict;
+    }
   } catch (error) {
     b.notes.splice(noteCount);
     b.checkAborted();
     const failure = error instanceof Error ? error.message : String(error);
     if (saved || preparedData.ooc || !(error instanceof NarrativeChangeConflictError))
-      return stop(failure);
-    // 装备冲突和遗漏补账只在手动继续时开放，授权来自本次重演，不解析断点中的错误文本。
-    const gap = previous?.settlementFailure && error instanceof SettlementGap ? error : undefined;
-    const domain = gap?.scope;
-    if (error instanceof SettlementGap && !domain) return stop(failure, error.scope !== "body");
+      return stop(failure, false, false);
+    const path = correctionPath(shape, failure);
+    if (!path && !previous?.settlementFailure) return stop(failure, error instanceof SettlementGap);
     let corrected: ExtractShape | undefined;
-    if (error instanceof EquipmentReferenceConflict) {
-      if (!previous?.settlementFailure) return stop(failure);
+    if (error instanceof EquipmentReferenceConflict)
       corrected = await manualEquipmentCorrection(ctx, shape, error, speech.narrative);
-      if (!corrected) return stop(failure);
-    } else if (error instanceof TravelEvidenceConflictError) {
-      if (!previous?.settlementFailure) return stop(failure);
-      corrected = await manualTravelCorrection(ctx, shape, error, speech.narrative);
-      if (!corrected) return stop(failure);
-    } else {
-      const path = correctionPath(shape, failure);
-      if ((!path && !domain) || !b.claimExtractCorrection()) return stop(failure);
-      const candidate = await requestExtractShape(
-        ctx,
-        speech,
-        gap
-          ? manualCorrectionRequest(shape, gap)
-          : {
-              kind: "heal",
-              failure: `${failure}。仅可修正 narrativeChanges.${path?.join(".")}，其他字段、顺序、证据均须保持不变。`,
-              shape,
-            },
-      );
-      corrected = path
-        ? correctedExtract(shape, candidate, path)
-        : gap
-          ? mergeManualCorrection(shape, candidate, gap, speech.narrative)
-          : undefined;
-      if (!corrected) return stop(`校正未解决指定事项或改动了其他事项，未采用。${failure}`);
+    if (!corrected && b.claimExtractCorrection()) {
+      if (path && !previous?.settlementFailure) {
+        const candidate = await requestExtractShape(ctx, speech, {
+          kind: "heal",
+          failure: `${failure}。仅可修正 narrativeChanges.${path.join(".")}，其他字段、顺序、证据均须保持不变。`,
+          shape,
+        });
+        corrected = correctedExtract(shape, candidate, path);
+      } else {
+        const plan = reviewPlan(shape, error, criticalFailure);
+        if (!plan.allowed.length && !plan.ledger && !plan.item)
+          return stop(`无法安全定位需更改的账目，未发送重复请求。${failure}`, false, false);
+        const candidate = await requestExtractShape(ctx, speech, plan.request);
+        corrected = mergeReview(shape, candidate, plan, speech.narrative);
+      }
     }
+    if (!corrected) return stop(`校正未解决指定事项或改动了其他事项，未采用。${failure}`);
     b.checkAborted();
-    b.notes.push(
-      domain
-        ? `手动继续，已按定稿复核账目：${failure}`
-        : error instanceof TravelEvidenceConflictError
-          ? `手动继续，已复核并修正地点变更：${failure}`
-          : `已按诊断校正引用：${failure}`,
-    );
+    b.notes.push(`已按定稿复核并校正：${failure}`);
     try {
-      return settleAttempt(corrected);
+      result = settleAttempt(corrected);
     } catch (retryError) {
       b.notes.splice(noteCount);
       const nextFailure = retryError instanceof Error ? retryError.message : String(retryError);
-      // 同轮有多处遗漏时，已通过前一项核销才能推进到下一域。仅保存候选进度，不提交世界。
-      const nextDomain = retryError instanceof SettlementGap ? retryError.scope : undefined;
-      const nextEquipment =
-        retryError instanceof EquipmentReferenceConflict &&
-        (!(error instanceof EquipmentReferenceConflict) ||
-          error.kind !== retryError.kind ||
-          error.ref !== retryError.ref);
-      const resolvedTravel =
-        error instanceof TravelEvidenceConflictError &&
-        !(retryError instanceof TravelEvidenceConflictError);
-      // 合并补账仍缺钱/货时不能冻结其中的错误候选，否则下次继续可能无法移除错货。
-      const stillTrading = domain === "trade" && (nextDomain === "cash" || nextDomain === "items");
-      const nextItem =
-        gap?.item &&
-        retryError instanceof SettlementGap &&
-        retryError.item &&
-        retryError.item.flow.id !== gap.item.flow.id;
+      // 只记住已通过定向权限检查、并已推进到下一项的校正；不提交部分世界。
+      // 同域另一笔收支也必须能继续，不能只按域名判断进度。
       if (
-        nextItem ||
-        (nextDomain && nextDomain !== domain && !stillTrading) ||
-        (!domain && (nextEquipment || (resolvedTravel && Boolean(nextDomain))))
-      )
+        retryError instanceof NarrativeChangeConflictError &&
+        (nextFailure !== failure ||
+          (error.row && retryError.row && !equalDomainValue(error.row, retryError.row)) ||
+          shape.narrativeChanges.unresolved.length >
+            corrected.narrativeChanges.unresolved.length) &&
+        (!(error instanceof SettlementGap && retryError instanceof SettlementGap) ||
+          error.item.flow.id !== retryError.item.flow.id)
+      ) {
         shape = corrected;
+        criticalFailure = undefined;
+      }
       return stop(nextFailure);
     }
+    shape = corrected;
+    criticalFailure = undefined;
+    await ctx.onExtractProgress?.(progress());
   }
+  if (!saved && !preparedData.ooc) {
+    const risks = criticalEvents(ctx, result.shape);
+    if (risks.length) {
+      const issue = await checkCritical(ctx, risks);
+      b.checkAborted();
+      if (issue) {
+        criticalFailure = issue.key;
+        return stop(issue.issue);
+      }
+      return { ...result, auxUsage: b.auxUsage };
+    }
+  }
+  return result;
 }

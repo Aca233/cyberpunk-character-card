@@ -6,6 +6,7 @@ import { DEFAULT_WINDOW, requestInputTokens } from "../budget";
 import { NarratorStageError } from "../checkpoint";
 import { responseJsonSchema } from "../doc";
 import { changeSources, pendingDomain, type Unresolved } from "../extract-sources";
+import type { ExtractDomain } from "../extract-wire";
 import { buildExtractPrompt, EXTRACT_TEMPERATURE, estimateTokens } from "../prompts";
 import { missingEntityContext } from "../prompts/auxiliary-context";
 import { jsonSchema, objectOf } from "../semantic/wire-codec";
@@ -71,11 +72,7 @@ export function lookupMissingContext(ctx: ExtractStageContext, shape: ExtractSha
   // 缺的是契约时，即使没有可检索的实体（例如玩家突然受伤或需新建人物卡），也要走同一次补查。
   return (
     entities ??
-    (missing.some(
-      (row) =>
-        row.target?.kind === "uncovered" ||
-        (pendingDomain(row) === "people" && /新建人物|无.*字段|协议/u.test(row.reason)),
-    )
+    (missing.some((row) => row.target?.kind === "uncovered" || pendingDomain(row) === "people")
       ? JSON.stringify({ entries: [], jobs: [], deadlines: [] })
       : undefined)
   );
@@ -85,7 +82,7 @@ export type ExtractRetryContext =
   | { readonly kind: "lookup"; readonly context: string; readonly shape: ExtractShape }
   | {
       readonly kind: "heal";
-      readonly incremental?: boolean;
+      readonly domains?: readonly ExtractDomain[];
       readonly failure: string;
       readonly shape: ExtractShape;
     };
@@ -140,18 +137,15 @@ export async function requestExtractShape(
   retry?: ExtractRetryContext,
 ): Promise<ExtractShape> {
   const { deps, world, records, plan, extras, preparedData, narrative, b } = ctx;
-  const previous = deps.checkpoint?.narrated?.extractProgress;
-  const correction =
-    retry?.kind === "heal"
-      ? retry
-      : !retry && previous?.settlementFailure
-        ? { failure: previous.settlementFailure, shape: previous.shape }
-        : undefined;
-  const prior = retry?.shape ?? correction?.shape;
-  const missing = prior ? pendingItems(prior) : [];
+  const correction = retry?.kind === "heal" ? retry : undefined;
+  const prior = retry?.shape;
+  const domains = retry?.kind === "heal" ? retry.domains : undefined;
+  const missing = prior && !domains ? pendingItems(prior) : [];
   checkUncovered(missing, speech.narrative);
-  const reopen = missing.map(pendingDomain).filter((domain) => domain !== undefined);
-  const incremental = retry?.kind === "heal" && retry.incremental;
+  const reopen = domains
+    ? [...domains]
+    : missing.map(pendingDomain).filter((domain) => domain !== undefined);
+  const incremental = !!domains;
   if (correction && !incremental) {
     for (const { domain } of changeSources(correction.shape.narrativeChanges)) reopen.push(domain);
   }
@@ -185,7 +179,8 @@ export async function requestExtractShape(
       ledger: ctx.ledger,
       reopen,
       lookup: lookupQuery(missing),
-      lookupOnly: (retry?.kind === "lookup" || !!incremental) && reopen.length === missing.length,
+      lookupOnly: incremental || (retry?.kind === "lookup" && reopen.length === missing.length),
+      revision: incremental,
     },
   );
   const supplement: LlmRequest["messages"][number][] = [];
@@ -205,7 +200,7 @@ export async function requestExtractShape(
     supplement.push({
       role: "user",
       content: incremental
-        ? `【增量核销】${correction.failure}\n只提交指定缺项，未涉及的字段省略或置空。已有账目只读：${JSON.stringify(correction.shape.narrativeChanges.updates.filter((row) => row.target.kind === "holding" || row.target.kind === "economy"))}`
+        ? `【定向复核】${correction.failure}`
         : `【同步诊断】${correction.failure}\n以同一份正文和结算前快照按分桶格式校正原变化，保留其他已确认事项。若原文确有不可调和矛盾，将其放入 unresolved(hard_conflict)。\n原变化如下：\n${JSON.stringify(correction.shape)}`,
     });
   }
@@ -227,7 +222,11 @@ export async function requestExtractShape(
     tokens = extractInputTokens(request, prompt.sparseSchema);
     noteOnce(b.notes, "辅助窗口紧张，已切换为精简目录模式");
   }
-  if (tokens + output > window)
+  // 连接的输出上限不是保底配额。保留完整正文、字段与证据，先释放过量的输出预留。
+  if (tokens + output > window && window - tokens >= 4096) {
+    request = { ...request, maxOutputTokens: window - tokens };
+    noteOnce(b.notes, `辅助窗口紧张，本次同步输出上限调整为 ${window - tokens}，正文与凭据未截断`);
+  } else if (tokens + output > window)
     throw pendingError(
       `同步需要 ${tokens} 输入和 ${output} 输出，超过辅助窗口 ${window}，请调整窗口或输出上限后重试。`,
     );
@@ -249,6 +248,9 @@ export async function requestExtractShape(
     if (!result) throw pendingError(b.dropped.at(-1)?.reason ?? "变化集格式有误");
     if (!retry && result.itemFlows === undefined)
       throw pendingError("辅助模型未提交实物核对清单 itemFlows（无实物转手须明确填 []）。");
+    if (result.revision && !incremental) throw pendingError("本次不是定向复核，不能提交替换指令");
+    if (!retry && ctx.ledger?.trim() && !result.ledgerReview)
+      throw pendingError("未逐行核对正文交接单，请继续同步。");
     if (!incremental && result.itemFlows?.some((flow) => flow.delta === 0))
       throw pendingError("实物核对清单不应包含零变化项，无实物转手须填 []。");
     checkUncovered(pendingItems(result), speech.narrative);

@@ -94,14 +94,9 @@ export function selectExtractFields(
           : ["presence", "records", "ties"],
     facts: true,
   };
-  if (
-    trade ||
-    travel ||
-    gunsmithActive ||
-    has("jobs", "trauma", "safehouse", "sidegigs", "ncpd", "heat", "cyberware", "adult-services") ||
-    /钱|费用|报酬|赔偿|欧元|欧币|酬金|赊账/.test(text)
-  )
-    fields.cash = true;
+  // 核心字段常开。路由只扩展专用工具；任何未开放的变化都可由模型在 uncovered 提交。
+  fields.cash = true;
+  fields.body = body ? true : ["health", "injuries", "newInjuries", "removeInjuries", "cyberware"];
   // 取得、失去、转交无需命中任何措辞。仅专用操作按需展开。
   const itemFields: (keyof NonNullable<ExtractWireDoc["items"]>)[] = [
     "holdings",
@@ -116,10 +111,9 @@ export function selectExtractFields(
   if (parts) itemFields.push("parts", "newParts", "removeParts");
   fields.items = itemFields;
   if (combat) fields.combat = true;
-  if (body) fields.body = true;
 
   const society: (keyof NonNullable<ExtractWireDoc["society"]>)[] = [];
-  if (has("jobs")) society.push("jobs", "newJobs");
+  society.push("jobs", "newJobs");
   if (
     input.replyTo !== undefined ||
     has("jobs") ||

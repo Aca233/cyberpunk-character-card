@@ -16,7 +16,7 @@ import {
   playerPersonCandidate,
   resolvePersonRef,
 } from "../shared/entity-ref";
-import { normalizeEvidenceText } from "../shared/evidence";
+import { evidenceMatches, normalizeEvidenceText } from "../shared/evidence";
 import { cyberwareCatalog } from "../systems/cyberware/apply";
 import { factionCatalog } from "../systems/factions/apply";
 import { itemCatalog, withWorldObjects } from "../systems/inventory/apply";
@@ -25,10 +25,27 @@ import { createPlace, locationForTravel } from "../systems/world/places";
 import { locationCatalog } from "../systems/world/schema";
 import { turnNarrativeFingerprint } from "./checkpoint";
 import { equipmentMatches } from "./equipment-names";
+import { domainByKind } from "./extract-sources";
+import type { ExtractDomain } from "./extract-wire";
 import type { NarrativeChangeSet, NarrativeChangeTarget } from "./narrative-schema";
 
 export class NarrativeChangeConflictError extends Error {
   override name = "NarrativeChangeConflictError";
+  domains?: readonly ExtractDomain[];
+  row?: unknown;
+}
+
+/** 只从本地执行位置确定复核范围。绝不解析模型或断点的诊断文案来授予写权限。 */
+export function scoped<T>(domains: readonly ExtractDomain[], fn: () => T, row?: unknown): T {
+  try {
+    return fn();
+  } catch (error) {
+    if (error instanceof NarrativeChangeConflictError) {
+      error.domains ??= domains;
+      error.row ??= row;
+    }
+    throw error;
+  }
 }
 
 export function requireState<T>(value: T | undefined | null, label: string): T {
@@ -72,6 +89,7 @@ export class NarrativeDraft {
   readonly localIds: Record<string, string> = Object.create(null);
   time: number;
   expenses = 0;
+  readonly smithFees: { shop: string; amount: number }[] = [];
 
   constructor(
     readonly base: WorldState,
@@ -313,6 +331,8 @@ export class NarrativeDraft {
       !ref.startsWith("new:") &&
       trimmed.length >= 2 &&
       trimmed.length <= 36 &&
+      this.narrative !== undefined &&
+      evidenceMatches(this.narrative, trimmed) &&
       currentDistrict !== undefined
     ) {
       const editClock = this.edit("world");
@@ -415,82 +435,111 @@ export class NarrativeDraft {
       if (target.kind === "holding")
         rows.push({ target: { kind: "holding", id: target.id }, set: { quantity: 0 }, evidence });
     }
+    // 逐笔收支与对账余额并存时，只应用差量；余额留给核销阶段比对。
+    const hasPayments = rows.some(
+      (row) =>
+        row.target.kind === "economy" &&
+        "delta" in row &&
+        row.delta &&
+        typeof row.delta === "object" &&
+        "eddies" in row.delta,
+    );
     for (const row of rows) {
       const { kind } = row.target;
-      const ref =
-        kind === "holding" ? row.target.id.replace(/^holding:player:/, "") : row.target.id;
-      if (!ref || Object.hasOwn(Object.prototype, ref))
-        throw new NarrativeChangeConflictError(`无效的 ${kind} 标识 ${ref}`);
-      const id =
-        kind === "site"
-          ? this.place(ref)
-          : kind === "faction"
-            ? this.resolveFactionId(ref)
-            : this.resolve(kind === "holding" || kind === "placement" ? "item" : kind, ref);
-      const target = { kind, id } as NarrativeChangeTarget;
-      const set: Record<string, unknown> = { ...row.set };
-      if (kind === "shopStock" && typeof set.item === "string")
-        set.item = this.resolve("item", set.item);
-      if (kind === "placement" && typeof set.holder === "string") {
-        const container = parseContainerHolder(set.holder);
-        if (container) {
-          if (container.kind === "vehicle")
-            set.holder = containerHolderTag("vehicle", this.resolve("vehicle", container.target));
-          else if (container.kind === "place")
-            set.holder = containerHolderTag("place", this.place(container.target));
-        } else if (set.holder !== "player" && set.holder !== "world" && set.holder !== "consumed") {
-          set.holder = this.resolve("npc", set.holder);
-        }
-      }
-      if (kind === "injury" && typeof set.owner === "string") {
-        set.owner = this.personOrPlayer(set.owner);
-      }
-      const delta = "delta" in row && row.delta ? Object.entries(row.delta) : [];
-      if (!Object.keys(set).length && !delta.length)
-        throw new NarrativeChangeConflictError(`${kind} ${id} 缺少变化字段`);
-      const subkey =
-        kind === "shopStock"
-          ? set.item
-          : kind === "placement"
-            ? set.holder
-            : kind === "injury" && typeof set.owner === "string"
-              ? set.owner
-              : undefined;
-      const key = JSON.stringify([kind, id, kind === "cyberware" ? bodyPatchKey(row) : subkey]);
-      const group: Group = this.groups.get(key) ?? {
-        target,
-        set: {},
-        delta: new Map(),
-        evidence: new Set(),
-      };
-      for (const e of row.evidence ?? []) group.evidence.add(e);
-      for (const [field, value] of Object.entries(set)) {
-        if (
-          group.delta.has(field) ||
-          (Object.hasOwn(group.set, field) && !equalDomainValue(group.set[field], value))
-        )
-          throw new NarrativeChangeConflictError(
-            `${kind} ${id} 的 ${field} 出现互斥的最终值或差量`,
-          );
-        group.set[field] = value;
-      }
-      for (const [field, amount] of delta) {
-        if (typeof amount !== "number" || Object.hasOwn(group.set, field))
-          throw new NarrativeChangeConflictError(
-            `${kind} ${id} 的 ${field} 同时给出了最终值和差量`,
-          );
-        const entries = group.delta.get(field) ?? new Map<string, number>();
-        const source = row.evidence?.map(normalizeEvidenceText).filter(Boolean).sort().join("\n");
-        const identity = row.id ? `id:${row.id}` : source ? `source:${source}` : "single";
-        if (entries.has(identity) && (identity === "single" || entries.get(identity) !== amount))
-          throw new NarrativeChangeConflictError(
-            `${kind} ${id} 的 ${field} 存在无法区分或金额冲突的多笔变化`,
-          );
-        entries.set(identity, amount);
-        group.delta.set(field, entries);
-      }
-      this.groups.set(key, group);
+      if (
+        kind === "economy" &&
+        hasPayments &&
+        row.set &&
+        "eddies" in row.set &&
+        !("delta" in row && row.delta)
+      )
+        continue;
+      scoped([domainByKind[kind]], () => this.groupRow(row), row);
     }
+    this.checkRemovals();
+  }
+
+  private groupRow(row: Update) {
+    const { kind } = row.target;
+    const ref = kind === "holding" ? row.target.id.replace(/^holding:player:/, "") : row.target.id;
+    if (!ref || Object.hasOwn(Object.prototype, ref))
+      throw new NarrativeChangeConflictError(`无效的 ${kind} 标识 ${ref}`);
+    const id =
+      kind === "site"
+        ? this.place(ref)
+        : kind === "faction"
+          ? this.resolveFactionId(ref)
+          : this.resolve(kind === "holding" || kind === "placement" ? "item" : kind, ref);
+    const target = { kind, id } as NarrativeChangeTarget;
+    const set: Record<string, unknown> = { ...row.set };
+    if (kind === "shopStock" && typeof set.item === "string")
+      set.item = this.resolve("item", set.item);
+    if (kind === "placement" && typeof set.holder === "string") {
+      const container = parseContainerHolder(set.holder);
+      if (container) {
+        if (container.kind === "vehicle")
+          set.holder = containerHolderTag("vehicle", this.resolve("vehicle", container.target));
+        else if (container.kind === "place")
+          set.holder = containerHolderTag("place", this.place(container.target));
+      } else if (set.holder !== "player" && set.holder !== "world" && set.holder !== "consumed") {
+        set.holder = this.resolve("npc", set.holder);
+      }
+    }
+    if (kind === "injury" && typeof set.owner === "string") {
+      set.owner = this.personOrPlayer(set.owner);
+    }
+    const delta = "delta" in row && row.delta ? Object.entries(row.delta) : [];
+    if (!Object.keys(set).length && !delta.length)
+      throw new NarrativeChangeConflictError(`${kind} ${id} 缺少变化字段`);
+    const subkey =
+      kind === "shopStock"
+        ? set.item
+        : kind === "placement"
+          ? set.holder
+          : kind === "injury" && typeof set.owner === "string"
+            ? set.owner
+            : undefined;
+    const key = JSON.stringify([kind, id, kind === "cyberware" ? bodyPatchKey(row) : subkey]);
+    const group: Group = this.groups.get(key) ?? {
+      target,
+      set: {},
+      delta: new Map(),
+      evidence: new Set(),
+    };
+    for (const e of row.evidence ?? []) group.evidence.add(e);
+    for (const [field, value] of Object.entries(set)) {
+      if (
+        group.delta.has(field) ||
+        (Object.hasOwn(group.set, field) && !equalDomainValue(group.set[field], value))
+      )
+        throw new NarrativeChangeConflictError(`${kind} ${id} 的 ${field} 出现互斥的最终值或差量`);
+      group.set[field] = value;
+    }
+    for (const [field, amount] of delta) {
+      if (typeof amount !== "number" || Object.hasOwn(group.set, field))
+        throw new NarrativeChangeConflictError(`${kind} ${id} 的 ${field} 同时给出了最终值和差量`);
+      const entries = group.delta.get(field) ?? new Map<string, number>();
+      const source = row.evidence?.map(normalizeEvidenceText).filter(Boolean).sort().join("\n");
+      const identity = row.id
+        ? `id:${row.id}`
+        : source
+          ? `source:${source}${kind === "economy" ? `:${amount}` : ""}`
+          : "single";
+      if (kind === "economy" && entries.has(identity))
+        throw new NarrativeChangeConflictError(
+          "同一笔现金收支重复登记，独立交易请分别提供 id 和凭据",
+        );
+      if (entries.has(identity) && (identity === "single" || entries.get(identity) !== amount))
+        throw new NarrativeChangeConflictError(
+          `${kind} ${id} 的 ${field} 存在无法区分或金额冲突的多笔变化`,
+        );
+      entries.set(identity, amount);
+      group.delta.set(field, entries);
+    }
+    this.groups.set(key, group);
+  }
+
+  private checkRemovals() {
     for (const row of this.changes.removals) {
       const { target } = row;
       if (target.kind === "holding") continue;

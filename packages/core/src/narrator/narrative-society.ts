@@ -18,8 +18,6 @@ import { RENT_DEFAULT_PERIOD_DAYS } from "../systems/safehouse/schema";
 import { locationCatalog } from "../systems/world";
 import { NarrativeChangeConflictError, type NarrativeDraft, requireState } from "./narrative-draft";
 
-import { requireDeathEvidence } from "./narrative-evidence";
-
 function jobDates(job: Job, at: number) {
   if (job.status === "active") job.acceptedAt ??= at;
   if (job.status === "offered" || job.status === "active") job.closedAt = null;
@@ -206,12 +204,11 @@ function applyCombat(d: NarrativeDraft, rng: Rng) {
       foes: [],
     };
   }
-  for (const { id, value, evidence } of d.creates("foe")) {
+  for (const { id, value } of d.creates("foe")) {
     const combatState = d.edit("combat");
     const combat = requireState(combatState.active, "当前冲突");
     const initState = value.state ?? "up";
     const npcCard = value.npc ? d.person(value.npc) : undefined;
-    if (initState === "dead") requireDeathEvidence(d, npcCard ?? value, evidence);
     if (npcCard) {
       if (npcCard.following) npcCard.following = false;
       syncFoeToNpc(d, npcCard.id, initState);
@@ -235,7 +232,7 @@ function applyCombat(d: NarrativeDraft, rng: Rng) {
     }
     combat.foes.push(baseFoe);
   }
-  for (const { id, set, evidence } of d.updates("foe")) {
+  for (const { id, set } of d.updates("foe")) {
     const foe = requireState(
       d.edit("combat").active?.foes.find((row) => row.id === id),
       `对手 ${id}`,
@@ -244,7 +241,6 @@ function applyCombat(d: NarrativeDraft, rng: Rng) {
     if (foe.state === "dead" && nextState !== "dead") {
       throw new NarrativeChangeConflictError(`对手 ${foe.name} 已经死亡，不能复活`);
     }
-    if (nextState === "dead") requireDeathEvidence(d, foe.npc ? d.person(foe.npc) : foe, evidence);
     foe.state = nextState;
     if (foe.npc) syncFoeToNpc(d, foe.npc, nextState);
   }

@@ -8,7 +8,7 @@ type EntityKind =
   | NarrativeChangeSet["creates"][number]["kind"]
   | NarrativeChangeSet["removals"][number]["target"]["kind"];
 
-const domainByKind = {
+export const domainByKind = {
   world: "world",
   deadline: "world",
   place: "world",

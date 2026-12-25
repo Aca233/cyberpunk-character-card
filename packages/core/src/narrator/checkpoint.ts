@@ -77,6 +77,8 @@ export interface ExtractProgressCheckpoint {
   readonly narrativeFingerprint: string;
   readonly shape: ExtractShape;
   readonly settlementFailure?: string | undefined;
+  /** 独立复核明确否决的事件键；仅可与原变化重新推导的事件比对。 */
+  readonly criticalFailure?: string | undefined;
   readonly usage: LlmUsage;
   readonly repairs: number;
   readonly repairUsage: LlmUsage;

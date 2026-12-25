@@ -24,9 +24,14 @@ import type { WorldClockState } from "../systems/world/schema";
 import type { ItemFlow } from "./extract-wire";
 import { applyAssets } from "./narrative-assets";
 import { verifySettlement } from "./narrative-coverage";
-import { NarrativeChangeConflictError, NarrativeDraft, requireState } from "./narrative-draft";
+import {
+  NarrativeChangeConflictError,
+  NarrativeDraft,
+  requireState,
+  scoped,
+} from "./narrative-draft";
 import { bindExistingEquipment } from "./narrative-equipment";
-import { verifyDeaths, verifyFactEvidence } from "./narrative-evidence";
+import { verifyEvidence, verifyFactEvidence } from "./narrative-evidence";
 import { applyNetspace } from "./narrative-netspace";
 import {
   applyBody,
@@ -53,7 +58,6 @@ export interface ApplyNarrativeChangeSetOptions {
   readonly input?: TurnInput | undefined;
   readonly sceneEnd?: boolean | undefined;
   readonly narrative?: string | undefined;
-  readonly ledger?: string | undefined;
   readonly itemFlows?: readonly ItemFlow[] | undefined;
   readonly uiActions?: readonly ActionRecord[];
 }
@@ -218,7 +222,6 @@ function applyFacts(d: NarrativeDraft, input?: TurnInput) {
       throw new NarrativeChangeConflictError(`事实 ${id} 不能仅凭输入意图确认发生或兑现`);
     verifyFactEvidence(
       id,
-      row.value.text,
       evidence.quote,
       (evidence.source === "input" ? input?.text : d.narrative) ?? "",
       confirmed,
@@ -376,24 +379,24 @@ export function applyNarrativeChangeSet(
       throw new NarrativeChangeConflictError(`${entry.target?.id ?? "正文"}：${entry.reason}`);
     d.notes.push(`未建模细节（未入账）：${entry.reason}`);
   }
-  bindEntities(d);
-  bindExistingEquipment(d);
+  scoped(["world", "people"], () => bindEntities(d));
+  scoped(["items", "people"], () => bindExistingEquipment(d));
   d.groupUpdates();
   const departedFrom = d.original("world").location;
   const isFlashback = flashback(d, !!options.sceneEnd);
   if (!isFlashback) {
-    applyWorld(d);
-    applyCash(d, options.input);
-    const { explicitlyMoved, pendingScans } = applyPeople(d);
-    verifyDeaths(d);
-    applyBody(d);
-    applyNpcScans(d, pendingScans);
+    verifyEvidence(d);
+    scoped(["world"], () => applyWorld(d));
+    scoped(["cash"], () => applyCash(d, options.input));
+    const { explicitlyMoved, pendingScans } = scoped(["people"], () => applyPeople(d));
+    scoped(["body"], () => applyBody(d));
+    scoped(["people"], () => applyNpcScans(d, pendingScans));
     syncFollowingAfterTravel(d, departedFrom, explicitlyMoved);
-    applyAssets(d);
-    applySociety(d, options.input, rng);
-    applyNetspace(d);
-    verifySettlement(d, options.ledger, options.uiActions ?? [], rng, options.itemFlows);
-    applyFacts(d, options.input);
+    scoped(["items", "society"], () => applyAssets(d));
+    scoped(["society", "combat"], () => applySociety(d, options.input, rng));
+    scoped(["netspace"], () => applyNetspace(d));
+    verifySettlement(d, options.uiActions ?? [], rng, options.itemFlows);
+    scoped(["facts"], () => applyFacts(d, options.input));
     if (options.sceneEnd) {
       endScene(d.edit("world"), d.time);
       d.records.push({ type: "world.endScene" });

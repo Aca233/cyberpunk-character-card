@@ -93,8 +93,25 @@ function entity<
   return Object.keys(additive).length ? schema : schema.omit({ delta: true });
 }
 
+/** 现金只认一次。关联交给模型声明，不按同段出现的人名、物名或相同金额猜测交易。 */
+export const CashLinkSchema = z.strictObject({
+  kind: z.enum(["shop", "job", "debt", "clinic", "gunsmith"]),
+  id: id.describe("对应的商店、委托、债权往来人物、诊所或枪匠店 id"),
+  goods: z
+    .array(id)
+    .min(1)
+    .optional()
+    .describe("shop 必填：本笔实际买入或售出的物品 id，不含赠品或服务"),
+  negotiated: z.boolean().optional().describe("仅 shop 明确议价成交填 true"),
+  sellOld: z.boolean().optional().describe("仅 clinic 明确出售旧件或以旧抵价填 true"),
+});
+export type CashLink = z.infer<typeof CashLinkSchema>;
+
 const update = z.union([
-  entity("economy", player, { eddies: count }, { eddies: amount }),
+  entity("economy", player, { eddies: count }, { eddies: amount }).extend({
+    link: CashLinkSchema.optional(),
+    separate: z.boolean().optional(),
+  }),
   entity(
     "world",
     z.literal("world"),
@@ -229,6 +246,7 @@ const update = z.union([
           z.strictObject({
             entry: z.number().int().min(1),
             how: text.max(120),
+            nonCash: z.boolean().optional(),
           }),
         )
         .max(4)

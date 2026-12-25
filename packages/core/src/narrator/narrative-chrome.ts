@@ -29,8 +29,8 @@ import { isItemEffective } from "../systems/cyberware/telemetry";
 import type { Limb } from "../systems/health/schema";
 import { applySyncHumanity } from "../systems/humanity/apply";
 import { SyncHumanitySchema } from "../systems/humanity/schema";
-import { requireChromeEvidence } from "./narrative-chrome-evidence";
 import { NarrativeChangeConflictError, type NarrativeDraft, requireState } from "./narrative-draft";
+import { requireNarration } from "./narrative-evidence";
 
 const limbNodes: Record<Limb, string> = {
   "left-arm": "left_arm",
@@ -162,15 +162,7 @@ export function applyChrome(
       const node = requireState(nodeId, "挂点工况节点");
       if (!Object.hasOwn(rig.nodes, node))
         throw new NarrativeChangeConflictError(`未知解剖节点 ${node}`);
-      if (patch.op !== "juryRig")
-        requireChromeEvidence(
-          d,
-          evidence,
-          rig,
-          node,
-          patch.op === "damagePart" ? "damage" : patch.op === "repairPart" ? "repair" : "amputate",
-          item,
-        );
+      requireNarration(d, evidence, `挂点 ${node}`);
       const key = item?.instanceId ?? `node:${node}`;
       const value = "integrity" in patch ? `${patch.op}:${patch.integrity}` : patch.op;
       const previous = integrityWrites.get(key);

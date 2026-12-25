@@ -205,6 +205,7 @@ const NarratedSchema: z.ZodType<NarratedCheckpointData> = z
         narrativeFingerprint: z.string().min(1),
         shape: NarrativeExtractDocSchema,
         settlementFailure: z.string().min(1).optional(),
+        criticalFailure: z.string().min(1).max(64).optional(),
         usage: UsageSchema,
         repairs: count,
         repairUsage: UsageSchema,

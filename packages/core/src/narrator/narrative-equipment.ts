@@ -244,15 +244,12 @@ function resolveLoadout<T extends ItemDef | CyberwareDef>(
       throw new EquipmentReferenceConflict(kind, ref, "改装缺少有效基础型号");
     if (existing && existing.id !== base.id)
       throw new EquipmentReferenceConflict(kind, ref, "改装名与其他型号冲突");
-    // 定稿未给出改装依据，或只有表面旧化，直接沿用基础型号，不能凭抽取补出特性。
+    // 功能改装由模型明确提交；只核对定制名和细节的原文，不按动词判定。
     if (
       !detail ||
       !d.narrative ||
       !evidenceMatches(d.narrative, name) ||
-      !evidenceMatches(d.narrative, detail) ||
-      !/改装|加装|改造|特制|定制|重构|强化|替换|换装|拆除|植入|集成|内置|加焊|扩容|改为|改成|改写/u.test(
-        detail,
-      )
+      !evidenceMatches(d.narrative, detail)
     ) {
       ids.add(base.id);
       continue;
