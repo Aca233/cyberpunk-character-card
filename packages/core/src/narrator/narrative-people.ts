@@ -1,8 +1,9 @@
 import { evidenceMatches } from "../shared/evidence";
 import { NpcPortraitIdSchema } from "../shared/npc-portraits";
+import { ensureBodyRig } from "../systems/cyberware/anatomy/sync";
 import { cyberwareCatalog } from "../systems/cyberware/apply";
 import { applyBehaviorChip } from "../systems/cyberware/behavior";
-import { isItemEffective } from "../systems/cyberware/telemetry";
+import { opticalScanners } from "../systems/cyberware/telemetry";
 import { INJURY_HEAL_MINUTES } from "../systems/health/injuries";
 import { InjurySchema } from "../systems/health/schema";
 import { applyTie } from "../systems/npc/apply";
@@ -48,14 +49,8 @@ const CANON_LOCKED_FIELDS = new Set(["role", "look", "voice", "samples", "want",
 
 function hasWorkingOptics(d: NarrativeDraft): boolean {
   const cyber = d.current("cyberware");
-  const catalog = cyberwareCatalog(d.data);
-  const eyes = cyber.installed.filter((c) => c.slot === "eyes" && catalog.has(c.id));
-  if (eyes.length === 0) return false;
-  const rig = cyber.rig;
-  if (!rig) return eyes.some((c) => !c.broken);
-  return Object.values(rig.items).some(
-    (item) => eyes.some((eye) => eye.id === item.modelId) && isItemEffective(rig, item),
-  );
+  const rig = ensureBodyRig(cyber, cyberwareCatalog(d.data));
+  return [...opticalScanners(rig).values()].some(Boolean);
 }
 
 export function applyNpcScans(d: NarrativeDraft, npcIds: readonly string[]) {

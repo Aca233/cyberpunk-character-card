@@ -713,7 +713,7 @@ export function Present({
     .map((n): PresentEntry => ({ group: "present", key: `npc:${n.id}`, npc: n }));
 
   const allEntries = [...hostileEntries, ...companionEntries, ...regularEntries];
-  const intactEye = view.cyberware.find((c) => c.slot === "eyes" && !c.broken) ?? null;
+  const intactEye = view.cyberware.find((c) => c.scanner === true) ?? null;
   const hackStatusOf = (npc: Npc): PersonHackStatus | undefined => {
     if (!view.hacking) return undefined;
     const hit = view.hacking.breachedTargets.find((b) => b.npc === npc.id || b.target === npc.name);

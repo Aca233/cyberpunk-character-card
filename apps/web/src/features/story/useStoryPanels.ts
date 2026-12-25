@@ -153,20 +153,10 @@ export function useStoryPanels({
     if (!narrow && expand === "scene") closePinned();
   }, [narrow, expand, closePinned]);
   const eyeParts = useMemo(
-    () => view?.cyberware.filter((c) => c.slot === "eyes") ?? [],
+    () => view?.cyberware.filter((c) => c.scanner !== null) ?? [],
     [view?.cyberware],
   );
-  const intactEye = useMemo(() => {
-    const rigItems = view?.bodyRig?.rig ? Object.values(view.bodyRig.rig.items) : null;
-    return eyeParts.find((c) => {
-      if (c.broken) return false;
-      if (!rigItems) return true;
-      const instances = rigItems.filter((item) => item.modelId === c.id);
-      return instances.some(
-        (item) => view?.bodyRig?.telemetry.availability[item.instanceId]?.usable,
-      );
-    });
-  }, [eyeParts, view?.bodyRig]);
+  const intactEye = eyeParts.find((c) => c.scanner === true);
   const checkOptics = useCallback(() => {
     if (intactEye) return true;
     const hasOffline = eyeParts.some((c) => !c.broken);
@@ -176,7 +166,7 @@ export function useStoryPanels({
         ? "义眼或上级部位已损坏，修复后才能扫描"
         : eyeParts.some((c) => c.broken)
           ? "义眼打坏了，扫描不了；先去义体医生处修好"
-          : "没装义眼，扫描不了；去义体医生那里装一副",
+          : "没装义眼，扫描不了；去义体医生那里装一只",
     );
     return false;
   }, [intactEye, eyeParts, warn]);

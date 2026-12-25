@@ -1,7 +1,12 @@
 import { z } from "zod";
 import { stateOf } from "../../domains";
 import { defineAction } from "../../kernel/system";
-import { CyberwareStateSchema, cyberwareCatalog, isItemEffective } from "../cyberware";
+import {
+  CyberwareStateSchema,
+  cyberwareCatalog,
+  ensureBodyRig,
+  opticalScanners,
+} from "../cyberware";
 import { HealthStateSchema } from "../health";
 import { InventoryStateSchema, itemCatalog, withWorldObjects } from "../inventory";
 import { isChipSlotted } from "../shards/schema";
@@ -58,22 +63,10 @@ export const npcActions = {
       const stage = { location: clock.location, sceneStartedAt: clock.sceneStartedAt };
       if (!onStage(npc, stage)) return `${npc.name} 不在这里，扫描不到`;
       if (!npc.alive) return `${npc.name} 已经死了`;
-      // 眼部装着没坏且在线的义眼才扫得了（旧存档没有义体时按没装算）
       const cyber = CyberwareStateSchema.parse(stateOf(world, "cyberware") ?? {});
-      const catalog = cyberwareCatalog(data);
-      const eyes = cyber.installed.filter((c) => c.slot === "eyes" && catalog.has(c.id));
-      if (eyes.length === 0) return "没装义眼，扫描不了；去义体医生那里装一副";
-      if (eyes.every((c) => c.broken)) return "义眼打坏了，扫描不了；先去修好";
-      if (cyber.rig) {
-        const rig = cyber.rig;
-        const rigItems = Object.values(rig.items);
-        const hasOnlineEye = eyes.some((c) => {
-          if (c.broken) return false;
-          const instances = rigItems.filter((item) => item.modelId === c.id);
-          return instances.some((item) => isItemEffective(rig, item));
-        });
-        if (!hasOnlineEye) return "义眼或上级部位已损坏，修复后才能扫描";
-      }
+      const scanners = opticalScanners(ensureBodyRig(cyber, cyberwareCatalog(data)));
+      if (!scanners.size) return "没装义眼，扫描不了；去义体医生那里装一只";
+      if (![...scanners.values()].some(Boolean)) return "义眼或上级部位已损坏，修复后才能扫描";
       return [{ type: "npcScan", id: npc.id }];
     },
   }),

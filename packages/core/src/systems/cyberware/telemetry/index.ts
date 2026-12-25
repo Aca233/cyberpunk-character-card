@@ -166,6 +166,17 @@ export function isItemEffective(
 ): boolean {
   return itemAvailability(rig, item, cascade, now).usable;
 }
+/** 只有眼球主件和接管双眼的光学面甲能独立扫描；附件不替代损坏的基座。 */
+export function opticalScanners(rig: BodyRig) {
+  const cascade = deriveCascadeDisabledNodes(rig);
+  const models = new Map<string, boolean>();
+  for (const item of Object.values(rig.items)) {
+    if (item.mountId !== "eyeball" && item.archetypeId !== "multi_optic_faceplate") continue;
+    models.set(item.modelId, models.get(item.modelId) || isItemEffective(rig, item, cascade));
+  }
+  return models;
+}
+
 export function deriveRigHazards(
   rig: BodyRig,
   models?: ReadonlyMap<string, ModelLookup>,

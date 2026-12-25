@@ -1,7 +1,6 @@
 import type { StatusContext, SystemStatus } from "../../kernel/system";
 import type { ripperdocDebtsView, ripperdocView } from "./ripperdoc";
 import type { sandevistanView } from "./sandevistan";
-import { isItemEffective } from "./telemetry";
 import type { bodyRigView, cyberwareView } from "./view";
 
 /** 【当前状态】里义体的几组行：躯体工况简报（挂点制唯一事实投影）、义眼/护甲/主驱提示、当前地点的义体医生、欠医生的钱 */
@@ -34,25 +33,7 @@ export const cyberwareStatus: readonly SystemStatus[] = [
       if (rigView?.briefing) {
         lines.push(`【躯体工况简报】\n${rigView.briefing}`);
       }
-      const effectiveEyeModelIds = rigView
-        ? new Set(
-            Object.values(rigView.rig.items)
-              .filter(
-                (item) =>
-                  (item.nodeId === "left_eye" ||
-                    item.nodeId === "right_eye" ||
-                    item.mountId === "optic_socket") &&
-                  isItemEffective(rigView.rig, item),
-              )
-              .map((item) => item.modelId),
-          )
-        : null;
-      const eyes = installed.filter(
-        (c) =>
-          c.slot === "eyes" &&
-          !c.broken &&
-          (effectiveEyeModelIds === null || effectiveEyeModelIds.has(c.id)),
-      );
+      const eyes = installed.filter((c) => c.scanner === true);
       if (eyes.length > 0) {
         const eyeNotes = eyes.map(
           (e) => `${e.name}（${trimAbility(e.ability, 72) || "基础光学扫描"}）`,

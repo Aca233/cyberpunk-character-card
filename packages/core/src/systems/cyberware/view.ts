@@ -25,10 +25,15 @@ import {
   cyberwareExtensionZone,
   DECK_TRAIT_LABELS,
   EXCLUSIVE_GROUP_LABELS,
-  resolveArmSides,
   SLOT_LABELS,
 } from "./schema";
-import { boostWarning, driveKindOf, type ModelLookup, rigTelemetrySummary } from "./telemetry";
+import {
+  boostWarning,
+  driveKindOf,
+  type ModelLookup,
+  opticalScanners,
+  rigTelemetrySummary,
+} from "./telemetry";
 
 export function cyberwareModelLookup(
   catalog: ReadonlyMap<string, CyberwareDef>,
@@ -116,19 +121,10 @@ export function bonusText(def: CyberwareDef): string {
 
 /** 装着的义体，按装上的先后；打坏的标出来 */
 export function cyberwareView({ world, data }: ViewContext) {
-  const { installed, behaviorChips } = CyberwareStateSchema.parse(
-    stateOf(world, "cyberware") ?? {},
-  );
+  const state = CyberwareStateSchema.parse(stateOf(world, "cyberware") ?? {});
   const parts = cyberwareCatalog(data);
-  const armSideMap = resolveArmSides(
-    installed.map((c) => {
-      const def = parts.get(c.id);
-      return {
-        ...(def ?? { id: c.id, name: c.id, slot: c.slot }),
-        ...(c.armSide ? { armSide: c.armSide } : {}),
-      };
-    }),
-  );
+  const { installed, behaviorChips } = state;
+  const scanners = opticalScanners(ensureBodyRig(state, parts));
   return installed.map((c) => {
     const def = parts.get(c.id);
     const chipState = def?.behaviorChip ? behaviorChips?.[c.id] : undefined;
@@ -140,12 +136,13 @@ export function cyberwareView({ world, data }: ViewContext) {
     const arch = archetypeOf(archId);
     const grade = def ? resolveCyberwareGrade(def) : "civilian";
     const activeDrive = driveKindOf(archId, def);
-    const armSide = armSideMap.get(c.id) ?? null;
+    const armSide = c.armSide ?? null;
     return {
       id: c.id,
       name: def?.name ?? c.id,
       slot: c.slot,
       slotLabel: SLOT_LABELS[c.slot],
+      scanner: scanners.get(c.id) ?? null,
       category,
       categoryLabel: CYBERWARE_CATEGORY_LABELS[category],
       extensionZone,
