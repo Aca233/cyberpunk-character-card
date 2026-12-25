@@ -101,8 +101,7 @@ const factResolutionValue = MemoryAnchorResolutionSchema.omit({
 
 const WorldBucketSchema = z
   .strictObject({
-    time: amount.optional().describe("绝对游戏分钟（与 timeDelta 二选一）"),
-    timeDelta: count.optional().describe("实际经过分钟（与 time 二选一）"),
+    timeDelta: count.optional().describe("本轮实际经过的总分钟数，不填钟表时刻或绝对分钟"),
     location: location.optional().describe("玩家明确抵达的新地点 id 或 new:短名"),
     evidence,
     newPlaces: z
@@ -1180,6 +1179,8 @@ const ReportedItemSchema = PlotItemSchema.extend({
 /** 完整本地校验器。非约束端主动报告的意外变化同样须通过校验，不能按路由丢字段。 */
 export const ExtractWireDocSchema = z.strictObject({
   ...buckets.shape,
+  // 绝对时刻仅供本地核对非约束回复；完整和精简的发送协议都只开放经过分钟。
+  world: WorldBucketSchema.extend({ time: amount.optional() }).optional(),
   items: ItemsBucketSchema.extend({
     newItems: z.array(ReportedItemSchema).optional().describe(newItemsDoc),
   }).optional(),
@@ -1191,7 +1192,7 @@ export type ExtractWireDoc = z.infer<typeof ExtractWireDocSchema>;
 export const extractWireContract = wireCodec(jsonSchema(ExtractWireDocSchema));
 
 export type ExtractSelection = {
-  [K in ExtractDomain]?: true | readonly (keyof NonNullable<ExtractWireDoc[K]> & string)[];
+  [K in ExtractDomain]?: true | readonly (keyof NonNullable<z.infer<typeof buckets>[K]> & string)[];
 };
 
 interface ScopedWire {

@@ -83,7 +83,7 @@ export function selectExtractFields(
       clock.deadlines.some((row) => row.handledAt === null) ||
       /地点|限期|期限|截止|倒计时|限时|约定|新地方|抵达|进入|走进|来到|到了/.test(text)
         ? true
-        : ["time", "timeDelta", "location", "evidence"],
+        : ["timeDelta", "location", "evidence"],
     people:
       route.includeNpcCreate || route.includeNpcProfile
         ? true

@@ -29,6 +29,7 @@ import {
   NarrativeDraft,
   requireState,
   scoped,
+  WorldTimeConflict,
 } from "./narrative-draft";
 import { bindExistingEquipment } from "./narrative-equipment";
 import { verifyEvidence, verifyFactEvidence } from "./narrative-evidence";
@@ -122,7 +123,9 @@ function applyWorld(d: NarrativeDraft) {
   const clock = d.edit("world");
   for (const { set } of d.updates("world", () => d.base.time)) {
     if (set.time !== undefined) {
-      if (set.time < d.base.time) throw new NarrativeChangeConflictError("现实时间不能倒退");
+      if (set.time < d.base.time) throw new WorldTimeConflict("现实时间不能倒退");
+      if (!Number.isFinite(new Date(set.time * 60_000).getTime()))
+        throw new WorldTimeConflict("本轮结束时刻超出游戏日历范围");
       d.time = set.time;
     }
     for (const { id } of d.creates("place")) {

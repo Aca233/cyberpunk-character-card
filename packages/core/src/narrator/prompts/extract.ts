@@ -5,12 +5,7 @@ import type { WorldState } from "../../kernel/world";
 import { NpcCardSchema, NpcStateSchema, npcNamesOf } from "../../systems/npc";
 import { COMMAND_DOC_LEGEND, commandDoc } from "../doc";
 import { foldEntityAlias } from "../entity-aliases";
-import {
-  type ExtractDomain,
-  type ExtractSelection,
-  extractWireContract,
-  scopedExtractWire,
-} from "../extract-wire";
+import { type ExtractDomain, type ExtractSelection, scopedExtractWire } from "../extract-wire";
 import { routeExtractDomains } from "../pipeline/router";
 import { extractSpeech } from "../speech";
 import { turnContext } from "../turn-context";
@@ -38,7 +33,7 @@ function stageRules(fields: ExtractSelection, lookup = false, ledger = false): s
     `【按定稿同步状态】
 以结算前快照为起点，只记录本轮定稿正文中已发生的结果。目录和路线只供定位，不重新定价、模拟后果或补演。已执行的界面操作已含在快照中，不重复记账。交接单只供查漏；逐项核对正文中的收支、物品、伤亡、时间地点、人员进出和承诺。每项变化附定稿逐字 evidence，不把交接单、意图、猜测或否定当作凭据。
 只返回一个按域分桶的 JSON 对象。顶层 itemFlows 必填；其他无变化的字段省略（接口要求时填 null），明确清空列表才写 []。已发生但协议没有对应字段时逐项在 uncovered 报告域与原句，不能漏掉或改记模糊事实。域名：world 时地/期限/警戒，cash 现金，people 人物/关系，body 身体/义体，items 资产/拆件，combat 战斗，society 委托/消息/势力/通缉/创伤/行程/闪回/赛事/警情/心事/宿敌/住处，netspace 骇入/芯片/超梦，facts 长期事实。对象不明填 unresolved(missing_context) 并附称呼、原句与可确定的 targetKind、targetId；与玩家明确否定、消费上限或选择直接冲突填 hard_conflict。
-本轮短名只用小写英文字母、数字和连字符，以字母或数字开头。新实体引用写 new:短名，已有实体沿用原 id；候选不全不代表不存在。共享索引仅供核名，不证明在场、持有、安装或成交。计划外物品与义体也要按持有人、型号和别名核对；唯一匹配复用原 id，同件只记一次。无法消歧用 unresolved(missing_context)，不造型号。时间按实际经过的游戏分钟，短暂停顿可不推进；明确抵达才改地点。`,
+本轮短名只用小写英文字母、数字和连字符，以字母或数字开头。新实体引用写 new:短名，已有实体沿用原 id；候选不全不代表不存在。共享索引仅供核名，不证明在场、持有、安装或成交。计划外物品与义体也要按持有人、型号和别名核对；唯一匹配复用原 id，同件只记一次。无法消歧用 unresolved(missing_context)，不造型号。时间只在 world.timeDelta 记本轮实际经过的总分钟数，短暂停顿可不推进；结束时刻由系统计算，明确抵达才改地点。`,
     "- 逐句判断主体、时态、否定和因果，区分现实与台词、传闻、回忆、比喻、模拟/游戏内事件。地点只写玩家实际停留的终点，不写途经地、方位参照物、目的地或他人的位置。",
     ledger &&
       "- 交接单每个编号都要在 ledgerReview 核对。每个实际写入域各列一条，quote 从对应账目 evidence 中摘取；没有写入则只列 skip 并解释，不得为迎合交接单虚构变化。无交接单时独立通读定稿查漏。",
@@ -82,7 +77,7 @@ function stageRules(fields: ExtractSelection, lookup = false, ledger = false): s
 }
 
 // 完整规则保留给静态覆盖检查；在线请求和修复一律使用本次窄协议。
-export const EXTRACT_STAGE = stageRules({
+const allFields: ExtractSelection = {
   world: true,
   cash: true,
   people: true,
@@ -92,16 +87,18 @@ export const EXTRACT_STAGE = stageRules({
   society: true,
   netspace: true,
   facts: true,
-});
-const docs = new WeakMap<typeof extractWireContract, string>();
-function formatOf(contract: typeof extractWireContract): string {
+};
+export const EXTRACT_STAGE = stageRules(allFields);
+type ExtractContract = ReturnType<typeof scopedExtractWire>["contract"];
+const docs = new WeakMap<ExtractContract, string>();
+function formatOf(contract: ExtractContract): string {
   const cached = docs.get(contract);
   if (cached) return cached;
   const format = `${COMMAND_DOC_LEGEND}\n${commandDoc("ExtractDoc", contract.schema, true)}`;
   docs.set(contract, format);
   return format;
 }
-export const EXTRACT_FORMAT = formatOf(extractWireContract);
+export const EXTRACT_FORMAT = formatOf(scopedExtractWire(allFields).contract);
 export function extractRules(staticCatalog?: string): string {
   return systemMessage("extract", [
     BOOKKEEPING_BASE,

@@ -9,7 +9,7 @@ import type { View } from "./view";
 
 const resumeHint = {
   prepared: "准备已保存，继续会调用模型生成正文。",
-  narrated: "正文已保存，继续只调用同步模型，不重写正文。",
+  narrated: "正文已保存。继续时按需调用同步模型，不重写正文。",
   extracted: "同步结果已保存，继续将核对并保存，不重新生成正文。",
 };
 

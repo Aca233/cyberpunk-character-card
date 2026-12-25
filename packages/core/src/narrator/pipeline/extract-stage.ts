@@ -10,7 +10,7 @@ import {
   turnNarrativeFingerprint,
 } from "../checkpoint";
 import { SettlementGap } from "../narrative-coverage";
-import { NarrativeChangeConflictError } from "../narrative-draft";
+import { NarrativeChangeConflictError, WorldTimeConflict } from "../narrative-draft";
 import { EquipmentReferenceConflict } from "../narrative-equipment";
 import { extractSpeech } from "../speech";
 import type { ExtractStageContext } from "./extract-context";
@@ -19,6 +19,7 @@ import {
   correctionPath,
   manualEquipmentCorrection,
   mergeMissingContextResolution,
+  reviewElapsedTime,
 } from "./extract-correction";
 import { checkCritical, criticalEvents } from "./extract-critical";
 import { lookupMissingContext, requestExtractShape } from "./extract-request";
@@ -147,12 +148,17 @@ export async function runExtractAndSettleStage(
     if (saved || preparedData.ooc || !(error instanceof NarrativeChangeConflictError))
       return stop(failure, false, false);
     const path = correctionPath(shape, failure);
-    if (!path && !previous?.settlementFailure) return stop(failure, error instanceof SettlementGap);
+    const timeConflict = error instanceof WorldTimeConflict;
+    if (!timeConflict && !path && !previous?.settlementFailure)
+      return stop(failure, error instanceof SettlementGap);
     let corrected: ExtractShape | undefined;
     if (error instanceof EquipmentReferenceConflict)
       corrected = await manualEquipmentCorrection(ctx, shape, error, speech.narrative);
     if (!corrected && b.claimExtractCorrection()) {
-      if (path && !previous?.settlementFailure) {
+      if (timeConflict) {
+        corrected = await reviewElapsedTime(ctx, shape);
+        if (!corrected) return stop(`未能从定稿确认本轮用时。${failure}`);
+      } else if (path && !previous?.settlementFailure) {
         const candidate = await requestExtractShape(ctx, speech, {
           kind: "heal",
           failure: `${failure}。仅可修正 narrativeChanges.${path.join(".")}，其他字段、顺序、证据均须保持不变。`,
@@ -167,6 +173,8 @@ export async function runExtractAndSettleStage(
         corrected = mergeReview(shape, candidate, plan, speech.narrative);
       }
     }
+    if (!corrected && timeConflict)
+      return stop(`${failure}。本次已用过一次校正，继续同步可单独核对用时。`);
     if (!corrected) return stop(`校正未解决指定事项或改动了其他事项，未采用。${failure}`);
     b.checkAborted();
     b.notes.push(`已按定稿复核并校正：${failure}`);

@@ -35,6 +35,11 @@ export class NarrativeChangeConflictError extends Error {
   row?: unknown;
 }
 
+/** 时钟冲突只允许重新核对本轮时长，不能授权重写地点或期限。 */
+export class WorldTimeConflict extends NarrativeChangeConflictError {
+  override name = "WorldTimeConflict";
+}
+
 /** 只从本地执行位置确定复核范围。绝不解析模型或断点的诊断文案来授予写权限。 */
 export function scoped<T>(domains: readonly ExtractDomain[], fn: () => T, row?: unknown): T {
   try {
@@ -507,16 +512,20 @@ export class NarrativeDraft {
       evidence: new Set(),
     };
     for (const e of row.evidence ?? []) group.evidence.add(e);
+    // 旧断点可能同时记录结束时刻与经过分钟。收齐、去重并合计之后再比对，行序不影响结果。
+    const clock = (field: string) => kind === "world" && field === "time";
     for (const [field, value] of Object.entries(set)) {
       if (
-        group.delta.has(field) ||
+        (group.delta.has(field) && !clock(field)) ||
         (Object.hasOwn(group.set, field) && !equalDomainValue(group.set[field], value))
-      )
+      ) {
+        if (clock(field)) throw new WorldTimeConflict("本轮记录了不同的结束时刻");
         throw new NarrativeChangeConflictError(`${kind} ${id} 的 ${field} 出现互斥的最终值或差量`);
+      }
       group.set[field] = value;
     }
     for (const [field, amount] of delta) {
-      if (typeof amount !== "number" || Object.hasOwn(group.set, field))
+      if (typeof amount !== "number" || (Object.hasOwn(group.set, field) && !clock(field)))
         throw new NarrativeChangeConflictError(`${kind} ${id} 的 ${field} 同时给出了最终值和差量`);
       const entries = group.delta.get(field) ?? new Map<string, number>();
       const source = row.evidence?.map(normalizeEvidenceText).filter(Boolean).sort().join("\n");
@@ -529,10 +538,12 @@ export class NarrativeDraft {
         throw new NarrativeChangeConflictError(
           "同一笔现金收支重复登记，独立交易请分别提供 id 和凭据",
         );
-      if (entries.has(identity) && (identity === "single" || entries.get(identity) !== amount))
+      if (entries.has(identity) && (identity === "single" || entries.get(identity) !== amount)) {
+        if (clock(field)) throw new WorldTimeConflict("本轮有无法区分或相互矛盾的用时记录");
         throw new NarrativeChangeConflictError(
           `${kind} ${id} 的 ${field} 存在无法区分或金额冲突的多笔变化`,
         );
+      }
       entries.set(identity, amount);
       group.delta.set(field, entries);
     }
@@ -579,6 +590,13 @@ export class NarrativeDraft {
           if (kind === "economy" && amount < 0) this.expenses -= amount;
         }
         const value = Number(total);
+        if (kind === "world" && field === "time") {
+          if (!Number.isSafeInteger(value)) throw new WorldTimeConflict("本轮经过的分钟数超出范围");
+          if (typeof fields.time === "number" && fields.time !== value)
+            throw new WorldTimeConflict(
+              `本轮时间不一致：按结束时刻推算经过 ${fields.time - start} 分钟，另记经过 ${value - start} 分钟`,
+            );
+        }
         if (!Number.isSafeInteger(value) || value < 0)
           throw new NarrativeChangeConflictError(
             `${kind} ${id} 的 ${field} 结果超出范围（基线 ${start}，结果 ${total}）`,

@@ -555,8 +555,8 @@ function settlementFacts(
     }).filter(([, v]) => v !== undefined),
   );
   const result: Record<string, unknown> = {
-    time: world.time,
-    at: formatGameTime(world.time),
+    startMinute: world.time,
+    startAt: formatGameTime(world.time),
     location: clock.location,
     scene: clock.scene,
     money: view.money.eddies,

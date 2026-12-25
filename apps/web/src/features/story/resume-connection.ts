@@ -10,7 +10,7 @@ export function resumePrompt(
   const { previous, current, stage } = parsed.data;
   const lines = [
     stage === "narrated"
-      ? "正文已保存。继续同步会把定稿和相关上下文发送到以下连接。"
+      ? "正文已保存。如需调用同步模型，定稿和相关上下文将发送到以下连接。"
       : "继续回合会把已保存的上下文发送到以下连接。",
   ];
   for (const role of ["narrator", "aux"] as const) {
