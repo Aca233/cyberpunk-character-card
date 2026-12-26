@@ -125,6 +125,11 @@ export const SnapshotFileSchema = z.strictObject({
   world: z.strictObject({ time: z.number().int(), slices: z.record(z.string(), z.unknown()) }),
 });
 
+/** 只携带可直接显示的完整性错误，不包含存档原文或模型响应。 */
+export class SaveIntegrityError extends Error {
+  override name = "SaveIntegrityError";
+}
+
 export class SaveNotFoundError extends Error {
   override name = "SaveNotFoundError";
 }

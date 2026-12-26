@@ -12,6 +12,7 @@ import {
   CheckpointConflictError,
   DuplicateRequestError,
   isSaveId,
+  SaveIntegrityError,
   SaveMovedError,
   SaveNotFoundError,
   SaveOwnershipError,
@@ -101,6 +102,7 @@ export function createApp(deps: AppDeps): Hono {
   });
   const app = new Hono();
   app.onError(async (error, c) => {
+    if (error instanceof SaveIntegrityError) return c.json({ error: error.message }, 422);
     if (error instanceof CharacterCorruptError) return c.json({ error: error.message }, 422);
     if (
       error instanceof SaveOwnershipError ||

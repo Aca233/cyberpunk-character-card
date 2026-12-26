@@ -30,6 +30,7 @@ import {
   isSaveId,
   type PlayLogRow,
   SaveExistsError,
+  SaveIntegrityError,
   type SaveListMeta,
   SaveMovedError,
   SaveNotFoundError,
@@ -314,6 +315,14 @@ function addRows(
   }
 }
 
+/** 老库可能还没建立索引；已有索引必须与同一事务中的日志长度严格一致。 */
+function checkIndexedVersion(indexed: unknown, count: number): void {
+  if (indexed !== undefined && indexed !== count)
+    throw new SaveIntegrityError(
+      "存档请求索引与日志版本不一致，日志可能缺失，原始数据已保留。请从完整备份恢复。",
+    );
+}
+
 async function indexAppend(
   tx: IDBTransaction,
   id: string,
@@ -330,9 +339,7 @@ async function indexAppend(
       id,
       parseCurrentSaveLog(lines.map((row, seq) => hotRow(row, seq).line).join("")).records,
     );
-  } else if (indexed !== count) {
-    throw new Error("存档请求索引与日志版本不一致，原始数据已保留");
-  }
+  } else checkIndexedVersion(indexed, count);
   for (const record of records) {
     if (record.kind !== "turn" && record.kind !== "action") continue;
     const key = [id, record.kind, record.requestId];
@@ -562,9 +569,9 @@ export class IdbSaveStore implements SaveStorage {
   /** 完整读取只用于导出、显式调试等冷路径；同一只读事务取两表，按键对齐，拒绝孤行。 */
   private async joinedRows(id: string): Promise<JoinedRow[]> {
     checkSaveId(id);
-    const [rows, logKeys, keys, details] = await inTx(
+    const [rows, logKeys, keys, details, indexed] = await inTx(
       this.db,
-      [METAS, LOG, STEPS],
+      [METAS, LOG, STEPS, REQUESTS],
       "readonly",
       async (tx) => {
         await requireMeta(tx, id);
@@ -575,9 +582,11 @@ export class IdbSaveStore implements SaveStorage {
           req(tx.objectStore(LOG).getAllKeys(range)),
           req(cold.getAllKeys(range)),
           req(cold.getAll(range)),
+          req(tx.objectStore(REQUESTS).get([id])),
         ]);
       },
     );
+    checkIndexedVersion(indexed, rows.length);
     let at = 0;
     const lines = rows.map((row, seq) => {
       const logKey = logKeys[seq];
@@ -639,16 +648,23 @@ export class IdbSaveStore implements SaveStorage {
   async readPlayTail(id: string, fromSeq: number, includeSnapshots = false) {
     checkSaveId(id);
     if (!Number.isSafeInteger(fromSeq) || fromSeq < 0) throw new Error("增量日志起始版本不合法");
-    const stores = includeSnapshots ? [METAS, LOG, SNAPSHOTS] : [METAS, LOG];
-    const [meta, count, rows, snapshots] = await inTx(this.db, stores, "readonly", async (tx) => {
-      const log = tx.objectStore(LOG);
-      return Promise.all([
-        requireMeta(tx, id),
-        req(log.count(saveRange(id))),
-        req(log.getAll(saveRange(id, fromSeq))),
-        includeSnapshots ? req(tx.objectStore(SNAPSHOTS).getAll(saveRange(id))) : undefined,
-      ]);
-    });
+    const stores = includeSnapshots ? [METAS, LOG, REQUESTS, SNAPSHOTS] : [METAS, LOG, REQUESTS];
+    const [meta, count, rows, snapshots, indexed] = await inTx(
+      this.db,
+      stores,
+      "readonly",
+      async (tx) => {
+        const log = tx.objectStore(LOG);
+        return Promise.all([
+          requireMeta(tx, id),
+          req(log.count(saveRange(id))),
+          req(log.getAll(saveRange(id, fromSeq))),
+          includeSnapshots ? req(tx.objectStore(SNAPSHOTS).getAll(saveRange(id))) : undefined,
+          req(tx.objectStore(REQUESTS).get([id])),
+        ]);
+      },
+    );
+    checkIndexedVersion(indexed, count);
     if (count < fromSeq) throw new SaveMovedError(fromSeq, count);
     if (rows.length + fromSeq !== count) throw new Error("增量日志范围不连续，存档数据已保留");
     return {
