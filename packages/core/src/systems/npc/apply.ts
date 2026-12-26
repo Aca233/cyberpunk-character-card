@@ -29,6 +29,7 @@ import {
   NPC_UNDECIDED_PREFIX,
   type Npc,
   type NpcCommand,
+  type NpcCrewBalance,
   type NpcMemoryEdit,
   type NpcOffscreenDeath,
   type NpcOffscreenDoing,
@@ -348,9 +349,22 @@ export function deathKnown(npc: Npc): boolean {
   return off === null || off.knownAt !== null;
 }
 
+/** 展示上限不能抹掉未偿还的分成，优先清理已结记录。 */
+function trimLedger(npc: Draft<Npc>) {
+  while (npc.ledger.length > LEDGER_KEPT) {
+    const settled = npc.ledger.findIndex((e) => e.settledAt !== null);
+    const index =
+      settled >= 0
+        ? settled
+        : npc.ledger.findIndex((e, i) => !e.crewJob && i < npc.ledger.length - LEDGER_KEPT);
+    if (index < 0) break;
+    npc.ledger.splice(index, 1);
+  }
+}
+
 export function applyNpc(
   draft: Draft<NpcState>,
-  command: NpcCommand,
+  command: NpcCommand | NpcCrewBalance,
   now: number,
   facts: Readonly<Record<string, unknown>> = {},
   data: Readonly<Record<string, unknown>> = {},
@@ -679,6 +693,33 @@ export function applyNpc(
       npc.wearing = { text: command.text, at: now };
       return { ok: true };
     }
+    case "npc.crewBalance": {
+      const previous = npc.ledger.find((e) => e.crewJob === command.job && e.settledAt === null);
+      const title = `委托「${command.title.slice(0, 70)}」`;
+      if (!command.amount) {
+        if (!previous) return { ok: false, reason: `${title}没有对应的分成欠款` };
+        previous.text = `${title}原欠分成 ${previous.amount} 欧元，已补齐`;
+        previous.settledAt = now;
+        previous.how = "后续到账已补齐分成，不再另行扣款";
+        return { ok: true, notes: [`${title}已补齐${npc.name}的分成`] };
+      }
+      const text = `${title}分成尚欠 ${command.amount} 欧元`;
+      if (previous) {
+        previous.amount = command.amount;
+        previous.text = text;
+      } else {
+        npc.ledger.push({
+          kind: "youOwe",
+          crewJob: command.job,
+          text,
+          amount: command.amount,
+          at: now,
+          settledAt: null,
+        });
+        trimLedger(npc);
+      }
+      return { ok: true, notes: [`${npc.name}：${text}`] };
+    }
     case "ledger": {
       if (!npc.met) return { ok: false, reason: `还没见过 ${npc.name}，先用 meet 让这个人出场` };
       const same = npc.ledger.some(
@@ -692,10 +733,7 @@ export function applyNpc(
         at: now,
         settledAt: null,
       });
-      while (npc.ledger.length > LEDGER_KEPT) {
-        const settled = npc.ledger.findIndex((e) => e.settledAt !== null);
-        npc.ledger.splice(settled === -1 ? 0 : settled, 1);
-      }
+      trimLedger(npc);
       const amt = command.amount ? `（${command.amount} 欧元）` : "";
       const line =
         command.kind === "owesYou"
@@ -715,6 +753,8 @@ export function applyNpc(
       const emit: Command[] = [];
       if (amt !== undefined && amt > 0) {
         if (entry.kind === "youOwe") {
+          if (entry.crewJob)
+            emit.push({ type: "jobs.crewRepaid", job: entry.crewJob, npc: npc.id, amount: amt });
           if (eddies !== undefined && eddies < amt) {
             return {
               ok: false,

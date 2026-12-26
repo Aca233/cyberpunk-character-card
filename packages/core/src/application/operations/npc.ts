@@ -26,6 +26,7 @@ import {
   type NpcCommand,
   NpcCompanionSchema,
   NpcConditionSchema,
+  NpcCrewBalanceSchema,
   NpcDeathSchema,
   NpcFieldAidSchema,
   NpcGearSchema,
@@ -56,7 +57,7 @@ import type { WorldClockState } from "../../systems/world";
 /** 有卡的人：名片、诉求底线秘密、关系笔记、人情和仇、共同记忆、同行状态、生死和位置、装备义体人性；路人不建卡 */
 export const npcOperations = defineOperationModule<NpcState, NpcCommand, NpcInternal>({
   id: "npc",
-  queries: ["world", "economy"],
+  queries: ["world", "economy", "jobs"],
   commands: {
     npc: NewNpcSchema,
     npcUpdate: NpcUpdateSchema,
@@ -98,6 +99,7 @@ export const npcOperations = defineOperationModule<NpcState, NpcCommand, NpcInte
   },
   internal: {
     "npc.condition": NpcConditionSchema,
+    "npc.crewBalance": NpcCrewBalanceSchema,
     "npc.fieldAid": NpcFieldAidSchema,
     "npc.seed": SeedNpcSchema,
     "npc.seedBatch": SeedNpcBatchSchema,

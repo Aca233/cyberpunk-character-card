@@ -2,6 +2,7 @@ import type { Draft } from "immer";
 import type { ApplyOutcome, Command, TimeSpan } from "../../kernel/system";
 import { formatGameTime } from "../world";
 import type {
+  CrewRepaid,
   Job,
   JobAccept,
   JobCrew,
@@ -316,6 +317,20 @@ export function crewJob(
   };
 }
 
+export function repayCrew(draft: Draft<JobsState>, command: CrewRepaid): ApplyOutcome {
+  const job = find(draft, command.job);
+  const member = job?.crew.find((m) => m.npc === command.npc);
+  if (!job?.settlement || !member || member.status !== "shorted")
+    return fail("本单没有待补的搭档分成，不能再次扣款");
+  const due = Math.floor(((job.paid ?? 0) * member.cutPercent) / 100);
+  if (due - (member.paid ?? 0) !== command.amount)
+    return fail("欠分成金额已变化，请核实委托与人物账本");
+  member.paid = due;
+  member.status = hasOutstandingPayment(job) ? "joined" : "paid";
+  job.settlement.playerNet = (job.settlement.playerNet ?? 0) - command.amount;
+  return { ok: true };
+}
+
 /** 单笔到账只分配本次新增应得分成，累计舍入与一次性付款保持一致。 */
 function recordPayment(
   job: Draft<Job>,
@@ -382,30 +397,28 @@ function recordPayment(
     const expected = cumulativeExpected - Math.floor((previousPaid * member.cutPercent) / 100);
     const hasOverride = overrides.has(member.npc);
     const actual = hasOverride ? (overrides.get(member.npc) ?? 0) : paid > 0 ? expected : 0;
+    const previousDebt = Math.max(0, cumulativeExpected - expected - (member.paid ?? 0));
     if (paid > 0) member.paid = (member.paid ?? 0) + actual;
+    const debt = Math.max(0, cumulativeExpected - (member.paid ?? 0));
+    if (debt !== previousDebt)
+      emit.push({
+        type: "npc.crewBalance",
+        id: member.npc,
+        job: job.id,
+        title: job.title,
+        amount: debt,
+      });
     totalCrewPaid += actual;
     crewPayouts.push({ npc: member.npc, paid: actual });
 
-    if (paid > 0 && actual < expected) {
-      const owe = expected - actual;
+    if (debt > previousDebt) {
+      const owe = debt - previousDebt;
       splitParts.push(`${member.name}实分 ${actual} €（少给 ${owe} €）`);
-      emit.push(
-        {
-          type: "ledger",
-          id: member.npc,
-          kind: "youOwe",
-          amount: owe,
-          text: `委托「${job.title}」第 ${job.receipts.length + 1} 笔到账应分 ${expected} 欧元，实付 ${actual} 欧元（尚欠 ${owe} 欧元）`.slice(
-            0,
-            120,
-          ),
-        },
-        {
-          type: "memory",
-          id: member.npc,
-          text: `合伙完成委托「${job.title}」时被少分了 ${owe} 欧元分成`.slice(0, 120),
-        },
-      );
+      emit.push({
+        type: "memory",
+        id: member.npc,
+        text: `合伙完成委托「${job.title}」时被少分了 ${owe} 欧元分成`.slice(0, 120),
+      });
     } else {
       if (actual > 0) splitParts.push(`${member.name} ${actual} €（${member.cutPercent}%）`);
     }

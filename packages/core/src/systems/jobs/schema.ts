@@ -88,10 +88,19 @@ export type JobCrewMember = z.infer<typeof JobCrewMemberSchema>;
 export const JobSettlementSchema = z.object({
   /** 从接单到结束的人性变化；接单时还没记人性的旧委托为 null */
   humanity: z.number().int().nullable(),
-  /** 扣除搭档分成后玩家实际净到手的欧元（无小队分账时等于 paid） */
-  playerNet: z.number().int().min(0).nullable().optional(),
+  /** 扣除搭档分成后玩家实际净到手的欧元；另掏腰包补款时可能为负。 */
+  playerNet: z.number().int().nullable().optional(),
 });
 export type JobSettlement = z.infer<typeof JobSettlementSchema>;
+
+/** 从人物账本单独偿还分成，不能再从到账款中扣一次。 */
+export const CrewRepaidSchema = z.strictObject({
+  type: z.literal("jobs.crewRepaid"),
+  job: z.string().min(1),
+  npc: z.string().min(1),
+  amount: z.number().int().positive(),
+});
+export type CrewRepaid = z.infer<typeof CrewRepaidSchema>;
 
 export const JobReceiptSchema = z.object({
   receipt: z.string().min(1),

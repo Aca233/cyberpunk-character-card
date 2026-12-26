@@ -10,6 +10,7 @@ import {
   noteJob,
   offerJob,
   payJob,
+  repayCrew,
   seedFixer,
   tickJobs,
 } from "../../systems/jobs/apply";
@@ -17,6 +18,8 @@ import { jobsEvents } from "../../systems/jobs/events";
 import { jobsObjectives } from "../../systems/jobs/objectives";
 import { jobsRules } from "../../systems/jobs/prompt";
 import {
+  type CrewRepaid,
+  CrewRepaidSchema,
   JobAcceptSchema,
   type JobCommand,
   JobCrewSchema,
@@ -34,7 +37,7 @@ import { jobsView } from "../../systems/jobs/view";
 import { deathKnown, type NpcState } from "../../systems/npc";
 
 /** 委托和中间人：委托卡、进展笔记、结局、中间人好感和结算；报酬交给欧元系统 */
-export const jobsOperations = defineOperationModule<JobsState, JobCommand, SeedFixer>({
+export const jobsOperations = defineOperationModule<JobsState, JobCommand, SeedFixer | CrewRepaid>({
   id: "jobs",
   // factions/character：派单看势力态度，高危结单沉淀声名，均无循环依赖
   queries: ["economy", "npc", "factions", "character"],
@@ -46,11 +49,13 @@ export const jobsOperations = defineOperationModule<JobsState, JobCommand, SeedF
     jobEnd: JobEndSchema,
     jobPayment: JobPaymentSchema,
   },
-  internal: { "jobs.seedFixer": SeedFixerSchema },
+  internal: { "jobs.seedFixer": SeedFixerSchema, "jobs.crewRepaid": CrewRepaidSchema },
   apply(draft, command, ctx) {
     const npcs = ctx.read<NpcState>("npc").npcs;
     const resolveCard = fixerCardOf(npcs, ctx.read("factions"), ctx.data);
     switch (command.type) {
+      case "jobs.crewRepaid":
+        return repayCrew(draft, command);
       case "jobs.seedFixer":
         return seedFixer(draft, command);
       case "jobOffer": {

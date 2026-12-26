@@ -329,7 +329,7 @@ export const NpcCardSchema = z.object({
 });
 export type NpcCard = z.infer<typeof NpcCardSchema>;
 
-/** 每个人物最多留这么多条人情和仇，满了先删最早了结的，再删最早的 */
+/** 每个人物人情和仇的软上限，优先清已结记录，未清的委托分成不淘汰 */
 export const LEDGER_KEPT = 12;
 /** 关系笔记一句的长度上限 */
 export const RELATION_CHARS = 120;
@@ -346,6 +346,8 @@ export const LEDGER_KIND_LABELS: Readonly<Record<LedgerKind, string>> = {
 };
 
 export const LedgerEntrySchema = z.object({
+  /** 系统分成欠款按委托稳定 id 对账，不通过委托标题推断。 */
+  crewJob: z.string().min(1).optional(),
   kind: LedgerKindSchema,
   text: z.string().min(1).max(NPC_NOTE_CHARS),
   /** 若涉及明确现金欠款（youOwe/owesYou），记下欧数，清账时自动原子转账 */
@@ -1183,7 +1185,16 @@ export const NpcFieldAidSchema = z.strictObject({
   tier: z.enum(["graze", "heavy"]),
 });
 export type NpcFieldAid = z.infer<typeof NpcFieldAidSchema>;
+export const NpcCrewBalanceSchema = z.strictObject({
+  type: z.literal("npc.crewBalance"),
+  id: NpcIdSchema,
+  job: z.string().min(1),
+  title: z.string().min(1),
+  amount: z.number().int().min(0).max(300_000),
+});
+export type NpcCrewBalance = z.infer<typeof NpcCrewBalanceSchema>;
 export type NpcInternal =
+  | NpcCrewBalance
   | NpcFieldAid
   | SeedNpc
   | SeedNpcBatch
