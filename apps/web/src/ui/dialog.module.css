@@ -4,6 +4,8 @@
   z-index: 50;
   display: grid;
   place-items: center;
+  grid-template-rows: minmax(0, 1fr);
+  grid-template-columns: minmax(0, 1fr);
   background: rgb(0 0 0 / 60%);
   animation: dialogBackdropIn 160ms ease-out both;
 }

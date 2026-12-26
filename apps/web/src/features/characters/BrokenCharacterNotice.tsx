@@ -1,5 +1,7 @@
 import { useMutation, useQuery } from "@tanstack/react-query";
 import { api } from "../../api/client";
+import { Button } from "../../ui/Button";
+import { CellFrame } from "../../ui/FrameBox";
 import wb from "./workbench.module.css";
 
 export function BrokenCharacterNotice() {
@@ -17,14 +19,17 @@ export function BrokenCharacterNotice() {
   });
   if (!damaged.data?.length) return null;
   return (
-    <div role="alert" className={wb.error}>
-      部分角色卡损坏，已保留原文。请备份后修复 card 字段，再导入角色卡。
+    <div role="alert" className={wb.draftBanner}>
+      <CellFrame />
+      <p className={wb.draftBannerText}>
+        损坏的角色卡已保留。下载原文后，修复并导入其中的 card 数据。
+      </p>
       {damaged.data.map(({ id, reason }) => (
-        <div key={id}>
+        <div key={id} className={wb.shareBannerText}>
           {reason}{" "}
-          <button type="button" disabled={download.isPending} onClick={() => download.mutate(id)}>
+          <Button small disabled={download.isPending} onClick={() => download.mutate(id)}>
             下载原文
-          </button>
+          </Button>
         </div>
       ))}
       {download.error?.message}
