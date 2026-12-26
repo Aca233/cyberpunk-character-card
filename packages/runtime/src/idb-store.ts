@@ -385,7 +385,10 @@ export class IdbDocStore implements DocStore {
   async write(path: string, text: string, _options?: { readonly secret?: boolean }): Promise<void> {
     checkPath(path);
     if (path.startsWith("turn-checkpoints/")) throw new CheckpointConflictError();
-    await inTx(this.db, [DOCS], "readwrite", async (tx) => {
+    // 即使多个运行时各持一份缓存，删档和迟到的预热写回也必须按同一存档串行。
+    const embeddingSave = /^embeddings\/([a-z0-9-]+)\.json$/.exec(path)?.[1];
+    await inTx(this.db, embeddingSave ? [DOCS, METAS] : [DOCS], "readwrite", async (tx) => {
+      if (embeddingSave && !(await req(tx.objectStore(METAS).count(embeddingSave)))) return;
       await req(tx.objectStore(DOCS).put(text, path));
     });
   }

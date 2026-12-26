@@ -133,7 +133,7 @@ export class EmbeddingCacheStore {
         // 本次结果独立保留：等待上游期间，其他请求或 LRU 淘汰都可能移除已命中的桶条目。
         const vectors = new Map<string, readonly number[]>();
         // 仅在读写本地桶时持锁，绝不在上游网络请求期间持锁（避免后台预热阻塞下一轮实时检索）
-        const { missingHashes, missingTexts } = await this.lock.run(saveId, async () => {
+        const { bucket, missingHashes, missingTexts } = await this.lock.run(saveId, async () => {
           if (opts.signal?.aborted) throw new AbortedError();
           const bucket = await this.loadBucket(saveId, modelKey);
           const now = Date.now();
@@ -156,7 +156,7 @@ export class EmbeddingCacheStore {
               mTexts.push(text);
             }
           }
-          return { missingHashes: mHashes, missingTexts: mTexts };
+          return { bucket, missingHashes: mHashes, missingTexts: mTexts };
         });
 
         let fresh: readonly (readonly number[])[] | undefined;
@@ -167,7 +167,8 @@ export class EmbeddingCacheStore {
 
         return this.lock.run(saveId, async () => {
           if (opts.signal?.aborted) throw new AbortedError();
-          const bucket = await this.loadBucket(saveId, modelKey);
+          // 删除或切换模型会移除旧桶；迟到的响应只能服务本次调用，不能重建或覆盖新桶。
+          const current = this.memory.get(saveId) === bucket;
           const now = Date.now();
           if (fresh && missingHashes.length > 0) {
             let wrote = false;
@@ -176,6 +177,7 @@ export class EmbeddingCacheStore {
               const vec = fresh[i];
               if (!hash || !vec || vec.length === 0) return [];
               vectors.set(hash, vec);
+              if (!current) continue;
               bucket.entries.set(hash, { v: vec, t: now });
               wrote = true;
             }

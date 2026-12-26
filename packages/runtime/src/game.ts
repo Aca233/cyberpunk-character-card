@@ -386,6 +386,7 @@ export class GameService {
       if (this.deps.hub.running(saveId) !== undefined) {
         return { status: 409, body: { error: "这个存档正在生成回合，请先停止后再删除" } };
       }
+      this.cancelPrewarm(saveId);
       const removed = await this.deps.saves.remove(saveId);
       if (!removed) return { status: 404, body: { error: "没有这个存档" } };
       this.reader.forget(saveId);
