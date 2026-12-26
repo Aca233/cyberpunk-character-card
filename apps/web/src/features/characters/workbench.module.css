@@ -2740,12 +2740,12 @@
     animation: none;
   }
 
-  .stepBtn:hover,
-  .stepBtn:active,
   .tarotSheen {
     display: none;
   }
 
+  .stepBtn:hover,
+  .stepBtn:active,
   .rosterCard[data-tilting],
   .rosterCard[data-tilting][data-pressed],
   .tarotCard:hover,
