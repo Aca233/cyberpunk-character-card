@@ -26,6 +26,7 @@ import { foldEntityAlias } from "./entity-aliases";
 import { applyChrome } from "./narrative-chrome";
 import { NarrativeChangeConflictError, type NarrativeDraft, requireState } from "./narrative-draft";
 import { bindNpcEquipment } from "./narrative-equipment";
+import { hasDeathDisclosure } from "./narrative-evidence";
 import { extractSpeech } from "./speech";
 
 function vitals(npc: Npc): NpcVitals {
@@ -289,7 +290,7 @@ export function applyPeople(d: NarrativeDraft) {
           continue;
         }
         // 模型已在完整语境确认披露；离屏状态、来源和时间边界仍由 recordKnowledge 核实。
-        const confirmed = entry.death === true && quotes.length > 0;
+        const confirmed = entry.death === true && hasDeathDisclosure(speech.narrative, quotes, npc);
         const issue = recordKnowledge(npc, entry, d.time, clock.scene, confirmed);
         if (issue) d.notes.push(issue);
         else accepted.push(entry);

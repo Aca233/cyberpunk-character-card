@@ -61,10 +61,19 @@ export function anchorSourceLabel(anchor: MemoryAnchor): string {
     : source;
 }
 
+function reportLabel(text: string) {
+  if (/传闻|听说|谣传|据说/u.test(text)) return "传闻，未核实";
+  if (/猜测|推测|猜想|怀疑/u.test(text)) return "猜测，未证实";
+  if (/开价|报价|要价|标价/u.test(text)) return "报价，非成交";
+  return ANCHOR_LABEL.report;
+}
+
 export function memoryAnchorText(anchor: MemoryAnchor): string {
   const status = anchor.resolution
     ? `${RESOLUTION_LABEL[anchor.resolution.outcome]}：${anchor.resolution.text}`
-    : ANCHOR_LABEL[anchor.kind];
+    : anchor.kind === "report"
+      ? reportLabel(anchor.text)
+      : ANCHOR_LABEL[anchor.kind];
   return `${anchor.text}（${status}；登记于 ${formatGameTime(anchor.at)}${anchor.resolution ? `；结果记于 ${formatGameTime(anchor.resolution.at)}` : ""}）`;
 }
 
@@ -254,9 +263,15 @@ export function readSceneMemory(
   };
 
   // 滚动提要是另一条写入入口，已发生/已兑现须与事实账使用相同的定稿证据标准。
-  const checkResult = (errors: string[], id: string, quote: string) => {
+  const checkResult = (
+    errors: string[],
+    id: string,
+    quote: string,
+    claim: string,
+    resolving = false,
+  ) => {
     try {
-      verifyFactEvidence(id, quote, narrative, true);
+      verifyFactEvidence(id, quote, narrative, true, claim, resolving);
     } catch (error) {
       if (!(error instanceof NarrativeChangeConflictError)) throw error;
       errors.push(error.message);
@@ -299,7 +314,7 @@ export function readSceneMemory(
       );
     }
     if (!itemErrors.length && anchor.kind === "fact")
-      checkResult(itemErrors, anchor.id, anchor.evidence.quote);
+      checkResult(itemErrors, anchor.id, anchor.evidence.quote, anchor.text);
     if (anchor.settlement) {
       const mismatch = checkSettlement(anchor.id, anchor.settlement);
       if (mismatch) itemErrors.push(mismatch);
@@ -347,7 +362,7 @@ export function readSceneMemory(
       );
     }
     if (!itemErrors.length && (resolution.outcome === "fulfilled" || resolution.settlement))
-      checkResult(itemErrors, resolution.id, resolution.evidence.quote);
+      checkResult(itemErrors, resolution.id, resolution.evidence.quote, resolution.text, true);
     if (resolution.settlement) {
       const mismatch = checkSettlement(resolution.id, resolution.settlement);
       if (mismatch) itemErrors.push(mismatch);

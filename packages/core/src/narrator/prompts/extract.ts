@@ -44,9 +44,10 @@ function stageRules(fields: ExtractSelection, lookup = false, ledger = false): s
       "- 新地点写 world.newPlaces，场地警戒、增援倒计时与瘫痪硬件写 siteAlerts。",
     (fields.items || fields.society) &&
       "- 数量、剩余用量、累计到账、欠费等同一项只填一种口径。只知道增减填 Delta，明确最终总数才填终值，不把本次增减当成总数。",
-    fields.cash &&
+    (fields.items || fields.combat) &&
       "- 缴获或拾取战利品：items.holdings 写原物品 id 和取得量，itemFlows.lootFrom 必须填 groundLoot.from 或倒地对手 id（新对手用 new:短名），由程序核销来源；同地有同款掉落但另从非商店渠道取得填 other。既有物品收放只写 placements，程序自动配平随身数；买入后立即消耗，仍需核对取得量并另填 consumptions。",
-    "- 只记真实资金转移，不把量词、用时、机会、报价或承诺当钱。cash.deltas 一句多笔也逐笔分开，引用各自金额的旁白，同句分笔各给独立 id。明确余额写 balance 并附 evidence。实物与钱分别核对；登记商店买卖同时填 itemFlows.shop 和 cash.deltas[].link（kind=shop、id 为商店、goods 列商品 id），由系统扣库存，勿再填 shopStock。委托实际到账同时更新 paid，欠款只记真实成立或清偿，诊所手术记录拆装或维修及实付或回收所得（卖旧件标 sellOld，不重复写拆件），均按对应 link 关联；无关收支分开。",
+    fields.cash &&
+      "- 只记真实资金转移，不把量词、用时、机会、报价或承诺当钱。cash.deltas 一句多笔也逐笔分开，引用各自金额的旁白，同句分笔各给独立 id。明确余额写 balance 并附 evidence。实物与钱分别核对；登记商店买卖同时填 itemFlows.shop 和 cash.deltas[].link（kind=shop、id 为商店、goods 列商品 id），由系统扣库存，勿再填 shopStock。委托实际到账同时更新 paid，欠款只记真实成立或清偿，诊所手术记录拆装或维修及实付或回收所得（卖旧件标 sellOld，不重复写拆件），均按对应 link 关联；无关收支分开。",
     fields.items &&
       "- items.holdings 记随身总量（含穿戴和快捷栏），常规物品用目录 id；已有独立物件转手只用 itemUpdates.holder；首次取得的独立剧情道具才用 newItems，附含原名的定稿引文；不在此创建装备型号。",
     (fields.items === true || fields.items?.includes("equipment")) &&
@@ -54,7 +55,7 @@ function stageRules(fields: ExtractSelection, lookup = false, ledger = false): s
     (fields.items === true || fields.items?.includes("parts")) &&
       "- 义体拆件的持有、状况、新增和移除分别记入 items.parts、newParts 和 removeParts。",
     fields.people &&
-      "- 逐人核对当面出场，含无台词到场与重逢。已有卡在 people.presence 写 met=true；仅电话、消息、录像、回忆和他人提及时省略。区分实际位置与 lastKnownLocation。核对关系、穿着、近况和扫描；得知死讯在 records.known 标 death，人情与仇怨用 ledgerAdd/ledgerSettle，行为芯片用 behavior。人物间新关系记 ties，标清向玩家揭露的方向并引原句。",
+      "- 逐人核对当面出场，含无台词到场与重逢。已有卡在 people.presence 写 met=true；仅电话、消息、录像、回忆和他人提及时省略。区分实际位置与 lastKnownLocation。核对关系、穿着、近况和扫描；得知死讯在 records.known 标 death，引用包含人名和实际披露的完整原句，人情与仇怨用 ledgerAdd/ledgerSettle，行为芯片用 behavior。人物间新关系记 ties，标清向玩家揭露的方向并引原句。",
     fields.people === true &&
       "- 新建人物先核对内置名录和已有候选，命中街坊用 existingCard；当面出场或推动剧情者在 people.creates 依据正文补全身份、体貌、衣着、声线、台词样本、诉求、底线、肖像与装备。待补全的旧卡定型或换装用 profiles。常规装备与义体复用真实 id，磨损颜色留在 look/outfit，确有功能改装才写基础id|定制名（改装原文）。未说明的配装不填。",
     fields.people !== true &&
@@ -71,7 +72,7 @@ function stageRules(fields: ExtractSelection, lookup = false, ledger = false): s
     fields.netspace &&
       "- netspace 核对实际骇入、潜网、热负荷、芯片阅读/查毒/破译/插拔与超梦播放和三层扫描线索。",
     fields.facts &&
-      "- facts 按 creates / updates / resolves 登记长期事实、承诺、计划、疑问或带来源的说法（只询价用 kind=report）。value.evidence 必须附 source 和 quote。人物说法与未发生打算不能当事实。",
+      "- facts 按 creates / updates / resolves 登记长期事实、承诺、计划、疑问或带来源的说法（只询价用 kind=report）。value.evidence 必须附 source 和 quote。高影响事实及履约引完整结果句，不得截取条件句、传闻或人物说法当事实。",
     !lookup &&
       "- sceneMemory.text 简要更新本场经过；收场才设 sceneEnd=true 并附 summary。choices 给出 2–4 个玩家可选方向（结束留空，专属特质或已装义体触发才填 source）。高风险关键时刻或重大伏笔才设 clutch / pin。",
   ]

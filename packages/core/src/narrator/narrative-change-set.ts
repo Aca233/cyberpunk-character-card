@@ -229,6 +229,8 @@ function applyFacts(d: NarrativeDraft, input?: TurnInput) {
       evidence.quote,
       (evidence.source === "input" ? input?.text : d.narrative) ?? "",
       confirmed,
+      row.value.text,
+      row.action === "resolve",
     );
     if (row.action !== "create") {
       requireState(previous, `事实 ${id}`);
