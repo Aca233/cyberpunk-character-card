@@ -6,7 +6,6 @@ import { cyberwareCatalog } from "../systems/cyberware/apply";
 import { treatInjury } from "../systems/health/apply";
 import { INJURY_HEAL_MINUTES } from "../systems/health/injuries";
 import {
-  applyConsumableEffect,
   applyItem,
   applyMod,
   autoQuick,
@@ -29,6 +28,7 @@ import {
   WorldObjectSchema,
 } from "../systems/inventory/schema";
 import { applyShopOrder } from "../systems/inventory/supply";
+import { isNpcOnStage } from "../systems/npc/presence";
 import { NPC_GEAR_MAX } from "../systems/npc/schema";
 import { TRIPS_KEPT } from "../systems/travel/schema";
 import { vehicleCatalog } from "../systems/travel/vehicles";
@@ -215,6 +215,7 @@ function hasAbilityEvidence(d: NarrativeDraft, id: string, ability: string) {
 
 function applyObjects(d: NarrativeDraft, inv: InventoryState, total: Map<string, number>) {
   const moved = new Map<string, number>();
+  const explicit = new Set<string>();
   function transfer(id: string, ref: string, site?: string, isNew = false) {
     const obj = requireState(inv.objects[id], id);
     if (obj.holder === "consumed" && ref !== "consumed")
@@ -313,6 +314,7 @@ function applyObjects(d: NarrativeDraft, inv: InventoryState, total: Map<string,
   for (const { id, set } of d.updates("holding", (id) => original.get(id) ?? 0)) {
     if (!original.has(id) && !catalog.has(id))
       throw new NarrativeChangeConflictError(`无法定位物品 ${id}，新增物品需登记名称与去向`);
+    explicit.add(id);
     const quantity = requireState(set.quantity, "随身总数");
     if (inv.objects[id]) {
       if (quantity > 1 || (moved.has(id) && moved.get(id) !== quantity))
@@ -322,7 +324,7 @@ function applyObjects(d: NarrativeDraft, inv: InventoryState, total: Map<string,
     }
     total.set(id, quantity);
   }
-  return catalog;
+  return { catalog, explicit };
 }
 
 function applySlots(
@@ -443,7 +445,59 @@ function applySlots(
     if (!def) throw new NarrativeChangeConflictError(`未登记消耗品 ${op.item}`);
     const times = op.count ?? 1;
     for (let i = 0; i < times; i += 1) {
-      const res = applyConsumableEffect(inv, def);
+      if (def.kind !== "consumable" && def.kind !== "misc")
+        throw new NarrativeChangeConflictError(`${def.name} 不是一次性物品`);
+      const effect = def.consumableEffect;
+      if (op.targetNpc && effect?.type !== "field-aid")
+        throw new NarrativeChangeConflictError("此消耗品不支持同伴使用");
+      if (effect?.type === "field-aid") {
+        const health = d.edit("health");
+        if (health.condition !== "up")
+          throw new NarrativeChangeConflictError("当前伤势过重，无法包扎");
+        const npc = op.targetNpc ? d.person(op.targetNpc) : undefined;
+        if (npc) {
+          if (!effect.allowCompanion)
+            throw new NarrativeChangeConflictError(`${def.name}不支持替同伴使用`);
+          if (!npc.alive || !isNpcOnStage(npc, d.current("world")))
+            throw new NarrativeChangeConflictError(`${npc.name}不在现场或已经死亡，无法包扎`);
+        }
+        const target = npc ? requireState(npc.vitals, `${npc.name}的伤情`) : health;
+        const candidates = target.injuries.filter(
+          (row) => row.healsAt === null || row.healsAt > d.time,
+        );
+        const check = evaluateFieldAidUse(
+          {
+            condition: target.condition,
+            injuries: candidates.map((row) => ({
+              ...row,
+              treated: row.treated && !d.justTreated.has(row),
+            })),
+          },
+          effect,
+          npc?.name,
+        );
+        if (!check.ok) throw new NarrativeChangeConflictError(check.reason);
+        const wound = requireState(candidates[check.injuryIndex], "急救目标伤口");
+        d.justTreated.delete(wound);
+        if (npc) {
+          wound.treated = true;
+          wound.healsAt ??= d.time + INJURY_HEAL_MINUTES[wound.tier];
+          d.notes.push(`用${def.name}替${npc.name}处理伤口`);
+        } else {
+          const result = treatInjury(health, wound.id, d.time);
+          if (!result.ok) throw new NarrativeChangeConflictError(result.reason);
+          if (result.notes) d.notes.push(...result.notes);
+        }
+      }
+      const before = inv.backpack[itemId] ?? 0;
+      const res = applyItem(
+        inv,
+        { type: "item", action: "use", id: itemId, reason: "正文使用物品" },
+        curCatalog,
+        d.time,
+        d.current("world").location,
+        d.current("npc").npcs,
+      );
       if (!res.ok) throw new NarrativeChangeConflictError(res.reason);
       if (res.notes) d.notes.push(...res.notes);
       for (const emitted of res.emit ?? []) {
@@ -455,37 +509,8 @@ function applySlots(
           if (drugRes.ok && drugRes.notes) d.notes.push(...drugRes.notes);
         }
       }
-      if (def.consumableEffect?.type === "field-aid") {
-        if (op.targetNpc) {
-          const npc = d.person(op.targetNpc);
-          if (!npc.alive) {
-            d.notes.push(`${npc.name}已身亡，忽略对其使用${def.name}的急救处理`);
-          } else {
-            const injury = npc.vitals?.injuries.find(
-              (inj) =>
-                !inj.treated &&
-                (inj.healsAt === null || d.time < inj.healsAt) &&
-                def.consumableEffect?.type === "field-aid" &&
-                def.consumableEffect.tiers.includes(inj.tier as "graze" | "heavy"),
-            );
-            if (injury) {
-              injury.treated = true;
-              injury.healsAt ??= d.time + INJURY_HEAL_MINUTES[injury.tier];
-              d.notes.push(`用${def.name}替${npc.name}处理伤口`);
-            }
-          }
-        } else {
-          const health = d.edit("health");
-          const check = evaluateFieldAidUse(health, def.consumableEffect);
-          if (check.ok) {
-            const target = health.injuries[check.injuryIndex];
-            if (target) {
-              const treated = treatInjury(health, target.id, d.time);
-              if (treated.ok && treated.notes) d.notes.push(...treated.notes);
-            }
-          }
-        }
-      }
+      const debit = before - (inv.backpack[itemId] ?? 0);
+      if (debit) d.consumed.set(itemId, (d.consumed.get(itemId) ?? 0) + debit);
     }
   }
 
@@ -633,6 +658,8 @@ function applyStock(d: NarrativeDraft, inv: InventoryState, catalog: ReadonlyMap
         throw new NarrativeChangeConflictError(`独立物品 ${id} 应直接更新保管者`);
       const current = placement(id, set.holder);
       const count = requireState(set.quantity ?? current?.count, "留置数量");
+      const delta = count - (current?.count ?? 0);
+      d.placementTransfers.set(id, (d.placementTransfers.get(id) ?? 0) + delta);
       if (current) {
         if (!count) inv.placed = inv.placed.filter((row) => row !== current);
         else {
@@ -679,9 +706,16 @@ export function applyAssets(d: NarrativeDraft) {
   ) {
     const inv = d.edit("inventory");
     const total = carried(inv);
-    const catalog = applyObjects(d, inv, total);
-    applySlots(d, inv, total, catalog);
+    const { catalog, explicit } = applyObjects(d, inv, total);
     applyStock(d, inv, catalog);
+    // 容器间挪动物品不构成对外交付。没另填随身终值时从另一端自动配平。
+    for (const [id, placed] of d.placementTransfers) {
+      if (explicit.has(id)) continue;
+      const rest = (total.get(id) ?? 0) - placed;
+      if (rest < 0) throw new NarrativeChangeConflictError(`没有足够的 ${id} 可以留置`);
+      total.set(id, rest);
+    }
+    applySlots(d, inv, total, catalog);
   }
   const owners = [...d.creates("npc")].map((row) => row.id);
   for (const row of d.changes.updates) {

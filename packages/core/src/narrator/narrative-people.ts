@@ -513,8 +513,8 @@ export function applyBody(d: NarrativeDraft) {
         ...fields,
         id,
         at: d.time,
-        ...(fields.tier === "graze" && fields.healsAt === undefined
-          ? { healsAt: d.time + INJURY_HEAL_MINUTES.graze }
+        ...((fields.treated || fields.tier === "graze") && fields.healsAt == null
+          ? { healsAt: d.time + INJURY_HEAL_MINUTES[fields.tier] }
           : {}),
       });
       if (npc) {
@@ -522,18 +522,30 @@ export function applyBody(d: NarrativeDraft) {
         const state = vitals(npc);
         state.hurtAt = d.time;
         state.injuries.push(wound);
+        if (wound.treated) d.justTreated.add(wound);
         const seqMatch = /^ni(\d+)$/.exec(wound.id);
         if (seqMatch?.[1]) {
           state.nextInjuryId = Math.max(state.nextInjuryId, Number(seqMatch[1]) + 1);
         }
-        if (wound.tier === "lethal" && state.condition !== "dead") state.condition = "dying";
-      } else d.edit("health").injuries.push(injury);
+        if (wound.tier === "lethal" && !wound.treated && state.condition !== "dead")
+          state.condition = "dying";
+      } else {
+        d.edit("health").injuries.push(injury);
+        if (injury.treated) d.justTreated.add(injury);
+      }
     });
   }
   for (const { id, set, evidence } of d.updates("injury")) {
     d.runSoft(`伤口更新 ${id}`, evidence, () => {
       const { owner, ...fields } = set;
-      Object.assign(findInjury(d, id, owner).entry, fields);
+      const { entry } = findInjury(d, id, owner);
+      if (!entry.treated && fields.treated) d.justTreated.add(entry);
+      Object.assign(entry, fields);
+      if (entry.treated) {
+        entry.healsAt ??= d.time + INJURY_HEAL_MINUTES[entry.tier];
+        if ("deteriorated" in entry) entry.deteriorated = false;
+        if ("stabilizedUntil" in entry) entry.stabilizedUntil = null;
+      }
     });
   }
   for (const { id, value, evidence } of d.creates("symptom")) {

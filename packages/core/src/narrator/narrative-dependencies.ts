@@ -15,6 +15,33 @@ export type CashEntry = { delta: number; link?: CashLink | undefined };
 
 /** 关联只认结构化 id；同一笔收支不能同时给两张委托、欠款或手术单核销。 */
 function verifyAccounts(d: NarrativeDraft, cash: CashEntry[]) {
+  scoped(["society", "world", "cash"], () => {
+    const trips = [...d.creates("trip")];
+    if (!trips.length) return;
+    let location = d.original("world").location;
+    let elapsed = 0;
+    const fares: number[] = [];
+    for (const { value } of trips) {
+      if (d.place(value.from) !== location)
+        throw new NarrativeChangeConflictError("行程起点与实际出发地点或上一段终点不符");
+      location = d.place(value.to);
+      elapsed += value.minutes;
+      if (value.cost > 0) fares.push(value.cost);
+    }
+    if (location !== d.current("world").location)
+      throw new NarrativeChangeConflictError("行程终点与实际到达地点不符");
+    if (elapsed > d.time - d.base.time)
+      throw new NarrativeChangeConflictError("行程耗时超过本轮实际经过时间");
+    const payments = cash.filter((row) => !row.link && row.delta < 0).map((row) => -row.delta);
+    if (!payments.includes(fares.reduce((sum, value) => sum + value, 0))) {
+      for (const fare of fares) {
+        const index = payments.indexOf(fare);
+        if (index < 0)
+          throw new NarrativeChangeConflictError(`行程缺少 ${fare} 欧元对应的独立车费支出`);
+        payments.splice(index, 1);
+      }
+    }
+  });
   const jobs = d.original("jobs").jobs;
   const credited = new Map<string, number>();
   const debts = new Map<string, number[]>();

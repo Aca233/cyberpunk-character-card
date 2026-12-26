@@ -105,6 +105,10 @@ export class NarrativeDraft {
   readonly localIds: Record<string, string> = Object.create(null);
   time: number;
   expenses = 0;
+  /** 同时声明伤口已处理和药品消耗时，只治疗同一处一次。 */
+  readonly justTreated = new Set<object>();
+  readonly consumed = new Map<string, number>();
+  readonly placementTransfers = new Map<string, number>();
   readonly smithFees: { shop: string; amount: number }[] = [];
 
   constructor(
@@ -353,6 +357,7 @@ export class NarrativeDraft {
     ) {
       const editClock = this.edit("world");
       const prevLoc = editClock.location;
+      const visits = new Map(editClock.places.map((p) => [p.id, p.visitedAt]));
       const created = createPlace(
         editClock,
         { name: trimmed, in: currentDistrict, note: "正文自动登记地点" },
@@ -362,6 +367,8 @@ export class NarrativeDraft {
       const createdId = editClock.location;
       editClock.location = prevLoc;
       if (created.ok && createdId) {
+        const place = editClock.places.find((p) => p.id === createdId);
+        if (place) place.visitedAt = visits.get(createdId) ?? null;
         this.notes.push(`自动登记新地点：${trimmed}（${currentDistrict}）`);
         return createdId;
       }

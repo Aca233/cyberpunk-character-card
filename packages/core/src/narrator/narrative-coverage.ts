@@ -29,7 +29,8 @@ function equipmentUpdateOf(d: NarrativeDraft): EquipmentUpdate["set"] | undefine
 function receipts(actions: readonly ActionRecord[]) {
   const paid: number[] = [];
   const credited: number[] = [];
-  const items: string[] = [];
+  const items = new Map<string, number>();
+  const received = (id: string, count = 1) => items.set(id, (items.get(id) ?? 0) + count);
   for (const record of actions) {
     const action = record.action;
     if (!action || typeof action !== "object" || !("type" in action)) continue;
@@ -50,17 +51,27 @@ function receipts(actions: readonly ActionRecord[]) {
       "id" in action &&
       typeof action.id === "string"
     )
-      items.push(action.id);
+      received(action.id);
     if (
       (action.type === "lootCombatItem" || ("action" in action && action.action === "take")) &&
       "item" in action &&
       typeof action.item === "string"
     )
-      items.push(action.item);
+      received(
+        action.item,
+        "count" in action && typeof action.count === "number" ? action.count : 1,
+      );
     if (action.type === "lootCombatAll") {
       for (const cmd of record.commands) {
-        if (cmd && typeof cmd === "object" && "item" in cmd && typeof cmd.item === "string")
-          items.push(cmd.item);
+        if (
+          cmd &&
+          typeof cmd === "object" &&
+          "type" in cmd &&
+          cmd.type === "combat" &&
+          "item" in cmd &&
+          typeof cmd.item === "string"
+        )
+          received(cmd.item);
       }
     }
   }
@@ -157,6 +168,10 @@ function itemChanges(d: NarrativeDraft) {
   const before = carried(beforeInv);
   const inventory = d.current("inventory");
   const after = carried(inventory);
+  // 消耗核销与留置转移不是对外交易。买入即用也要按交付数量核价、扣库存。
+  for (const adjustments of [d.consumed, d.placementTransfers]) {
+    for (const [id, n] of adjustments) after.set(id, (after.get(id) ?? 0) + n);
+  }
   const changes = new Map<string, number>();
   for (const id of new Set([...before.keys(), ...after.keys()])) {
     const delta = (after.get(id) ?? 0) - (before.get(id) ?? 0);
@@ -183,9 +198,6 @@ function structuredItemIds(d: NarrativeDraft) {
   const equipSet = equipmentUpdateOf(d);
   const structuredActionIds = new Set<string>();
   const currentInv = d.current("inventory");
-  for (const op of equipSet?.consumptions ?? []) {
-    structuredActionIds.add(d.resolve("item", op.item));
-  }
   for (const op of equipSet?.supplyUses ?? []) {
     if (op.item) structuredActionIds.add(d.resolve("item", op.item));
     const slotId = currentInv[op.slot]?.id ?? d.original("inventory")[op.slot]?.id;
@@ -264,10 +276,7 @@ function itemClaims(d: NarrativeDraft, ui: Receipts, flows: readonly ItemFlow[] 
         const target = flow.receipt ? acknowledged : pending;
         if (target.has(id))
           throw new NarrativeChangeConflictError(`随身物品 ${id} 的净变化重复登记`);
-        if (
-          flow.receipt &&
-          (flow.delta < 0 || flow.delta > ui.items.filter((item) => item === id).length)
-        )
+        if (flow.receipt && (flow.delta < 0 || flow.delta !== ui.items.get(id)))
           throw new NarrativeChangeConflictError(`界面回执与定稿交付的 ${id} 数量不符`);
         target.set(id, flow);
       },
@@ -297,7 +306,7 @@ function verifyItems(d: NarrativeDraft, ui: Receipts, claims: ReturnType<typeof 
       });
     if (structured.has(id)) continue;
     const evidence = itemEvidence(d, id);
-    if (delta > 0 && ui.items.includes(id)) {
+    if (delta > 0 && ui.items.has(id)) {
       const receipt = acknowledged.get(id);
       if (
         !receipt ||
@@ -319,6 +328,8 @@ function verifyItems(d: NarrativeDraft, ui: Receipts, claims: ReturnType<typeof 
       unmatched.push({ flow, evidence });
   }
   for (const [id, flow] of pending) {
+    // 抽取同时列出随身扣减与等额留置时，可核对该内部移动，但不能据此认领货款。
+    if (!changes.has(id) && d.placementTransfers.get(id) === -flow.delta && !flow.shop) continue;
     if (!changes.has(id))
       throw new SettlementGap(
         `实物核对清单列有 ${id} 净变化 ${flow.delta}「${flow.evidence[0]?.slice(0, 64)}」，随身账缺项，请复核 items`,

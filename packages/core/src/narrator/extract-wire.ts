@@ -685,10 +685,10 @@ const CombatBucketSchema = z
           name: text.describe("对手名称或外号"),
           npc: person.optional().describe("若对手对应已有或本轮新建 NPC，务必填其 id 或 new:短名"),
           archetype: ArchetypeSchema.optional().describe(
-            "战斗定位（gunner / melee / heavy / netrunner / sniper），按正文表现填写",
+            `战斗定位（${ArchetypeSchema.options.join(" / ")}），按正文表现填写`,
           ),
           tier: FoeTierSchema.optional().describe(
-            "威胁档次（street / hardened / elite / boss），按正文实力填写",
+            `威胁档次（${FoeTierSchema.options.join(" / ")}），按正文实力填写`,
           ),
           state: FoeStateSchema.optional().describe("当前战态（up / down / dead / fled）"),
           evidence,
@@ -856,7 +856,9 @@ const SocietyBucketSchema = z
           mode: TravelModeSchema,
           vehicle: id.optional(),
           minutes: count.positive(),
-          cost: count.describe("行程历史费用，现金扣款仍由 cash 写入"),
+          cost: count.describe(
+            "已完成行程的实际车费，按先后连续列全行程；world 写终点与总耗时，车费由 cash 独立扣款",
+          ),
           evidence,
         }),
       )
