@@ -58,29 +58,40 @@ export function isBlockedResponse(value: unknown, depth = 0): boolean {
   return false;
 }
 
+const GENERATION_FIELDS = new Set([
+  "choices",
+  "candidates",
+  "usage",
+  "usageMetadata",
+  "promptFeedback",
+  "output",
+  "content",
+  "delta",
+  "finish_reason",
+  "finishReason",
+  "stop_reason",
+  "refusal",
+  "thinking",
+  "reasoning_content",
+]);
+
+/** 中转可在 details 中嵌入原生响应。只检查字段名，不匹配报错文字；无法判明时不重发。 */
+function mayHaveGenerated(value: unknown, depth = 0): boolean {
+  if (!value || typeof value !== "object") return false;
+  if (depth > 12) return true;
+  if (Array.isArray(value)) return value.some((row) => mayHaveGenerated(row, depth + 1));
+  return Object.entries(value).some(
+    ([key, child]) => GENERATION_FIELDS.has(key) || mayHaveGenerated(child, depth + 1),
+  );
+}
+
 /** 只有明确的参数/资源错误才有资格参与一次协议协商；生成空包、已用量、混合返回也算执行过。 */
 export function preGenerationError(value: unknown): boolean {
   const root = record(value);
   if (!root) return false;
   const error = record(root.error);
-  const generated = [
-    "choices",
-    "candidates",
-    "usage",
-    "usageMetadata",
-    "promptFeedback",
-    "output",
-    "content",
-    "delta",
-    "finish_reason",
-    "finishReason",
-    "stop_reason",
-    "refusal",
-    "thinking",
-    "reasoning_content",
-  ];
   return (
-    [root, error].every((row) => !row || !generated.some((key) => Object.hasOwn(row, key))) &&
+    !mayHaveGenerated(root) &&
     [root.message, root.error, error?.message, root.detail, root.msg].some(
       (msg) => typeof msg === "string" && msg.trim() !== "",
     )

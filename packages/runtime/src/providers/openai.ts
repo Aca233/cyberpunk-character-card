@@ -42,6 +42,7 @@ function possibleUpstreamErrorHead(text: string): boolean {
 
 interface ChatChunk {
   readonly choices?: readonly {
+    readonly index?: number;
     readonly delta?: {
       readonly content?: string | null;
       readonly refusal?: string | null;
@@ -313,7 +314,9 @@ export function openAiClient(profile: Profile, apiKey: string | undefined): LlmC
         ...(request.cacheKey && supportsPromptCacheKey(profile)
           ? { prompt_cache_key: request.cacheKey }
           : {}),
-        ...(isOfficialOpenAi(profile) && profile.cacheTtl === "24h"
+        ...(profile.promptCacheMode !== "off" &&
+        isOfficialOpenAi(profile) &&
+        profile.cacheTtl === "24h"
           ? { prompt_cache_retention: "24h" }
           : {}),
       };
@@ -438,7 +441,20 @@ export function openAiClient(profile: Profile, apiKey: string | undefined): LlmC
               true,
             );
           }
-          for (const choice of chunk.choices ?? []) {
+          // 只请求一个候选。兼容单条省略 index 的中转；多条必须能明确定位唯一的 0。
+          const choices = chunk.choices ?? [];
+          if (
+            choices.some((row) =>
+              row.index === undefined
+                ? choices.length > 1
+                : !Number.isSafeInteger(row.index) || row.index < 0,
+            ) ||
+            choices.filter((row) => row.index === 0).length > 1
+          ) {
+            throw new UpstreamError(`${provider} 的回复候选编号不明确，未合并多条回复`);
+          }
+          const choice = choices.find((row) => (row.index ?? 0) === 0);
+          if (choice) {
             if (choice.finish_reason) finishReason = choice.finish_reason;
             if (typeof choice.finish_reason === "string" && choice.finish_reason.trim() !== "") {
               upstreamFinishReason = choice.finish_reason;
