@@ -316,6 +316,7 @@ function addUsage(a: TurnUsage | undefined, b: TurnUsage): TurnUsage | undefined
  */
 export class GameService {
   private readonly locks = new KeyedMutex();
+  private readonly phoneRequests = new Map<string, Promise<Reply>>();
   private readonly generationTraces = new Map<string, GenerationTrace>();
   /** 后台异步向量预热的取消句柄：新一轮提交时立即中止，避免争抢资源或阻塞 */
   private readonly prewarmControllers = new Map<string, AbortController>();
@@ -1165,16 +1166,29 @@ export class GameService {
 
   /** 手机窗口内轻量直聊：仅调辅助模型与双人窄上下文，推进 1–3 分钟游戏时钟并记入 action 日志 */
   phoneChat(id: string, request: PhoneChatRequest): Promise<Reply> {
-    return this.backgroundWorker.withPaused(id, () => this.executePhoneChat(id, request));
+    const key = `${id}:${request.requestId}`;
+    const sending = this.phoneRequests.get(key);
+    if (sending) {
+      return sending.then((result) =>
+        result.status === 200
+          ? {
+              status: 200,
+              body: { duplicate: true, seq: result.body.seq, version: result.body.version },
+            }
+          : result,
+      );
+    }
+    const pending = this.executePhoneChat(id, request).finally(() =>
+      this.phoneRequests.delete(key),
+    );
+    this.phoneRequests.set(key, pending);
+    return pending;
   }
 
   private async executePhoneChat(id: string, request: PhoneChatRequest): Promise<Reply> {
     const checked = await this.locks.run(
       id,
-      async (): Promise<
-        | { reply: Reply }
-        | { world: WorldState; version: number; data: ReturnType<GameService["runtime"]>["data"] }
-      > => {
+      async (): Promise<{ reply: Reply } | { sending: Promise<Reply> }> => {
         const { meta, world, records } = await this.load(id);
         const runtime = this.runtime(meta);
         const version = logVersion(records);
@@ -1197,12 +1211,24 @@ export class GameService {
         }
         const target = validatePhoneChatTarget(world, request.contact);
         if (!target.ok) return refuse(target.reason);
-        return { world, version, data: runtime.data };
+        // 只在通过去重与前置校验后暂停后台。在锁内登记暂停，但绝不持锁等待模型回复。
+        return {
+          sending: this.backgroundWorker.withPaused(id, () =>
+            this.sendPhoneChat(id, request, world, version, runtime.data),
+          ),
+        };
       },
     );
-    if ("reply" in checked) return checked.reply;
-    const { world, version, data } = checked;
+    return "reply" in checked ? checked.reply : checked.sending;
+  }
 
+  private async sendPhoneChat(
+    id: string,
+    request: PhoneChatRequest,
+    world: WorldState,
+    version: number,
+    data: ReturnType<GameService["runtime"]>["data"],
+  ): Promise<Reply> {
     const redact = await this.deps.config.redactor();
     const aux = await resolveAuxiliary(this.deps.llm);
     if (!aux.ok) return { status: 503, body: { error: redact(aux.error) } };
