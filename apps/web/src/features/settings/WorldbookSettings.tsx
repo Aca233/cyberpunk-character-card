@@ -61,15 +61,35 @@ function downloadJson(data: unknown, fileName: string): void {
   setTimeout(() => URL.revokeObjectURL(url), 1000);
 }
 
+// 逗号分隔时优先匹配完整的 /正则/flags 和带双引号的 JSON 字符串。
+// 例如 /a{1,3}/, "港口，夜间" 是两个关键词，而不是四个。
 function parseKeysInput(raw: string): string[] {
-  return raw
-    .split(/[,，\n]/)
-    .map((s) => s.trim())
-    .filter((s) => s !== "");
+  const tokens =
+    raw.match(/\s*(?:"(?:[^"\\]|\\.)*"|\/(?:[^/\\]|\\.)+\/[a-z]*)(?=\s*[,，\n]|\s*$)|[^,，\n]+/g) ??
+    [];
+  return tokens
+    .map((token) => {
+      const text = token.trim();
+      if (text.startsWith('"') && text.endsWith('"')) {
+        try {
+          return JSON.parse(text) as string;
+        } catch {
+          // 未配对的引号或无效转义按字面量保留。
+        }
+      }
+      return text;
+    })
+    .filter(Boolean);
 }
 
 function formatKeysInput(keys: readonly string[]): string {
-  return keys.join(", ");
+  return keys
+    .map((key) =>
+      /["\r\n]/.test(key) || key !== key.trim() || parseKeysInput(key)[0] !== key
+        ? JSON.stringify(key)
+        : key,
+    )
+    .join(", ");
 }
 
 export function WorldbookSettings() {
@@ -871,7 +891,7 @@ function AddEntryDialog({
               <FrameBox>
                 <input
                   value={keysText}
-                  placeholder="例如：暴恐机动队, MaxTac, /赛博精神病/"
+                  placeholder='例如：MaxTac, "港口，夜间", /赛博精神病/'
                   onChange={(e) => setKeysText(e.target.value)}
                 />
               </FrameBox>
@@ -1131,7 +1151,7 @@ function WorldbookEntryEditor({
               <input
                 value={current.keysText}
                 disabled={busy}
-                placeholder="例如：荒坂, Arasaka, /三郎/"
+                placeholder='例如：荒坂, "港口，夜间", /三郎/'
                 onChange={(e) => update({ keysText: e.target.value })}
               />
             </FrameBox>
@@ -1146,7 +1166,7 @@ function WorldbookEntryEditor({
                 <input
                   value={current.secondaryKeysText}
                   disabled={busy}
-                  placeholder="逗号分隔"
+                  placeholder="逗号分隔，含逗号用英文双引号包裹"
                   onChange={(e) => update({ secondaryKeysText: e.target.value })}
                 />
               </FrameBox>
@@ -1257,8 +1277,12 @@ function WorldbookEntryEditor({
               save.mutate({
                 name: current.name.trim(),
                 constant: current.constant,
-                keys: parseKeysInput(current.keysText),
-                secondaryKeys: parseKeysInput(current.secondaryKeysText),
+                ...(current.keysText !== formatKeysInput(original.keys)
+                  ? { keys: parseKeysInput(current.keysText) }
+                  : {}),
+                ...(current.secondaryKeysText !== formatKeysInput(original.secondaryKeys)
+                  ? { secondaryKeys: parseKeysInput(current.secondaryKeysText) }
+                  : {}),
                 selective: current.selective,
                 selectiveLogic: current.selectiveLogic,
                 caseSensitive: current.caseSensitive,
