@@ -2,6 +2,7 @@ import { playSfx, toggleMute, useAudioPrefs } from "../../audio";
 import { useLayer } from "../../ui/layers";
 import { MenuItem } from "../../ui/MenuItem";
 import { Panel } from "../../ui/Panel";
+import { useDialogFocus } from "../../ui/useDialogFocus";
 import styles from "./story.module.css";
 
 export interface EscContext {
@@ -40,6 +41,7 @@ export function EscMenu({
   const audio = useAudioPrefs();
   const isTouch = typeof window !== "undefined" && window.matchMedia("(pointer: coarse)").matches;
   useLayer(onResume);
+  const dialogRef = useDialogFocus();
   return (
     // biome-ignore lint/a11y/noStaticElementInteractions: 点击半透明遮罩关闭菜单，键盘 Esc 由 useLayer 负责
     // biome-ignore lint/a11y/useKeyWithClickEvents: Esc 已由 useLayer 注册
@@ -49,7 +51,14 @@ export function EscMenu({
         if (e.target === e.currentTarget) onResume();
       }}
     >
-      <div role="dialog" aria-modal="true" aria-label="菜单" className={styles.escMenu}>
+      <div
+        ref={dialogRef}
+        tabIndex={-1}
+        role="dialog"
+        aria-modal="true"
+        aria-label="菜单"
+        className={styles.escMenu}
+      >
         <Panel as="div" line="var(--cp-red)">
           {context && (
             <header className={styles.escContext}>

@@ -74,9 +74,10 @@ function StoryRoute({ saveId }: { saveId: string }) {
   const track = useMemo(() => (view ? trackTelemetry(view) : null), [view]);
   const column = useRef<HTMLElement>(null);
   const mobilePanel = narrow && (expand !== null || atMap);
+  const blockColumn = mobilePanel || atEsc || atRepair;
   useLayoutEffect(() => {
     const main = column.current;
-    if (!mobilePanel || !main) return;
+    if (!blockColumn || !main) return;
     // 先记下触发按钮；直接渲染 inert 会让浏览器在记录前就移走焦点。
     const trigger = document.activeElement;
     main.inert = true;
@@ -89,7 +90,7 @@ function StoryRoute({ saveId }: { saveId: string }) {
       )
         trigger.focus({ preventScroll: true });
     };
-  }, [mobilePanel]);
+  }, [blockColumn]);
   useStoryAudio({
     saveId,
     view,

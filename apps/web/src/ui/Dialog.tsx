@@ -1,13 +1,11 @@
-import { type ReactNode, useEffect, useRef } from "react";
+import { type ReactNode, useEffect } from "react";
 import { createPortal } from "react-dom";
 import { playSfx } from "../audio";
 import { Asset } from "./Asset";
 import styles from "./dialog.module.css";
 import { useLayer } from "./layers";
 import { Panel } from "./Panel";
-
-const FOCUSABLE =
-  'button:not([disabled]), [href], input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])';
+import { useDialogFocus } from "./useDialogFocus";
 
 interface DialogProps {
   readonly title: string;
@@ -30,50 +28,11 @@ export function Dialog({
   onClose,
 }: DialogProps) {
   useLayer(() => onClose?.());
-  const dialogRef = useRef<HTMLDivElement | null>(null);
+  const dialogRef = useDialogFocus();
   useEffect(() => {
     playSfx(tone === "danger" ? "warning" : "panelOpen");
   }, [tone]);
 
-  // 焦点管理：打开时把焦点移进弹窗（优先首个可见可聚焦元素，否则弹窗本体），
-  // Tab/Shift+Tab 在弹窗内循环，关闭时归还到打开前的元素
-  useEffect(() => {
-    const node = dialogRef.current;
-    if (!node) return;
-    const prev = document.activeElement as HTMLElement | null;
-    const visible = () =>
-      Array.from(node.querySelectorAll<HTMLElement>(FOCUSABLE)).filter(
-        (el) => el.offsetParent !== null,
-      );
-    const first = visible()[0];
-    (first ?? node).focus();
-
-    const onKeyDown = (event: KeyboardEvent) => {
-      if (event.key !== "Tab") return;
-      const items = visible();
-      if (items.length === 0) {
-        event.preventDefault();
-        node.focus();
-        return;
-      }
-      const head = items[0] as HTMLElement;
-      const tail = items[items.length - 1] as HTMLElement;
-      const active = document.activeElement;
-      if (event.shiftKey && (active === head || active === node)) {
-        event.preventDefault();
-        tail.focus();
-      } else if (!event.shiftKey && active === tail) {
-        event.preventDefault();
-        head.focus();
-      }
-    };
-    node.addEventListener("keydown", onKeyDown);
-    return () => {
-      node.removeEventListener("keydown", onKeyDown);
-      // 仅当归还目标仍在文档里时才归还，避免抢走后继弹窗焦点
-      if (prev && document.contains(prev)) prev.focus();
-    };
-  }, []);
   const color =
     tone === "danger"
       ? "var(--cp-danger)"
