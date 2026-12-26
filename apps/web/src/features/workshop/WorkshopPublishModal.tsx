@@ -77,15 +77,23 @@ const AI_PROMPT_EXAMPLES: readonly { readonly label: string; readonly prompt: st
   },
 ];
 
-function slugifyPackId(raw: string, fallbackPrefix = "pack"): string {
-  const cleaned = raw
-    .toLowerCase()
-    .replace(/[^a-z0-9]+/g, "-")
-    .replace(/^-+|-+$/g, "")
-    .slice(0, 18);
-  if (cleaned.length >= 2) return cleaned;
-  return `${fallbackPrefix}-${Date.now().toString(36).slice(-6)}`;
+function packDraft(id: string, tokens: Readonly<Record<string, string>>, pack?: WorkshopPack) {
+  return {
+    id,
+    targetId: id,
+    title: pack?.title ?? "",
+    author: pack?.author ?? "",
+    description: pack?.description ?? "",
+    publishMode: (tokens[id] ? "update" : "create") as PublishSubmitPayload["mode"],
+    tokenInput: tokens[id] ?? "",
+    coverBlob: null as Blob | null,
+    clearExistingCover: false,
+    coverError: null as string | null,
+    compressingCover: false,
+  };
 }
+
+type PackDraft = ReturnType<typeof packDraft>;
 
 function formatBytes(bytes: number): string {
   if (bytes < 1024) return `${bytes} B`;
@@ -150,6 +158,7 @@ function convertStartCyberwareToDef(
     slot: item.slot,
     rarity,
     price,
+    ...(item.worldSpawn !== undefined ? { worldSpawn: item.worldSpawn } : {}),
     humanityCost: item.category === "lifestyle" ? 0 : item.humanityCost,
     ability: item.ability || item.summary || "自定义义体模块",
     armor: Boolean(item.armor),
@@ -215,41 +224,61 @@ export function WorkshopPublishModal({
   );
 
   // ———— 共享元信息（包名、作者、简介、ID、更新密钥） ————
-  const [packId, setPackId] = useState<string>(
-    () => initialPack?.id ?? `pack-${Date.now().toString(36).slice(-6)}`,
-  );
-  const [title, setTitle] = useState<string>(() => initialPack?.title ?? "");
-  const [author, setAuthor] = useState<string>(() => initialPack?.author ?? "");
-  const [description, setDescription] = useState<string>(() => initialPack?.description ?? "");
-  const [publishMode, setPublishMode] = useState<"create" | "update">(() =>
-    initialPack && savedTokens[initialPack.id] ? "update" : "create",
-  );
-  const [tokenInput, setTokenInput] = useState<string>(() =>
-    initialPack ? (savedTokens[initialPack.id] ?? "") : "",
-  );
-
-  // ———— 封面图状态 ————
+  // 散件、每个已装作品、AI 与 JSON 各保留自己的元数据和更新凭据。
+  const source = tab === "local" && pickedExistingPackId ? `local:${pickedExistingPackId}` : tab;
+  const [drafts, setDrafts] = useState<Record<string, PackDraft>>(() => ({
+    local: packDraft(`pack-${Date.now().toString(36)}`, savedTokens),
+    ai: packDraft("", savedTokens),
+    json: packDraft("", savedTokens),
+    ...(initialPack
+      ? { [`local:${initialPack.id}`]: packDraft(initialPack.id, savedTokens, initialPack) }
+      : {}),
+  }));
+  const draft = drafts[source];
+  if (!draft) throw new Error("未找到当前作品草稿");
+  const {
+    id: packId,
+    targetId,
+    title,
+    author,
+    description,
+    publishMode,
+    tokenInput,
+    coverBlob,
+    clearExistingCover,
+    coverError,
+    compressingCover,
+  } = draft;
+  const patchDraft = (change: Partial<PackDraft>) =>
+    setDrafts((old) => {
+      const current = old[source];
+      if (!current || current.id !== packId) return old;
+      return { ...old, [source]: { ...current, ...change } };
+    });
   const coverInputRef = useRef<HTMLInputElement>(null);
-  const [coverBlob, setCoverBlob] = useState<Blob | null>(null);
-  const [coverPreviewUrl, setCoverPreviewUrl] = useState<string | null>(null);
-  const [coverByteSize, setCoverByteSize] = useState<number | null>(null);
-  const [clearExistingCover, setClearExistingCover] = useState(false);
-  const [coverError, setCoverError] = useState<string | null>(null);
-  const [compressingCover, setCompressingCover] = useState(false);
-
+  const coverByteSize = coverBlob?.size ?? null;
+  const [preview, setPreview] = useState<{ blob: Blob; url: string } | null>(null);
+  const coverPreviewUrl = preview && preview.blob === coverBlob ? preview.url : null;
   const existingCoverUrl = useMemo(
     () =>
-      initialPack && initialExistingCoverHash && pickedExistingPackId === initialPack.id
+      tab === "local" &&
+      initialPack &&
+      initialExistingCoverHash &&
+      pickedExistingPackId === initialPack.id
         ? communityCoverUrl(initialPack.id, initialExistingCoverHash)
         : null,
-    [initialPack, initialExistingCoverHash, pickedExistingPackId],
+    [tab, initialPack, initialExistingCoverHash, pickedExistingPackId],
   );
 
   useEffect(() => {
-    return () => {
-      if (coverPreviewUrl) URL.revokeObjectURL(coverPreviewUrl);
-    };
-  }, [coverPreviewUrl]);
+    if (!coverBlob) {
+      setPreview(null);
+      return;
+    }
+    const url = URL.createObjectURL(coverBlob);
+    setPreview({ blob: coverBlob, url });
+    return () => URL.revokeObjectURL(url);
+  }, [coverBlob]);
 
   // ———— Tab 2: AI 一句话生成 ————
   const [aiPrompt, setAiPrompt] = useState("");
@@ -269,12 +298,7 @@ export function WorkshopPublishModal({
     },
     onSuccess: ({ pack }) => {
       setAiPack(pack);
-      setPackId(pack.id);
-      setTitle(pack.title);
-      if (pack.author && !author.trim()) setAuthor(pack.author);
-      setDescription(pack.description);
-      setPublishMode(savedTokens[pack.id] ? "update" : "create");
-      setTokenInput(savedTokens[pack.id] ?? "");
+      setDrafts((old) => ({ ...old, ai: packDraft(pack.id, savedTokens, pack) }));
     },
     onError: (err) => {
       setAiError(err.message);
@@ -289,7 +313,14 @@ export function WorkshopPublishModal({
   const [jsonPasteText, setJsonPasteText] = useState("");
   const [dragOver, setDragOver] = useState(false);
 
+  const jsonRevision = useRef(0);
+  const invalidateJson = () => {
+    setJsonPack(null);
+    setJsonIssues([]);
+    return ++jsonRevision.current;
+  };
   const validateJsonText = async (text: string) => {
+    const revision = invalidateJson();
     let raw: unknown;
     try {
       raw = JSON.parse(text);
@@ -310,37 +341,39 @@ export function WorkshopPublishModal({
     }
     try {
       const check = await api.validateWorkshopPack(parsed.data, parsed.data.id);
+      if (revision !== jsonRevision.current) return;
       if (!check.valid) {
         setJsonPack(null);
         setJsonIssues(check.issues);
         return;
       }
     } catch (err) {
+      if (revision !== jsonRevision.current) return;
       setJsonPack(null);
       setJsonIssues([err instanceof Error ? err.message : "校验失败"]);
       return;
     }
     setJsonPack(parsed.data);
     setJsonIssues([]);
-    setPackId(parsed.data.id);
-    setTitle(parsed.data.title);
-    setAuthor(parsed.data.author);
-    setDescription(parsed.data.description);
-    setPublishMode(savedTokens[parsed.data.id] ? "update" : "create");
-    setTokenInput(savedTokens[parsed.data.id] ?? "");
+    const pack = parsed.data;
+    setDrafts((old) => ({ ...old, json: packDraft(pack.id, savedTokens, pack) }));
   };
 
   const handleJsonFile = async (file: File | undefined) => {
     if (!file) return;
+    const revision = invalidateJson();
+    setJsonPasteText("");
     if (file.size > 4 * 1024 * 1024) {
       setJsonIssues(["文件太大，内容包 JSON 不能超过 4 MB"]);
       return;
     }
     try {
       const text = await file.text();
+      if (revision !== jsonRevision.current) return;
+      setJsonPasteText(text);
       await validateJsonText(text);
     } catch {
-      setJsonIssues(["读取文件失败"]);
+      if (revision === jsonRevision.current) setJsonIssues(["读取文件失败"]);
     }
   };
 
@@ -354,19 +387,15 @@ export function WorkshopPublishModal({
     const file = event.target.files?.[0];
     event.target.value = "";
     if (!file) return;
-    setCompressingCover(true);
-    setCoverError(null);
+    patchDraft({ compressingCover: true, coverError: null });
     try {
       const compressed = await compressCoverImage(file);
-      if (coverPreviewUrl) URL.revokeObjectURL(coverPreviewUrl);
-      setCoverBlob(compressed.blob);
-      setCoverPreviewUrl(compressed.previewUrl);
-      setCoverByteSize(compressed.byteSize);
-      setClearExistingCover(false);
+      URL.revokeObjectURL(compressed.previewUrl);
+      patchDraft({ coverBlob: compressed.blob, clearExistingCover: false });
     } catch (err) {
-      setCoverError(err instanceof Error ? err.message : "封面处理失败");
+      patchDraft({ coverError: err instanceof Error ? err.message : "封面处理失败" });
     } finally {
-      setCompressingCover(false);
+      patchDraft({ compressingCover: false });
     }
   };
 
@@ -374,20 +403,13 @@ export function WorkshopPublishModal({
     list.includes(id) ? list.filter((item) => item !== id) : [...list, id];
 
   const selectExistingPack = (pack: WorkshopPack | null) => {
-    if (!pack) {
-      setPickedExistingPackId(null);
-      setPackId(`pack-${Date.now().toString(36).slice(-6)}`);
-      setPublishMode("create");
-      setTokenInput("");
-      return;
+    if (pack) {
+      const key = `local:${pack.id}`;
+      setDrafts((old) =>
+        old[key] ? old : { ...old, [key]: packDraft(pack.id, savedTokens, pack) },
+      );
     }
-    setPickedExistingPackId(pack.id);
-    setPackId(pack.id);
-    setTitle(pack.title);
-    setAuthor(pack.author);
-    setDescription(pack.description);
-    setPublishMode(savedTokens[pack.id] ? "update" : "create");
-    setTokenInput(savedTokens[pack.id] ?? "");
+    setPickedExistingPackId(pack?.id ?? null);
   };
 
   // 计算当前激活的待发布/待安装内容包
@@ -396,7 +418,6 @@ export function WorkshopPublishModal({
       if (!aiPack) return null;
       return {
         ...aiPack,
-        id: slugifyPackId(packId || aiPack.id, "ai"),
         title: title.trim() || aiPack.title,
         author: author.trim(),
         description: description.trim(),
@@ -406,7 +427,6 @@ export function WorkshopPublishModal({
       if (!jsonPack) return null;
       return {
         ...jsonPack,
-        id: slugifyPackId(packId || jsonPack.id, "pack"),
         title: title.trim() || jsonPack.title,
         author: author.trim(),
         description: description.trim(),
@@ -518,7 +538,7 @@ export function WorkshopPublishModal({
     const candidate = {
       format: "cp2077-workshop-pack" as const,
       version: 2 as const,
-      id: slugifyPackId(packId, "pack"),
+      id: packId,
       title: (title.trim() || autoTitle).slice(0, 40),
       author: author.trim().slice(0, 40),
       description: (description.trim() || autoDesc).slice(0, 300),
@@ -561,13 +581,15 @@ export function WorkshopPublishModal({
 
   const entryCount = activePack ? packEntryTotal(activePack) : 0;
   const chips = activePack ? packChips(activePack) : [];
+  const update = publishMode === "update";
+  const validTarget = WorkshopPackSchema.shape.id.safeParse(targetId).success;
   const canSubmitCommunity =
     Boolean(activePack) &&
     entryCount > 0 &&
     !busy &&
     !compressingCover &&
     !aiGenerate.isPending &&
-    (publishMode === "create" || tokenInput.trim() !== "");
+    (!update || (validTarget && tokenInput.trim() !== ""));
   const canInstallLocal = Boolean(activePack) && entryCount > 0 && !busy && !aiGenerate.isPending;
 
   const hasAnyLocalAsset =
@@ -606,7 +628,7 @@ export function WorkshopPublishModal({
             onClick={() => {
               if (!activePack) return;
               onPublishCommunity({
-                pack: activePack,
+                pack: update ? { ...activePack, id: targetId } : activePack,
                 mode: publishMode,
                 tokenInput,
                 coverBlob,
@@ -966,7 +988,10 @@ export function WorkshopPublishModal({
                       rows={5}
                       value={jsonPasteText}
                       placeholder="粘贴完整 v2 内容包 JSON…"
-                      onChange={(e) => setJsonPasteText(e.target.value)}
+                      onChange={(e) => {
+                        invalidateJson();
+                        setJsonPasteText(e.target.value);
+                      }}
                     />
                   </FrameBox>
                   <div className={styles.actions}>
@@ -999,7 +1024,9 @@ export function WorkshopPublishModal({
         {activePack && entryCount > 0 && (
           <div className={styles.publishReadyBox}>
             <div className={styles.publishPreviewHead}>
-              <strong>作品已就绪 · 共 {entryCount} 项内容</strong>
+              <strong>
+                作品已就绪 · 共 {entryCount} 项内容 · {activePack.id}
+              </strong>
               <div className={styles.chipRow}>
                 {chips.map((label) => (
                   <span key={label} className={styles.chip}>
@@ -1017,7 +1044,7 @@ export function WorkshopPublishModal({
                     maxLength={40}
                     value={title}
                     placeholder={activePack.title}
-                    onChange={(e) => setTitle(e.target.value)}
+                    onChange={(e) => patchDraft({ title: e.target.value })}
                   />
                 </FrameBox>
               </label>
@@ -1028,7 +1055,7 @@ export function WorkshopPublishModal({
                     maxLength={40}
                     value={author}
                     placeholder="你的昵称（选填）"
-                    onChange={(e) => setAuthor(e.target.value)}
+                    onChange={(e) => patchDraft({ author: e.target.value })}
                   />
                 </FrameBox>
               </label>
@@ -1041,7 +1068,7 @@ export function WorkshopPublishModal({
                   maxLength={300}
                   value={description}
                   placeholder={activePack.description || "一句话介绍这个作品的亮点…"}
-                  onChange={(e) => setDescription(e.target.value)}
+                  onChange={(e) => patchDraft({ description: e.target.value })}
                 />
               </FrameBox>
             </label>
@@ -1067,12 +1094,11 @@ export function WorkshopPublishModal({
                       small
                       disabled={busy || compressingCover}
                       onClick={() => {
-                        if (coverPreviewUrl) URL.revokeObjectURL(coverPreviewUrl);
-                        setCoverBlob(null);
-                        setCoverPreviewUrl(null);
-                        setCoverByteSize(null);
-                        setClearExistingCover(Boolean(existingCoverUrl));
-                        setCoverError(null);
+                        patchDraft({
+                          coverBlob: null,
+                          clearExistingCover: Boolean(existingCoverUrl),
+                          coverError: null,
+                        });
                       }}
                     >
                       移除封面
@@ -1100,14 +1126,14 @@ export function WorkshopPublishModal({
               <Button
                 small
                 pressed={publishMode === "create"}
-                onClick={() => setPublishMode("create")}
+                onClick={() => patchDraft({ publishMode: "create" })}
               >
                 作为新作品发布
               </Button>
               <Button
                 small
                 pressed={publishMode === "update"}
-                onClick={() => setPublishMode("update")}
+                onClick={() => patchDraft({ publishMode: "update" })}
               >
                 更新已有社区作品（凭密钥）
               </Button>
@@ -1115,26 +1141,37 @@ export function WorkshopPublishModal({
             {publishMode === "update" && (
               <div className={styles.editMetaGrid}>
                 <label className={styles.editField}>
-                  <span>目标作品 ID</span>
+                  <span>
+                    目标作品 ID{tab === "local" && pickedExistingPackId ? "（已锁定）" : ""}
+                  </span>
+                  {!validTarget && <small>请输入 1–22 位小写字母、数字或单个连接符分隔的 ID</small>}
                   <FrameBox className={styles.compactInput}>
                     <input
                       maxLength={22}
-                      value={packId}
-                      onChange={(e) => setPackId(e.target.value.trim())}
+                      value={targetId}
+                      readOnly={tab === "local" && !!pickedExistingPackId}
+                      onChange={(e) => {
+                        const id = e.target.value.trim();
+                        patchDraft({
+                          targetId: id,
+                          tokenInput: savedTokens[id] ?? "",
+                          clearExistingCover: false,
+                        });
+                      }}
                     />
                   </FrameBox>
                 </label>
                 <label className={styles.editField}>
                   <span>
                     管理密钥
-                    <small>{savedTokens[activePack.id] ? "已填入本机缓存" : "粘贴发布密钥"}</small>
+                    <small>{savedTokens[targetId] ? "已填入本机缓存" : "粘贴发布密钥"}</small>
                   </span>
                   <FrameBox className={styles.compactInput}>
                     <input
                       type="password"
                       value={tokenInput}
                       placeholder="cpwk_..."
-                      onChange={(e) => setTokenInput(e.target.value)}
+                      onChange={(e) => patchDraft({ tokenInput: e.target.value })}
                     />
                   </FrameBox>
                 </label>

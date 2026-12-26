@@ -442,6 +442,15 @@ export function WorkshopScreen() {
   }, [installed, librarySearch, statusFilter]);
 
   // ———— 变更操作 ————
+  const confirmReplacement = (pack: WorkshopPack) => {
+    const existing = installed.find((e) => e.pack.id === pack.id);
+    return (
+      !existing ||
+      window.confirm(
+        `本地已有「${existing.pack.title}」（${pack.id}）。确认用「${pack.title}」替换它？此操作会覆盖本地内容。`,
+      )
+    );
+  };
   const installLocalPack = useMutation({
     mutationFn: async (pack: WorkshopPack) => {
       const replacing = installedIds.has(pack.id);
@@ -552,16 +561,21 @@ export function WorkshopScreen() {
         }
       }
 
-      // 同步保存一份到本机「我的订阅」（不影响已有其他包）
+      let localWarning: string | null = null;
       try {
         await api.installWorkshopPack(pack, installedIds.has(pack.id));
-      } catch {
-        // 社区已发布成功，本机同步失败不阻断提示
+      } catch (error) {
+        localWarning = error instanceof Error ? error.message : "本机同步失败";
       }
-
-      return { mode, res, coverWarning };
+      const warning = [
+        coverWarning && `封面未保存：${coverWarning}`,
+        localWarning && `本机未同步：${localWarning}`,
+      ]
+        .filter(Boolean)
+        .join("；");
+      return { mode, res, warning };
     },
-    onSuccess: async ({ mode, res, coverWarning }) => {
+    onSuccess: async ({ mode, res, warning }) => {
       setPublishModal(null);
       setView("market");
       if (res.editToken) {
@@ -575,9 +589,9 @@ export function WorkshopScreen() {
         });
       }
       setNotice({
-        tone: coverWarning ? "error" : "ok",
-        text: coverWarning
-          ? `作品「${res.item.title}」已发布，但封面未保存：${coverWarning}`
+        tone: warning ? "error" : "ok",
+        text: warning
+          ? `作品「${res.item.title}」已发布，但${warning}`
           : mode === "update"
             ? `已更新社区作品「${res.item.title}」（版本 r${res.item.revision}）`
             : `已将「${res.item.title}」发布到社区广场！`,
@@ -1226,8 +1240,12 @@ export function WorkshopScreen() {
           savedTokens={savedTokens}
           busy={busy}
           onClose={() => setPublishModal(null)}
-          onInstallLocal={(pack) => installLocalPack.mutate(pack)}
-          onPublishCommunity={(payload) => publishCommunity.mutate(payload)}
+          onInstallLocal={(pack) => {
+            if (confirmReplacement(pack)) installLocalPack.mutate(pack);
+          }}
+          onPublishCommunity={(payload) => {
+            if (confirmReplacement(payload.pack)) publishCommunity.mutate(payload);
+          }}
           onGoCharacters={() => {
             setPublishModal(null);
             navigate("/characters");
