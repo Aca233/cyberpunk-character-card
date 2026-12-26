@@ -227,6 +227,6 @@ export async function probeReranker(
     ],
     { topN: 2, signal, journal, timeoutMs: RERANK_PROBE_TIMEOUT_MS },
   );
-  const topScore = ranked.reduce((best, r) => Math.max(best, r.score), 0);
+  const topScore = ranked.reduce((best, r) => Math.max(best, r.score), -Infinity);
   return { topScore, count: ranked.length, model: cleanModel };
 }

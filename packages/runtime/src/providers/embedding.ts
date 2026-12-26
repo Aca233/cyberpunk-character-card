@@ -49,7 +49,8 @@ function normalizedBase(profile: Profile): string | null {
 export function embeddingModelKey(profile: Profile, model: string): string {
   const base = normalizedBase(profile) ?? "";
   const cleanModel = profile.type === "gemini" ? model.replace(/^models\//, "") : model;
-  return `${profile.type}|${base}|${cleanModel}`;
+  // 老缓存无法回查当时的响应索引，不复用可能已经配错文本的向量。
+  return `v2|${profile.type}|${base}|${cleanModel}`;
 }
 
 export function embeddingsUrl(profile: Profile, model?: string): string | null {
@@ -90,6 +91,13 @@ interface GeminiBatchEmbedResponse {
   readonly embeddings?: readonly {
     readonly values?: readonly number[];
   }[];
+}
+
+function validatedVector(value: unknown): readonly number[] {
+  if (!Array.isArray(value) || !value.length || !value.every(Number.isFinite)) {
+    throw new UpstreamError("向量接口返回空向量或非有限数值");
+  }
+  return value;
 }
 
 function normalizeOptions(signalOrOptions?: AbortSignalLike | EmbedOptions): {
@@ -135,13 +143,23 @@ async function embedOpenAiBatch(
     if (attempt) attempt.blocked = true;
     throw new UpstreamError("向量请求被上游拦截");
   }
-  if (!Array.isArray(json.data) || json.data.length !== texts.length) {
+  if (!Array.isArray(json?.data) || json.data.length !== texts.length) {
     throw new UpstreamError("向量接口返回条目数与输入不匹配");
   }
-  const ordered = [...json.data].sort((a, b) => (a.index ?? 0) - (b.index ?? 0));
-  const out = ordered.map((row) => (Array.isArray(row.embedding) ? row.embedding : []));
-  if (out.some((vec) => vec.length === 0)) {
-    throw new UpstreamError("向量接口返回了空向量");
+  const out: (readonly number[])[] = new Array(texts.length);
+  for (const row of json.data) {
+    // 单条兼容省略索引；批量必须构成输入下标的完整排列，不能靠返回顺序猜测。
+    const index = row?.index === undefined && texts.length === 1 ? 0 : row?.index;
+    if (
+      typeof index !== "number" ||
+      !Number.isInteger(index) ||
+      index < 0 ||
+      index >= texts.length ||
+      out[index]
+    ) {
+      throw new UpstreamError("向量接口返回的索引缺失、越界或重复");
+    }
+    out[index] = validatedVector(row?.embedding);
   }
   return out;
 }
@@ -187,14 +205,10 @@ async function embedGeminiBatch(
     if (attempt) attempt.blocked = true;
     throw new UpstreamError("向量请求被上游拦截");
   }
-  if (!Array.isArray(json.embeddings) || json.embeddings.length !== texts.length) {
+  if (!Array.isArray(json?.embeddings) || json.embeddings.length !== texts.length) {
     throw new UpstreamError("Gemini 向量接口返回条目数与输入不匹配");
   }
-  const out = json.embeddings.map((row) => (Array.isArray(row.values) ? row.values : []));
-  if (out.some((vec) => vec.length === 0)) {
-    throw new UpstreamError("Gemini 向量接口返回了空向量");
-  }
-  return out;
+  return json.embeddings.map((row) => validatedVector(row?.values));
 }
 
 async function embedStrict(
@@ -224,6 +238,8 @@ async function embedStrict(
 
   const callerSignal = toAbortSignal(options.signal);
   const timeoutMs = options.timeoutMs ?? EMBEDDING_TURN_TIMEOUT_MS;
+  // 首批完成后才并行发送余批；同一次检索不能把不同维度的向量写入文档缓存。
+  let dimensions: number | undefined;
   const runChunk = async (chunk: readonly string[]): Promise<readonly (readonly number[])[]> => {
     const timeoutSignal = AbortSignal.timeout(timeoutMs);
     const signal = callerSignal ? AbortSignal.any([callerSignal, timeoutSignal]) : timeoutSignal;
@@ -243,6 +259,10 @@ async function embedStrict(
         profile.type === "gemini"
           ? await embedGeminiBatch(url, model, apiKey as string, chunk, options.task, signal)
           : await embedOpenAiBatch(url, model, apiKey, chunk, signal);
+      dimensions ??= result[0]?.length;
+      if (result.some((vector) => vector.length !== dimensions)) {
+        throw new UpstreamError("向量接口返回的向量维度不一致");
+      }
       attempt.finish("complete");
       return result;
     } catch (error) {
