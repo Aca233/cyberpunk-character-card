@@ -98,6 +98,13 @@ export function MainMenu() {
 
   const [immersive, setImmersive] = useState(false);
   const [loadFilter, setLoadFilter] = useState("");
+  // 悬停预览会卸载舞台内容，建档输入随主菜单而非当前舞台存活。
+  const [newSaveDraft, setNewSaveDraft] = useState({
+    selectedId: "",
+    scenarioId: "",
+    title: "",
+    customStartLocation: "",
+  });
   const layoutRef = useRef<HTMLDivElement>(null);
   const navRef = useRef<HTMLElement>(null);
   const stageRef = useRef<HTMLElement>(null);
@@ -588,6 +595,8 @@ export function MainMenu() {
                   <>
                     {focus === "new" && (
                       <NewSave
+                        draft={newSaveDraft}
+                        onChange={setNewSaveDraft}
                         onCreated={(id) => navigate(`/play/${id}`)}
                         modelReady={modelReady}
                       />

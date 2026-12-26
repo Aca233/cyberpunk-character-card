@@ -32,10 +32,21 @@ const StartMapPicker = lazy(() =>
 
 const CELL_SLICE = [20, 30, 30, 20] as const;
 
+interface NewSaveDraft {
+  readonly selectedId: string;
+  readonly scenarioId: string;
+  readonly title: string;
+  readonly customStartLocation: string;
+}
+
 export default function NewSave({
+  draft,
+  onChange,
   onCreated,
   modelReady,
 }: {
+  draft: NewSaveDraft;
+  onChange: (next: NewSaveDraft) => void;
   onCreated: (id: string) => void;
   modelReady: boolean | null;
 }) {
@@ -51,10 +62,9 @@ export default function NewSave({
     queryFn: api.scenarios,
     staleTime: Number.POSITIVE_INFINITY,
   });
-  const [selectedId, setSelectedId] = useState("");
-  const [scenarioId, setScenarioId] = useState("");
-  const [title, setTitle] = useState("");
-  const [customStartLocation, setCustomStartLocation] = useState("");
+  const { selectedId, scenarioId, title, customStartLocation } = draft;
+  const setCustomStartLocation = (value: string) =>
+    onChange({ ...draft, customStartLocation: value });
   const [mapPickerOpen, setMapPickerOpen] = useState(false);
   const dossierTilt = useCardTilt<HTMLDivElement>({
     maxRotate: 5.2,
@@ -143,8 +153,7 @@ export default function NewSave({
                       className={styles.scenarioCard}
                       data-active={active || undefined}
                       onClick={() => {
-                        setScenarioId(scenario.id);
-                        setCustomStartLocation("");
+                        onChange({ ...draft, scenarioId: scenario.id, customStartLocation: "" });
                       }}
                     >
                       <CellFrame />
@@ -180,7 +189,7 @@ export default function NewSave({
                 value={title}
                 maxLength={80}
                 disabled={create.isPending}
-                onChange={(e) => setTitle(e.target.value)}
+                onChange={(e) => onChange({ ...draft, title: e.target.value })}
                 placeholder="例如：沃森的第一单"
               />
             </FrameBox>
@@ -195,8 +204,7 @@ export default function NewSave({
                 loading={characters.isPending}
                 disabled={create.isPending || !characters.isSuccess || entries.length === 0}
                 onChange={(id) => {
-                  setSelectedId(id);
-                  setCustomStartLocation("");
+                  onChange({ ...draft, selectedId: id, customStartLocation: "" });
                 }}
               />
               <Button disabled={create.isPending} onClick={() => navigate("/characters")}>
