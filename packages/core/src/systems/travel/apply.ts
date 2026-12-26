@@ -408,8 +408,11 @@ function raiseRisk(a: Risk, b: Risk): Risk {
 }
 
 function crossesDogtown(here: LocationDef | undefined, there: LocationDef | undefined): boolean {
-  if (!here || !there || here.district === there.district) return false;
-  return here.district === "狗镇" || there.district === "狗镇";
+  if (!here || !there) return false;
+  return (
+    (here.district === "狗镇" || here.id === "dogtown") !==
+    (there.district === "狗镇" || there.id === "dogtown")
+  );
 }
 
 function routeWeather(
@@ -644,6 +647,16 @@ export function routeOptions(
   });
 }
 
+/** 手动驾驶、路线规划与无人呼车共用同一条关口规则。 */
+export function dogtownVehicleBlocked(
+  here: LocationDef | undefined,
+  there: LocationDef | undefined,
+  factions: FactionsState | undefined,
+): boolean {
+  const stance = factions?.stances?.barghest?.attitude;
+  return (stance === "hostile" || stance === "kos") && crossesDogtown(here, there);
+}
+
 function blockOf(
   w: TripWorld,
   mode: TravelMode,
@@ -662,6 +675,8 @@ function blockOf(
   if (here && here.id === there.id) return "已经在这里了";
   if (d === undefined)
     return spot(there) ? "现在的位置不在地图上，用自由输入写怎么去" : `${there.name}还没上地图`;
+  if ((mode === "car" || mode === "stolen") && dogtownVehicleBlocked(here, there, w.factions))
+    return "幽冥犬对你敌对，狗镇关口封锁了车辆通行，无法直接驱车进出";
   if (mode === "walk" && w.legsImpaired) {
     return "腿部断肢或致命创伤未愈，无法长途步行跨区（请改乘载具或德拉曼）";
   }

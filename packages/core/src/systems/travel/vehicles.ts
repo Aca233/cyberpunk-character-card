@@ -14,7 +14,12 @@ import {
   serviceAnchors,
   WorldClockStateSchema,
 } from "../world";
-import { logisticsBlockForLocations, TRAVEL_SPEEDS, tripDistance } from "./apply";
+import {
+  dogtownVehicleBlocked,
+  logisticsBlockForLocations,
+  TRAVEL_SPEEDS,
+  tripDistance,
+} from "./apply";
 import {
   type OwnedVehicle,
   REPAIR_SHARE,
@@ -232,6 +237,8 @@ export function summonVehicle(
   }
   const fromPlace = locationForTravel(ctx.data, car.location);
   const toPlace = locationForTravel(ctx.data, command.to);
+  if (dogtownVehicleBlocked(fromPlace, toPlace, ctx.read("factions")))
+    return fail("幽冥犬对你敌对，狗镇关口拦截了无人驶入的车辆，无法跨区呼叫");
   const def = vehicleCatalog(ctx.data).get(car.model);
   const dist = tripDistance(ctx.data, fromPlace, toPlace);
   // 按车辆实际停放距离估算自动驶来耗时（最少 3 分钟，最远上限 30 分钟），并通过 world 指令同步时钟/疲劳/期限
@@ -419,18 +426,8 @@ export function applyVehicle(
       const fromPlace =
         target.location === null ? undefined : locationForTravel(ctx.data, target.location);
       const toPlace = locationForTravel(ctx.data, destination);
-      const crossesDogtown =
-        (fromPlace?.district === "狗镇" || target.location === "dogtown") !==
-        (toPlace?.district === "狗镇" || destination === "dogtown");
-      if (crossesDogtown) {
-        const factions = ctx.read<{
-          readonly stances?: Readonly<Record<string, { readonly attitude?: string }>>;
-        }>("factions");
-        const barghest = factions?.stances?.barghest?.attitude;
-        if (barghest === "hostile" || barghest === "kos") {
-          return fail("幽冥犬对你敌对，狗镇关口封锁了车辆通行，无法直接驱车进出");
-        }
-      }
+      if (dogtownVehicleBlocked(fromPlace, toPlace, ctx.read("factions")))
+        return fail("幽冥犬对你敌对，狗镇关口封锁了车辆通行，无法直接驱车进出");
       const dist = tripDistance(ctx.data, fromPlace, toPlace);
       const driveMinutes =
         dist !== undefined
@@ -512,6 +509,7 @@ export function applyVehicle(
         ok: true,
         notes: [`${verb}${label}，收回 ${payout} 欧元（${command.reason}）`],
         emit: [{ type: "money", delta: payout, reason: `${verb}：${label}` }],
+        signals: ["vehicle.sold"],
       };
     }
     case "abandon": {

@@ -1,7 +1,6 @@
 import type { Draft } from "immer";
 import type { ApplyOutcome, Command, SystemContext } from "../../kernel/system";
 import type { CombatState } from "../combat";
-import type { CyberwareState } from "../cyberware";
 import {
   type Attitude,
   attitudeLabel,
@@ -192,6 +191,15 @@ export function applySidegig(
     return { ok: true, notes: [`报名${label}，对手${gig.opponent}${discountNote}`], emit };
   }
   if (draft.active?.gig !== gig.id) return fail(`现在没在比${label}；先写 enter`);
+  if (command.action === "win" && gig.kind === "race") {
+    const vehicle = draft.active.vehicle;
+    if (!vehicle || (command.vehicle && command.vehicle !== vehicle))
+      return fail("参赛车辆与报名记录不符，不能结算胜利");
+    if (ctx.read<WorldClockState>("world").location !== gig.location)
+      return fail("已经离开赛场，不能结算赛车胜利");
+    const car = resolveVehicleAt(ctx.read<TravelState>("travel").vehicles, gig.location, vehicle);
+    if (!car.ok) return fail(`参赛车辆不可用：${car.reason}`);
+  }
   draft.active = null;
   if (command.action === "win") {
     const repeatWin = record.wins > 0;

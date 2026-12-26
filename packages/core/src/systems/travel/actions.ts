@@ -2,6 +2,7 @@ import { z } from "zod";
 import { stateOf } from "../../domains";
 import { defineAction } from "../../kernel/system";
 import { EconomyStateSchema } from "../economy";
+import type { FactionsState } from "../factions/schema";
 import { LogisticsStateSchema } from "../logistics";
 import {
   locationForTravel,
@@ -9,7 +10,7 @@ import {
   WorldClockStateSchema,
   withSavedPlaces,
 } from "../world";
-import { logisticsBlockForLocations } from "./apply";
+import { dogtownVehicleBlocked, logisticsBlockForLocations } from "./apply";
 import { TravelStateSchema, type VehicleClass, type VehicleDef } from "./schema";
 import { vehicleCatalog } from "./vehicles";
 
@@ -116,20 +117,14 @@ export const travelActions = {
       if (car.location === null) return "这辆车当前失去定位信号，无法远程呼叫";
       if (car.location === location) return "这辆车已经停在附近了";
       const travelData = withSavedPlaces(data, world);
-      const isDogtown = (loc: string | null): boolean => {
-        if (!loc) return false;
-        if (loc === "dogtown") return true;
-        return locationForTravel(travelData, loc)?.district === "狗镇";
-      };
-      if (isDogtown(location) !== isDogtown(car.location)) {
-        const factions = stateOf(world, "factions") as
-          | { readonly stances?: Readonly<Record<string, { readonly attitude?: string }>> }
-          | undefined;
-        const barghest = factions?.stances?.barghest?.attitude;
-        if (barghest === "hostile" || barghest === "kos") {
-          return "幽冥犬对你敌对，狗镇关口拦截了无人驶入的车辆，无法跨区呼叫";
-        }
-      }
+      if (
+        dogtownVehicleBlocked(
+          locationForTravel(travelData, car.location),
+          locationForTravel(travelData, location),
+          stateOf<FactionsState>(world, "factions"),
+        )
+      )
+        return "幽冥犬对你敌对，狗镇关口拦截了无人驶入的车辆，无法跨区呼叫";
       const logistics = LogisticsStateSchema.parse(stateOf(world, "logistics") ?? {});
       const roadBlock = logisticsBlockForLocations(logistics, travelData, [car.location, location]);
       if (roadBlock) {
