@@ -5,9 +5,11 @@ import { invalidQuote, merchantProvider, type QuoteFailure } from "../commerce";
 import { EconomyStateSchema, MONEY_CAP } from "../economy";
 import { type ShopMood, shopMood } from "../inventory";
 import { merchantAt, WorldClockStateSchema } from "../world";
+import type { BodyRig, InstalledItem } from "./anatomy/schema";
 import { ensureBodyRig } from "./anatomy/sync";
 import { cyberwareCatalog, repairCost, ripperdocList, tradeInValue } from "./apply";
 import {
+  type CyberwareDef,
   type CyberwareState,
   CyberwareStateSchema,
   type CyberwareTerms,
@@ -191,6 +193,32 @@ export function prepareClinicQuotes(
   };
 }
 
+export function clinicPrices(def: CyberwareDef, doc: Ripperdoc, moodFactor: number) {
+  const fullPrice = Math.round((def.price * doc.priceFactor * moodFactor) / 100) * 100;
+  const servicePrice = Math.round((fullPrice * doc.serviceRate) / 100) * 100;
+  return { fullPrice, servicePrice };
+}
+
+export function modularRemoval(rig: BodyRig, target: InstalledItem) {
+  return rig.nodes[target.nodeId]?.mounts[target.mountId]?.operation === "modular";
+}
+
+/** 拆卸按一件主件报价：外科保留/报废收半份安装服务费，快拆免费；回收报价已含拆卸。 */
+export function removalTerms(
+  def: CyberwareDef,
+  doc: Ripperdoc,
+  moodFactor: number,
+  modular: boolean,
+  selling: boolean,
+) {
+  const { servicePrice } = clinicPrices(def, doc, moodFactor);
+  return {
+    fee: selling || modular ? 0 : Math.round(servicePrice / 200) * 100,
+    receive: selling ? tradeInValue(def) : 0,
+    minutes: modular ? 0 : doc.serviceMinutes.remove,
+  };
+}
+
 type QuoteOptions = { service?: string; checkFunds?: boolean };
 
 /** 只读报价：面板、按钮、判断与实际成交共用，不扣款、不借款、不消费报价。 */
@@ -240,12 +268,28 @@ export function quoteAtClinic(
       ? planSingleInstall(ensureBodyRig(state, catalog), targetDef, request)
       : undefined;
   if (plan && !plan.ok) return plan;
+  const disposition = request.disposition ?? (request.tradeIn === true ? "sell" : undefined);
+  let removal: ReturnType<typeof removalTerms> | undefined;
+  if (request.action === "remove" && targetDef) {
+    const rig = ensureBodyRig(state, catalog);
+    const matches = Object.values(rig.items).filter((item) => item.modelId === targetDef.id);
+    const target = matches[0];
+    if (!target) return { ok: false, reason: `没有装着${targetDef.name}` };
+    if (matches.length !== 1) return invalidQuote("请在身上已装列表中选择具体挂点拆换");
+    removal = removalTerms(
+      targetDef,
+      doc,
+      mood?.factor ?? 1,
+      modularRemoval(rig, target),
+      disposition === "sell",
+    );
+  }
   const duration =
     request.action === "buy" || request.action === "repay"
       ? 0
       : plan
         ? surgeryDuration(plan.tier, doc)
-        : doc.serviceMinutes[request.action];
+        : (removal?.minutes ?? doc.serviceMinutes[request.action]);
   const endsAt = startsAt + duration;
   const needsChair = duration > 0;
   if (needsChair && !clinic.equipment.includes("surgery"))
@@ -318,7 +362,6 @@ export function quoteAtClinic(
         !merchantAt(data, doc.id, doc.location, owned.location)))
   )
     return { ok: false, reason: "指定自带义体不在玩家实际持有的可用实物中" };
-  const disposition = request.disposition ?? (request.tradeIn === true ? "sell" : undefined);
   if (request.tradeIn === true && disposition !== "sell")
     return invalidQuote("旧件出售授权与处置方式冲突");
   const installed = state.installed.some((c) => c.id === def.id);
@@ -327,8 +370,7 @@ export function quoteAtClinic(
   let tradeIn = 0;
   let receive = 0;
   let replaces: CyberwareQuote["replaces"] = null;
-  const fullPrice = Math.round((def.price * doc.priceFactor * moodFactor) / 100) * 100;
-  const servicePrice = Math.round((fullPrice * doc.serviceRate) / 100) * 100;
+  const { fullPrice, servicePrice } = clinicPrices(def, doc, moodFactor);
   if (request.action === "install" || request.action === "buy") {
     if (request.action === "buy" && (request.part || request.replace || disposition))
       return invalidQuote("只买下义体不拆旧、不安装自带件");
@@ -354,8 +396,11 @@ export function quoteAtClinic(
     if (request.action === "remove") {
       if (request.part) return { ok: false, reason: "未安装实物不能再次拆卸" };
       if (!disposition) return invalidQuote(`尚未填写玩家授权的${def.name}保留、出售或报废去向`);
-      if (disposition === "sell") receive = tradeInValue(def);
-      else price = Math.round(servicePrice / 200) * 100;
+      if (!removal) return invalidQuote("拆卸缺少具体挂点");
+      if (disposition === "sell" && removal.receive <= 0)
+        return invalidQuote("该义体没有可结算的回收报价");
+      receive = removal.receive;
+      price = removal.fee;
     } else {
       if (disposition) return invalidQuote("维修不会处置义体");
       if (request.part) {
@@ -378,7 +423,7 @@ export function quoteAtClinic(
   // 型号级订单没有授权拆除多件；多实例及换壳必须走挂点交易。
   const removalId = request.action === "remove" ? def.id : replaces?.id;
   if (removalId) {
-    const matches = Object.values(state.rig?.items ?? {}).filter(
+    const matches = Object.values(ensureBodyRig(state, catalog).items).filter(
       (item) => item.modelId === removalId,
     );
     if (matches.length !== 1) return invalidQuote("请在身上已装列表中选择具体挂点拆换");

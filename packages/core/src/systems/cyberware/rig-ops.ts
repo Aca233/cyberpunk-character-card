@@ -20,7 +20,13 @@ import {
 } from "./anatomy/sync";
 import { applyDebt, cyberwareCatalog, ripperdocList, tradeInValue } from "./apply";
 import { archetypeOf } from "./catalog/archetypes";
-import { clinicMoodLock, prepareClinicQuotes } from "./quote";
+import {
+  clinicMoodLock,
+  clinicPrices,
+  modularRemoval,
+  prepareClinicQuotes,
+  removalTerms,
+} from "./quote";
 import { type CyberwarePart, type CyberwareState, type Ripperdoc, TRADE_IN_RATE } from "./schema";
 import { serviceWorld } from "./service";
 import { bindRigPart, ensureClinic, releaseRigPart, takeClinicPart } from "./stock";
@@ -433,8 +439,7 @@ export function applyRigInstall(
   if (doc && !selfInstall) {
     const mood = visit?.mood;
     const moodFactor = mood?.factor ?? 1;
-    const fullPrice = Math.round((def.price * doc.priceFactor * moodFactor) / 100) * 100;
-    const servicePrice = Math.round((fullPrice * doc.serviceRate) / 100) * 100;
+    const { fullPrice, servicePrice } = clinicPrices(def, doc, moodFactor);
     const basePrice = command.part ? servicePrice : fullPrice;
 
     const replaced = removed.filter((item) => authorized.has(item.instanceId));
@@ -535,7 +540,9 @@ export function applyRigRemove(
   const target = rig.items[command.instanceId];
   if (!target) return { ok: false, reason: `未找到已安装义体实例 ${command.instanceId}` };
   const node = rig.nodes[target.nodeId];
-  const isModular = node?.mounts[target.mountId]?.operation === "modular";
+  const isModular = modularRemoval(rig, target);
+  const def = catalog.get(target.modelId);
+  if (!def) return { ok: false, reason: `未登记义体型号 ${target.modelId}，无法确认拆卸报价` };
   const selling = command.disposition === "sell";
   if (selling && target.integrity === "destroyed")
     return { ok: false, reason: "义体已彻底报废，不能出售，请选择拆下清理" };
@@ -546,11 +553,15 @@ export function applyRigRemove(
     : undefined;
   if (visit && !visit.ok) return visit;
   const doc = visit?.doc;
-  const def = catalog.get(target.modelId);
-  const name = def?.name ?? target.modelId;
-  const receive = selling && def ? tradeInValue(def) : 0;
+  const name = def.name;
+  const { fee, receive } = doc
+    ? removalTerms(def, doc, visit?.mood?.factor ?? 1, isModular, selling)
+    : { fee: 0, receive: 0 };
   if (selling && (receive <= 0 || receive > MONEY_CAP))
     return { ok: false, reason: "该义体没有可结算的回收报价" };
+  if (fee > MONEY_CAP) return { ok: false, reason: "拆卸费用超出单笔结算范围" };
+  if (fee > EconomyStateSchema.parse(ctx.read("economy")).eddies)
+    return { ok: false, reason: `欧元不够：拆卸${name}需要 ${fee} 欧元` };
   const res = removeFromRig(rig, command.instanceId);
   if (!res.ok) return res;
   settleRemoved(
@@ -563,6 +574,7 @@ export function applyRigRemove(
     doc ? `${doc.name}诊所拆下` : "快拆取下",
   );
   const emit = limbChanges(rig, res.removed);
+  if (fee > 0 && doc) emit.push({ type: "money", delta: -fee, reason: `${doc.name}拆卸${name}` });
   if (receive > 0 && doc)
     emit.push({ type: "money", delta: receive, reason: `${doc.name}回收${name}` });
   draft.rig = rig;
@@ -572,7 +584,7 @@ export function applyRigRemove(
     ok: true,
     emit,
     notes: [
-      `已从「${node?.label ?? target.nodeId}」拆下${name}${receive ? `（回收 +${receive} 欧元）` : ""}${
+      `已从「${node?.label ?? target.nodeId}」拆下${name}${receive ? `（回收 +${receive} 欧元）` : fee ? `（手术费 ${fee} 欧元）` : ""}${
         res.removed.length > 1 ? `（联动拆下 ${res.removed.length - 1} 件附属改件）` : ""
       }`,
     ],

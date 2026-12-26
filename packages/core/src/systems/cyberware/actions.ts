@@ -15,6 +15,7 @@ import {
 import { cyberwareCatalog, ripperdocList } from "./apply";
 import {
   clinicMoodLock,
+  clinicPrices,
   clinicProvider,
   DoctorRosterSchema,
   quoteCyberware,
@@ -195,7 +196,7 @@ function ripperdocCommands(
       const minutes = surgeryDuration(plan.tier, doc);
       if (providerBusy(state, checked.provider.id, world.time, minutes))
         return `${checked.provider.name}在这个时段已有服务预约`;
-      const price = Math.round((def.price * doc.priceFactor * (mood?.factor ?? 1)) / 100) * 100;
+      const price = clinicPrices(def, doc, mood?.factor ?? 1).fullPrice;
       const eddies = EconomyStateSchema.parse(stateOf(world, "economy")).eddies;
       if (eddies < price) {
         return `欧元不够：为${npc.name}安装${def.name}需要 ${price.toLocaleString("en-US")} 欧元`;

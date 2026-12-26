@@ -148,7 +148,8 @@ function providerReady(
   if (stateOf<CombatState>(world, "combat").active)
     return { ok: false, reason: "诊所附近正在交火，无法继续或完成手术" };
   const clinic = clinicState(state, doc, world.time);
-  if (!clinic.open || !clinic.equipment.includes("surgery"))
+  const quickRemoval = service.terms.action === "remove" && service.endsAt === service.scheduledAt;
+  if (!clinic.open || (!quickRemoval && !clinic.equipment.includes("surgery")))
     return { ok: false, reason: "诊所或手术设备当前不可用" };
   if (
     !merchantAt(data, doc.id, doc.location, (stateOf(world, "world") as WorldClockState).location)

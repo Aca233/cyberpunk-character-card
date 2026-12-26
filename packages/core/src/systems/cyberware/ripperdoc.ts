@@ -15,7 +15,15 @@ import {
 } from "./anatomy/sync";
 import { ripperdocList, tradeInValue } from "./apply";
 import { archetypeOf } from "./catalog/archetypes";
-import { clinicMoodLabel, clinicMoodLock, prepareClinicQuotes, quoteAtClinic } from "./quote";
+import {
+  clinicMoodLabel,
+  clinicMoodLock,
+  clinicPrices,
+  modularRemoval,
+  prepareClinicQuotes,
+  quoteAtClinic,
+  removalTerms,
+} from "./quote";
 import { rigTradeIn } from "./rig-ops";
 import {
   CYBERWARE_CATEGORY_LABELS,
@@ -97,6 +105,15 @@ export function ripperdocView({ world, data }: ViewContext) {
       : null,
     /** 卸下装着的义体时回收多少，按义体 id */
     buyback,
+    /** 外科拆下保留或清理报废件按具体实例计费；出售使用上面的净回收价。 */
+    removeFee: Object.fromEntries(
+      instances.flatMap((item) => {
+        const def = parts.get(item.modelId);
+        if (!def || item.mountId === "chassis_frame") return [];
+        const terms = removalTerms(def, doc, moodFactor, modularRemoval(rig, item), false);
+        return [[item.instanceId, terms.fee]];
+      }),
+    ) as Readonly<Record<string, number>>,
     /** 维修按实例报价，不能借另一侧的完好状态掩盖损坏，报废件不可修。 */
     repair: Object.fromEntries(
       Object.values(state.rig?.items ?? {}).flatMap(({ modelId, instanceId, integrity }) => {
@@ -118,7 +135,7 @@ export function ripperdocView({ world, data }: ViewContext) {
       if (!def) return [];
       const category = cyberwareCategoryOf(def);
       const extensionZone = cyberwareExtensionZone(def);
-      const price = Math.round((def.price * doc.priceFactor * moodFactor) / 100) * 100;
+      const price = clinicPrices(def, doc, moodFactor).fullPrice;
       const archId = resolveArchetypeId(def);
       const arch = archetypeOf(archId);
       const grade = resolveCyberwareGrade(def);
