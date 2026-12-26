@@ -47,11 +47,13 @@ const CONCEALMENT_OPTIONS: readonly {
 export function CustomItemForm({
   initial,
   initialKind = "weapon",
+  equipped = false,
   onAccept,
   onCancel,
 }: {
   readonly initial?: inventoryRules.ItemDef;
   readonly initialKind?: inventoryRules.ItemKind;
+  readonly equipped?: boolean;
   readonly onAccept: (item: inventoryRules.ItemDef, equipToKit: boolean) => void;
   readonly onCancel: () => void;
 }) {
@@ -609,11 +611,17 @@ export function CustomItemForm({
       )}
 
       <div className={styles.customFormActions}>
-        <Button small onClick={() => submit(false)}>
-          仅存入自创库
-        </Button>
+        {!equipped && (
+          <Button small onClick={() => submit(false)}>
+            仅存入自创库
+          </Button>
+        )}
         <Button small primary onClick={() => submit(true)}>
-          {isEditing ? "保存修改并带入行装" : "保存并加入开局行装"}
+          {equipped
+            ? "保存到自创库并同步行装"
+            : isEditing
+              ? "保存修改并带入行装"
+              : "保存并加入开局行装"}
         </Button>
       </div>
     </section>

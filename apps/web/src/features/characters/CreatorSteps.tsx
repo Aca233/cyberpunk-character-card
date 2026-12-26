@@ -994,7 +994,8 @@ export function LoadoutPicker({
     const updatedCustom = [...kitCustomItems.filter((entry) => entry.id !== def.id), def];
     const alreadyEquipped =
       kit.weapons.includes(def.id) || kitItems.some((entry) => entry.id === def.id);
-    if (equipToKit && (alreadyEquipped || !gearCapReached)) {
+    // 已携带的同 ID 定义会随自创库更新，跨类型编辑时要连同所属栏位一起迁移。
+    if (alreadyEquipped || (equipToKit && !gearCapReached)) {
       if (def.kind === "weapon") {
         const nextWeapons = kit.weapons.includes(def.id) ? kit.weapons : [...kit.weapons, def.id];
         syncKit({
@@ -1010,9 +1011,6 @@ export function LoadoutPicker({
           customItems: updatedCustom,
         });
       }
-    } else if (alreadyEquipped) {
-      // 仅更新已带在行装里的自建定义快照
-      syncKit({ customItems: updatedCustom });
     }
     setItemEditor(null);
     const targetSection = def.kind === "weapon" ? "weapons" : "items";
@@ -1123,7 +1121,14 @@ export function LoadoutPicker({
         <CustomItemForm
           key={itemEditor.mode === "edit" ? itemEditor.item.id : `new-${itemEditor.kind}`}
           initialKind={itemEditor.mode === "create" ? itemEditor.kind : itemEditor.item.kind}
-          {...(itemEditor.mode === "edit" ? { initial: itemEditor.item } : {})}
+          {...(itemEditor.mode === "edit"
+            ? {
+                initial: itemEditor.item,
+                equipped:
+                  kit.weapons.includes(itemEditor.item.id) ||
+                  kitItems.some((entry) => entry.id === itemEditor.item.id),
+              }
+            : {})}
           onCancel={() => setItemEditor(null)}
           onAccept={handleCustomItemAccepted}
         />
