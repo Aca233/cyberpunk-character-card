@@ -27,6 +27,7 @@ import {
   nextWorldFollowup,
   type PendingWorldFollowup,
   pendingWorldFollowups,
+  storyEnded,
   WORLD_FOLLOWUP_TASK,
   WORLD_LABELS,
   WORLD_TRACKS,
@@ -133,7 +134,13 @@ export class BackgroundWorldWorker {
     );
   }
 
-  status(id: string, records: readonly LogRecord[]): BackgroundWorldStatus {
+  status(id: string, records: readonly LogRecord[], world: WorldState): BackgroundWorldStatus {
+    if (storyEnded(world))
+      return backgroundWorldStatus(
+        [],
+        () => false,
+        () => undefined,
+      );
     const pending = pendingWorldFollowups(records);
     for (const track of WORLD_TRACKS) {
       if (this.lane(id, track).canceled !== undefined || nextWorldFollowup(pending, track))
@@ -217,7 +224,9 @@ export class BackgroundWorldWorker {
       if (this.deps.hub.running(id)) {
         return { status: 409, body: { error: "本轮仍在生成，请结束后再恢复后台更新" } };
       }
-      const { records } = await this.deps.load(id);
+      const { records, world } = await this.deps.load(id);
+      if (storyEnded(world))
+        return { status: 409, body: { error: "这个角色的故事已经结束，不能恢复后台更新" } };
       const { checkpoint, checkpointError } = await this.deps.checkpointState(id);
       if (checkpointError || checkpoint) {
         return {
@@ -308,6 +317,7 @@ export class BackgroundWorldWorker {
       const job = await this.deps.locks.run(id, async () => {
         if (signal.aborted || this.deps.hub.running(id) || lane.pauses) return;
         let loaded = await this.deps.load(id);
+        if (storyEnded(loaded.world)) return;
         // 闪回期间冻结现实世界；原始待办留在日志，回到现在后再恢复。
         if (characterRules.CharacterStateSchema.parse(stateOf(loaded.world, "character")).flashback)
           return;
@@ -494,6 +504,7 @@ export class BackgroundWorldWorker {
       const committed = await this.deps.locks.run(id, async () => {
         if (signal.aborted || this.deps.hub.running(id) || lane.pauses) return false;
         const { records, world } = await this.deps.load(id);
+        if (storyEnded(world)) return false;
         const version = logVersion(records);
         const active = pendingWorldFollowups(records).find(
           (item) => item.track === track && item.source.seq === job.next.source.seq,

@@ -1,12 +1,20 @@
 import {
+  chronicleRules,
   type DeferredWorldTasks,
   DeferredWorldTasksSchema,
   GenerationStepSchema,
   type LogRecord,
+  stateOf,
   storyTimeline,
   type TurnRecord,
+  type WorldState,
 } from "@cp/core";
 import { z } from "zod";
+
+/** 收尾是正式世界中的只读边界，不能仅凭日志最后一行或页面状态判断。 */
+export function storyEnded(world: WorldState): boolean {
+  return chronicleRules.ChronicleStateSchema.parse(stateOf(world, "chronicle")).ended !== null;
+}
 
 export const WORLD_FOLLOWUP_TASK = "world-followup";
 

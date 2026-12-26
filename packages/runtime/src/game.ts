@@ -99,6 +99,7 @@ import { z } from "zod";
 import {
   type BackgroundWorldStatus,
   backgroundVersionCompatible,
+  storyEnded,
   type WorldTrack,
 } from "./background-world";
 import type { BackgroundWorldEvents } from "./background-world-events";
@@ -714,7 +715,7 @@ export class GameService {
           ? { activeRegenerateFrom: active.regenerateFrom }
           : {}),
       };
-      const background = this.backgroundWorker.status(id, records);
+      const background = this.backgroundWorker.status(id, records, world);
       const version = logVersion(records);
       const { checkpoint: cp, checkpointError } = await this.checkpointState(id);
       if (checkpointError) return { ...view, checkpointError, background };
@@ -771,6 +772,8 @@ export class GameService {
         if (!backgroundVersionCompatible(records, request.baseVersion)) {
           return { status: 409, body: { error: "存档已经更新过，请刷新后再操作", version } };
         }
+        if (storyEnded(world))
+          return { status: 409, body: { error: "这个角色的故事已经结束，只能回看", version } };
         const { checkpoint, checkpointError } = await this.checkpointState(id);
         if (checkpointError) {
           return {
@@ -874,6 +877,9 @@ export class GameService {
         if (this.deps.hub.running(id)) {
           return { status: 409, body: { error: "这一轮还在生成，等它结束再修复变量", version } };
         }
+        if (storyEnded(world)) {
+          return { status: 409, body: { error: "这个角色的故事已经结束，只能回看", version } };
+        }
         // 修复提交的是整块旧 JSON，不是基于最新世界重新结算的操作。只放行未触及目标的后台追加。
         if (
           !backgroundVersionCompatible(records, request.baseVersion) ||
@@ -901,6 +907,8 @@ export class GameService {
             ...(request.slices !== undefined ? { slices: request.slices } : {}),
           });
           validateCurrentWorld(patched.world);
+          if (storyEnded(patched.world))
+            throw new Error("请通过履历页结束故事，不能直接写入结局。");
           // 现实与闪回时间线由回合指令重建；无对应指令的手动切换会让两者永久分叉。
           if (patched.changedDomains.includes("character")) {
             const flashback = (w: WorldState) =>
@@ -1147,7 +1155,8 @@ export class GameService {
           if (!(error instanceof SaveMovedError)) throw error;
           return { status: 409, body: { error: error.message, version: error.actual } };
         }
-        this.backgroundWorker.invalidateAction(id, record.patches);
+        if (request.action.type === "endStory") this.backgroundWorker.cancel(id);
+        else this.backgroundWorker.invalidateAction(id, record.patches);
         await this.maybeSnapshot(id, version + 1);
         return { status: 200, body: { seq: version, version: version + 1, notes: result.notes } };
       })
@@ -1282,6 +1291,8 @@ export class GameService {
         const view = projectState(world, records, runtime.data);
         const checkpointBlock = await this.checkpointWriteBlock(id, version);
         if (checkpointBlock) return checkpointBlock;
+        if (view.ended)
+          return { status: 409, body: { error: "这个角色的故事已经结束，只能回看", version } };
         if (!view.death) return { status: 409, body: { error: "角色还活着，不用重来", version } };
         if (!view.death.canRestart) {
           return {
@@ -1344,7 +1355,7 @@ export class GameService {
         const checkpointBlock = await this.checkpointWriteBlock(id, version);
         if (checkpointBlock) return checkpointBlock;
         const view = projectState(world, records, runtime.data);
-        if (view.ended && !view.death) {
+        if (view.ended) {
           return { status: 409, body: { error: "这个角色的故事已经结束，不能重新发送", version } };
         }
         if (view.death) {
@@ -1404,7 +1415,7 @@ export class GameService {
         const checkpointBlock = await this.checkpointWriteBlock(id, version);
         if (checkpointBlock) return checkpointBlock;
         const view = projectState(world, records, runtime.data);
-        if (view.ended && !view.death) {
+        if (view.ended) {
           return { status: 409, body: { error: "这个角色的故事已经结束，不能退回回合", version } };
         }
         const voided = voidedSeqs(records);
@@ -2581,7 +2592,7 @@ function deathBlock(
   data: Readonly<Record<string, unknown>>,
 ): Reply | undefined {
   const { death, ended } = projectState(world, records, data);
-  if (ended && !death) {
+  if (ended) {
     return {
       status: 409,
       body: { error: "这个角色的故事已经结束，只能回看", ended, version },
