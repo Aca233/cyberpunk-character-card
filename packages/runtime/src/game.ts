@@ -99,6 +99,7 @@ import { z } from "zod";
 import {
   type BackgroundWorldStatus,
   backgroundVersionCompatible,
+  pendingWorldFollowups,
   storyEnded,
   type WorldTrack,
 } from "./background-world";
@@ -567,6 +568,7 @@ export class GameService {
     return this.locks.run(id, async (): Promise<Reply> => {
       const meta = await this.deps.saves.readMeta(id);
       const log = await this.deps.saves.loadLog(id);
+      pendingWorldFollowups(log.records);
       const snapshots = verifySnapshots(meta, log.records, await this.deps.saves.readSnapshots(id));
       const initial = snapshots.find((snapshot) => snapshot.nextSeq === 0) ?? {
         nextSeq: 0,
@@ -605,7 +607,10 @@ export class GameService {
       prepared = prepareSaveBundle({
         meta: input.meta,
         records: input.records,
-        snapshots: [...(input.snapshots ?? []), ...(input.snapshot ? [input.snapshot] : [])],
+        snapshots: [
+          ...(input.snapshots ?? []),
+          ...(input.snapshot != null ? [input.snapshot] : []),
+        ],
         ...(input.checkpoint !== undefined ? { checkpoint: input.checkpoint } : {}),
       });
     } catch (error) {

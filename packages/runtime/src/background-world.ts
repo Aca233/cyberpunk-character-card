@@ -66,7 +66,6 @@ export function pendingWorldFollowups(records: readonly LogRecord[]): PendingWor
   const { voided, reality } = storyTimeline(records);
   const jobs = new Map<number, Map<WorldTrack, PendingWorldFollowup>>();
   for (const record of records) {
-    if (voided.has(record.seq)) continue;
     if (record.kind === "turn" && record.background && reality.has(record.seq)) {
       const lanes = new Map<WorldTrack, PendingWorldFollowup>();
       for (const track of WORLD_TRACKS) {
@@ -93,6 +92,8 @@ export function pendingWorldFollowups(records: readonly LogRecord[]): PendingWor
       (fromSeq !== undefined && (throughSeq === undefined || fromSeq > throughSeq))
     )
       throw invalid();
+    // 热读取也会解析已作废行。它们不参与队列，但不能绕过持久化数据的结构校验。
+    if (voided.has(record.seq)) continue;
     const lanes = jobs.get(record.sourceSeq);
     if (!lanes || hasWorldTasks(remaining) !== (status !== "complete")) throw invalid();
     for (const lane of WORLD_TRACKS) {
