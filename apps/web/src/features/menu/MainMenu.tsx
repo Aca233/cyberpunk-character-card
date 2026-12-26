@@ -1,7 +1,7 @@
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { lazy, type ReactNode, Suspense, useEffect, useMemo, useRef, useState } from "react";
 import { useNavigate } from "react-router";
-import { api, type CharacterEntry, type SaveSummary } from "../../api/client";
+import { api, type SaveSummary } from "../../api/client";
 import { playSfx, toggleMute, useAudioPrefs, useAudioState } from "../../audio";
 import { formatDate } from "../../labels";
 import { Asset, cssUrl, NineSlice } from "../../ui/Asset";
@@ -90,11 +90,8 @@ export function MainMenu() {
   const profiles = useQuery({ queryKey: ["profiles"], queryFn: api.profiles, retry: false });
 
   const sorted = useMemo(() => recentSaves(saves.data ?? []), [saves.data]);
-  const latest = sorted[0];
-  const charById = useMemo(
-    () => new Map((characters.data ?? []).map((entry) => [entry.id, entry])),
-    [characters.data],
-  );
+  const playable = sorted.filter((save) => !save.corrupt);
+  const latest = playable[0];
 
   const [immersive, setImmersive] = useState(false);
   const [loadFilter, setLoadFilter] = useState("");
@@ -177,10 +174,11 @@ export function MainMenu() {
     {
       id: "continue",
       label: "继续",
-      hint: latest?.title ?? (saves.isSuccess ? "无存档" : undefined),
+      hint:
+        latest?.title ?? (saves.isSuccess ? (sorted.length ? "请导入备份" : "无存档") : undefined),
       hintTone: latest ? "cyan" : "dim",
       disabled: !latest,
-      reason: saves.isPending ? "正在读取存档" : "还没有存档",
+      reason: saves.isPending ? "正在读取存档" : sorted.length ? "没有可读取的存档" : "还没有存档",
     },
     {
       id: "new",
@@ -302,14 +300,14 @@ export function MainMenu() {
   const filteredSaves = useMemo(() => {
     if (!normalizedFilter) return sorted;
     return sorted.filter((save) => {
-      const char = charById.get(save.characterId);
-      const text = [save.title, char?.card.name, char?.card.alias, char?.card.origin]
+      const char = save.character;
+      const text = [save.title, char?.name, char?.alias, char?.origin]
         .filter(Boolean)
         .join(" ")
         .toLowerCase();
       return text.includes(normalizedFilter);
     });
-  }, [sorted, charById, normalizedFilter]);
+  }, [sorted, normalizedFilter]);
 
   const stageTitle = focus === "continue" && !latest ? "开始游戏" : (STAGE_TITLES[focus] ?? "");
   const stageCode = focus === "continue" && !latest ? "01 // WELCOME" : (STAGE_CODES[focus] ?? "");
@@ -532,13 +530,8 @@ export function MainMenu() {
 
               {focus === "continue" && latest && (
                 <div className={styles.continue}>
-                  <SaveCard
-                    save={latest}
-                    character={charById.get(latest.characterId)}
-                    featured
-                    onOpen={() => navigate(`/play/${latest.id}`)}
-                  />
-                  {sorted.length > 1 && (
+                  <SaveCard save={latest} featured onOpen={() => navigate(`/play/${latest.id}`)} />
+                  {playable.length > 1 && (
                     <>
                       <div className={styles.groupRow}>
                         <h2 className={styles.groupHead}>其他近期存档</h2>
@@ -549,11 +542,10 @@ export function MainMenu() {
                         )}
                       </div>
                       <ul className={styles.saveGrid}>
-                        {sorted.slice(1, 5).map((save) => (
+                        {playable.slice(1, 5).map((save) => (
                           <li key={save.id}>
                             <SaveCard
                               save={save}
-                              character={charById.get(save.characterId)}
                               onOpen={() => navigate(`/play/${save.id}`)}
                               compact
                             />
@@ -637,12 +629,15 @@ export function MainMenu() {
                               <li key={save.id}>
                                 <SaveCard
                                   save={save}
-                                  character={charById.get(save.characterId)}
                                   onOpen={() => navigate(`/play/${save.id}`)}
                                   compact
                                   footer={
                                     <>
-                                      <ExportSave save={save} />
+                                      {save.corrupt ? (
+                                        <span className={styles.error}>请导入此前的备份</span>
+                                      ) : (
+                                        <ExportSave save={save} />
+                                      )}
                                       <span className={styles.saveFootSep} aria-hidden>
                                         ·
                                       </span>
@@ -893,7 +888,10 @@ function DeleteSave({ save }: { save: SaveSummary }) {
           }
         >
           <p>
-            该存档的全部回合记录与进度会从本浏览器永久删除，无法恢复。如需保留请先点击「导出」备份。
+            该存档的全部回合记录与进度会从本浏览器永久删除，无法恢复。
+            {save.corrupt
+              ? "损坏的存档无法完整导出，请确认已有可用备份。"
+              : "如需保留请先点击「导出」备份。"}
           </p>
           {error && <p className={styles.error}>{error}</p>}
         </Dialog>
@@ -902,22 +900,21 @@ function DeleteSave({ save }: { save: SaveSummary }) {
   );
 }
 
-/** 主菜单「角色」页直接删除自建角色卡（内置于卡片底条，极简文字无杂框） */
+/** 读档卡片只展示存档身份快照，不跟随角色库改名或删除。 */
 function SaveCard({
   save,
-  character,
   onOpen,
   compact,
   featured,
   footer,
 }: {
   save: SaveSummary;
-  character?: CharacterEntry | undefined;
   onOpen: () => void;
   compact?: boolean;
   featured?: boolean;
   footer?: ReactNode;
 }) {
+  const character = save.character;
   const tilt = useCardTilt<HTMLDivElement>({
     maxRotate: featured ? 5.5 : 4.8,
     shadowShift: 4.5,
@@ -939,7 +936,12 @@ function SaveCard({
           />
         }
       />
-      <button type="button" className={styles.saveCardMain} onClick={onOpen}>
+      <button
+        type="button"
+        className={styles.saveCardMain}
+        onClick={onOpen}
+        disabled={save.corrupt}
+      >
         <Asset
           id="menu.saveSlot"
           height={compact ? 24 : 40}
@@ -952,13 +954,15 @@ function SaveCard({
           <span className={styles.saveMeta}>
             {character && (
               <span className={styles.saveChar}>
-                {character.card.name}
-                {character.card.origin ? ` · ${character.card.origin}` : ""}
+                {character.name}
+                {character.origin ? ` · ${character.origin}` : ""}
               </span>
             )}
-            <span className={styles.saveDate}>
-              建于 <span className="num">{formatDate(save.createdAt)}</span>
-            </span>
+            {!save.corrupt && (
+              <span className={styles.saveDate}>
+                建于 <span className="num">{formatDate(save.createdAt)}</span>
+              </span>
+            )}
             {save.running && <span className={styles.runningBadge}>正在生成</span>}
           </span>
         </div>

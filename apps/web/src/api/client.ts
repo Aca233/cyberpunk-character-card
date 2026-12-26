@@ -184,6 +184,8 @@ export interface Health {
 
 export interface SaveSummary {
   readonly id: string;
+  readonly character?: { readonly name: string; readonly alias?: string; readonly origin?: string };
+  readonly corrupt?: boolean;
   readonly title: string;
   readonly characterId: string;
   readonly createdAt: string;

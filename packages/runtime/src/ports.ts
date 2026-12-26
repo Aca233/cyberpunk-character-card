@@ -48,7 +48,11 @@ export interface AppendOptions {
 }
 
 /** 列表只投影展示字段，不代表存档已通过当前结构校验。 */
-export type SaveListMeta = Pick<SaveMeta, "title" | "characterId" | "createdAt" | "startTime">;
+export type SaveListMeta = Pick<SaveMeta, "title" | "characterId" | "createdAt" | "startTime"> & {
+  readonly character?:
+    | { readonly name: string; readonly alias: string; readonly origin: string }
+    | undefined;
+};
 
 /** 只随轻日志返回的生成过程摘要；不属于可导入、导出的存档字段。 */
 export interface PlayLogRow {

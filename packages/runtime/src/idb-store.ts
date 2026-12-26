@@ -78,7 +78,29 @@ const SaveListMetaSchema = SaveMetaSchema.pick({
   characterId: true,
   createdAt: true,
   startTime: true,
-}).strip();
+})
+  .strip()
+  .extend({
+    // 列表只返回开档时的身份，不读当前角色库，也不把完整简介放进列表缓存。
+    character: SaveMetaSchema.shape.character
+      .unwrap()
+      .pick({
+        name: true,
+        visual: true,
+        traits: true,
+        brief: true,
+      })
+      .transform(({ name, visual, traits, brief }) => ({
+        name,
+        alias: visual?.alias ?? "",
+        // 无主板出身特质的手写卡只在 characterBrief 首行记录了出身。
+        origin:
+          traits?.find((trait) => trait.slot === "origin")?.label ??
+          brief.split("\n", 1)[0]?.split("，出身：")[1] ??
+          "",
+      }))
+      .optional(),
+  });
 
 // 轻行自带引用，不能因冷表丢行就把有详情的记录导出成「从未生成」。
 const SplitRowSchema = z.strictObject({
