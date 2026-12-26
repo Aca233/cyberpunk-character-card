@@ -5,7 +5,7 @@ import { useNavigate } from "react-router";
 import { api } from "../../api/client";
 import { Button } from "../../ui/Button";
 import { Dialog } from "../../ui/Dialog";
-import { emptyBoard, saveDraft } from "../characters/creator";
+import { emptyBoard, loadDraft, saveDraft } from "../characters/creator";
 import { DEFAULT_START } from "../characters/StartMapPicker";
 import { downloadJson } from "./download";
 import styles from "./menu.module.css";
@@ -113,15 +113,22 @@ export default function ImportSave({ onImported }: { onImported: (id: string) =>
   const restartWithLegacyCharacter = () => {
     if (!recovery?.extracted) return;
     const { card, startLocation } = recovery.extracted;
-    saveDraft({
+    if (loadDraft(card) && !window.confirm("提取角色将替换上次未保存的角色草稿，确定继续吗？"))
+      return;
+    const saved = saveDraft({
       card,
       startLocation,
       characterId: null,
       original: "",
       sample: false,
     });
+    if (!saved) {
+      setError("无法暂存提取的角色，请检查浏览器存储空间后重试。原文件未改动。");
+      setRecovery(null);
+      return;
+    }
     setRecovery(null);
-    navigate("/characters?new=1");
+    navigate("/characters?draft=1");
   };
 
   return (

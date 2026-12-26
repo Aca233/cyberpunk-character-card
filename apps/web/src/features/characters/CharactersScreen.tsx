@@ -5,8 +5,8 @@ import {
   WorkshopCharacterExportSchema,
 } from "@cp/core";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { type ChangeEvent, useEffect, useMemo, useRef, useState } from "react";
-import { useNavigate, useSearchParams } from "react-router";
+import { type ChangeEvent, useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useBlocker, useNavigate, useSearchParams } from "react-router";
 import { api, type CanonNpcBrief, type CharacterEntry } from "../../api/client";
 import { useCharactersPreload } from "../../assets/usePreload";
 import { ActionButton } from "../../ui/ActionButton";
@@ -19,6 +19,7 @@ import { Portrait } from "../../ui/Portrait";
 import { useCardTilt } from "../../ui/useCardTilt";
 import { characterPortraitOf } from "../story/art";
 import { ShellBackdrop } from "../theme";
+import { BrokenCharacterNotice } from "./BrokenCharacterNotice";
 import { CharacterCreator } from "./CharacterCreator";
 import {
   clearDraft,
@@ -206,6 +207,13 @@ export function CharactersScreen() {
   const [localItems, setLocalItems] = useState(() => loadLocalCustomItems());
   const [launching, setLaunching] = useState(false);
   const [draftSaved, setDraftSaved] = useState(true);
+  // 单个暂存槽只归实际写入它的会话所有；浏览其他卡片不能清掉待恢复的草稿。
+  const draftOwner = useRef<string | null>(null);
+  const clearOwnedDraft = useCallback(() => {
+    if (!editor || draftOwner.current !== editor.session) return;
+    clearDraft();
+    draftOwner.current = null;
+  }, [editor]);
 
   useEffect(
     () =>
@@ -245,13 +253,72 @@ export function CharactersScreen() {
 
   useLayer(() => setShowLibrary(false), showLibrary && !destination && !deleting);
 
+  const openCanonNpcWorkbench = useCallback(
+    async (brief: CanonNpcBrief, existingOverride?: npcRules.NpcCard) => {
+      setShareNotice(null);
+      const seq = ++npcLoadSeqRef.current;
+      if (existingOverride) {
+        setLoadingNpcId(null);
+        setNpcEditor({
+          mode: "edit-canon",
+          initial: existingOverride,
+          hasOverride: true,
+          session: newSession(),
+        });
+        return;
+      }
+      setLoadingNpcId(brief.id);
+      try {
+        const full = await api.characterBoardNpc(brief.id);
+        if (npcLoadSeqRef.current !== seq) return;
+        setNpcEditor({
+          mode: "edit-canon",
+          initial: full,
+          hasOverride: false,
+          session: newSession(),
+        });
+      } catch (err) {
+        if (npcLoadSeqRef.current !== seq) return;
+        setShareNotice({
+          tone: "error",
+          text: err instanceof Error ? err.message : "读取人物档案失败",
+        });
+      } finally {
+        if (npcLoadSeqRef.current === seq) setLoadingNpcId(null);
+      }
+    },
+    [],
+  );
+
+  const cancelNpcLoad = () => {
+    npcLoadSeqRef.current++;
+    setLoadingNpcId(null);
+  };
+
   // 支持从主菜单携带 ?new=1 / ?id=<characterId> / ?tab=npcs / ?newNpc=1 / ?npc=<npcId> 直达对应动作
+  const resumeDraft = params.get("draft") === "1";
   const paramNew = params.get("new");
   const paramId = params.get("id");
   const paramTab = params.get("tab");
   const paramNewNpc = params.get("newNpc");
   const paramNpc = params.get("npc");
   useEffect(() => {
+    if (!resumeDraft && !paramNew && !paramId && !paramTab && !paramNewNpc && !paramNpc) {
+      handledParamRef.current = null;
+      return;
+    }
+    if (resumeDraft) {
+      if (handledParamRef.current === "draft") return;
+      handledParamRef.current = "draft";
+      if (pendingDraft) {
+        setEditor(pendingDraft);
+        setPendingDraft(null);
+      } else {
+        setShareNotice({ tone: "error", text: "未能读取角色草稿，请重新导入原文件。" });
+      }
+      setParams({}, { replace: true });
+      return;
+    }
     if (paramNew === "1") {
       if (handledParamRef.current === "new") return;
       handledParamRef.current = "new";
@@ -301,34 +368,10 @@ export function CharactersScreen() {
         setParams({}, { replace: true });
         return;
       }
-      const seq = ++npcLoadSeqRef.current;
-      let cancelled = false;
-      setLoadingNpcId(canonBrief.id);
-      void api
-        .characterBoardNpc(canonBrief.id)
-        .then((full) => {
-          if (cancelled || npcLoadSeqRef.current !== seq) return;
-          setNpcEditor({
-            mode: "edit-canon",
-            initial: full,
-            hasOverride: false,
-            session: newSession(),
-          });
-        })
-        .catch((err) => {
-          if (cancelled || npcLoadSeqRef.current !== seq) return;
-          setShareNotice({
-            tone: "error",
-            text: err instanceof Error ? err.message : "读取人物档案失败",
-          });
-        })
-        .finally(() => {
-          if (!cancelled && npcLoadSeqRef.current === seq) setLoadingNpcId(null);
-        });
+      // 清理直达参数会重新执行本 effect，不能因此取消尚未完成的读取。
+      void openCanonNpcWorkbench(canonBrief);
       setParams({}, { replace: true });
-      return () => {
-        cancelled = true;
-      };
+      return;
     }
     if (paramTab === "npcs") {
       if (handledParamRef.current === "tab:npcs") return;
@@ -349,6 +392,9 @@ export function CharactersScreen() {
     }
     setParams({}, { replace: true });
   }, [
+    resumeDraft,
+    pendingDraft,
+    openCanonNpcWorkbench,
     paramNew,
     paramId,
     paramTab,
@@ -384,7 +430,6 @@ export function CharactersScreen() {
           original: JSON.stringify(copy),
         };
       });
-      setPendingDraft(null);
       void client.invalidateQueries({ queryKey: ["characters"] });
     },
   });
@@ -394,7 +439,7 @@ export function CharactersScreen() {
     onSuccess: (_result, id) => {
       const deletedName = deleting?.card.name;
       if (editor?.id === id) {
-        clearDraft();
+        clearOwnedDraft();
         setEditor(null);
         setShowLibrary(false);
       }
@@ -415,9 +460,8 @@ export function CharactersScreen() {
     mutationFn: (card: CharacterCard) => api.createCharacter(card),
     onSuccess: async (entry) => {
       await client.invalidateQueries({ queryKey: ["characters"] });
-      clearDraft();
-      setPendingDraft(null);
       if (currentEditor.current) {
+        clearOwnedDraft();
         setEditor(editorFor(entry.card, entry.id));
       }
       setShowLibrary(false);
@@ -462,20 +506,24 @@ export function CharactersScreen() {
   useEffect(() => {
     if (!editor) return;
     if (!dirty) {
-      clearDraft();
-      setPendingDraft(null);
+      clearOwnedDraft();
       return;
     }
-    setDraftSaved(
-      saveDraft({
-        card: editor.card,
-        startLocation: editor.card.board?.startLocation ?? "",
-        characterId: editor.id,
-        sample: editor.sample,
-        original: editor.original,
-      }),
-    );
-  }, [editor, dirty]);
+    if (pendingDraft) return;
+    const saved = saveDraft({
+      card: editor.card,
+      startLocation: editor.card.board?.startLocation ?? "",
+      characterId: editor.id,
+      sample: editor.sample,
+      original: editor.original,
+    });
+    if (saved) draftOwner.current = editor.session;
+    setDraftSaved(saved);
+  }, [editor, dirty, pendingDraft, clearOwnedDraft]);
+
+  const leaving = useBlocker(
+    ({ historyAction }) => (npcEditor !== null && npcDirty) || (historyAction === "POP" && dirty),
+  );
 
   useEffect(() => {
     if (!dirty && !(npcEditor !== null && npcDirty)) return;
@@ -515,8 +563,8 @@ export function CharactersScreen() {
   }, [editor, npcEditor, navigate]);
 
   const go = (next: Destination) => {
-    clearDraft();
-    setPendingDraft(null);
+    cancelNpcLoad();
+    if (!("importCard" in next)) clearOwnedDraft();
     if ("back" in next) navigate("/menu");
     else if ("roster" in next) {
       setEditor(null);
@@ -618,50 +666,15 @@ export function CharactersScreen() {
   );
 
   const openNewNpcWorkbench = () => {
+    cancelNpcLoad();
     setShareNotice(null);
     setNpcEditor({ mode: "create", session: newSession() });
   };
 
   const openCustomNpcWorkbench = (card: npcRules.NpcCard) => {
+    cancelNpcLoad();
     setShareNotice(null);
     setNpcEditor({ mode: "edit-custom", initial: card, session: newSession() });
-  };
-
-  const openCanonNpcWorkbench = async (
-    brief: CanonNpcBrief,
-    existingOverride?: npcRules.NpcCard,
-  ) => {
-    setShareNotice(null);
-    const seq = ++npcLoadSeqRef.current;
-    if (existingOverride) {
-      setLoadingNpcId(null);
-      setNpcEditor({
-        mode: "edit-canon",
-        initial: existingOverride,
-        hasOverride: true,
-        session: newSession(),
-      });
-      return;
-    }
-    setLoadingNpcId(brief.id);
-    try {
-      const full = await api.characterBoardNpc(brief.id);
-      if (npcLoadSeqRef.current !== seq) return;
-      setNpcEditor({
-        mode: "edit-canon",
-        initial: full,
-        hasOverride: false,
-        session: newSession(),
-      });
-    } catch (err) {
-      if (npcLoadSeqRef.current !== seq) return;
-      setShareNotice({
-        tone: "error",
-        text: err instanceof Error ? err.message : "读取人物档案失败",
-      });
-    } finally {
-      if (npcLoadSeqRef.current === seq) setLoadingNpcId(null);
-    }
   };
 
   const handleSaveNpc = (card: npcRules.NpcCard) => {
@@ -781,17 +794,7 @@ export function CharactersScreen() {
             </fieldset>
             <span className={wb.headDivider} aria-hidden />
             <fieldset className={wb.headGroup} aria-label="页面导航">
-              <Button
-                small
-                onClick={() => {
-                  if (
-                    npcDirty &&
-                    !window.confirm("当前人物档案有未保存的修改，确定放弃并返回主菜单吗？")
-                  )
-                    return;
-                  requestGo({ back: true });
-                }}
-              >
+              <Button small onClick={() => requestGo({ back: true })}>
                 返回主菜单
               </Button>
             </fieldset>
@@ -942,6 +945,7 @@ export function CharactersScreen() {
               </div>
             )}
 
+            {rosterTab === "characters" && <BrokenCharacterNotice />}
             {pendingDraft && (
               <div className={wb.draftBanner} role="status">
                 <CellFrame />
@@ -954,6 +958,7 @@ export function CharactersScreen() {
                     small
                     primary
                     onClick={() => {
+                      cancelNpcLoad();
                       setEditor(pendingDraft);
                       setPendingDraft(null);
                     }}
@@ -979,7 +984,10 @@ export function CharactersScreen() {
                 role="tab"
                 className={wb.subTab}
                 aria-selected={rosterTab === "characters"}
-                onClick={() => setRosterTab("characters")}
+                onClick={() => {
+                  cancelNpcLoad();
+                  setRosterTab("characters");
+                }}
               >
                 <span>主角与预设角色 ({allCharacters.length})</span>
                 <span
@@ -1258,7 +1266,7 @@ export function CharactersScreen() {
                   characterId={editor.id}
                   saveError={save.isError ? save.error.message : null}
                   saved={editor.id !== null && !editor.sample && !dirty}
-                  draftSaved={draftSaved}
+                  draftSaved={pendingDraft ? "occupied" : draftSaved}
                   onLaunchingChange={setLaunching}
                   onChange={handleCardChange}
                   onSave={(card) =>
@@ -1290,6 +1298,29 @@ export function CharactersScreen() {
         )}
       </div>
 
+      {leaving.state === "blocked" && (
+        <Dialog
+          title="放弃未保存的修改？"
+          onClose={leaving.reset}
+          actions={
+            <>
+              <Button primary onClick={leaving.reset}>
+                继续编辑
+              </Button>
+              <Button
+                onClick={() => {
+                  clearOwnedDraft();
+                  leaving.proceed();
+                }}
+              >
+                放弃修改
+              </Button>
+            </>
+          }
+        >
+          <p>当前{npcEditor ? "人物档案" : "角色卡"}的修改还没有保存。</p>
+        </Dialog>
+      )}
       {destination && (
         <Dialog
           title="放弃未保存的修改？"

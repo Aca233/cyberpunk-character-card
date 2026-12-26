@@ -48,7 +48,6 @@ import {
   type CheckTarget,
   CREATOR_STEPS,
   type CreatorStepId,
-  clearDraft,
   creatorChecks,
   defaultStartLocationFor,
   embedBoardNpcDefs,
@@ -163,7 +162,7 @@ export function CharacterCreator({
   readonly characterId: string | null;
   readonly saveError?: string | null;
   readonly saved?: boolean;
-  readonly draftSaved: boolean;
+  readonly draftSaved: boolean | "occupied";
   readonly onLaunchingChange: (launching: boolean) => void;
   readonly onChange: (next: CharacterCard | ((current: CharacterCard) => CharacterCard)) => void;
   readonly onSave: (card: CharacterCard) => Promise<{ readonly id: string }>;
@@ -322,7 +321,6 @@ export function CharacterCreator({
         ...(globalCustomNpcs.length > 0 ? { customNpcs: globalCustomNpcs } : {}),
       });
       await queryClient.invalidateQueries({ queryKey: ["saves"] });
-      clearDraft();
       return save.id;
     },
     onSuccess: (saveId) => onLaunch(saveId),
@@ -1671,7 +1669,11 @@ export function CharacterCreator({
           </span>
           {dirty && (
             <span className={wb.footerHint}>
-              {draftSaved ? "本地草稿已自动暂存" : "本地草稿暂存失败，请及时保存"}
+              {draftSaved === "occupied"
+                ? "已保留上次草稿，本次修改请手动保存"
+                : draftSaved
+                  ? "本地草稿已自动暂存"
+                  : "本地草稿暂存失败，请及时保存"}
             </span>
           )}
           {!dirty && saved && <span className={wb.footerSaved}>✓ 角色档案已保存至本地角色库</span>}
