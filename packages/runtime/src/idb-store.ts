@@ -16,6 +16,7 @@ import {
 } from "@cp/core";
 import { z } from "zod";
 import { WORLD_FOLLOWUP_TASK } from "./background-world";
+import { TurnCheckpointCorruptError } from "./checkpoints";
 import { acquireWriter, inTx, OWNERSHIP, req, type WriterOptions } from "./idb-transaction";
 import { ImageBindingError, StoredImageSchema } from "./images";
 import {
@@ -380,12 +381,16 @@ export class IdbDocStore implements DocStore {
 
   async read(path: string): Promise<string | undefined> {
     checkPath(path);
-    const value: unknown = await inTx(this.db, [DOCS], "readonly", (tx) =>
-      req(tx.objectStore(DOCS).get(path)),
+    // getAll 可区分缺键和键存在但存储值为 undefined 的情况。
+    const values: unknown[] = await inTx(this.db, [DOCS], "readonly", (tx) =>
+      req(tx.objectStore(DOCS).getAll(path, 1)),
     );
-    if (value !== undefined && typeof value !== "string")
-      throw new Error("文档存储格式损坏，原始数据已保留");
-    return value;
+    if (!values.length) return undefined;
+    const value = values[0];
+    if (typeof value === "string") return value;
+    const saveId = /^turn-checkpoints\/([a-z0-9-]+)\.json$/.exec(path)?.[1];
+    if (saveId) throw new TurnCheckpointCorruptError(saveId, ["存储类型"]);
+    throw new Error("文档存储格式损坏，原始数据已保留");
   }
 
   /** 浏览器里没有文件权限这回事；带密钥的内容（模型配置）只存在这个网站自己的存储里 */
@@ -480,6 +485,20 @@ export class IdbDocStore implements DocStore {
     } finally {
       if (abort) signal?.removeEventListener("abort", abort);
     }
+  }
+
+  async discardNonTextCheckpoint(saveId: string): Promise<boolean> {
+    checkSaveId(saveId);
+    return inTx(this.db, [DOCS, METAS], "readwrite", async (tx) => {
+      await requireMeta(tx, saveId);
+      const docs = tx.objectStore(DOCS);
+      const path = `turn-checkpoints/${saveId}.json`;
+      const values: unknown[] = await req(docs.getAll(path, 1));
+      if (!values.length) return false;
+      if (typeof values[0] === "string") throw new CheckpointConflictError();
+      await req(docs.delete(path));
+      return true;
+    });
   }
 
   async writeCheckpoint(

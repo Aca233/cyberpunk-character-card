@@ -116,7 +116,18 @@ export class TurnCheckpointStore {
     return this.lock.run(saveId, async () => {
       const path = this.path(saveId);
       // 只有玩家主动丢弃时才允许清除损坏的原文；即使如此也须核对读到的版本。
-      const raw = this.docs ? await this.docs.read(path) : this.memory.get(path);
+      let raw: string | undefined;
+      try {
+        raw = this.docs ? await this.docs.read(path) : this.memory.get(path);
+      } catch (error) {
+        if (
+          !expected &&
+          error instanceof TurnCheckpointCorruptError &&
+          this.docs?.discardNonTextCheckpoint
+        )
+          return this.docs.discardNonTextCheckpoint(saveId);
+        throw error;
+      }
       const match: CheckpointExpectation =
         expected ?? (raw === undefined ? null : { corruptRaw: raw });
       if (this.docs?.writeCheckpoint) return this.docs.writeCheckpoint(saveId, undefined, match);

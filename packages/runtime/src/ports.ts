@@ -27,6 +27,8 @@ export interface DocStore {
   write(path: string, text: string, options?: { readonly secret?: boolean }): Promise<void>;
   /** 删掉了返回 true，本来就没有返回 false */
   remove(path: string): Promise<boolean>;
+  /** 仅玩家显式丢弃时使用。必须在同一事务确认仍是非文本损坏值，绝不删除正常断点。 */
+  discardNonTextCheckpoint?(saveId: string): Promise<boolean>;
   /** 用上一份完整断点作条件；text 为 undefined 时只清除匹配的断点。 */
   writeCheckpoint?(
     saveId: string,
