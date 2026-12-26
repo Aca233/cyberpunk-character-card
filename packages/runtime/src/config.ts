@@ -76,6 +76,17 @@ export const ProfileSchema = ProfileBase.superRefine((p, ctx) => {
 });
 export type Profile = z.infer<typeof ProfileSchema>;
 
+/** 独立向量方案优先用 embeddingModel，未填时回退主模型；附挂方案只用 embeddingModel。 */
+export function embeddingModelFor(
+  profile: Profile,
+  mode: "dedicated" | "attached",
+): string | undefined {
+  return (
+    profile.embeddingModel?.trim() ||
+    (mode === "dedicated" ? profile.model.trim() || undefined : undefined)
+  );
+}
+
 /** 服务商参数限制在编辑目标连接和发送请求时核对，不锁住整份已保存配置。 */
 export function profileSamplingIssue(
   p: Pick<Profile, "type" | "temperature" | "frequencyPenalty" | "presencePenalty">,
@@ -560,7 +571,9 @@ export class ConfigService {
           if (patchVal !== undefined) {
             const trimmed = patchVal === null ? "" : patchVal.trim();
             const bound = config.profiles.find((p) => p.name === nextProfile);
-            if (!trimmed || (bound && trimmed === bound.model)) {
+            const defaultModel =
+              role === "embedding" && bound ? embeddingModelFor(bound, "dedicated") : bound?.model;
+            if (!trimmed || trimmed === defaultModel) {
               delete nextRoleModels[role];
             } else {
               nextRoleModels[role] = trimmed;

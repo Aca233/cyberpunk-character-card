@@ -38,16 +38,7 @@ export function isEmbeddingProviderType(type: ProviderType): type is EmbeddingPr
   return type === "openai" || type === "ollama" || type === "gemini";
 }
 
-/** 独立向量方案优先用 embeddingModel，未填时直接用该连接的 model；附挂对话方案仅用 embeddingModel */
-export function embeddingModelFor(
-  profile: Profile,
-  mode: "dedicated" | "attached",
-): string | undefined {
-  const explicit = profile.embeddingModel?.trim();
-  if (explicit) return explicit;
-  if (mode === "dedicated") return profile.model.trim() || undefined;
-  return undefined;
-}
+export { embeddingModelFor } from "../config";
 
 function normalizedBase(profile: Profile): string | null {
   if (!isEmbeddingProviderType(profile.type)) return null;
