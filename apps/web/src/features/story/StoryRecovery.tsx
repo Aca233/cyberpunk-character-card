@@ -108,11 +108,12 @@ export function StoryRecovery({
             <>
               <Button
                 primary
-                onClick={() =>
+                onClick={() => {
+                  story.dismiss();
                   navigate("/settings", {
                     state: { from: `/play/${encodeURIComponent(saveId)}` },
-                  })
-                }
+                  });
+                }}
               >
                 去设置
               </Button>

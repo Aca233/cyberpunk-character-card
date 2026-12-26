@@ -18,7 +18,7 @@ export interface OpeningGuideActions {
 const KEYS: readonly AssetId[] = ["key.1", "key.2", "key.3"];
 
 /** 按当前存档真实开局状态生成 3 条沉浸式起手行动（全本地读取，不新增模型调用） */
-function buildOpeningPrompts(view: View): readonly OpeningPrompt[] {
+export function buildOpeningPrompts(view: View): readonly OpeningPrompt[] {
   const loc = view.names.location ?? view.location ?? "这里";
   const hereNpcs = view.npcs.filter((n) => n.here && n.alive);
   const firstNpc = hereNpcs[0];
@@ -247,7 +247,7 @@ export function OpeningGuide({
         </p>
       </div>
 
-      {actions.onSendPrompt && (
+      {actions.onSendPrompt && view.offers.choices.length === 0 && (
         <div className={styles.openingChoices}>
           <ol className={styles.choices}>
             {prompts.map((p, i) => (

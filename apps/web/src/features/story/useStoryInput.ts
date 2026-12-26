@@ -2,6 +2,7 @@ import type { TurnInput } from "@cp/core";
 import { useCallback, useEffect, useEffectEvent, useRef } from "react";
 import { layerOpen } from "../../ui/layers";
 import { useNarrativePrefs } from "../settings/prefs";
+import { buildOpeningPrompts } from "./OpeningGuide";
 import { peekOnTop } from "./peek";
 import type { StoryPanels } from "./useStoryPanels";
 import type { StorySession } from "./useStorySession";
@@ -106,10 +107,16 @@ export function useStoryInput(
         if (scan) toggleScan();
         else setAtEsc(true);
         break;
-      default:
-        if (expand || !/^[1-5]$/.test(key) || inputLocked || !view.offers.choices[Number(key) - 1])
-          return;
-        choose(Number(key) - 1);
+      default: {
+        if (expand || !/^[1-5]$/.test(key) || inputLocked) return;
+        const index = Number(key) - 1;
+        if (view.offers.choices[index]) choose(index);
+        else if (view.turns.length === 0 && view.offers.choices.length === 0) {
+          const opening = buildOpeningPrompts(view)[index];
+          if (!opening) return;
+          prompt(opening.text);
+        } else return;
+      }
     }
     event.preventDefault();
   });
