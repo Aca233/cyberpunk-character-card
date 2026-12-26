@@ -120,7 +120,9 @@ import { PlayReader } from "./play-reader";
 import {
   CheckpointConflictError,
   DuplicateRequestError,
+  SaveIntegrityError,
   SaveMovedError,
+  SaveNotFoundError,
   SaveOwnershipError,
   type SaveStorage,
 } from "./ports";
@@ -394,9 +396,28 @@ export class GameService {
         const meta = await this.deps.saves.readSummary(id);
         out.push({ id, ...meta, running: this.deps.hub.running(id) !== undefined });
       } catch (error) {
-        this.deps.log(
-          `跳过无法解析的存档 ${id}（可能与当前版本格式不兼容或数据已损坏，可在读取存档页导入 JSON 备份）：${error instanceof Error ? error.message : String(error)}`,
-        );
+        // 列表枚举后可能刚好删档；数据库访问异常也不能伪装成某一份档的损坏。
+        if (error instanceof SaveNotFoundError) {
+          if (!(await this.deps.saves.list()).includes(id)) continue;
+        } else if (
+          !(
+            error instanceof z.ZodError ||
+            error instanceof SyntaxError ||
+            error instanceof SaveIntegrityError
+          )
+        ) {
+          throw error;
+        }
+        this.deps.log(`存档 ${id} 的元信息损坏或版本不兼容，原始数据已保留。`);
+        out.push({
+          id,
+          title: `存档损坏或版本不兼容 · ${id}（请导入备份）`,
+          corrupt: true,
+          characterId: "",
+          createdAt: "",
+          startTime: 0,
+          running: this.deps.hub.running(id) !== undefined,
+        });
       }
     }
     return out;
