@@ -39,7 +39,12 @@ export const memoryOperations = defineOperationModule<MemoryState, never, Memory
       return editSceneSummary(draft, command, ctx.now, ctx.facts.memorySourceThrough);
     if (command.type === "memory.log") return logMemoryEdit(draft, command, ctx.now);
     if (command.type === "memory.working") return applyWorkingMemory(draft, command, ctx.now);
-    return applySceneSummary(draft, command, ctx.now);
+    const at = ctx.facts.memorySceneAt;
+    return applySceneSummary(
+      draft,
+      command,
+      typeof at === "number" && Number.isSafeInteger(at) ? at : ctx.now,
+    );
   },
   actions: memoryActions,
   view: { key: "memory", project: memoryView },

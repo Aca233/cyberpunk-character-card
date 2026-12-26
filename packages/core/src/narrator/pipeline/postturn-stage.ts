@@ -1,6 +1,7 @@
 import { stateOf } from "../../domains";
 import type { Command } from "../../kernel/system";
 import {
+  applyRecordPatches,
   type DeferredWorldTasks,
   type LogRecord,
   storyTimeline,
@@ -153,6 +154,10 @@ export async function runDeferredWorldTasks(
     phone.messages.filter((message) => message.id >= phoneBefore.nextId && message.sender === "npc")
       .length + phone.calls.filter((call) => call.id >= phoneBefore.nextCall).length;
   const accepted: Command[] = [];
+  // 后台摘要可能晚几轮才归档。收场时间取来源回合结算后的时刻，不能回拨当前世界时钟。
+  const facts = tasks.summary
+    ? { memorySceneAt: applyRecordPatches(beforeSource, source.patches).time }
+    : {};
   const post = await runPostTurnStage({
     deps: { ...deps, deferOffscreen: false, offscreen: tasks.offscreenEvery },
     world: beforeSource,
@@ -169,7 +174,7 @@ export async function runDeferredWorldTasks(
           typeof command.type === "string",
       ),
       settledWorld: world,
-      facts: {},
+      facts,
       unsettled: undefined,
       considered: [],
     },
@@ -197,7 +202,7 @@ export async function runDeferredWorldTasks(
     rebase(current: WorldState) {
       const applied = registry.applyCommands(current, accepted, {
         rng: deps.rng,
-        facts: {},
+        facts,
         ...(deps.data ? { data: deps.data } : {}),
       });
       return applied.results.every(({ result }) => result.ok) ? applied.patches : undefined;
