@@ -4,6 +4,7 @@ import { api, newRequestId } from "../../api/client";
 import { Button } from "../../ui/Button";
 import { useLayer } from "../../ui/layers";
 import { Panel } from "../../ui/Panel";
+import { useDialogFocus } from "../../ui/useDialogFocus";
 import styles from "./variable-repair.module.css";
 import type { View } from "./view";
 
@@ -53,10 +54,13 @@ export function VariableRepairModal({
   readonly onApplied: (note: string) => Promise<void>;
   readonly onClose: () => void;
 }) {
-  useLayer(onClose);
+  const dialogRef = useDialogFocus();
   const [tab, setTab] = useState<"quick" | "json">("quick");
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
+  useLayer(() => {
+    if (!saving) onClose();
+  });
   const [error, setError] = useState<string | null>(null);
   const [snapshot, setSnapshot] = useState<SnapshotData | null>(null);
 
@@ -73,7 +77,13 @@ export function VariableRepairModal({
 
   // 高级 JSON 编辑状态
   const [domain, setDomain] = useState<string>("inventory");
-  const [jsonText, setJsonText] = useState("");
+  // 领域切换只切换编辑缓冲区，不换掉本次修复的快照和 baseVersion。
+  const [jsonDrafts, setJsonDrafts] = useState<Record<string, string>>({});
+  const jsonText =
+    tab === "json"
+      ? (jsonDrafts[domain] ?? JSON.stringify(snapshot?.slices[domain] ?? {}, null, 2))
+      : "";
+  const setJsonText = (text: string) => setJsonDrafts((prev) => ({ ...prev, [domain]: text }));
 
   const syncQuickFromSnapshot = useCallback((data: SnapshotData) => {
     const character = asRecord(data.slices.character);
@@ -105,13 +115,13 @@ export function VariableRepairModal({
       const data = await api.worldSnapshot(saveId);
       setSnapshot(data);
       syncQuickFromSnapshot(data);
-      setJsonText(JSON.stringify(data.slices[domain] ?? {}, null, 2));
+      setJsonDrafts({});
     } catch (err) {
       setError(err instanceof Error ? err.message : String(err));
     } finally {
       setLoading(false);
     }
-  }, [saveId, domain, syncQuickFromSnapshot]);
+  }, [saveId, syncQuickFromSnapshot]);
 
   useEffect(() => {
     void loadSnapshot();
@@ -120,16 +130,13 @@ export function VariableRepairModal({
   const selectDomain = (next: string) => {
     setDomain(next);
     setError(null);
-    if (snapshot) {
-      setJsonText(JSON.stringify(snapshot.slices[next] ?? {}, null, 2));
-    }
   };
 
   const applyQuick = async () => {
     if (!snapshot || saving) return;
     setError(null);
     const parsedEddies = Number(eddies.trim());
-    if (!Number.isInteger(parsedEddies) || parsedEddies < 0) {
+    if (!eddies.trim() || !Number.isSafeInteger(parsedEddies) || parsedEddies < 0) {
       setError("欧元必须是非负整数");
       return;
     }
@@ -139,7 +146,7 @@ export function VariableRepairModal({
       return;
     }
     const parsedStars = Number(stars);
-    if (!Number.isFinite(parsedStars) || parsedStars < 0 || parsedStars > 5) {
+    if (!stars.trim() || !Number.isFinite(parsedStars) || parsedStars < 0 || parsedStars > 5) {
       setError("通缉热度须在 0 到 5 之间");
       return;
     }
@@ -287,6 +294,8 @@ export function VariableRepairModal({
       }}
     >
       <div
+        ref={dialogRef}
+        tabIndex={-1}
         role="dialog"
         aria-modal="true"
         aria-label="手动调整与修复变量"
@@ -320,9 +329,6 @@ export function VariableRepairModal({
                 onClick={() => {
                   setError(null);
                   setTab("json");
-                  if (snapshot) {
-                    setJsonText(JSON.stringify(snapshot.slices[domain] ?? {}, null, 2));
-                  }
                 }}
               >
                 高级 JSON 领域编辑
