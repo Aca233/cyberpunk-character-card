@@ -308,6 +308,26 @@ function addUsage(a: TurnUsage | undefined, b: TurnUsage): TurnUsage | undefined
   };
 }
 
+/** 断点只保存已完成阶段的累计值，生成过程还保留失败尝试的实报。两者不可相加。 */
+function reportedUsage(
+  steps: readonly GenerationStep[],
+  completed: TurnUsage | undefined,
+): TurnUsage | undefined {
+  const total = steps.reduce<TurnUsage | undefined>(
+    (sum, step) => (step.usage ? addUsage(sum, step.usage) : sum),
+    undefined,
+  );
+  // 过程详情是可选的，缺失时仍保留断点已有的阶段合计。
+  if (!completed) return total;
+  if (
+    !total ||
+    total.inputTokens < completed.inputTokens ||
+    total.outputTokens < completed.outputTokens
+  )
+    return completed;
+  return total;
+}
+
 /**
  * 存档和回合：同一存档的读写都排在一把锁里。
  * 行动的顺序是 校验 → 登记进行中 → 调叙事模型（锁外） → 加锁追加回合日志；
@@ -799,6 +819,19 @@ export class GameService {
           };
         }
         const narrative = checkpoint.narrated.narrative;
+        const progress = checkpoint.narrated.extractProgress;
+        const usage = reportedUsage(
+          checkpoint.generationSteps ?? [],
+          addUsage(
+            addUsage(
+              checkpoint.narrated.usage,
+              checkpoint.extracted?.auxUsage ?? progress?.usage ?? checkpoint.prepared.auxUsage,
+            ),
+            checkpoint.extracted?.repairUsage ??
+              progress?.repairUsage ??
+              checkpoint.prepared.repairUsage,
+          ),
+        );
         const clock = worldRules.WorldClockStateSchema.safeParse(stateOf(world, "world"));
         let imageContext: ReturnType<typeof buildImageSceneContext> | undefined;
         try {
@@ -816,6 +849,7 @@ export class GameService {
           commands: [],
           dropped: [],
           text: narrative,
+          ...(usage ? { usage } : {}),
           unsettled: "玩家跳过自动同步，仅保存正文，未计入已确认的剧情与记忆。",
           ...(checkpoint.narrated.thought ? { thought: checkpoint.narrated.thought } : {}),
           ...(checkpoint.generationSteps?.length
@@ -2063,7 +2097,10 @@ export class GameService {
       if (prefix.length && (turn.draft || turn.unsettled !== undefined)) {
         throw new NarratorStageError("narrate", "重发结果未定稿，原回合和后续操作均已保留。", true);
       }
-      const usage = addUsage(addUsage(turn.usage, turn.auxUsage), turn.repairUsage);
+      const usage = reportedUsage(
+        trace.values(),
+        addUsage(addUsage(turn.usage, turn.auxUsage), turn.repairUsage),
+      );
       hub.push(run, {
         type: "stage",
         stage: "commit",
