@@ -329,7 +329,7 @@ export const NpcCardSchema = z.object({
 });
 export type NpcCard = z.infer<typeof NpcCardSchema>;
 
-/** 每个人物人情和仇的软上限，优先清已结记录，未清的委托分成不淘汰 */
+/** 每个人物人情和仇的软上限，优先清已结记录，未清的现金往来（含委托分成）不淘汰 */
 export const LEDGER_KEPT = 12;
 /** 关系笔记一句的长度上限 */
 export const RELATION_CHARS = 120;

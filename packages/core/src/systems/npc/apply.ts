@@ -349,14 +349,14 @@ export function deathKnown(npc: Npc): boolean {
   return off === null || off.knownAt !== null;
 }
 
-/** 展示上限不能抹掉未偿还的分成，优先清理已结记录。 */
+/** 不让新分成顶掉原有欠款，也不反过来。先清已结，再清旧的非金额记录。 */
 function trimLedger(npc: Draft<Npc>) {
   while (npc.ledger.length > LEDGER_KEPT) {
     const settled = npc.ledger.findIndex((e) => e.settledAt !== null);
     const index =
       settled >= 0
         ? settled
-        : npc.ledger.findIndex((e, i) => !e.crewJob && i < npc.ledger.length - LEDGER_KEPT);
+        : npc.ledger.findIndex((e, i) => !e.amount && i < npc.ledger.length - 1);
     if (index < 0) break;
     npc.ledger.splice(index, 1);
   }
@@ -703,7 +703,7 @@ export function applyNpc(
         previous.how = "后续到账已补齐分成，不再另行扣款";
         return { ok: true, notes: [`${title}已补齐${npc.name}的分成`] };
       }
-      const text = `${title}分成尚欠 ${command.amount} 欧元`;
+      const text = `${title}分成欠款 ${command.amount} 欧元`;
       if (previous) {
         previous.amount = command.amount;
         previous.text = text;
