@@ -30,6 +30,12 @@ interface CacheEntry {
   renewing?: boolean;
 }
 
+interface CacheCreation {
+  readonly controller: AbortController;
+  readonly result: Promise<string | undefined>;
+  waiters: number;
+}
+
 const MIN_STATIC_SYSTEM_CHARS = 2_400;
 const DEFAULT_TTL_SECONDS = 1_800;
 const LONG_TTL_SECONDS = 3_600;
@@ -38,9 +44,29 @@ const MIN_REMAINING_MS = 60 * 1_000;
 const NEGATIVE_TTL_MS = 10 * 60 * 1_000;
 
 const activeCaches = new Map<string, CacheEntry>();
-const inflightCreates = new Map<string, Promise<string | undefined>>();
+const inflightCreates = new Map<string, CacheCreation>();
 const unsupportedEndpoints = new Map<string, number>();
 const rejectedPrefixes = new Map<string, number>();
+
+/** 取消只终止自己的等待。所有等待者都退出时才撤销创建，并允许新请求立即另建。 */
+function waitForCreation(key: string, creation: CacheCreation, signal?: AbortSignal) {
+  creation.waiters++;
+  if (!signal) return creation.result;
+  return new Promise<string | undefined>((resolve, reject) => {
+    const cancel = () => {
+      if (--creation.waiters === 0 && inflightCreates.get(key) === creation) {
+        inflightCreates.delete(key);
+        creation.controller.abort();
+      }
+      reject(new AbortedError());
+    };
+    creation.result
+      .then(resolve, reject)
+      .finally(() => signal.removeEventListener("abort", cancel));
+    if (signal.aborted) cancel();
+    else signal.addEventListener("abort", cancel, { once: true });
+  });
+}
 
 function ttlSecondsFor(profile: Profile): number {
   return profile.cacheTtl === "1h" ? LONG_TTL_SECONDS : DEFAULT_TTL_SECONDS;
@@ -139,14 +165,12 @@ export async function resolveGeminiCachedContent(
   }
 
   const inflight = inflightCreates.get(cacheKey);
-  if (inflight) {
-    const name = await inflight;
-    if (signal?.aborted) throw new AbortedError();
-    return name;
-  }
+  if (inflight) return waitForCreation(cacheKey, inflight, signal);
 
+  const controller = new AbortController();
+  const attempt = attemptFor(signal)?.child("cache", "POST", estimateTokens(staticSystem));
   const pending = (async (): Promise<string | undefined> => {
-    const attempt = attemptFor(signal)?.child("cache", "POST", estimateTokens(staticSystem));
+    const { signal } = controller;
     try {
       const res = await relayFetch(
         appendQuery(endpoint.collectionUrl, endpoint.apiKeyQuery),
@@ -158,13 +182,13 @@ export async function resolveGeminiCachedContent(
             systemInstruction: { parts: [{ text: staticSystem }] },
             ttl: `${ttlSeconds}s`,
           }),
-          ...(signal ? { signal } : {}),
+          signal,
         },
         attempt,
       );
       if (!res.ok) {
         const detail = await errorDetail(res);
-        if (signal?.aborted) throw new AbortedError();
+        if (signal.aborted) throw new AbortedError();
         if (isBlockedResponse(detail)) throw new GeminiCacheBlockedError();
         const { message } = detail;
         if (
@@ -194,7 +218,7 @@ export async function resolveGeminiCachedContent(
       const raw = (await res.json().catch(() => undefined)) as
         | { name?: unknown; error?: unknown }
         | undefined;
-      if (signal?.aborted) throw new AbortedError();
+      if (signal.aborted) throw new AbortedError();
       attempt?.readUsage(raw);
       if (isBlockedResponse(raw)) throw new GeminiCacheBlockedError();
       if (!raw || raw.error || typeof raw.name !== "string" || !raw.name.trim())
@@ -206,7 +230,7 @@ export async function resolveGeminiCachedContent(
     } catch (error) {
       attempt?.fail(error, signal);
       if (
-        signal?.aborted ||
+        signal.aborted ||
         error instanceof AbortedError ||
         (error instanceof Error && error.name === "AbortError")
       )
@@ -214,12 +238,14 @@ export async function resolveGeminiCachedContent(
       if (error instanceof UpstreamError) throw error;
       throw new UpstreamError("Gemini 缓存创建失败，无法确认上游是否已处理，本次未继续生成");
     } finally {
-      inflightCreates.delete(cacheKey);
+      if (inflightCreates.get(cacheKey)?.controller === controller)
+        inflightCreates.delete(cacheKey);
     }
   })();
 
-  inflightCreates.set(cacheKey, pending);
-  return pending;
+  const creation = { controller, result: pending, waiters: 0 };
+  inflightCreates.set(cacheKey, creation);
+  return waitForCreation(cacheKey, creation, signal);
 }
 
 /** 远端显式缓存被提前回收或失效时移除内存句柄，供调用方单次退回常规 systemInstruction */
