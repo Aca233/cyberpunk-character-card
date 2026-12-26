@@ -768,7 +768,7 @@ export function applyChipDrain(
   return ok();
 }
 
-/** 超梦录制系统生成新的物理卷轴载体，幂等放入随身背包。 */
+/** 录制重试由超梦事件去重；新事件必须交付全新实物，即使旧件恰巧引用相同内容。 */
 export function applyChipMint(
   draft: Inventory,
   command: Extract<InventoryInternal, { type: "inventory.chipMint" }>,
@@ -776,11 +776,7 @@ export function applyChipMint(
   now: number,
   location: string | null = null,
 ): ApplyOutcome {
-  const existing = draft.objects[command.id];
-  if (existing) {
-    if (existing.definition.chipContentId === command.contentId) return ok();
-    return fail(`载体 ${command.id} 已存在且关联不同内容`);
-  }
+  if (draft.objects[command.id]) return fail(`载体 ${command.id} 已存在，请更换载体 id`);
   if (catalog.has(command.id)) return fail(`载体 ${command.id} 与物品目录冲突，请更换载体 id`);
   const definition: ItemDef = {
     id: command.id,
