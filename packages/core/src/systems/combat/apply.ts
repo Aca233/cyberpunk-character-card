@@ -107,7 +107,11 @@ export function drawFoeLoot(
   rng: Rng,
 ): { readonly carry: string[]; readonly carrySpecs: Record<string, LootItemSpec> } {
   if (data.items === undefined) return { carry: [], carrySpecs: {} };
-  const all = [...itemCatalog(data).values()].filter((d) => !d.iconic);
+  // 合并目录也包含已拆封、转交、耗尽的独立实物；匿名敌人只能从模板生成新物品。
+  const objects = data.worldObjects as InventoryState["objects"] | undefined;
+  const all = [...itemCatalog(data).values()].filter(
+    (d) => !d.iconic && (!objects || !Object.hasOwn(objects, d.id)),
+  );
   if (all.length === 0) return { carry: [], carrySpecs: {} };
   const rarities: readonly string[] = LOOT_RARITY[foe.tier];
   const pickDef = (fits: (d: ItemDef) => boolean): ItemDef | undefined => {
@@ -214,12 +218,14 @@ export function loot(draft: Combat, command: CombatCommand, ctx: SystemContext):
       return fail(`${name}已经恢复行动，不能直接搜刮身上的物件`);
     }
   }
+  const trackedObject = ctx.read<InventoryState>("inventory")?.objects[item];
+  if (trackedObject && (npc === null || trackedObject.holder !== npc))
+    return fail("这件独立物件不属于该战斗目标，不能作为其战利品取得");
   const i = bag.indexOf(item);
   if (i < 0) return fail(`${name}身上没有 ${item}`);
   bag.splice(i, 1);
   const spec = bagSpecs[item];
   Reflect.deleteProperty(bagSpecs, item);
-  const trackedObject = ctx.read<InventoryState>("inventory")?.objects[item];
   const inCatalog = ctx.data.items !== undefined && itemCatalog(ctx.data).has(item);
   const npcCustomDef =
     !trackedObject && !inCatalog && !spec?.definition

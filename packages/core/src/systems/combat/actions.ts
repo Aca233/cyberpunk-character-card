@@ -2,6 +2,7 @@ import { z } from "zod";
 import { stateOf } from "../../domains";
 import { type Command, defineAction } from "../../kernel/system";
 import { HealthStateSchema } from "../health";
+import type { InventoryState } from "../inventory/schema";
 import type { NpcState } from "../npc";
 import { WorldClockStateSchema } from "../world";
 import { CombatStateSchema } from "./schema";
@@ -44,6 +45,7 @@ export const combatActions = {
       if (health.condition !== "up") return "当前伤势过重，无法自行搜刮战利品";
       const here = WorldClockStateSchema.parse(stateOf(world, "world")).location;
       const npcs = (stateOf(world, "npc") as NpcState | undefined)?.npcs ?? {};
+      const objects = stateOf<InventoryState>(world, "inventory").objects;
       const targets = combat.groundLoot.filter(
         (l) =>
           l.location === here &&
@@ -53,7 +55,7 @@ export const combatActions = {
       const commands: Command[] = targets.flatMap((entry) => {
         const items =
           entry.npc === null
-            ? entry.items
+            ? entry.items.filter((id) => !objects[id])
             : (() => {
                 const card = npcs[entry.npc];
                 if (!card || (card.location !== null && card.location !== here)) return [];
@@ -64,7 +66,11 @@ export const combatActions = {
                 ) {
                   return [];
                 }
-                return entry.items.filter((id) => card.body?.gear.includes(id));
+                return entry.items.filter(
+                  (id) =>
+                    card.body?.gear.includes(id) &&
+                    (!objects[id] || objects[id]?.holder === entry.npc),
+                );
               })();
         return items.map((item) => ({
           type: "combat",

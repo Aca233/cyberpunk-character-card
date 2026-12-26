@@ -1,8 +1,8 @@
-import { defineOperationModule } from "../../kernel/system";
+import { type Command, defineOperationModule } from "../../kernel/system";
 
 import { combatActions } from "../../systems/combat/actions";
 
-import { applyCombat, tickCombat } from "../../systems/combat/apply";
+import { applyCombat, setFoe, tickCombat } from "../../systems/combat/apply";
 
 import { combatRules } from "../../systems/combat/prompt";
 
@@ -38,11 +38,18 @@ export const combatOperations = defineOperationModule<CombatState, CombatCommand
     "npc.died": (draft, ctx) => {
       if (!draft.active) return;
       const npcs = ctx.read<NpcState>("npc").npcs;
+      // 先登记人物死亡时也走同一条案底、家属和势力追责链。setFoe 不会再次杀死已死亡的人物。
+      const emit: Command[] = [];
       for (const foe of draft.active.foes) {
-        if (foe.npc !== null && foe.state !== "dead" && npcs[foe.npc]?.alive === false) {
-          foe.state = "dead";
-        }
+        if (foe.npc === null || foe.state === "dead" || npcs[foe.npc]?.alive !== false) continue;
+        const result = setFoe(
+          draft,
+          { type: "combat", action: "foe", target: foe.id, state: "dead" },
+          ctx,
+        );
+        if (result.ok) emit.push(...(result.emit ?? []));
       }
+      return emit;
     },
   },
   rules: [combatRules],
