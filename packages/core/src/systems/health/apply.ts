@@ -1,7 +1,7 @@
 import type { Draft } from "immer";
 import type { ApplyOutcome, Command, SystemContext, TimeSpan } from "../../kernel/system";
 import { type DamageTier, rulingFact } from "../../shared/physical";
-import { cyberwareCatalog } from "../cyberware";
+import { cyberwareCatalog, ensureBodyRig, nativeLimbFrame } from "../cyberware";
 import type { CyberwareState } from "../cyberware/schema";
 import {
   availableQuickSupply,
@@ -23,6 +23,7 @@ import {
   type Injury,
   LIMB_LABELS,
   type Limb,
+  LimbSchema,
   limbSlot,
   type WoundSlot,
 } from "./schema";
@@ -155,25 +156,35 @@ function loseLimb(
   ctx: SystemContext,
 ): { readonly note: string; readonly emit?: Command[] } {
   const cyber = ctx.read<CyberwareState>("cyberware");
-  const wantSlot = limbSlot(limb);
-  const wantSide = limb === "left-arm" ? "left" : limb === "right-arm" ? "right" : undefined;
-  const part = cyber.installed.find(
-    (entry) =>
-      entry.slot === wantSlot &&
-      (wantSlot !== "arms" ||
-        entry.armSide === undefined ||
-        entry.armSide === "both" ||
-        entry.armSide === wantSide),
+  const catalog = cyberwareCatalog(ctx.data);
+  const rig = ensureBodyRig(cyber, catalog);
+  const nodeId = limb.replace("-", "_");
+  const part = Object.values(rig.items).find(
+    (item) => item.nodeId === nodeId && nativeLimbFrame(item),
   );
-  if (part) {
-    const name = cyberwareCatalog(ctx.data).get(part.id)?.name ?? part.id;
+  if (part && part.integrity !== "destroyed" && rig.nodes[nodeId]?.tissueState !== "amputated") {
+    const name = catalog.get(part.modelId)?.name ?? part.modelId;
     return {
       note: `${LIMB_LABELS[limb]}的${name}损坏，修复前失去对应能力`,
-      emit: [{ type: "cyberware.damage", id: part.id, broken: true, name }],
+      emit: [
+        {
+          type: "cyberware.damage",
+          id: part.modelId,
+          instanceId: part.instanceId,
+          broken: true,
+          name,
+        },
+      ],
     };
   }
   if (!draft.lostLimbs.includes(limb)) draft.lostLimbs.push(limb);
   return {
+    emit: [
+      {
+        type: "cyberware.patch",
+        patch: { op: "amputate", nodeId, reason: `失去${LIMB_LABELS[limb]}` },
+      },
+    ],
     note: `失去${LIMB_LABELS[limb]}，对应抓握、支撑或移动能力受限，需救治并安装义肢`,
   };
 }
@@ -184,6 +195,13 @@ export function applyLimb(
   const side = command.armSide ?? "both";
   const matches = (limb: Limb) =>
     limbSlot(limb) === command.slot && (side === "both" || limb.startsWith(`${side}-`));
+  if (command.action === "remove") {
+    const missing = LimbSchema.options.filter(
+      (limb) => matches(limb) && !draft.lostLimbs.includes(limb),
+    );
+    draft.lostLimbs.push(...missing);
+    return ok(...missing.map((limb) => `卸下主架后${LIMB_LABELS[limb]}缺失，需重新装配义肢`));
+  }
   const fixed = draft.lostLimbs.filter(matches);
   draft.lostLimbs = draft.lostLimbs.filter((limb) => !matches(limb));
   return ok(

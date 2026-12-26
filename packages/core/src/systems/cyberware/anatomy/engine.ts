@@ -475,7 +475,7 @@ export function installOnRig(
   mount.installedItemIds.push(instanceId);
 
   // 推进节点组织态与隐式骨整合基座
-  if (fittingLimb) {
+  if (fittingLimb || (node.tissueState === "amputated" && nativeLimbFrame(item))) {
     node.integrity = "intact";
     delete node.juryRigged;
     node.tissueState = rig.chassisType === "human" ? "replaced" : "fbc";
@@ -578,6 +578,20 @@ export function installOnRig(
   };
 }
 
+/** 只有原生四肢的整肢主架替代了肢体，副臂、武器改件和皮下件不算。 */
+export function nativeLimbFrame(item: InstalledItem) {
+  const { mountId, nodeId } = item;
+  const arch = archetypeOf(item.archetypeId);
+  if (!arch?.setsOsseointegration || arch.mountId !== mountId) return undefined;
+  const arm = mountId === "arm_frame" && (nodeId === "left_arm" || nodeId === "right_arm");
+  const leg = mountId === "leg_frame" && (nodeId === "left_leg" || nodeId === "right_leg");
+  if (!arm && !leg) return undefined;
+  return {
+    slot: arm ? "arms" : "legs",
+    armSide: nodeId === "left_arm" || nodeId === "left_leg" ? "left" : "right",
+  } as const;
+}
+
 /** 拆卸一件已装义体，并递归回收其派生的子挂点与子节点、清除绑定隐患 */
 export function removeFromRig(
   rig: BodyRig,
@@ -604,6 +618,12 @@ export function removeFromRig(
     const mount = node.mounts[item.mountId];
     if (mount) {
       mount.installedItemIds = mount.installedItemIds.filter((id) => id !== instanceId);
+    }
+    // 人类已被整肢替换的血肉不会在卸下主架时重新长出；骨整合基座仍可供重装。
+    if (rig.chassisType === "human" && nativeLimbFrame(item)) {
+      node.tissueState = "amputated";
+      node.integrity = "destroyed";
+      delete node.juryRigged;
     }
     // 回收由本件派生的挂点
     for (const [mId, m] of Object.entries(node.mounts)) {

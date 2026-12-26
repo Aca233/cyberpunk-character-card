@@ -36,6 +36,7 @@ import {
 } from "./schema";
 import { beginService, finishService, serviceWorld } from "./service";
 import { bindRigPart, releaseRigPart } from "./stock";
+import { limbChanges } from "./surgery";
 import { DRIVE_COOLDOWN_MINUTES, driveKindOf, itemAvailability, recentBoosts } from "./telemetry";
 
 const catalogs = new WeakMap<object, ReadonlyMap<string, CyberwareDef>>();
@@ -176,18 +177,7 @@ export function install(
     );
     if (!result.ok) return { ok: false, reason: `${target}：${result.reason}` };
     for (const old of result.removed) releaseRigPart(draft, old, now, "装配换下留存");
-    // 只有原生四肢的主架能补肢；副臂、皮下件、武器改件均不能清除断肢。
-    const isArm = mountId === "arm_frame" && (nodeId === "left_arm" || nodeId === "right_arm");
-    const isLeg = mountId === "leg_frame" && (nodeId === "left_leg" || nodeId === "right_leg");
-    if (arch.setsOsseointegration && arch.mountId === mountId && (isArm || isLeg)) {
-      emit.push({
-        type: "health.limb",
-        action: "fit",
-        slot: isArm ? "arms" : "legs",
-        armSide: nodeId === "left_arm" || nodeId === "left_leg" ? "left" : "right",
-        name: def.name,
-      });
-    }
+    emit.push(...limbChanges(rig, result.removed, rig.items[result.instanceId], def.name));
     return { ok: true };
   };
 
@@ -284,7 +274,13 @@ export function remove(
   }
   const control = draft.behaviorChips?.[id];
   if (control && control.mode !== "off") stopBehaviorChip(control, catalog.get(id), now);
-  return { ok: true, partId: part.id, notes: [`卸下${name}`], signals: ["cyberware.changed"] };
+  return {
+    ok: true,
+    partId: part.id,
+    emit: limbChanges(rig, result.removed),
+    notes: [`卸下${name}`],
+    signals: ["cyberware.changed"],
+  };
 }
 
 /** 主驱先成功爆发，再结算冷却和神经反噬。 */

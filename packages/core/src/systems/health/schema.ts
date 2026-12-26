@@ -186,10 +186,10 @@ export type HealthConditionCommand = z.infer<typeof HealthConditionCommandSchema
 export const HealthInternalSchemas = {
   "health.revive": z.object({ type: z.literal("health.revive") }),
   "health.die": z.object({ type: z.literal("health.die"), reason: z.string().min(1) }),
-  /** fit 装上手臂或腿部义体，补上断了的 */
+  /** 装上主架补肢，或卸下替代整肢的主架后恢复缺肢限制。 */
   "health.limb": z.object({
     type: z.literal("health.limb"),
-    action: z.literal("fit"),
+    action: z.enum(["fit", "remove"]),
     slot: z.enum(["arms", "legs"]),
     /** 手臂与腿共用侧别；省略或 both 表示该部位双侧。 */
     armSide: z.enum(["left", "right", "both"]).optional(),

@@ -920,6 +920,7 @@ export const InstallCyberwareSchema = z.object({
 /** 只能由代码发出：标记或清除已安装义体的损坏状态 */
 export const CyberwareDamageSchema = z.object({
   type: z.literal("cyberware.damage"),
+  instanceId: z.string().min(1),
   id: z.string().min(1),
   broken: z.boolean(),
   name: z.string().min(1).optional(),

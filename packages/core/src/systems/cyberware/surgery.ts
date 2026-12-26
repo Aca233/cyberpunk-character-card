@@ -2,8 +2,8 @@ import type { Command } from "../../kernel/system";
 import type { HealthInternal } from "../health/schema";
 import type { SyncHumanity } from "../humanity/schema";
 import type { Npc } from "../npc/schema";
-import { installConstraints, resolveSurgeryPlan } from "./anatomy/engine";
-import type { BodyRig, SurgeryTier } from "./anatomy/schema";
+import { installConstraints, nativeLimbFrame, resolveSurgeryPlan } from "./anatomy/engine";
+import type { BodyRig, InstalledItem, SurgeryTier } from "./anatomy/schema";
 import {
   buildRigFromInstalled,
   expandMountedModels,
@@ -29,6 +29,24 @@ export function companionRig(
     expandMountedModels(npc.body?.cyberware ?? [], npc.body?.cyberwareMounts),
     definitions,
   );
+}
+
+/** 同步装配完成后的实际肢体状态，原位换件不产生虚假的缺肢。 */
+export function limbChanges(
+  rig: BodyRig,
+  removed: readonly InstalledItem[],
+  installed?: InstalledItem,
+  name?: string,
+): Command[] {
+  const changes: HealthInternal[] = [];
+  for (const item of removed) {
+    const limb = nativeLimbFrame(item);
+    if (limb && rig.nodes[item.nodeId]?.tissueState === "amputated")
+      changes.push({ type: "health.limb", action: "remove", ...limb });
+  }
+  const fitted = installed && nativeLimbFrame(installed);
+  if (fitted) changes.push({ type: "health.limb", action: "fit", ...fitted, name });
+  return changes;
 }
 
 /** 服务占用半开区间，允许无耗时交易和相邻排期。 */

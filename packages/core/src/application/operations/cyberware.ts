@@ -4,6 +4,7 @@ import { defineOperationModule } from "../../kernel/system";
 import { containerHolderTag, physicalTransferIssue } from "../../shared/containers";
 import { cyberwareActions } from "../../systems/cyberware/actions";
 import { clampCoolant } from "../../systems/cyberware/anatomy/engine";
+import { ensureBodyRig, projectInstalledFromRig } from "../../systems/cyberware/anatomy/sync";
 import {
   applyBoost,
   applyCyberware,
@@ -173,19 +174,18 @@ export const cyberwareOperations = defineOperationModule<
       return { ok: true };
     }
     if (command.type === "cyberware.damage") {
-      const entry = draft.installed.find((c) => c.id === command.id);
-      if (!entry) return { ok: false, reason: `没有装着${command.name ?? command.id}` };
-      if (command.broken) entry.broken = true;
-      else delete entry.broken;
-      if (draft.rig) {
-        for (const item of Object.values(draft.rig.items)) {
-          if (item.modelId === command.id) {
-            item.integrity = command.broken ? "disabled" : "intact";
-            delete item.juryRigged;
-          }
-        }
-        clampCoolant(draft.rig);
-      }
+      const catalog = cyberwareCatalog(_ctx.data);
+      const rig = ensureBodyRig(draft, catalog);
+      const item = rig.items[command.instanceId];
+      if (!item || item.modelId !== command.id)
+        return { ok: false, reason: `没有装着指定的${command.name ?? command.id}实例` };
+      if (item.integrity === "destroyed")
+        return { ok: false, reason: "报废义体不能再变更损坏状态" };
+      item.integrity = command.broken ? "disabled" : "intact";
+      delete item.juryRigged;
+      clampCoolant(rig);
+      draft.rig = rig;
+      draft.installed = projectInstalledFromRig(rig, catalog);
       return { ok: true, signals: ["cyberware.changed"] };
     }
     if (command.type === "cyberware.rigConfig") return applyRigConfig(draft, command, _ctx);

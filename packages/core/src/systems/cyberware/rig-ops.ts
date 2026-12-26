@@ -24,7 +24,13 @@ import { clinicMoodLock, prepareClinicQuotes } from "./quote";
 import { type CyberwarePart, type CyberwareState, type Ripperdoc, TRADE_IN_RATE } from "./schema";
 import { serviceWorld } from "./service";
 import { bindRigPart, ensureClinic, releaseRigPart, takeClinicPart } from "./stock";
-import { fbcAftercare, majorAftercare, providerBusy, surgeryDuration } from "./surgery";
+import {
+  fbcAftercare,
+  limbChanges,
+  majorAftercare,
+  providerBusy,
+  surgeryDuration,
+} from "./surgery";
 import { driveKindOf } from "./telemetry";
 import type {
   RigConfigCommand,
@@ -509,22 +515,7 @@ export function applyRigInstall(
   bindRigPart(physical, installed);
   draft.rig = rig;
   draft.installed = projectInstalledFromRig(rig, catalog);
-  const isArm =
-    mountId === "arm_frame" &&
-    (installed.nodeId === "left_arm" || installed.nodeId === "right_arm");
-  const isLeg =
-    mountId === "leg_frame" &&
-    (installed.nodeId === "left_leg" || installed.nodeId === "right_leg");
-  if (arch.setsOsseointegration && arch.mountId === mountId && (isArm || isLeg)) {
-    emit.push({
-      type: "health.limb",
-      action: "fit",
-      slot: isArm ? "arms" : "legs",
-      armSide:
-        installed.nodeId === "left_arm" || installed.nodeId === "left_leg" ? "left" : "right",
-      name: def.name,
-    });
-  }
+  emit.push(...limbChanges(rig, removed, installed, def.name));
   return {
     ok: true,
     emit,
@@ -571,7 +562,7 @@ export function applyRigRemove(
     ctx.now,
     doc ? `${doc.name}诊所拆下` : "快拆取下",
   );
-  const emit: Command[] = [];
+  const emit = limbChanges(rig, res.removed);
   if (receive > 0 && doc)
     emit.push({ type: "money", delta: receive, reason: `${doc.name}回收${name}` });
   draft.rig = rig;
