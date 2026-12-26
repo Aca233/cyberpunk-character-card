@@ -246,38 +246,59 @@ const TRIM_EAT = new RegExp(`\\s*${TRIM_MARK}\\s*`, "gu");
  */
 export function expandMacros(input: string, ctx: MacroContext, vars: Map<string, string>): string {
   const pick = (list: readonly string[]) => list[ctx.roll(list.length) - 1] ?? "";
-  let out = input.replace(/\{\{\/\/[\s\S]*?\}\}/g, "");
-  // 内层先展开，最多套 5 层
-  for (let pass = 0; pass < 5; pass++) {
-    const next = out.replace(/\{\{([^{}]*)\}\}/g, (whole, body: string) => {
-      const [head = "", ...rest] = body.split("::");
-      const key = head.trim();
-      const lower = key.toLowerCase();
-      if (lower === "user") return ctx.user;
-      if (lower === "char") return ctx.char;
-      if (lower === "lastusermessage") return ctx.lastUserMessage;
-      if (lower === "trim") return TRIM_MARK;
-      if (lower === "setvar") {
-        vars.set((rest[0] ?? "").trim(), rest.slice(1).join("::"));
-        return "";
-      }
-      if (lower === "getvar") return vars.get((rest[0] ?? "").trim()) ?? "";
-      if (lower === "random") return pick(rest);
-      if (lower.startsWith("random:")) return pick(key.slice(7).split(","));
-      // {{roll:2d6+1}}、{{roll:d20}}，也认酒馆的 {{roll 20}} / {{roll:20}}（一颗 20 面）
-      const dice = /^roll[: ]\s*(?:(\d*)d)?(\d+)\s*([+-]\s*\d+)?$/i.exec(key);
-      if (dice) {
-        const count = Math.min(100, Number(dice[1] || 1));
-        const sides = Math.max(1, Number(dice[2]));
-        let sum = Number((dice[3] ?? "0").replace(/\s/g, ""));
-        for (let i = 0; i < count; i++) sum += ctx.roll(sides);
-        return String(sum);
-      }
-      return whole;
-    });
-    if (next === out) break;
-    out = next;
+  const evaluate = (body: string): string => {
+    const [head = "", ...rest] = body.split("::");
+    const key = head.trim();
+    const lower = key.toLowerCase();
+    if (lower === "user") return ctx.user;
+    if (lower === "char") return ctx.char;
+    if (lower === "lastusermessage") return ctx.lastUserMessage;
+    if (lower === "trim") return TRIM_MARK;
+    if (lower === "setvar") {
+      vars.set((rest[0] ?? "").trim(), rest.slice(1).join("::"));
+      return "";
+    }
+    if (lower === "getvar") return vars.get((rest[0] ?? "").trim()) ?? "";
+    if (lower === "random") return pick(rest);
+    if (lower.startsWith("random:")) return pick(key.slice(7).split(","));
+    // {{roll:2d6+1}}、{{roll:d20}}，也认酒馆的 {{roll 20}} / {{roll:20}}（一颗 20 面）
+    const dice = /^roll[: ]\s*(?:(\d*)d)?(\d+)\s*([+-]\s*\d+)?$/i.exec(key);
+    if (dice) {
+      const count = Math.min(100, Number(dice[1] || 1));
+      const sides = Math.max(1, Number(dice[2]));
+      let sum = Number((dice[3] ?? "0").replace(/\s/g, ""));
+      for (let i = 0; i < count; i++) sum += ctx.roll(sides);
+      return String(sum);
+    }
+    return `{{${body}}}`;
+  };
+  // 从左向右，遇到闭括号立即求值：嵌套赋值必须先于同条后面的 getvar 生效。
+  // 只扫描预设源码，不把用户名、玩家输入等展开结果当成新的宏执行。
+  const parents: string[] = [];
+  let out = "";
+  let cursor = 0;
+  let depth = 0;
+  let commentDepth = 0;
+  for (const token of input.matchAll(/\{\{|\}\}/g)) {
+    if (token[0] === "{{") {
+      depth++;
+      if (depth > 5 || commentDepth) continue;
+      if (input.startsWith("//", token.index + 2)) commentDepth = depth;
+      parents.push(out + input.slice(cursor, token.index));
+      out = "";
+    } else {
+      if (depth === 0) continue;
+      const closing = depth--;
+      if (closing > 5 || (commentDepth && closing > commentDepth)) continue;
+      out =
+        (parents.pop() ?? "") +
+        (commentDepth ? "" : evaluate(out + input.slice(cursor, token.index)));
+      commentDepth = 0;
+    }
+    cursor = token.index + 2;
   }
+  out += input.slice(cursor);
+  while (parents.length) out = `${parents.pop()}{{${out}`;
   // {{trim}} 吃掉自己前后的空白
   return out.replace(TRIM_EAT, "");
 }

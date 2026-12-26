@@ -224,7 +224,7 @@ export function readTavernWorldbook(
     const depth = Math.max(0, Math.round(num(e.depth) ?? num(ext.depth) ?? 4));
     const role = parseRole(e.role ?? ext.role);
     const order = Math.round(num(e.order) ?? num(e.insertion_order) ?? 100);
-    const selective = e.selective === true || secondaryKeys.length > 0;
+    const selective = typeof e.selective === "boolean" ? e.selective : secondaryKeys.length > 0;
     const selectiveLogic = parseSelectiveLogic(e.selectiveLogic ?? ext.selectiveLogic);
     const caseSensitive =
       e.caseSensitive === true || e.case_sensitive === true || ext.case_sensitive === true;
