@@ -1104,6 +1104,9 @@ export const ItemFlowsSchema = z
       delta: amount.describe("净增正、净减负；仅复核撤回误报填 0"),
       evidence: evidence.unwrap().min(1).describe("转手旁白原句，指代时补引物名"),
       shop: id.optional().describe("登记商店实物买卖的商店 id，与 cash.link 对照"),
+      lootFrom: id
+        .optional()
+        .describe("拾取战利品填 groundLoot.from 或倒地对手 id；同地同款另有来源填 other"),
       receipt: z.boolean().optional().describe("仅回显界面已得物品填 true，不再入账"),
     }),
   )

@@ -191,7 +191,7 @@ function syncFoeToNpc(d: NarrativeDraft, npcId: string, state: "up" | "down" | "
   }
 }
 
-function applyCombat(d: NarrativeDraft, rng: Rng) {
+export function applyCombat(d: NarrativeDraft, rng: Rng) {
   const [change] = d.updates("combat");
   const active = change?.set.active;
   if (active || d.changes.creates.some((row) => row.kind === "foe")) {
@@ -289,10 +289,9 @@ function applyCombat(d: NarrativeDraft, rng: Rng) {
   }
 }
 
-export function applySociety(d: NarrativeDraft, input: TurnInput | undefined, rng: Rng) {
+export function applySociety(d: NarrativeDraft, input: TurnInput | undefined) {
   applyJobs(d);
   applyMessages(d, input);
-  applyCombat(d, rng);
   for (const { id, set, optional } of d.updates("faction")) {
     optional("factions", `势力状态 ${id}`, (factions) => {
       const def = factionCatalog(d.data).get(id);

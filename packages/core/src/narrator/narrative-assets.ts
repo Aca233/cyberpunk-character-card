@@ -316,6 +316,12 @@ function applyObjects(d: NarrativeDraft, inv: InventoryState, total: Map<string,
       throw new NarrativeChangeConflictError(`无法定位物品 ${id}，新增物品需登记名称与去向`);
     explicit.add(id);
     const quantity = requireState(set.quantity, "随身总数");
+    const looted = d.lootQuantities.get(id);
+    if (looted) {
+      if (quantity !== (original.get(id) ?? 0) + looted)
+        throw new NarrativeChangeConflictError(`战利品 ${id} 取得数量与随身账不符`);
+      continue;
+    }
     if (inv.objects[id]) {
       if (quantity > 1 || (moved.has(id) && moved.get(id) !== quantity))
         throw new NarrativeChangeConflictError(`独立物品 ${id} 的持有状态冲突`);
@@ -323,6 +329,10 @@ function applyObjects(d: NarrativeDraft, inv: InventoryState, total: Map<string,
         transfer(id, quantity ? "player" : "consumed");
     }
     total.set(id, quantity);
+  }
+  for (const id of d.lootQuantities.keys()) {
+    if (!explicit.has(id))
+      throw new NarrativeChangeConflictError(`战利品 ${id} 缺少 items.holdings 取得记录`);
   }
   return { catalog, explicit };
 }
@@ -700,6 +710,7 @@ export function applyAssets(d: NarrativeDraft) {
   applyVehicles(d);
   const inventoryKinds = new Set(["item", "holding", "equipment", "placement", "shopStock"]);
   if (
+    d.lootQuantities.size > 0 ||
     d.changes.creates.some((row) => row.kind === "item") ||
     d.changes.updates.some((row) => inventoryKinds.has(row.target.kind)) ||
     d.changes.removals.some((row) => row.target.kind === "holding")

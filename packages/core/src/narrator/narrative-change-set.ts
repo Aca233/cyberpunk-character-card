@@ -33,6 +33,7 @@ import {
 } from "./narrative-draft";
 import { bindExistingEquipment } from "./narrative-equipment";
 import { verifyEvidence, verifyFactEvidence } from "./narrative-evidence";
+import { applyNarrativeLoot } from "./narrative-loot";
 import { applyNetspace } from "./narrative-netspace";
 import {
   applyBody,
@@ -41,7 +42,7 @@ import {
   syncFollowingAfterTravel,
 } from "./narrative-people";
 import { NarrativeChangeSetSchema } from "./narrative-schema";
-import { applySociety } from "./narrative-society";
+import { applyCombat, applySociety } from "./narrative-society";
 
 export { NarrativeChangeConflictError } from "./narrative-draft";
 export {
@@ -395,8 +396,12 @@ export function applyNarrativeChangeSet(
     scoped(["body"], () => applyBody(d));
     scoped(["people"], () => applyNpcScans(d, pendingScans));
     syncFollowingAfterTravel(d, departedFrom, explicitlyMoved);
+    scoped(["combat", "items"], () => {
+      applyCombat(d, rng);
+      applyNarrativeLoot(d, options.itemFlows ?? [], rng);
+    });
     scoped(["items", "society"], () => applyAssets(d));
-    scoped(["society", "combat"], () => applySociety(d, options.input, rng));
+    scoped(["society", "combat"], () => applySociety(d, options.input));
     scoped(["netspace"], () => applyNetspace(d));
     verifySettlement(d, options.uiActions ?? [], rng, options.itemFlows);
     scoped(["facts"], () => applyFacts(d, options.input));

@@ -172,6 +172,11 @@ function itemChanges(d: NarrativeDraft) {
   for (const adjustments of [d.consumed, d.placementTransfers]) {
     for (const [id, n] of adjustments) after.set(id, (after.get(id) ?? 0) + n);
   }
+  for (const [instance, base] of d.lootInstances) {
+    const quantity = after.get(instance) ?? 0;
+    after.delete(instance);
+    after.set(base, (after.get(base) ?? 0) + quantity);
+  }
   const changes = new Map<string, number>();
   for (const id of new Set([...before.keys(), ...after.keys()])) {
     const delta = (after.get(id) ?? 0) - (before.get(id) ?? 0);
@@ -299,6 +304,20 @@ function verifyItems(d: NarrativeDraft, ui: Receipts, claims: ReturnType<typeof 
   const unmatched: TransferProof[] = [];
   for (const [id, delta] of changes) {
     const flow = pending.get(id);
+    if (delta > 0 && !flow?.shop && !flow?.lootFrom) {
+      const here = d.current("world").location;
+      const combat = d.current("combat");
+      if (
+        combat.groundLoot.some((row) => row.location === here && row.items.includes(id)) ||
+        (combat.active?.location === here &&
+          combat.active.foes.some(
+            (foe) => (foe.state === "down" || foe.state === "dead") && foe.carry.includes(id),
+          ))
+      )
+        throw new NarrativeChangeConflictError(
+          `现场有同款战利品 ${id}，请用 itemFlows.lootFrom 指明来源；另有来源写 other`,
+        );
+    }
     if (flow && flow.delta !== delta)
       throw new SettlementGap(`随身物品 ${id} 变化 ${delta} 与核对清单 ${flow.delta} 不符`, {
         missing: "mismatch",
@@ -381,6 +400,7 @@ function verifyShop(d: NarrativeDraft, cash: CashEntry[], claims: ReturnType<typ
         const flow = claims.pending.get(item);
         const qty = claims.changes.get(item) ?? 0;
         if (
+          (flow?.lootFrom && flow.lootFrom !== "other") ||
           !qty ||
           Math.sign(qty) === Math.sign(delta) ||
           accounted.has(item) ||

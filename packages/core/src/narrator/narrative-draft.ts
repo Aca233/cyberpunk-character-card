@@ -107,6 +107,9 @@ export class NarrativeDraft {
   expenses = 0;
   /** 同时声明伤口已处理和药品消耗时，只治疗同一处一次。 */
   readonly justTreated = new Set<object>();
+  /** 已按战斗规则发放的原型数量和物化后的独立 ID，随身账只复核，不再二次发放。 */
+  readonly lootQuantities = new Map<string, number>();
+  readonly lootInstances = new Map<string, string>();
   readonly consumed = new Map<string, number>();
   readonly placementTransfers = new Map<string, number>();
   readonly smithFees: { shop: string; amount: number }[] = [];
