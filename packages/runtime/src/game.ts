@@ -138,9 +138,10 @@ import { randomHex } from "./random";
 import { replacementPrefix } from "./replacement";
 import { checkResumeConnection, localCheckpointReplay, turnConnections } from "./resume-connection";
 import {
-  canExportCheckpoint,
+  canReplayCheckpoint,
   prepareSaveBundle,
   saveInitialWorld,
+  saveRuntime,
   validateCurrentWorld,
   verifySnapshots,
 } from "./save-migration";
@@ -378,16 +379,7 @@ export class GameService {
     return this.backgroundWorker.retry(id, track);
   }
 
-  private runtime(meta: SaveMeta) {
-    return workshopRuntime(
-      meta.workshopPacks ?? [],
-      meta.board?.customCyberware,
-      meta.board?.kit?.customItems,
-      // 进档的覆写/自建人物卡：身体里内嵌的自建装备与义体定义一并进目录
-      [...(meta.board?.npcOverrides ?? []), ...(meta.board?.people ?? [])],
-      meta.opening,
-    );
-  }
+  private readonly runtime = saveRuntime;
 
   async list(): Promise<Record<string, unknown>[]> {
     const out: Record<string, unknown>[] = [];
@@ -598,7 +590,8 @@ export class GameService {
       const { checkpoint, checkpointError } = await this.checkpointState(id);
       const omitCheckpoint =
         checkpointError ||
-        (checkpoint && !canExportCheckpoint(checkpoint, log.records, initial.world));
+        (checkpoint &&
+          !canReplayCheckpoint(checkpoint, log.records, meta, { initial: initial.world }));
       const snapshot = pickSnapshot(snapshots, log.records) ?? null;
       return {
         status: 200,
@@ -675,12 +668,20 @@ export class GameService {
     return { status: 201, body: { id, ...meta, notes } };
   }
 
-  private async checkpointState(id: string): Promise<{
+  private async checkpointState(
+    id: string,
+    loaded?: Loaded,
+  ): Promise<{
     readonly checkpoint?: TurnCheckpoint;
     readonly checkpointError?: string;
   }> {
     try {
       const checkpoint = await this.deps.checkpoints?.get(id);
+      if (checkpoint && loaded && checkpoint.baseVersion === loaded.records.length) {
+        const { meta, world, records } = loaded;
+        if (!canReplayCheckpoint(checkpoint, records, meta, { current: world }))
+          throw new TurnCheckpointCorruptError(id, ["引用或结算与存档不一致"]);
+      }
       return checkpoint ? { checkpoint } : {};
     } catch (error) {
       if (error instanceof TurnCheckpointCorruptError) return { checkpointError: error.message };
@@ -765,7 +766,7 @@ export class GameService {
       };
       const background = this.backgroundWorker.status(id, records, world);
       const version = logVersion(records);
-      const { checkpoint: cp, checkpointError } = await this.checkpointState(id);
+      const { checkpoint: cp, checkpointError } = await this.checkpointState(id, loaded);
       if (checkpointError) return { ...view, checkpointError, background };
       if (cp && cp.baseVersion === version) {
         return { ...view, checkpoint: checkpointSummaryOf(cp), background };
@@ -822,7 +823,11 @@ export class GameService {
         }
         if (storyEnded(world))
           return { status: 409, body: { error: "这个角色的故事已经结束，只能回看", version } };
-        const { checkpoint, checkpointError } = await this.checkpointState(id);
+        const { checkpoint, checkpointError } = await this.checkpointState(id, {
+          meta,
+          world,
+          records,
+        });
         if (checkpointError) {
           return {
             status: 409,
@@ -1088,7 +1093,11 @@ export class GameService {
           const blocked = phoneRules.replyBlock(baseline, request.input.replyTo);
           if (blocked) return { status: 409, body: { error: blocked, version } };
         }
-        const { checkpoint: storedCheckpoint, checkpointError } = await this.checkpointState(id);
+        const { checkpoint: storedCheckpoint, checkpointError } = await this.checkpointState(id, {
+          meta,
+          world,
+          records,
+        });
         if (checkpointError) {
           return { status: 409, body: { error: checkpointError, code: "checkpoint_corrupt" } };
         }
@@ -1767,7 +1776,11 @@ export class GameService {
       const commerce = commerceRules.CommerceStateSchema.safeParse(
         stateOf(world, "commerce") ?? {},
       );
-      const { checkpoint: storedCheckpoint, checkpointError } = await this.checkpointState(id);
+      const { checkpoint: storedCheckpoint, checkpointError } = await this.checkpointState(id, {
+        meta,
+        world,
+        records,
+      });
       const checkpoint =
         storedCheckpoint && storedCheckpoint.baseVersion === logVersion(records)
           ? checkpointSummaryOf(storedCheckpoint)

@@ -12,13 +12,14 @@ import {
   type Snapshot,
   type TurnCheckpoint,
   TurnCheckpointSchema,
+  validateCheckpointReplay,
   validateDomainWorld,
   validateThreadCityReferences,
   voidedSeqs,
   type WorldState,
 } from "@cp/core";
 import { z } from "zod";
-import { pendingWorldFollowups } from "./background-world";
+import { pendingWorldFollowups, storyEnded } from "./background-world";
 import { replacementPrefix } from "./replacement";
 import { workshopRuntime } from "./workshop-content";
 
@@ -42,15 +43,18 @@ export interface CurrentSaveBundle {
   readonly checkpoint?: TurnCheckpoint;
 }
 
-export function saveInitialWorld(meta: SaveMeta): WorldState {
-  const runtime = workshopRuntime(
+export function saveRuntime(meta: SaveMeta) {
+  return workshopRuntime(
     meta.workshopPacks ?? [],
     meta.board?.customCyberware,
     meta.board?.kit?.customItems,
     [...(meta.board?.npcOverrides ?? []), ...(meta.board?.people ?? [])],
     meta.opening,
   );
-  return newGameWorld(meta, runtime.content);
+}
+
+export function saveInitialWorld(meta: SaveMeta): WorldState {
+  return newGameWorld(meta, saveRuntime(meta).content);
 }
 
 function equal(a: unknown, b: unknown): boolean {
@@ -199,7 +203,8 @@ function currentWorlds(
 function validateCheckpoint(
   checkpoint: TurnCheckpoint,
   records: readonly LogRecord[],
-  initial: WorldState,
+  meta: SaveMeta,
+  worlds: { readonly initial?: WorldState; readonly current?: WorldState | undefined },
 ): void {
   if (checkpoint.baseVersion !== records.length)
     throw new Error("未完成回合不属于当前存档版本，原始断点未更改");
@@ -212,8 +217,14 @@ function validateCheckpoint(
           checkpoint.inputKey,
           checkpoint.updatedAt,
         );
+  const history = prefix.length ? [...records, ...prefix] : records;
+  const base =
+    worlds.current && !prefix.length
+      ? worlds.current
+      : runPrefix(worlds.initial ?? initialOf(meta), history);
+  if (storyEnded(base)) throw new Error("故事已经结束，不能继续未完成回合");
+  validateCheckpointReplay(checkpoint, base, history, saveRuntime(meta).data);
   if (checkpoint.stage !== "extracted") return;
-  const base = runPrefix(initial, [...records, ...prefix]);
   const extracted = checkpoint.extracted;
   if (!extracted) throw new Error("未完成回合缺少已结算结果，原始断点未更改");
   validateCurrentWorld(extracted.settledWorld);
@@ -223,13 +234,14 @@ function validateCheckpoint(
 }
 
 /** 单独读取断点只能校验结构，导出时还要确保它能在这份日志上恢复。 */
-export function canExportCheckpoint(
+export function canReplayCheckpoint(
   checkpoint: TurnCheckpoint,
   records: readonly LogRecord[],
-  initial: WorldState,
+  meta: SaveMeta,
+  worlds: { readonly initial?: WorldState; readonly current?: WorldState | undefined },
 ): boolean {
   try {
-    validateCheckpoint(checkpoint, records, initial);
+    validateCheckpoint(checkpoint, records, meta, worlds);
     return true;
   } catch {
     return false;
@@ -271,7 +283,13 @@ function prepareBundle(raw: RawSaveBundle): CurrentSaveBundle {
     if (z.record(z.string(), z.unknown()).parse(raw.checkpoint).schemaVersion !== 5)
       throw new Error("未完成回合使用旧版记账协议，无法恢复。原始存档和断点已保留。");
     checkpoint = TurnCheckpointSchema.parse(raw.checkpoint);
-    validateCheckpoint(checkpoint, records, initial);
+    try {
+      validateCheckpoint(checkpoint, records, meta, { initial, current: worlds[records.length] });
+    } catch (error) {
+      throw new Error(
+        `未完成回合无法按存档重放，未导入：${error instanceof Error ? error.message : "断点数据不一致"}`,
+      );
+    }
   }
   return {
     meta,

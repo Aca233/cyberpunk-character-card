@@ -12,6 +12,7 @@ export * from "./modules";
 export * from "./narrative-change-set";
 export * from "./offscreen";
 export * from "./pending";
+export { validateCheckpointReplay } from "./pipeline/extract-settlement";
 export { runDeferredWorldTasks } from "./pipeline/postturn-stage";
 export * from "./preset";
 export * from "./prompts";

@@ -29,13 +29,7 @@ import {
   requestExtractShape,
   requestItemFlows,
 } from "./extract-request";
-import {
-  LedgerIssue,
-  mergeReview,
-  normalizeReviews,
-  reviewPlan,
-  verifyLedger,
-} from "./extract-review";
+import { LedgerIssue, mergeReview, normalizeReviews, reviewPlan } from "./extract-review";
 import { settleNarrative, withOnsiteMeetings } from "./extract-settlement";
 
 export type { ExtractStageContext } from "./extract-context";
@@ -132,20 +126,7 @@ export async function runExtractAndSettleStage(
       saved || preparedData.ooc || ctx.inFlashback
         ? candidate
         : withOnsiteMeetings(ctx, candidate, npcs, speech.lines);
-    if (complete.revision) throw new Error("断点不能含有未处理的校正指令");
-    const pending = complete.narrativeChanges.unresolved.find((r) => r.kind !== "unmodeled_detail");
-    if (pending) throw new NarrativeChangeConflictError(`仍需确认：${pending.reason}`);
-    if (!preparedData.ooc) verifyLedger(complete, ctx.ledger, speech.narrative);
-    const result = settleNarrative(ctx, complete);
-    if (
-      saved &&
-      (!equalDomainValue(result.settledWorld, saved.settledWorld) ||
-        !equalDomainValue(result.settledPatches, saved.settledPatches) ||
-        !equalDomainValue(result.accepted, saved.accepted))
-    ) {
-      throw new Error("断点的状态、补丁或记录与正文变化不符");
-    }
-    return result;
+    return settleNarrative(ctx, complete, speech.narrative);
   };
   const noteCount = b.notes.length;
   let result: ExtractedCheckpointData;
