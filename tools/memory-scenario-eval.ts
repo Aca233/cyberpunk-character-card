@@ -507,6 +507,7 @@ async function scriptedTurn(
   if (!stage || stage === "prepared") expected.push("narrate");
   if (stage !== "extracted" && !ooc) expected.push("extract");
   const extract = {
+    itemFlows: [],
     ...(replyTo
       ? { society: { messages: [{ id: String(replyTo), reply: text, evidence: [clean] }] } }
       : {}),
@@ -1161,7 +1162,7 @@ async function crossStageChecks(errands: readonly MemoryAnchor[]) {
       surprise.messages.some((m) => m.content.includes("notify.inventory")),
     "缺少建卡字段或合法配图提示",
   );
-  const priceLabel = "正文 128K、辅助 32K 预留 16K，询价在辅助连接内完成同步";
+  const priceLabel = "正文 128K、辅助 32K 动态预留至多 16K，询价在辅助连接内完成同步";
   try {
     const price = await scriptedTurn(
       "去柜台找店员问一瓶水多少钱，只问价。",
@@ -1194,14 +1195,20 @@ async function crossStageChecks(errands: readonly MemoryAnchor[]) {
         body?.purpose === "narrator" &&
         sync?.purpose === "aux" &&
         requestTask(sync) === "extract" &&
-        requestInputTokens(sync) <= 16_000 &&
-        sync.maxOutputTokens === 16_000 &&
+        sync.maxOutputTokens !== undefined &&
+        sync.maxOutputTokens >= 4096 &&
+        sync.maxOutputTokens <= 16_000 &&
+        requestInputTokens(sync) + sync.maxOutputTokens <= 32_000 &&
+        (sync.maxOutputTokens === 16_000 ||
+          price.turn.notes.some((note) =>
+            note.includes(`本次同步输出上限调整为 ${sync.maxOutputTokens}`),
+          )) &&
         !!sync.responseFormat?.schema &&
         !!sync.responseFormat.sparseSchema &&
         sync.messages.some((m) => m.content.includes("店员说：“十欧元。”你还没有付款。")) &&
         JSON.stringify(stateOf(price.turn.world, "economy")) ===
           JSON.stringify(stateOf(world0, "economy")),
-      `应走 aux、输入 ≤ 16000、预留 16000、带定稿与协议且不扣款，实际 ${actual}`,
+      `应走 aux、输入+输出 ≤ 32000、预留 4096–16000 且缩减有记录、带定稿与协议且不扣款，实际 ${actual}`,
     );
   } catch (error) {
     check(priceLabel, false, error instanceof Error ? error.message : String(error));

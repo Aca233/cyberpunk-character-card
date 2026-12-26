@@ -18,6 +18,7 @@ import { requestTask } from "./scripted";
 /** 仅有定稿的记账夹具有可测语义；其他用例固定写一行无变化的正文，只测调用与重放。 */
 const replies: Readonly<Record<string, z.infer<typeof ExtractWireDocSchema>>> = {
   "planner-equipment-identity": {
+    itemFlows: [{ id: "new:gun", delta: 1, evidence: ["你接过一把掉漆的统一手枪。"] }],
     people: {
       creates: [
         {
@@ -42,6 +43,7 @@ const replies: Readonly<Record<string, z.infer<typeof ExtractWireDocSchema>>> = 
     },
   },
   "extract-equipment-identity": {
+    itemFlows: [{ id: "new:dose", delta: 1, evidence: ["你接过一支倾力治 1 型。"] }],
     people: {
       creates: [
         {
@@ -70,6 +72,13 @@ const replies: Readonly<Record<string, z.infer<typeof ExtractWireDocSchema>>> = 
     cash: { deltas: [{ delta: -10, evidence: ["你当场转给她十欧元，她确认到账"] }] },
   },
   "extract-miss-item": {
+    itemFlows: [
+      {
+        id: "maxdoc",
+        delta: 1,
+        evidence: ["酒保从吧台下面摸出一支 MaxDoc 急救注射器", "你把它揣进外套内袋。"],
+      },
+    ],
     items: {
       holdings: [
         {
@@ -103,6 +112,7 @@ export async function offlineTurn(c: EvalCase, scenario: Scenario) {
     choices: [],
     sceneMemory: { text: "已核对本轮经过。" },
     sceneEnd: false,
+    itemFlows: [],
     ...replies[c.id],
   });
   const reply = JSON.stringify(fixture);

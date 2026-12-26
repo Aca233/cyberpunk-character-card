@@ -820,6 +820,7 @@ async function checkpointChecks(): Promise<void> {
   };
   const narrative = "你花了一分钟检查桌面，没有带走任何物件。";
   const extract = {
+    itemFlows: [],
     choices: [],
     narrativeChanges: {
       updates: [
