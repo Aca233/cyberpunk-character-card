@@ -1,4 +1,4 @@
-import type { AbortSignalLike, LlmClient, LlmEvent, LlmRequest, LlmUsage } from "@cp/core";
+import type { AbortSignalLike, LlmClient, LlmEvent, LlmRequest } from "@cp/core";
 import { z } from "zod";
 import { type Profile, profileSamplingIssue } from "../config";
 import { EmptyReplyError } from "./empty-reply";
@@ -23,6 +23,7 @@ import { isBlockedResponse } from "./response-guard";
 import { messagesForSchema } from "./schema-messages";
 import { markLlmConnected } from "./stream-watchdog";
 import { executionFor } from "./task-plan";
+import { attemptFor, ReportedUsage } from "./task-stats";
 
 /** Gemini 原生文本流；不自动重试或续写，避免额外调用。 */
 const DEFAULT_BASE = "https://generativelanguage.googleapis.com/v1beta";
@@ -64,7 +65,6 @@ const VERTEX_SAFETY_CATEGORIES = [
   "HARM_CATEGORY_JAILBREAK",
 ] as const;
 
-const TokenCount = z.number().int().min(0);
 const ChunkSchema = z.object({
   candidates: z
     .array(
@@ -85,14 +85,6 @@ const ChunkSchema = z.object({
         finishReason: z.string().optional(),
       }),
     )
-    .optional(),
-  usageMetadata: z
-    .object({
-      promptTokenCount: TokenCount.optional(),
-      cachedContentTokenCount: TokenCount.optional(),
-      candidatesTokenCount: TokenCount.optional(),
-      thoughtsTokenCount: TokenCount.optional(),
-    })
     .optional(),
   error: z
     .object({
@@ -681,7 +673,7 @@ export function geminiClient(
       let sawSentinel = false;
       let text = "";
       let hasThought = false;
-      let tokens: z.infer<typeof ChunkSchema>["usageMetadata"];
+      const tokens = attemptFor(signal)?.tokens ?? new ReportedUsage(profile.type);
       for await (const event of readSse(provider, res.body, signal)) {
         if (event.data === "[DONE]") {
           sawSentinel = true;
@@ -693,6 +685,7 @@ export function geminiClient(
         } catch {
           throw new UpstreamError(`${provider} 返回了看不懂的数据`, undefined, true);
         }
+        tokens.read(raw);
         if (isBlockedResponse(raw)) {
           yield { type: "blocked", reason: blockedMessage };
           return;
@@ -713,8 +706,6 @@ export function geminiClient(
             true,
           );
         }
-        // 用量是到目前为止的累计值：后面的块覆盖前面的，不相加
-        if (chunk.usageMetadata) tokens = { ...tokens, ...chunk.usageMetadata };
         const candidate = chunk.candidates?.find((c) => (c.index ?? 0) === 0);
         if (!candidate) continue;
         const reason = candidate.finishReason;
@@ -748,22 +739,13 @@ export function geminiClient(
         if (reason === "STOP") finishReason = reason;
       }
       if (signal?.aborted) throw new AbortedError();
-      const cachedInputTokens = tokens?.cachedContentTokenCount;
-      const usage: LlmUsage | undefined = tokens
-        ? {
-            inputTokens: tokens.promptTokenCount ?? 0,
-            // 思考 token 按输出计费，一起算进输出
-            outputTokens: (tokens.candidatesTokenCount ?? 0) + (tokens.thoughtsTokenCount ?? 0),
-            ...(cachedInputTokens !== undefined ? { cachedInputTokens } : {}),
-          }
-        : undefined;
       if (!hasUsableText(text)) {
         throw new EmptyReplyError(provider, {
           finishReason,
           maxOutputTokens: outputLimit(profile, request),
-          usage,
+          usage: tokens.eventFields().usage,
           hasThought: hasThought || !!text.trim(),
-          thinkingTokens: tokens?.thoughtsTokenCount,
+          thinkingTokens: tokens.thinkingTokens,
         });
       }
       yield {
@@ -772,7 +754,7 @@ export function geminiClient(
         ...(upstreamFinishReason !== undefined ? { upstreamFinishReason } : {}),
         termination:
           upstreamFinishReason !== undefined ? "provider" : sawSentinel ? "sentinel" : "eof",
-        ...(usage ? { usage } : {}),
+        ...tokens.eventFields(),
       };
     },
   };

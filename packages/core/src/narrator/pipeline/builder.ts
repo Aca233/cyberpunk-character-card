@@ -20,7 +20,7 @@ import { NarratorStageError } from "../checkpoint";
 import { completeFinish, incompleteFinishDetail, isLengthFinish } from "../completion";
 import { responseJsonSchema, schemaDoc } from "../doc";
 import { preservesRepairContainerValue } from "../repair-preservation";
-import { modelJsonBody } from "../thought";
+import { hasModelBody, modelJsonBody } from "../thought";
 import { REPAIR_OUTPUT_TOKENS, RepairBudget, type RepairStage } from "../validation";
 import { preservesExtractSyntax } from "./extract-correction";
 import {
@@ -367,6 +367,7 @@ export class TurnBuilder {
 
   /** 在正文/思考拆分前观察上游事件；只传耗时增量，主动停止也能保留已观察的时间。 */
   observeModelEvent(id: string, event: LlmEvent): void {
+    if (event.type === "done" && event.usageWarning) noteOnce(this.notes, event.usageWarning);
     const index = this.generationSteps.findIndex((step) => step.id === id);
     const current = this.generationSteps[index];
     if (current?.status !== "running") return;
@@ -635,7 +636,7 @@ export class TurnBuilder {
       this.checkAborted();
       // 思考标签外仅余空代码围栏，也不是可修复的 JSON。空流同样是终态。
       text = modelJsonBody(text);
-      if (!text || /^```(?:json)?\s*```$/i.test(text)) {
+      if (!hasModelBody(text)) {
         const detail = isLengthFinish(finishReason)
           ? `输出额度 ${output} token 用尽，未返回可用内容`
           : "没有返回可用内容";

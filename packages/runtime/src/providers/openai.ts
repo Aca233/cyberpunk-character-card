@@ -1,11 +1,4 @@
-import type {
-  AbortSignalLike,
-  LlmClient,
-  LlmEvent,
-  LlmMessage,
-  LlmRequest,
-  LlmUsage,
-} from "@cp/core";
+import type { AbortSignalLike, LlmClient, LlmEvent, LlmMessage, LlmRequest } from "@cp/core";
 import type { Profile } from "../config";
 import { EmptyReplyError } from "./empty-reply";
 import {
@@ -22,6 +15,7 @@ import { checkTextFallback, hasUsableText, outputLimit } from "./model-limits";
 import { isBlockedResponse } from "./response-guard";
 import { messagesForSchema } from "./schema-messages";
 import { markLlmConnected } from "./stream-watchdog";
+import { attemptFor, ReportedUsage } from "./task-stats";
 
 /** OpenAI 兼容接口（/chat/completions）：OpenAI 本身、New API 一类中转站、Ollama 都走这里 */
 
@@ -52,15 +46,6 @@ interface ChatChunk {
     };
     readonly finish_reason?: string | null;
   }[];
-  readonly usage?: {
-    readonly prompt_tokens?: number;
-    readonly completion_tokens?: number;
-    readonly completion_tokens_details?: { readonly reasoning_tokens?: number } | null;
-    readonly prompt_tokens_details?: { readonly cached_tokens?: number } | null;
-    readonly prompt_cache_hit_tokens?: number;
-    readonly cache_read_input_tokens?: number;
-    readonly cache_creation_input_tokens?: number;
-  } | null;
   readonly error?: {
     readonly message?: unknown;
     readonly code?: string | number | null;
@@ -399,10 +384,9 @@ export function openAiClient(profile: Profile, apiKey: string | undefined): LlmC
       let finishReason = "";
       let upstreamFinishReason: string | undefined;
       let sawSentinel = false;
-      let usage: LlmUsage | undefined;
+      const tokens = attemptFor(signal)?.tokens ?? new ReportedUsage(profile.type);
       let output = "";
       let hasThought = false;
-      let thinkingTokens: number | undefined;
       // 只扣住仍可能是上游错误的前缀，正常短正文也及时交给上层保草稿。
       let head = "";
       let headState: "pending" | "story" | "error" = "pending";
@@ -418,6 +402,7 @@ export function openAiClient(profile: Profile, apiKey: string | undefined): LlmC
           } catch {
             throw new UpstreamError(`${provider} 返回了看不懂的数据`, undefined, true);
           }
+          tokens.read(chunk);
           if (isBlockedResponse(chunk)) {
             yield { type: "blocked", reason: "上游拦截了这段内容" };
             return;
@@ -482,22 +467,6 @@ export function openAiClient(profile: Profile, apiKey: string | undefined): LlmC
               }
             }
           }
-          if (chunk.usage) {
-            thinkingTokens =
-              chunk.usage.completion_tokens_details?.reasoning_tokens ?? thinkingTokens;
-            const cached =
-              chunk.usage.prompt_tokens_details?.cached_tokens ??
-              chunk.usage.prompt_cache_hit_tokens ??
-              chunk.usage.cache_read_input_tokens ??
-              usage?.cachedInputTokens;
-            const write = chunk.usage.cache_creation_input_tokens ?? usage?.cacheWriteTokens;
-            usage = {
-              inputTokens: chunk.usage.prompt_tokens ?? usage?.inputTokens ?? 0,
-              outputTokens: chunk.usage.completion_tokens ?? usage?.outputTokens ?? 0,
-              ...(cached !== undefined ? { cachedInputTokens: cached } : {}),
-              ...(write !== undefined ? { cacheWriteTokens: write } : {}),
-            };
-          }
         }
       } catch (error) {
         // 只补放已排除错误前缀的正文，随后保留原始异常；取消和疑似错误体都不放出。
@@ -527,9 +496,9 @@ export function openAiClient(profile: Profile, apiKey: string | undefined): LlmC
         throw new EmptyReplyError(provider, {
           finishReason,
           maxOutputTokens: maxTokens,
-          usage,
+          usage: tokens.eventFields().usage,
           hasThought: hasThought || !!output.trim(),
-          thinkingTokens,
+          thinkingTokens: tokens.thinkingTokens,
         });
       }
       // [DONE] / EOF 只表示传输结束，不能据此补成自然完成；已有正文交上层保草稿。
@@ -539,7 +508,7 @@ export function openAiClient(profile: Profile, apiKey: string | undefined): LlmC
         ...(upstreamFinishReason !== undefined ? { upstreamFinishReason } : {}),
         termination:
           upstreamFinishReason !== undefined ? "provider" : sawSentinel ? "sentinel" : "eof",
-        ...(usage ? { usage } : {}),
+        ...tokens.eventFields(),
       };
     },
   };

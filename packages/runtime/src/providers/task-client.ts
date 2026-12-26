@@ -42,12 +42,6 @@ export class TaskClient implements LlmClient {
                 : "incomplete",
             event.termination,
           );
-          // 兼容事件要求输入输出成对出现，缺项留给明细，不把缺失当成零。
-          if (event.usage && !attempt.hasUsagePair()) {
-            const { usage: _usage, ...rest } = event;
-            yield rest;
-            continue;
-          }
         }
         yield event;
       }

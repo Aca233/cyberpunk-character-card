@@ -97,6 +97,8 @@ export type LlmEvent =
       /** provider 表示上游给出原因；否则区分仅收到结束哨兵与直接 EOF。 */
       readonly termination?: "provider" | "sentinel" | "eof";
       readonly usage?: LlmUsage;
+      /** 异常用量只影响统计，不应阻止有效正文保存。 */
+      readonly usageWarning?: string;
     };
 
 export interface LlmClient {

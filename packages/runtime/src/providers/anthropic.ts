@@ -5,7 +5,6 @@ import type {
   LlmMessage,
   LlmMessageImage,
   LlmRequest,
-  LlmUsage,
 } from "@cp/core";
 import { type Profile, profileSamplingIssue } from "../config";
 import { EmptyReplyError } from "./empty-reply";
@@ -23,6 +22,7 @@ import { hasUsableText, outputLimit } from "./model-limits";
 import { isBlockedResponse } from "./response-guard";
 import { messagesForSchema } from "./schema-messages";
 import { markLlmConnected } from "./stream-watchdog";
+import { attemptFor, ReportedUsage } from "./task-stats";
 
 /** Anthropic 原生 Messages API（/v1/messages）流式接入 */
 
@@ -30,25 +30,14 @@ const DEFAULT_BASE = "https://api.anthropic.com/v1";
 const ANTHROPIC_VERSION = "2023-06-01";
 const DEFAULT_MAX_TOKENS = 8192;
 
-interface AnthropicUsage {
-  readonly input_tokens?: number;
-  readonly output_tokens?: number;
-  readonly cache_read_input_tokens?: number;
-  readonly cache_creation_input_tokens?: number;
-}
-
 interface AnthropicEvent {
   readonly type?: string;
-  readonly message?: {
-    readonly usage?: AnthropicUsage;
-  };
   readonly delta?: {
     readonly type?: string;
     readonly text?: string;
     readonly thinking?: string;
     readonly stop_reason?: string | null;
   };
-  readonly usage?: AnthropicUsage;
   readonly error?: {
     readonly type?: string;
     readonly message?: string;
@@ -279,28 +268,12 @@ export function anthropicClient(profile: Profile, apiKey: string): LlmClient {
       }
       if (!res.body) throw new UpstreamError(`${provider} 没有返回内容`, res.status);
 
-      let inputTokens = 0;
-      let outputTokens = 0;
-      let cachedInputTokens: number | undefined;
-      let cacheWriteTokens: number | undefined;
-      let hasUsage = false;
+      const tokens = attemptFor(signal)?.tokens ?? new ReportedUsage(profile.type);
       let finishReason = "";
       let upstreamFinishReason: string | undefined;
       let sawSentinel = false;
       let output = "";
       let hasThought = false;
-
-      const absorbUsage = (u: AnthropicUsage) => {
-        if (u.input_tokens !== undefined) inputTokens = u.input_tokens;
-        if (u.output_tokens !== undefined) outputTokens = u.output_tokens;
-        if (u.cache_read_input_tokens !== undefined) {
-          cachedInputTokens = u.cache_read_input_tokens;
-        }
-        if (u.cache_creation_input_tokens !== undefined) {
-          cacheWriteTokens = u.cache_creation_input_tokens;
-        }
-        hasUsage = true;
-      };
 
       for await (const event of readSse(provider, res.body, signal)) {
         if (event.data === "[DONE]") {
@@ -314,6 +287,7 @@ export function anthropicClient(profile: Profile, apiKey: string): LlmClient {
         } catch {
           throw new UpstreamError(`${provider} 返回了看不懂的数据`, undefined, true);
         }
+        tokens.read(payload);
         const kind = payload.type ?? event.event ?? "";
         if (isBlockedResponse(payload) || isBlockedResponse({ type: kind })) {
           yield { type: "blocked", reason: "Anthropic 拒绝回答这段内容" };
@@ -327,9 +301,7 @@ export function anthropicClient(profile: Profile, apiKey: string): LlmClient {
             payload.error?.type === "api_error";
           throw new UpstreamError(`${provider} 生成出错：${msg}`, undefined, retryable);
         }
-        if (kind === "message_start" && payload.message?.usage) {
-          absorbUsage(payload.message.usage);
-        } else if (kind === "content_block_delta" && payload.delta?.type === "text_delta") {
+        if (kind === "content_block_delta" && payload.delta?.type === "text_delta") {
           const text = payload.delta.text;
           if (text) {
             output += text;
@@ -349,7 +321,6 @@ export function anthropicClient(profile: Profile, apiKey: string): LlmClient {
           ) {
             upstreamFinishReason = payload.delta.stop_reason;
           }
-          if (payload.usage) absorbUsage(payload.usage);
         } else if (kind === "message_stop") {
           sawSentinel = true;
           break;
@@ -357,22 +328,11 @@ export function anthropicClient(profile: Profile, apiKey: string): LlmClient {
       }
 
       if (signal?.aborted) throw new AbortedError();
-      // Anthropic 的 input_tokens 只含未命中缓存的部分；总输入应加回 cache_read 与 cache_creation，
-      // 与 OpenAI prompt_tokens / Gemini promptTokenCount 口径保持一致，便于统一计算缓存命中率。
-      const totalInputTokens = inputTokens + (cachedInputTokens ?? 0) + (cacheWriteTokens ?? 0);
-      const usage: LlmUsage | undefined = hasUsage
-        ? {
-            inputTokens: totalInputTokens,
-            outputTokens,
-            ...(cachedInputTokens !== undefined ? { cachedInputTokens } : {}),
-            ...(cacheWriteTokens !== undefined ? { cacheWriteTokens } : {}),
-          }
-        : undefined;
       if (!hasUsableText(output)) {
         throw new EmptyReplyError(provider, {
           finishReason,
           maxOutputTokens: maxTokens,
-          usage,
+          usage: tokens.eventFields().usage,
           hasThought: hasThought || !!output.trim(),
         });
       }
@@ -383,7 +343,7 @@ export function anthropicClient(profile: Profile, apiKey: string): LlmClient {
         ...(upstreamFinishReason !== undefined ? { upstreamFinishReason } : {}),
         termination:
           upstreamFinishReason !== undefined ? "provider" : sawSentinel ? "sentinel" : "eof",
-        ...(usage ? { usage } : {}),
+        ...tokens.eventFields(),
       };
     },
   };

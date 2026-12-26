@@ -252,16 +252,6 @@ export async function* readSse(
       data.length > 0
         ? { data: data.join("\n"), ...(event ? { event } : {}), ...(id ? { id } : {}) }
         : undefined;
-    if (out && /"usage(?:Metadata)?"\s*:/.test(out.data)) {
-      const attempt = attemptFor(signal);
-      if (attempt) {
-        try {
-          attempt.readUsage(JSON.parse(out.data));
-        } catch {
-          /* 协议错误交给适配器处理 */
-        }
-      }
-    }
     event = undefined;
     data = [];
     return out;
