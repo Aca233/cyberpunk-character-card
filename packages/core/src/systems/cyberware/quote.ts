@@ -14,7 +14,7 @@ import {
   type Ripperdoc,
 } from "./schema";
 import { actualStock, clinicState, initialClinicStaff } from "./stock";
-import { planSingleInstall, surgeryDuration } from "./surgery";
+import { planSingleInstall, providerBusy, surgeryDuration } from "./surgery";
 
 export const DoctorRosterSchema = z.object({
   npcs: z
@@ -250,17 +250,7 @@ export function quoteAtClinic(
   const needsChair = duration > 0;
   if (needsChair && !clinic.equipment.includes("surgery"))
     return { ok: false, reason: "诊所缺少可用手术设备" };
-  if (
-    needsChair &&
-    Object.values(state.services).some(
-      (service) =>
-        service.id !== options.service &&
-        ["booked", "active"].includes(service.status) &&
-        service.provider === provider.id &&
-        (duration ? service.scheduledAt < endsAt : service.scheduledAt <= startsAt) &&
-        service.endsAt > startsAt,
-    )
-  )
+  if (providerBusy(state, provider.id, startsAt, duration, options.service))
     return { ok: false, reason: `${provider.name}在这个时段已有服务预约` };
   const common = {
     providerId: provider.id,

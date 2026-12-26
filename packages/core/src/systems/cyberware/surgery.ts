@@ -13,7 +13,7 @@ import {
   resolveMountId,
 } from "./anatomy/sync";
 import { archetypeOf } from "./catalog";
-import type { CyberwareDef, CyberwareTerms, Ripperdoc } from "./schema";
+import type { CyberwareDef, CyberwareState, CyberwareTerms, Ripperdoc } from "./schema";
 
 /** 同伴的术前报价与下单使用同一棵解剖树，不能借用玩家自己的基座。 */
 export function companionRig(
@@ -29,6 +29,35 @@ export function companionRig(
     expandMountedModels(npc.body?.cyberware ?? [], npc.body?.cyberwareMounts),
     definitions,
   );
+}
+
+/** 服务占用半开区间，允许无耗时交易和相邻排期。 */
+export function providerBusy(
+  state: CyberwareState,
+  provider: string,
+  start: number,
+  minutes: number,
+  except?: string,
+): boolean {
+  return (
+    minutes > 0 &&
+    Object.values(state.services).some(
+      (s) =>
+        s.id !== except &&
+        s.provider === provider &&
+        (s.status === "booked" || s.status === "active") &&
+        s.scheduledAt < start + minutes &&
+        s.endsAt > start,
+    )
+  );
+}
+
+export function majorAftercare(name: string, endsAt: number) {
+  return {
+    type: "health.recovery",
+    until: endsAt + 12 * 60,
+    note: `刚完成${name}侵入式安装，12 小时内手术切口与神经接口仍在适应期`,
+  } satisfies HealthInternal;
 }
 
 export function surgeryDuration(tier: SurgeryTier, doc: Ripperdoc): number {

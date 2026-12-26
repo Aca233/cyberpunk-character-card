@@ -22,7 +22,7 @@ import {
 } from "./quote";
 import { ArmSideSchema, type CyberwareCommand, CyberwareStateSchema } from "./schema";
 import { actualStock, clinicState } from "./stock";
-import { companionRig, planSingleInstall, surgeryDuration } from "./surgery";
+import { companionRig, planSingleInstall, providerBusy, surgeryDuration } from "./surgery";
 
 /** 在义体医生那里买一件装上；物理互斥时只替换已确认的旧件；credit 是钱不够时赊账；传 forNpc 时直接给同行同伴安装 */
 export const BuyCyberwareActionSchema = z.strictObject({
@@ -156,7 +156,7 @@ function checkCompanionClinic(
       reason: `${npc.name}目前处于${npc.vitals.condition === "dying" ? "濒死" : "昏迷失能"}状态，请先急救稳定伤势再做义体手术`,
     };
   }
-  return { ok: true as const, doc, mood, npc };
+  return { ok: true as const, doc, mood, npc, provider };
 }
 
 /** 现有按钮确认框已经展示将出售的旧件；转换为与正文相同的交易指令。 */
@@ -192,6 +192,9 @@ function ripperdocCommands(
       const rig = companionRig(npc, catalog);
       const plan = planSingleInstall(rig, def, { armSide: action.armSide, nodeId: action.nodeId });
       if (!plan.ok) return `${npc.name}无法安装${def.name}：${plan.reason}`;
+      const minutes = surgeryDuration(plan.tier, doc);
+      if (providerBusy(state, checked.provider.id, world.time, minutes))
+        return `${checked.provider.name}在这个时段已有服务预约`;
       const price = Math.round((def.price * doc.priceFactor * (mood?.factor ?? 1)) / 100) * 100;
       const eddies = EconomyStateSchema.parse(stateOf(world, "economy")).eddies;
       if (eddies < price) {
@@ -216,7 +219,7 @@ function ripperdocCommands(
       out.push({
         type: "world.rest",
         mode: "none",
-        minutes: surgeryDuration(plan.tier, doc),
+        minutes,
         reason: `在${doc.name}陪同${npc.name}完成${def.name}安装手术`,
       });
       return out;
@@ -258,6 +261,8 @@ function ripperdocCommands(
       const checked = checkCompanionClinic(world, action.doc, action.forNpc, data, state);
       if (!checked.ok) return checked.reason;
       const { doc, npc } = checked;
+      if (providerBusy(state, checked.provider.id, world.time, doc.serviceMinutes.remove))
+        return `${checked.provider.name}在这个时段已有服务预约`;
       const chrome = npc.body?.cyberware ?? [];
       if (!chrome.includes(action.id)) return `${npc.name}没有装着这件义体`;
       const def = cyberwareCatalog(data).get(action.id);

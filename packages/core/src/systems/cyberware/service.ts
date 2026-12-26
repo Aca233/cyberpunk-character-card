@@ -17,7 +17,13 @@ import {
   CyberwareTermsSchema,
 } from "./schema";
 import { clinicState, ensureClinic, takeClinicPart } from "./stock";
-import { fbcAftercare, fbcRecoveryNote, planSingleInstall } from "./surgery";
+import {
+  fbcAftercare,
+  fbcRecoveryNote,
+  majorAftercare,
+  planSingleInstall,
+  providerBusy,
+} from "./surgery";
 import type { ServiceCommand } from "./workshop-schema";
 
 export function serviceWorld(draft: Draft<CyberwareState>, ctx: SystemContext) {
@@ -173,14 +179,7 @@ function progressIssue(
   if (action === "resume") {
     if (startAt < world.time) return invalidQuote("不能倒填手术恢复时间");
     if (startAt > world.time) return { ok: false, reason: "尚未到继续手术的开始时刻" };
-    const competing = Object.values(state.services).some(
-      (s) =>
-        s.id !== service.id &&
-        s.provider === service.provider &&
-        ["active", "booked"].includes(s.status) &&
-        s.scheduledAt < startAt + service.remaining &&
-        s.endsAt > startAt,
-    );
+    const competing = providerBusy(state, service.provider, startAt, service.remaining, service.id);
     if (competing) return { ok: false, reason: "医生剩余时段与已有预约冲突" };
   }
   if (service.terms.action === "install") {
@@ -254,13 +253,9 @@ export function finishService(
       emit.push(...fbcAftercare(installedDef.name, service.endsAt));
       finishNotes.push(fbcRecoveryNote(installedDef.name));
     } else if (plan.tier === "major") {
-      const recoveryNote = `刚完成${installedDef.name}侵入式安装，12 小时内手术切口与神经接口仍在适应期`;
-      emit.push({
-        type: "health.recovery",
-        until: service.endsAt + 12 * 60,
-        note: recoveryNote,
-      });
-      finishNotes.push(recoveryNote);
+      const recovery = majorAftercare(installedDef.name, service.endsAt);
+      emit.push(recovery);
+      finishNotes.push(recovery.note);
     }
   } else if (service.terms.action === "repair") {
     if (service.part) {

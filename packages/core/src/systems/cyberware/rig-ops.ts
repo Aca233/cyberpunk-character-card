@@ -24,7 +24,7 @@ import { clinicMoodLock, prepareClinicQuotes } from "./quote";
 import { type CyberwarePart, type CyberwareState, type Ripperdoc, TRADE_IN_RATE } from "./schema";
 import { serviceWorld } from "./service";
 import { bindRigPart, ensureClinic, releaseRigPart, takeClinicPart } from "./stock";
-import { fbcAftercare, surgeryDuration } from "./surgery";
+import { fbcAftercare, majorAftercare, providerBusy, surgeryDuration } from "./surgery";
 import { driveKindOf } from "./telemetry";
 import type {
   RigConfigCommand,
@@ -119,15 +119,7 @@ function rigClinic(
   if (duration > 0) {
     if (!clinic.equipment.includes("surgery"))
       return { ok: false as const, reason: "诊所缺少可用手术设备" };
-    if (
-      Object.values(draft.services).some(
-        (service) =>
-          service.provider === provider.id &&
-          (service.status === "booked" || service.status === "active") &&
-          service.scheduledAt < ctx.now + duration &&
-          service.endsAt > ctx.now,
-      )
-    )
+    if (providerBusy(draft, provider.id, ctx.now, duration))
       return { ok: false as const, reason: `${provider.name}在这个时段已有服务预约` };
   }
   return { ok: true as const, doc, mood, duration };
@@ -356,6 +348,7 @@ export function applyRigInstall(
   if (visit && !visit.ok) return visit;
   const doc = visit?.doc;
   const surgeryMinutes = visit?.duration ?? 0;
+  const endsAt = ctx.now + surgeryMinutes;
   const emit: Command[] = [];
   const notes: string[] = [];
   const salvaged = doc?.blackMarket && !ownedPart && !command.provenance;
@@ -368,7 +361,6 @@ export function applyRigInstall(
   if (chassis) {
     if (command.nodeId !== "torso" || mountId !== "chassis_frame")
       return { ok: false, reason: "全身换壳必须装入躯干底盘" };
-    const endsAt = ctx.now + surgeryMinutes;
     const converted = convertRigToFbc(rig, chassis, new Set(command.keepModularIds), endsAt);
     removed = converted.returnedToStock;
     const chassisMount = rig.nodes.torso?.mounts.chassis_frame;
@@ -412,7 +404,7 @@ export function applyRigInstall(
         return { ok: false, reason: "待换件与当前挂点的实际冲突不符，请重新确认手术" };
       }
     }
-    const result = installOnRig(rig, { ...spec, replaceInstanceIds: [...authorized] }, ctx.now);
+    const result = installOnRig(rig, { ...spec, replaceInstanceIds: [...authorized] }, endsAt);
     if (!result.ok) return result;
     instanceId = result.instanceId;
     removed = result.removed;
@@ -421,6 +413,11 @@ export function applyRigInstall(
         ? `快拆装入「${node?.label ?? command.nodeId}」：${def.name}`
         : `${doc?.name}在「${node?.label ?? command.nodeId}」装上${def.name}${result.healDays > 0 ? `（预计愈合 ${result.healDays} 天）` : ""}`,
     );
+    if (tier === "major") {
+      const recovery = majorAftercare(def.name, endsAt);
+      emit.push(recovery);
+      notes.push(recovery.note);
+    }
   }
 
   const installed = rig.items[instanceId];

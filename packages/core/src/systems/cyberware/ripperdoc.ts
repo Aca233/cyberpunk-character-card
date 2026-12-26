@@ -27,7 +27,7 @@ import {
   EXCLUSIVE_GROUP_LABELS,
   SLOT_LABELS,
 } from "./schema";
-import { companionRig, planSingleInstall } from "./surgery";
+import { companionRig, planSingleInstall, providerBusy, surgeryDuration } from "./surgery";
 import { bonusText } from "./view";
 
 /** 当前地点开着的义体医生；不在诊所时是 null */
@@ -220,7 +220,16 @@ export function ripperdocView({ world, data }: ViewContext) {
                   ? {
                       nodeId: plan.nodeId,
                       label: body.nodes[plan.nodeId]?.label ?? plan.nodeId,
-                      locked: null,
+                      locked:
+                        context.provider.ok &&
+                        providerBusy(
+                          state,
+                          context.provider.id,
+                          world.time,
+                          surgeryDuration(plan.tier, doc),
+                        )
+                          ? `${context.provider.name}在这个时段已有服务预约`
+                          : null,
                     }
                   : { nodeId: null, label: null, locked: plan.reason },
               ];
