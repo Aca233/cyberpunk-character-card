@@ -24,9 +24,10 @@ import {
   cyberwareExclusiveGroup,
 } from "../systems/cyberware/schema";
 import { bindRigPart, partId, releaseRigPart } from "../systems/cyberware/stock";
-import { fbcSymptom } from "../systems/cyberware/surgery";
+import { fbcSymptom, limbChanges } from "../systems/cyberware/surgery";
 import { isItemEffective } from "../systems/cyberware/telemetry";
-import type { Limb } from "../systems/health/schema";
+import { applyLimb } from "../systems/health/apply";
+import { HealthInternalSchemas, type Limb } from "../systems/health/schema";
 import { applySyncHumanity } from "../systems/humanity/apply";
 import { SyncHumanitySchema } from "../systems/humanity/schema";
 import { NarrativeChangeConflictError, type NarrativeDraft, requireState } from "./narrative-draft";
@@ -115,6 +116,8 @@ export function applyChrome(
   const catalog = cyberwareCatalog(d.data);
   state.rig ??= ensureBodyRig(state, catalog);
   const rig = state.rig;
+  const previousItems = Object.values(rig.items);
+  const mounted = new Set(previousItems.map((item) => item.instanceId));
   const removed = new Set(changes.filter(({ set }) => set.installed === false).map(({ id }) => id));
   for (const { id, set } of changes) {
     if (set.installed !== false) continue;
@@ -229,6 +232,18 @@ export function applyChrome(
     );
   }
   state.installed = projectInstalledFromRig(rig, catalog);
+  // 叙事直接拆装也须以实际挂点实例为准，避免主架已卸下而身体仍能正常行走。
+  const missing = previousItems.filter((item) => !rig.items[item.instanceId]);
+  const changesToLimbs = limbChanges(rig, missing);
+  for (const item of Object.values(rig.items)) {
+    if (!mounted.has(item.instanceId))
+      changesToLimbs.push(...limbChanges(rig, [], item, catalog.get(item.modelId)?.name));
+  }
+  for (const event of changesToLimbs) {
+    const result = applyLimb(d.edit("health"), HealthInternalSchemas["health.limb"].parse(event));
+    if (!result.ok) throw new NarrativeChangeConflictError(result.reason);
+    if (result.notes) d.notes.push(...result.notes);
+  }
   // 关闭仅结束当前开启状态，历史负荷由 applyBoost 独立维护。
   if (
     state.boost &&

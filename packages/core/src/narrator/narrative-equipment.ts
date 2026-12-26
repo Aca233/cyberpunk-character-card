@@ -3,6 +3,7 @@ import { evidenceMatches, normalizeEvidenceText } from "../shared/evidence";
 import { ITEM_ART } from "../shared/item-art";
 import { cyberwareCatalog } from "../systems/cyberware/apply";
 import { type CyberwareDef, CyberwareDefSchema } from "../systems/cyberware/schema";
+import { syncCompanionParts } from "../systems/cyberware/stock";
 import { type ItemDef, ItemDefSchema } from "../systems/inventory/schema";
 import { fitNpcChrome } from "../systems/npc/body";
 import type { Npc } from "../systems/npc/schema";
@@ -317,6 +318,7 @@ export function bindNpcEquipment(d: NarrativeDraft, npc: Npc, gear?: string[], c
     const kept = loadout.cyberware.flatMap((id) => own.get(id) ?? []);
     if (kept.length) npc.body.cyberwareDefs = kept;
     else delete npc.body.cyberwareDefs;
+    syncCompanionParts(d.edit("cyberware"), npc, catalog);
     for (const [device, state] of Object.entries(npc.behaviorChips ?? {})) {
       if (!npc.body.cyberware.includes(device) && state.mode !== "off") {
         state.mode = "off";

@@ -6,6 +6,7 @@ import { applyBehaviorChip } from "../systems/cyberware/behavior";
 import { opticalScanners } from "../systems/cyberware/telemetry";
 import { INJURY_HEAL_MINUTES } from "../systems/health/injuries";
 import { InjurySchema } from "../systems/health/schema";
+import { repayCrew } from "../systems/jobs/apply";
 import { applyTie } from "../systems/npc/apply";
 import { applyNpcBody } from "../systems/npc/body";
 import { memoryBlocked, recordKnowledge, rememberBond } from "../systems/npc/memory";
@@ -305,6 +306,16 @@ export function applyPeople(d: NarrativeDraft) {
           throw new NarrativeChangeConflictError(
             `${npc.name}第 ${item.entry} 条往来不存在或已经结清`,
           );
+        if (entry.crewJob && entry.amount) {
+          if (item.nonCash) throw new NarrativeChangeConflictError("委托欠分成须按实际支付结清");
+          const paid = repayCrew(d.edit("jobs"), {
+            type: "jobs.crewRepaid",
+            job: entry.crewJob,
+            npc: npc.id,
+            amount: entry.amount,
+          });
+          if (!paid.ok) throw new NarrativeChangeConflictError(paid.reason);
+        }
         entry.settledAt = d.time;
         entry.how = item.how;
       }

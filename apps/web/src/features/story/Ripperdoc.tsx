@@ -612,6 +612,7 @@ export function Ripperdoc({
   const renderPartActions = (inst: cyberwareRules.InstalledItem, compact = false) => {
     const { modelId, instanceId, mountId, integrity } = inst;
     const repairPrice = doc.repair[instanceId];
+    const removeFee = doc.removeFee[instanceId] ?? 0;
     const buyback = doc.buyback[modelId] ?? 0;
     const destroyed = integrity === "destroyed";
     const remove = (disposition: "keep" | "sell" | "scrap") => {
@@ -638,10 +639,11 @@ export function Ripperdoc({
         ) : destroyed ? (
           <Button
             small={compact}
-            disabled={!onRigRemove || working}
+            disabled={!onRigRemove || working || removeFee > eddies}
+            reason={removeFee > eddies ? "欧元不够" : undefined}
             onClick={() => remove("scrap")}
           >
-            清理报废件
+            清理报废件{removeFee > 0 ? ` · €$ ${money(removeFee)}` : ""}
           </Button>
         ) : (
           <>
@@ -659,10 +661,11 @@ export function Ripperdoc({
             {(!compact || !buyback) && (
               <Button
                 small={compact}
-                disabled={!onRigRemove || working}
+                disabled={!onRigRemove || working || removeFee > eddies}
+                reason={removeFee > eddies ? "欧元不够" : undefined}
                 onClick={() => remove("keep")}
               >
-                无菌拆下留包
+                无菌拆下留包{removeFee > 0 ? ` · €$ ${money(removeFee)}` : ""}
               </Button>
             )}
           </>
