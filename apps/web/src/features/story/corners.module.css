@@ -2822,16 +2822,6 @@ button.bioUrgent:focus-visible {
   overflow-wrap: anywhere;
 }
 
-/* 底部的块往上长：长出来的部分排在常态内容上面，间距放在下边 */
-.unread .growBody,
-.weapon .growBody {
-  padding: 0 0 14px;
-}
-
-.bio:where([data-open]) .growBody {
-  padding: 2px 6px 4px 0;
-}
-
 /* 展开的四角抽屉提升底板不透明度与背景虚化，防止底层剧情文字与角块边框透底重影 */
 :where(.side > .block[data-open], .person[data-open]) {
   --cp-panel: var(--cp-panel-strong);
@@ -2840,6 +2830,16 @@ button.bioUrgent:focus-visible {
 
 :where(.side > .block[data-open], .person[data-open]) .growBody {
   backdrop-filter: blur(10px);
+}
+
+/* 底部的块往上长：长出来的部分排在常态内容上面，间距放在下边 */
+.unread .growBody,
+.weapon .growBody {
+  padding: 0 0 14px;
+}
+
+.bio:where([data-open]) .growBody {
+  padding: 2px 6px 4px 0;
 }
 
 /* 追踪展开区：高度仍按内容自适应并受 useRoomLeft 行内 maxHeight 约束，长内容由内部列表独立滚动、筛选栏固定吸顶 */

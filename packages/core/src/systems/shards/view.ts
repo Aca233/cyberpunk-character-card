@@ -1,7 +1,6 @@
 import { stateOf } from "../../domains";
 import type { ViewContext } from "../../kernel/system";
 import { CyberwareStateSchema } from "../cyberware";
-import { HealthStateSchema } from "../health";
 import { InventoryStateSchema, itemCatalog } from "../inventory";
 import { formatGameTime } from "../world";
 import {

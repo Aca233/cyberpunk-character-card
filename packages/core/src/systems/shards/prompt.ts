@@ -2,7 +2,6 @@ import { stateOf } from "../../domains";
 import type { RuleModule, SectionContext } from "../../kernel/system";
 import { CyberwareStateSchema } from "../cyberware";
 import { HackingStateSchema } from "../hacking";
-import { HealthStateSchema } from "../health";
 import { type InventoryState, InventoryStateSchema, itemCatalog } from "../inventory";
 import type { NpcState } from "../npc";
 import { formatGameTime, type WorldClockState } from "../world";

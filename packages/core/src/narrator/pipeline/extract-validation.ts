@@ -7,7 +7,6 @@ import {
   type TraitSlot,
 } from "../../systems/character";
 import { CyberwareStateSchema, cyberwareCatalog } from "../../systems/cyberware";
-import { HealthStateSchema } from "../../systems/health";
 import type { Choice } from "../block";
 
 /** 来源前缀能对上主板上的哪几类；过往也算上负面经历 */
