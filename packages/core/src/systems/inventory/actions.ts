@@ -253,6 +253,8 @@ export const inventoryActions = {
           npc.name,
         );
         if (!check.ok) return check.reason;
+        const injury = vitals.injuries[check.injuryIndex];
+        if (!injury || injury.tier === "lethal") return "当前没有可处理的伤口";
         return [
           {
             type: "item",
@@ -261,10 +263,10 @@ export const inventoryActions = {
             reason: `用${def.name}替${npc.name}处理伤口`,
           },
           {
-            type: "npcHeal",
+            type: "npc.fieldAid",
             id: npc.id,
-            how: "maxdoc",
-            reason: `使用${def.name}现场处理伤口`,
+            injury: injury.id,
+            tier: injury.tier,
           },
         ];
       }

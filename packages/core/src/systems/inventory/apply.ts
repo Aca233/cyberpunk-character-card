@@ -706,7 +706,7 @@ export function applyItem(
       return unequip(draft, def);
     case "use": {
       const result = use(draft, def, catalog, now);
-      if (result.ok && def.kind === "consumable")
+      if (result.ok && (def.kind === "consumable" || def.consumableEffect?.type === "field-aid"))
         moveObject(draft, def.id, "consumed", location, now, command.reason);
       return result;
     }

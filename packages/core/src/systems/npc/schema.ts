@@ -1175,7 +1175,16 @@ export const NpcConditionSchema = z.object({
   reason: z.string().min(1),
 });
 export type NpcCondition = z.infer<typeof NpcConditionSchema>;
+/** 由现场急救动作按实物能力选中的实际创口，不能按物品名称猜测治疗档位。 */
+export const NpcFieldAidSchema = z.strictObject({
+  type: z.literal("npc.fieldAid"),
+  id: NpcIdSchema,
+  injury: z.string().min(1),
+  tier: z.enum(["graze", "heavy"]),
+});
+export type NpcFieldAid = z.infer<typeof NpcFieldAidSchema>;
 export type NpcInternal =
+  | NpcFieldAid
   | SeedNpc
   | SeedNpcBatch
   | NpcMemoryEdit

@@ -10,7 +10,7 @@ import {
   moveFollowingNpcs,
   seedNpc,
 } from "../../systems/npc/apply";
-import { applyNpcCondition } from "../../systems/npc/body";
+import { applyNpcBody, applyNpcCondition } from "../../systems/npc/body";
 import { perceivedView } from "../../systems/npc/perceived";
 import { adultServicesRules, npcRules } from "../../systems/npc/prompt";
 import {
@@ -27,6 +27,7 @@ import {
   NpcCompanionSchema,
   NpcConditionSchema,
   NpcDeathSchema,
+  NpcFieldAidSchema,
   NpcGearSchema,
   NpcHealSchema,
   NpcHumanitySchema,
@@ -97,6 +98,7 @@ export const npcOperations = defineOperationModule<NpcState, NpcCommand, NpcInte
   },
   internal: {
     "npc.condition": NpcConditionSchema,
+    "npc.fieldAid": NpcFieldAidSchema,
     "npc.seed": SeedNpcSchema,
     "npc.seedBatch": SeedNpcBatchSchema,
     "npc.memoryEdit": NpcMemoryEditSchema,
@@ -105,11 +107,12 @@ export const npcOperations = defineOperationModule<NpcState, NpcCommand, NpcInte
     "npc.offscreenDoing": NpcOffscreenDoingSchema,
   },
   apply(draft, command, ctx) {
-    if (command.type === "npc.condition") {
+    if (command.type === "npc.condition" || command.type === "npc.fieldAid") {
       const person = draft.npcs[command.id];
-      return person
+      if (!person) return { ok: false, reason: `没有人物 ${command.id}` };
+      return command.type === "npc.condition"
         ? applyNpcCondition(person, command, ctx.now, ctx.data)
-        : { ok: false, reason: `没有人物 ${command.id}` };
+        : applyNpcBody(person, command, ctx.now, ctx.data);
     }
     if (command.type === "npc.seed") return seedNpc(draft, command, ctx.data, ctx.now);
     if (command.type === "npc.seedBatch") {

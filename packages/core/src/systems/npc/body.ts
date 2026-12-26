@@ -59,6 +59,7 @@ import {
   type NpcChrome,
   type NpcCondition,
   type NpcCyberwareMount,
+  type NpcFieldAid,
   type NpcGear,
   type NpcHeal,
   type NpcHumanity,
@@ -568,7 +569,7 @@ export type NpcBodyCommand = NpcHurt | NpcHeal | NpcGear | NpcChrome | NpcHumani
 
 export function applyNpcBody(
   npc: Npc,
-  command: NpcBodyCommand,
+  command: NpcBodyCommand | NpcFieldAid,
   now: number,
   data: Data,
 ): ApplyOutcome {
@@ -595,20 +596,26 @@ export function applyNpcBody(
         ],
       };
     }
+    case "npc.fieldAid":
     case "npcHeal": {
       const { v } = settle(npc, data, now);
       if (v.condition === "dead") return { ok: false, reason: `${npc.name} 已经死亡` };
-      if (command.how === "rest") {
+      if (command.type === "npcHeal" && command.how === "rest") {
         return {
           ok: true,
           notes: [`${npc.name} 休整中，具体创口仍需恢复`],
         };
       }
-      if (command.how === "maxdoc") {
-        const allowHeavy = Boolean(command.reason && /止血凝露|hemostatic/i.test(command.reason));
+      if (command.type === "npc.fieldAid" || command.how === "maxdoc") {
         const treated = v.injuries.find(
-          (i) => !i.treated && (i.tier === "graze" || (allowHeavy && i.tier === "heavy")),
+          (i) =>
+            !i.treated &&
+            (command.type === "npc.fieldAid"
+              ? i.id === command.injury && i.tier === command.tier
+              : i.tier === "graze"),
         );
+        if (!treated && command.type === "npc.fieldAid")
+          return { ok: false, reason: `${npc.name}的目标伤口已不可处理` };
         if (treated) {
           treated.treated = true;
           treated.healsAt ??= now + INJURY_HEAL_MINUTES[treated.tier];
