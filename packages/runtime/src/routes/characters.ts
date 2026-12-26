@@ -154,7 +154,11 @@ export function characterRoutes(
   workshop?: WorkshopStore,
 ): Hono {
   const app = new Hono();
-  app.get("/", async (c) => c.json({ characters: await store.list() }));
+  app.get("/", async (c) => c.json(await store.scan()));
+  app.get("/:id/raw", async (c) => {
+    const text = await store.raw(c.req.param("id"));
+    return text === undefined ? c.json({ error: "没有这个角色" }, 404) : c.json({ text });
+  });
   // 主板要用的表：模块库、创建时能装的义体与开局武器/载具；要放在 /:id 前面
   app.get("/board", async (c) => {
     const packs = ((await workshop?.list()) ?? [])

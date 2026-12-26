@@ -22,6 +22,12 @@ function sampleEntries(): CharacterEntry[] {
 }
 
 /** characters/<id>.json：玩家自己建的角色卡；存在哪由 DocStore 决定（文件或 IndexedDB） */
+export class CharacterCorruptError extends Error {
+  constructor(id: string, reason: string) {
+    super(`角色卡 ${id} 无法读取：${reason}`);
+  }
+}
+
 export class CharacterStore {
   constructor(private readonly docs: DocStore) {}
 
@@ -31,17 +37,35 @@ export class CharacterStore {
   }
 
   async list(): Promise<CharacterEntry[]> {
+    const { characters, damaged } = await this.scan();
+    if (damaged.length) throw new Error(damaged.map((d) => d.reason).join("；"));
+    return characters;
+  }
+
+  async scan() {
+    const damaged: { id: string; reason: string }[] = [];
     const names = await this.docs.list(FOLDER);
     const own: CharacterEntry[] = [];
     for (const name of names.filter((n) => n.endsWith(".json")).sort()) {
-      const entry = await this.get(name.slice(0, -5));
-      if (entry) own.push(entry);
+      const id = name.slice(0, -5);
+      try {
+        if (!CHARACTER_ID.test(id)) throw new CharacterCorruptError(id, "文件名不合法");
+        const entry = await this.get(id);
+        if (entry) own.push(entry);
+      } catch (error) {
+        if (!(error instanceof CharacterCorruptError)) throw error;
+        damaged.push({ id, reason: error.message });
+      }
     }
     own.sort((a, b) => b.updatedAt.localeCompare(a.updatedAt));
-    return [...own, ...sampleEntries()];
+    return { characters: [...own, ...sampleEntries()], damaged };
   }
 
-  /** 找不到或文件坏了返回 undefined */
+  raw(id: string) {
+    return CHARACTER_ID.test(id) ? this.docs.read(this.path(id)) : undefined;
+  }
+
+  /** 不存在返回 undefined；损坏不能被误认作已删除。 */
   async get(id: string): Promise<CharacterEntry | undefined> {
     if (id.startsWith(SAMPLE_PREFIX)) return sampleEntries().find((e) => e.id === id);
     if (!CHARACTER_ID.test(id)) return undefined;
@@ -49,9 +73,15 @@ export class CharacterStore {
     if (text === undefined) return undefined;
     try {
       const parsed = StoredCharacterSchema.safeParse(JSON.parse(text));
-      return parsed.success ? { ...parsed.data, sample: false } : undefined;
+      if (!parsed.success)
+        throw new CharacterCorruptError(
+          id,
+          `格式无效（${parsed.error.issues[0]?.path.join(".") || "根节点"}）`,
+        );
+      if (parsed.data.id !== id) throw new CharacterCorruptError(id, "文件名与卡内 ID 不一致");
+      return { ...parsed.data, sample: false };
     } catch (error) {
-      if (error instanceof SyntaxError) return undefined;
+      if (error instanceof SyntaxError) throw new CharacterCorruptError(id, "不是有效的 JSON");
       throw error;
     }
   }

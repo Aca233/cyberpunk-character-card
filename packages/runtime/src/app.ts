@@ -2,7 +2,7 @@ import { glossary, openings } from "@cp/content";
 import type { Clock, Rng } from "@cp/core";
 import { Hono } from "hono";
 import type { BackgroundWorldEvents } from "./background-world-events";
-import type { CharacterStore } from "./characters";
+import { CharacterCorruptError, type CharacterStore } from "./characters";
 import { TurnCheckpointStore } from "./checkpoints";
 import type { ConfigService } from "./config";
 import { EmbeddingCacheStore } from "./embedding-cache";
@@ -101,6 +101,7 @@ export function createApp(deps: AppDeps): Hono {
   });
   const app = new Hono();
   app.onError(async (error, c) => {
+    if (error instanceof CharacterCorruptError) return c.json({ error: error.message }, 422);
     if (
       error instanceof SaveOwnershipError ||
       error instanceof CheckpointConflictError ||

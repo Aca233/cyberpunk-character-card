@@ -1111,6 +1111,12 @@ export const api = {
     }),
   clearKey: (name: string) =>
     request<{ profile: PublicProfile }>("DELETE", `/profiles/${encodeURIComponent(name)}/key`),
+  damagedCharacters: () =>
+    request<{ damaged: { id: string; reason: string }[] }>("GET", "/characters").then(
+      (r) => r.damaged,
+    ),
+  rawCharacter: (id: string) =>
+    request<{ text: string }>("GET", `/characters/${encodeURIComponent(id)}/raw`),
   characters: () =>
     request<{ characters: CharacterEntry[] }>("GET", "/characters").then((r) => r.characters),
   createCharacter: (card: CharacterCard) =>
