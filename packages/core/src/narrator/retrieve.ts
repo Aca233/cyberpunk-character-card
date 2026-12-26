@@ -26,14 +26,51 @@ import {
 } from "./scene-memory";
 import type { Memory } from "./stages";
 
-/** 传入已核对词边界的 UTF-16 偏移，按完整字符截取。 */
-function clipAt(text: string, at: number, max: number): string {
+interface ReferenceHit {
+  readonly term: string;
+  readonly index: number;
+}
+
+/** 每个被点名的词至少留一处原文。按完整字符分摊上下文，重叠窗口只写一次。 */
+function clipReferences(text: string, hits: readonly ReferenceHit[], max: number): string {
   const all = [...text];
   if (all.length <= max) return text;
-  const first = [...text.slice(0, at)].length;
-  const start = Math.max(0, Math.min(first - 40, all.length - (max - 2)));
-  const body = all.slice(start, start + max - (start > 0 ? 2 : 1)).join("");
-  return `${start > 0 ? "…" : ""}${body}…`;
+  const unique = new Map<string, number>();
+  for (const hit of hits) if (!unique.has(hit.term)) unique.set(hit.term, hit.index);
+  const ordered = [...unique].sort((a, b) => a[1] - b[1]);
+  // 相邻引用能放进一个窗口时不拆分，避免把原本可见的连续上下文挤掉。
+  const first = ordered[0];
+  if (!first) return oneLine(text, max);
+  const last = ordered.reduce((end, [term, index]) => Math.max(end, index + term.length), 0);
+  const left = [...text.slice(0, first[1])].length;
+  const right = left + [...text.slice(first[1], last)].length;
+  const span = max - 2;
+  if (right - left <= span) {
+    const start = Math.max(0, right - span, Math.min(left - 40, all.length - span));
+    const end = start + span;
+    return `${start > 0 ? "…" : ""}${all.slice(start, end).join("")}${end < all.length ? "…" : ""}`;
+  }
+  // 先预留完整引文及省略号；极端情况下交给整轮预算检查，不能把引文截成另一个代号。
+  const reserved = ordered.reduce((n, [term]) => n + [...term].length + 1, 1);
+  const context = Math.max(0, Math.floor((max - reserved) / ordered.length));
+  const before = Math.min(40, Math.floor(context / 2));
+  let offset = 0;
+  let at = 0;
+  let end = 0;
+  let excerpt = "";
+  for (const [term, index] of ordered) {
+    // match.index 为 UTF-16 偏移，按源文顺序转换，避免在表情符号中间切开。
+    at += [...text.slice(offset, index)].length;
+    offset = index;
+    const width = [...term].length + context;
+    const start = Math.max(0, Math.min(at - before, all.length - width));
+    const next = Math.min(all.length, start + width);
+    if (next <= end) continue;
+    if (start > end) excerpt += "…";
+    excerpt += all.slice(Math.max(start, end), next).join("");
+    end = next;
+  }
+  return end < all.length ? `${excerpt}…` : excerpt;
 }
 
 /**
@@ -79,7 +116,7 @@ function referenceMatcher(input: string) {
     .filter((phrase) => /[㐀-鿿\s]/u.test(phrase));
   if (/^[㐀-鿿]{3,24}$/u.test(input)) phrases.push(input);
   return (text: string) => {
-    const hits: { term: string; index: number }[] = [];
+    const hits: ReferenceHit[] = [];
     if (terms.size)
       for (const match of text.matchAll(WORD)) {
         const term = match[0].toLowerCase();
@@ -136,8 +173,20 @@ function worldMetaOf(commands: readonly unknown[]): {
   let at: number | null = null;
   for (const c of commands) {
     if (typeof c !== "object" || c === null) continue;
-    const rec = c as { type?: unknown; activity?: unknown; location?: unknown; time?: unknown };
-    if (rec.type !== "world") continue;
+    const command = c as {
+      type?: unknown;
+      target?: { kind?: unknown };
+      set?: unknown;
+    };
+    // 直接世界指令与正文结算都是当前日志来源；后者的 set.time 已是绝对分钟。
+    const fields =
+      command.type === "world"
+        ? c
+        : command.type === "narrative.update" && command.target?.kind === "world"
+          ? command.set
+          : undefined;
+    if (!fields || typeof fields !== "object") continue;
+    const rec = fields as { activity?: unknown; location?: unknown; time?: unknown };
     if (typeof rec.activity === "string") activity = rec.activity;
     if (typeof rec.location === "string") place = rec.location;
     else if (
@@ -190,10 +239,10 @@ function turnCandidates(
     const bodyHits = matches(t.text);
     if ((onlyMatches || !recent) && !inputHits.length && !bodyHits.length) continue;
     const meta = worldMetaOf(t.commands);
-    const body = bodyHits[0]
-      ? clipAt(t.text, bodyHits[0].index, MEMORY_CHARS)
+    const body = bodyHits.length
+      ? clipReferences(t.text, bodyHits, MEMORY_CHARS)
       : oneLine(t.text, MEMORY_CHARS);
-    const excerpt = inputHits[0] ? clipAt(said, inputHits[0].index, 180) : oneLine(said, 120);
+    const excerpt = inputHits.length ? clipReferences(said, inputHits, 180) : oneLine(said, 120);
     out.push({
       id: `turn:${t.seq}`,
       kind: "turn",
@@ -557,7 +606,9 @@ export function scoreMemories(
         day !== undefined && entry.at !== null && Math.floor(entry.at / 1440) === day
           ? WEIGHT.time
           : 0;
-      const references = matches(`${entry.title}\n${entry.text}`).map((hit) => hit.term);
+      const references = [
+        ...new Set(matches(`${entry.title}\n${entry.text}`).map((hit) => hit.term)),
+      ];
       const reference = references.length > 0;
       const kw =
         entry.keywords.length > 0
