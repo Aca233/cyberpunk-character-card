@@ -414,6 +414,26 @@ export const StartKitSchema = z.object({
 });
 export type StartKit = z.infer<typeof StartKitSchema>;
 
+/** 保存卡、打包和实际开局都按最终可用目录校验；卡内快照不能覆盖同名目录项。 */
+export function startKitIssues(
+  kit: StartKit,
+  items: readonly { id: string; kind: string }[],
+  vehicles: readonly { id: string }[],
+) {
+  const kinds = new Map(items.map((item) => [item.id, item.kind]));
+  for (const item of customItemDefs(kit.customItems, new Set(kinds.keys())))
+    kinds.set(item.id, item.kind);
+  const issues: string[] = [];
+  for (const id of kit.weapons)
+    if (kinds.get(id) !== "weapon") issues.push(`开局武器不存在或类型不符：${id}`);
+  for (const { id } of kit.items)
+    if (!kinds.has(id) || kinds.get(id) === "weapon")
+      issues.push(`开局物品不存在或类型不符：${id}`);
+  if (kit.vehicle && !vehicles.some((v) => v.id === kit.vehicle))
+    issues.push(`开局载具不存在：${kit.vehicle}`);
+  return issues;
+}
+
 /** 统一计算角色开局实际启动资金（建卡预览与建档结算共用） */
 export function resolveStartEddies(
   baseEddies: number,

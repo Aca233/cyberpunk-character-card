@@ -20,6 +20,7 @@ import {
   customItemDefs,
   resolveStartEddies,
   startCyberwareRank,
+  startKitIssues,
 } from "./schemas/board";
 import { replacedNpcIdOf } from "./schemas/character";
 import type { CanonNode } from "./schemas/lore";
@@ -365,9 +366,9 @@ function applyBoardKit(
   const eddies = resolveStartEddies(base.eddies ?? 0, boardKit);
   const gear: KitGearEntry[] = [...base.gear];
   const usedSlots = new Set<number>(gear.flatMap((g) => (g.slot !== undefined ? [g.slot] : [])));
-  const validItems = content.items ? new Set(content.items.map((i) => i.id)) : null;
+  const issues = startKitIssues(boardKit, content.items ?? [], content.vehicles ?? []);
+  if (issues.length) throw new Error(`请修改角色卡或恢复所需内容包：${issues.join("；")}`);
   for (const weaponId of boardKit.weapons) {
-    if (validItems && !validItems.has(weaponId)) continue;
     if (gear.some((g) => g.id === weaponId)) continue;
     const freeSlot = ([1, 2, 3] as const).find((s) => !usedSlots.has(s));
     if (freeSlot !== undefined) {
@@ -378,7 +379,6 @@ function applyBoardKit(
     }
   }
   for (const entry of boardKit.items ?? []) {
-    if (validItems && !validItems.has(entry.id)) continue;
     const count = Math.max(1, Math.min(20, Math.floor(entry.count ?? 1)));
     const existingIdx = gear.findIndex((g) => g.id === entry.id);
     if (existingIdx >= 0) {
@@ -390,11 +390,7 @@ function applyBoardKit(
       gear.push({ id: entry.id, equip: false, count });
     }
   }
-  const validVehicles = content.vehicles ? new Set(content.vehicles.map((v) => v.id)) : null;
-  const chosenVehicle =
-    boardKit.vehicle && (!validVehicles || validVehicles.has(boardKit.vehicle))
-      ? boardKit.vehicle
-      : null;
+  const chosenVehicle = boardKit.vehicle;
   // 玩家显式指定了专属载具时替换掉出身默认载具，避免同开局重叠两辆车
   const vehicles = chosenVehicle ? [chosenVehicle] : [...(base.vehicles ?? [])];
   return {
@@ -464,6 +460,14 @@ export function newGameWorld(
   const replacedNpcId = replacedNpcIdOf(meta.character);
   // 捏人选成旧识或主动改写过卡面的原作人物：不在开场人物里的也放进来
   const acquaintances = (meta.board?.acquaintances ?? []).filter((a) => a.id !== replacedNpcId);
+  const unavailable = acquaintances.filter(
+    (a) =>
+      !content.npcs?.some((n) => n.id === a.id) && !meta.board?.people.some((n) => n.id === a.id),
+  );
+  if (unavailable.length)
+    throw new Error(
+      `当前剧本没有以下旧识：${unavailable.map((a) => a.id).join("、")}。请更换剧本、恢复内容包或调整角色卡。`,
+    );
   const npcOverrideMap = new Map(
     (meta.board?.npcOverrides ?? [])
       .filter((card) => card.id !== replacedNpcId)
@@ -754,18 +758,22 @@ export function sceneStartSeq(initial: WorldState, records: readonly LogRecord[]
   let world = initial;
   let scene = sceneOf(world);
   let start = 0;
+  let fatalStart: number | undefined;
   for (const record of records) {
     if (record.kind === "void" || record.kind === "audit" || voided.has(record.seq)) continue;
     world = applyRecordPatches(world, record.patches);
     // 致死事件若同时收场，重来仍应回到事件发生前的场景，不能得到空撤销范围。
-    if (HealthStateSchema.parse(stateOf(world, "health")).condition === "dead") return start;
+    // 修复或复活会结束此前的死亡区间；只有日志末尾仍有效的死亡才决定重来位置。
+    if (HealthStateSchema.parse(stateOf(world, "health")).condition === "dead")
+      fatalStart ??= start;
+    else fatalStart = undefined;
     const now = sceneOf(world);
     if (now !== scene) {
       scene = now;
       start = record.seq + 1;
     }
   }
-  return start;
+  return fatalStart ?? start;
 }
 
 /** 状态接口带上的已结束委托，最近的优先；定义搬进了 jobs 系统，这里转出保持导出名不变 */

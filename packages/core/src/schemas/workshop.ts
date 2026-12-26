@@ -4,7 +4,7 @@ import { CyberwareDefSchema } from "../systems/cyberware/schema";
 import { ItemDefSchema } from "../systems/inventory/schema";
 import { NpcCardSchema } from "../systems/npc/schema";
 import { ChipContentSchema } from "../systems/shards/schema";
-import { AcquaintanceSchema, BoardModuleSchema } from "./board";
+import { AcquaintanceSchema, BoardModuleSchema, startKitIssues } from "./board";
 import { CharacterCardSchema } from "./character";
 
 const PackIdSchema = z
@@ -154,6 +154,7 @@ export const InstalledWorkshopPackSchema = z.object({
 export type InstalledWorkshopPack = z.infer<typeof InstalledWorkshopPackSchema>;
 
 export interface WorkshopCatalogIndex {
+  readonly vehicles: readonly { readonly id: string }[];
   readonly items: readonly { readonly id: string; readonly kind: string }[];
   readonly cyberware: readonly { readonly id: string }[];
   readonly npcs: readonly { readonly id: string }[];
@@ -275,6 +276,12 @@ export function workshopPackIssues(pack: WorkshopPack, catalog: WorkshopCatalogI
       issues.push(`角色卡 ${card.name} 替代的预制人物不存在：${card.replacesNpcId}`);
     }
     if (card.board) {
+      for (const issue of startKitIssues(
+        card.board.kit,
+        [...catalog.items, ...pack.items],
+        catalog.vehicles,
+      ))
+        issues.push(`角色卡 ${card.name}：${issue}`);
       for (const npc of card.board.customNpcs) checkNpcCard(npc);
       for (const npc of card.board.npcOverrides) checkNpcCard(npc);
     }

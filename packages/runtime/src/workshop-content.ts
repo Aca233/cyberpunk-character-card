@@ -11,6 +11,7 @@ import {
   openings,
   ripperdocs,
   shops,
+  vehicles,
 } from "@cp/content";
 import {
   customCyberwareDefs,
@@ -27,7 +28,8 @@ import {
 export const workshopCatalog: WorkshopCatalogIndex = {
   items,
   cyberware,
-  npcs,
+  vehicles,
+  npcs: [...npcs, ...openings.flatMap((o) => o.npcs ?? [])],
   braindances,
   chipContents,
   shops,

@@ -364,7 +364,7 @@ export function PeoplePicker({
           name: effectiveAlias ? `${effectiveName}（${effectiveAlias}）` : effectiveName,
           ...(effectivePronoun ? { pronoun: effectivePronoun } : {}),
           ...(effectivePortraitId ? { portraitId: effectivePortraitId } : {}),
-          role: effectiveRole,
+          role: n.scenarioTitle ? `仅限「${n.scenarioTitle}」 · ${effectiveRole}` : effectiveRole,
           ...(effectiveLook ? { look: effectiveLook } : {}),
           ...(effectiveFaction ? { faction: effectiveFaction } : {}),
           circle,

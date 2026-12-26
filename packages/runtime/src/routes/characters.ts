@@ -30,6 +30,7 @@ import {
   npcRules,
   pruneAcquaintances,
   START_CYBERWARE_RARITIES,
+  startKitIssues,
   workshopEntityPackId,
 } from "@cp/core";
 import { type Context, Hono } from "hono";
@@ -57,11 +58,20 @@ async function readCard(c: Context, workshop?: WorkshopStore) {
     const runtime = workshopRuntime(packs);
     const scenarioNpcs = openings.flatMap((o) => o.npcs ?? []);
     // 按内容表重算开局义体快照并校验部位容量，再检查角色卡结构。
-    // 旧识只认原作人物表、剧本人物表和模块带出的人，对不上的去掉（用户定的，2026-10-30：15 个原作人物全部能选）
+    // 允许所有剧本的人物；进入具体剧本时再次核对实际卡司。
     const board = pruneAcquaintances(parsed.data.board, [
       ...(runtime.content.npcs ?? npcs),
       ...scenarioNpcs,
     ]);
+    const issues = startKitIssues(
+      board.kit,
+      runtime.content.items ?? items,
+      runtime.content.vehicles ?? vehicles,
+    );
+    for (const a of parsed.data.board.acquaintances)
+      if (!board.acquaintances.some((n) => n.id === a.id))
+        issues.push(`旧识不存在：${a.name}（${a.id}）`);
+    if (issues.length) return { ok: false as const, error: issues.join("；") };
     const fixed = normalizeBoard(board, { cyberware: runtime.content.cyberware ?? cyberware });
     if (!fixed.ok) return { ok: false as const, error: fixed.error };
     return readCardAgain({ ...parsed.data, board: fixed.board });
