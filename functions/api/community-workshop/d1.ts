@@ -139,9 +139,9 @@ export function createD1WorkshopStore(db: D1DatabaseLike): CommunityWorkshopStor
       const params: unknown[] = [];
 
       if (query.q) {
-        const pattern = `%${query.q.toLowerCase()}%`;
+        const pattern = query.q.toLowerCase();
         clauses.push(
-          "(LOWER(title) LIKE ? OR LOWER(author) LIKE ? OR LOWER(id) LIKE ? OR LOWER(description) LIKE ?)",
+          "(instr(LOWER(title), ?) > 0 OR instr(LOWER(author), ?) > 0 OR instr(LOWER(id), ?) > 0 OR instr(LOWER(description), ?) > 0)",
         );
         params.push(pattern, pattern, pattern, pattern);
       }

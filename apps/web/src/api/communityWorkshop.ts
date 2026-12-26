@@ -35,10 +35,8 @@ export class CommunityWorkshopError extends Error {
 
 const TOKEN_STORAGE_KEY = "cp.workshop.communityTokens";
 
-function basePath(): string {
-  const base = import.meta.env.BASE_URL ?? "/";
-  return base.endsWith("/") ? `${base}api/community-workshop` : `${base}/api/community-workshop`;
-}
+// Pages Functions 和本地 Vite 中间件均挂在域名根下，不随静态资源 base 变化。
+const COMMUNITY_API = "/api/community-workshop";
 
 async function parseError(response: Response): Promise<CommunityWorkshopError> {
   const body = (await response.json().catch(() => ({}))) as {
@@ -88,7 +86,7 @@ export function communityCoverUrl(
   coverHash: string | null | undefined,
 ): string | null {
   if (!coverHash) return null;
-  return `${basePath()}/packs/${encodeURIComponent(packId)}/cover?v=${encodeURIComponent(coverHash)}`;
+  return `${COMMUNITY_API}/packs/${encodeURIComponent(packId)}/cover?v=${encodeURIComponent(coverHash)}`;
 }
 
 const COVER_MAX_RAW_BYTES = 10 * 1024 * 1024;
@@ -197,7 +195,9 @@ export const communityWorkshopApi = {
     if (params.sort) qs.set("sort", params.sort);
     if (params.page && params.page > 1) qs.set("page", String(params.page));
     if (params.pageSize) qs.set("pageSize", String(params.pageSize));
-    const url = qs.toString() ? `${basePath()}/packs?${qs.toString()}` : `${basePath()}/packs`;
+    const url = qs.toString()
+      ? `${COMMUNITY_API}/packs?${qs.toString()}`
+      : `${COMMUNITY_API}/packs`;
     const response = await fetch(url, { method: "GET" });
     if (!response.ok) throw await parseError(response);
     return CommunityWorkshopListResponseSchema.parse(await response.json());
@@ -207,7 +207,7 @@ export const communityWorkshopApi = {
     id: string,
     options: { readonly download?: boolean } = {},
   ): Promise<CommunityWorkshopDownloadResponse> {
-    const url = `${basePath()}/packs/${encodeURIComponent(id)}${options.download ? "?download=1" : ""}`;
+    const url = `${COMMUNITY_API}/packs/${encodeURIComponent(id)}${options.download ? "?download=1" : ""}`;
     const response = await fetch(url, { method: "GET" });
     if (!response.ok) throw await parseError(response);
     return CommunityWorkshopDownloadResponseSchema.parse(await response.json());
@@ -222,7 +222,7 @@ export const communityWorkshopApi = {
         400,
       );
     }
-    const response = await fetch(`${basePath()}/packs`, {
+    const response = await fetch(`${COMMUNITY_API}/packs`, {
       method: "POST",
       headers: { "content-type": "application/json" },
       body,
@@ -240,7 +240,7 @@ export const communityWorkshopApi = {
         400,
       );
     }
-    const response = await fetch(`${basePath()}/packs/${encodeURIComponent(pack.id)}`, {
+    const response = await fetch(`${COMMUNITY_API}/packs/${encodeURIComponent(pack.id)}`, {
       method: "PUT",
       headers: {
         "content-type": "application/json",
@@ -253,7 +253,7 @@ export const communityWorkshopApi = {
   },
 
   async unpublish(id: string, editToken: string): Promise<{ readonly ok: true }> {
-    const response = await fetch(`${basePath()}/packs/${encodeURIComponent(id)}`, {
+    const response = await fetch(`${COMMUNITY_API}/packs/${encodeURIComponent(id)}`, {
       method: "DELETE",
       headers: { "x-workshop-token": editToken.trim() },
     });
@@ -272,7 +272,7 @@ export const communityWorkshopApi = {
         400,
       );
     }
-    const response = await fetch(`${basePath()}/packs/${encodeURIComponent(id)}/cover`, {
+    const response = await fetch(`${COMMUNITY_API}/packs/${encodeURIComponent(id)}/cover`, {
       method: "PUT",
       headers: {
         "content-type": blob.type || "image/webp",
@@ -289,7 +289,7 @@ export const communityWorkshopApi = {
   },
 
   async deleteCover(id: string, editToken: string): Promise<{ readonly ok: true }> {
-    const response = await fetch(`${basePath()}/packs/${encodeURIComponent(id)}/cover`, {
+    const response = await fetch(`${COMMUNITY_API}/packs/${encodeURIComponent(id)}/cover`, {
       method: "DELETE",
       headers: { "x-workshop-token": editToken.trim() },
     });
