@@ -1,7 +1,9 @@
 import { z } from "zod";
 import { ContentMediaListSchema } from "../../schemas/content-media";
 
+export const SHARD_ID_CHARS = 80;
 export const SHARD_TITLE_CHARS = 80;
+export const SHARD_SUMMARY_CHARS = 600;
 export const SHARD_FROM_CHARS = 120;
 /** 每次提交一段；完整资料分段保存，不截断或淘汰较早原文。 */
 export const SHARD_PART_CHARS = 16_000;
@@ -69,12 +71,12 @@ export type ChipPart = z.infer<typeof ChipPartSchema>;
 
 export const ChipContentSchema = z
   .object({
-    id: z.string().min(1).max(80),
+    id: z.string().min(1).max(SHARD_ID_CHARS),
     title: z.string().min(1).max(SHARD_TITLE_CHARS),
     category: ChipCategorySchema,
     kind: ShardKindSchema.default("data"),
     from: z.string().min(1).max(SHARD_FROM_CHARS).nullable().default(null),
-    summary: z.string().min(1).max(600),
+    summary: z.string().min(1).max(SHARD_SUMMARY_CHARS),
     parts: z.array(ChipPartSchema).default([]),
     encryption: ChipEncryptionSchema.default("none"),
     hazard: ChipHazardSchema.default("none"),

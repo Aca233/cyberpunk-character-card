@@ -22,6 +22,7 @@ export const braindanceOperations = defineOperationModule<BraindanceState, Brain
   queries: [
     "commerce",
     "inventory",
+    "safehouse",
     "world",
     "shards",
     "cyberware",

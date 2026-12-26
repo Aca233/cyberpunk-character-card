@@ -1,6 +1,11 @@
 import { z } from "zod";
 import { ContentMediaListSchema } from "../../schemas/content-media";
 
+import { SHARD_ID_CHARS, SHARD_SUMMARY_CHARS, SHARD_TITLE_CHARS } from "../shards/schema";
+
+export const RECORDING_ID_PREFIX = "chip-";
+export const RECORDING_TITLE_PREFIX = "原片：";
+
 const Id = z.string().trim().min(1).max(100);
 const Text = z.string().trim().min(1);
 
@@ -174,10 +179,16 @@ export const BraindanceCommandSchema = z
     z.object({
       ...Event,
       action: z.literal("record"),
-      workId: Id.describe("新录制的 raw 原片作品 id"),
+      workId: Id.max(
+        SHARD_ID_CHARS - RECORDING_ID_PREFIX.length,
+        "录制作品 id 加芯片前缀后过长",
+      ).describe("新录制的 raw 原片作品 id"),
       carrierId: Id.describe("生成到背包里的超梦原片载体物品 id"),
-      title: Text.max(80),
-      synopsis: Text.max(1000),
+      title: Text.max(
+        SHARD_TITLE_CHARS - RECORDING_TITLE_PREFIX.length,
+        "录制标题加原片前缀后过长",
+      ),
+      synopsis: Text.max(SHARD_SUMMARY_CHARS, "录制梗概超过芯片摘要长度上限"),
       durationMinutes: z.number().int().min(1).max(240).default(5),
       text: Text.max(8000).optional().describe("可选：本段录制现场的客观感官记录原文"),
     }),

@@ -772,6 +772,7 @@ export function applyChipDrain(
 export function applyChipMint(
   draft: Inventory,
   command: Extract<InventoryInternal, { type: "inventory.chipMint" }>,
+  catalog: ReadonlyMap<string, ItemDef>,
   now: number,
   location: string | null = null,
 ): ApplyOutcome {
@@ -780,6 +781,7 @@ export function applyChipMint(
     if (existing.definition.chipContentId === command.contentId) return ok();
     return fail(`载体 ${command.id} 已存在且关联不同内容`);
   }
+  if (catalog.has(command.id)) return fail(`载体 ${command.id} 与物品目录冲突，请更换载体 id`);
   const definition: ItemDef = {
     id: command.id,
     name: command.name,

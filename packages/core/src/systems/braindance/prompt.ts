@@ -106,6 +106,7 @@ export function braindanceSection(
             world: stateOf<WorldClockState>(world, "world"),
             inventory: stateOf<InventoryState>(world, "inventory"),
             shards: stateOf<ShardsState>(world, "shards"),
+            safehouse: stateOf(world, "safehouse"),
           })
         : [];
       for (const option of sources) {

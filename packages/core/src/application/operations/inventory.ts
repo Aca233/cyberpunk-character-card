@@ -99,6 +99,7 @@ export const inventoryOperations = defineOperationModule<
           return applyChipMint(
             draft,
             command,
+            itemCatalog(ctx.data),
             ctx.now,
             ctx.read<WorldClockState>("world").location,
           );

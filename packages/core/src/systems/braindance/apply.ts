@@ -4,6 +4,8 @@ import type { CyberwareState } from "../cyberware";
 import { HumanityStateSchema, neuralStage, STAGE_LABELS } from "../humanity";
 import { type InventoryState, InventoryStateSchema, itemCatalog } from "../inventory";
 import { PsychosisStateSchema, suppressantStatus } from "../psychosis";
+import { homeAt } from "../safehouse";
+import type { SafehouseState } from "../safehouse/schema";
 import { chipContentCatalog, type ShardsState, ShardsStateSchema } from "../shards";
 import { merchantAt, merchantSites, type WorldClockState, WorldClockStateSchema } from "../world";
 import {
@@ -17,6 +19,8 @@ import {
   BdWorkListSchema,
   type BraindanceCommand,
   type BraindanceState,
+  RECORDING_ID_PREFIX,
+  RECORDING_TITLE_PREFIX,
 } from "./schema";
 
 type Data = Readonly<Record<string, unknown>>;
@@ -70,6 +74,7 @@ export interface BdSourceState {
   readonly world: Pick<WorldClockState, "location">;
   readonly inventory: InventoryState;
   readonly shards: ShardsState;
+  readonly safehouse: SafehouseState;
 }
 
 export function braindanceSources(
@@ -80,6 +85,11 @@ export function braindanceSources(
   const here = state.world.location;
   const inventory = state.inventory;
   const catalog = itemCatalog(data);
+  const openHomes = new Set(
+    state.safehouse.homes
+      .filter((home) => !home.locked && homeAt(home, here, data))
+      .map((home) => home.id),
+  );
   const accessible = (id: string): boolean => {
     const obj = inventory.objects[id];
     if ((inventory.backpack[id] ?? 0) > 0 && (!obj || obj.holder === "player")) return true;
@@ -87,7 +97,7 @@ export function braindanceSources(
       (p) =>
         p.item === id &&
         here !== null &&
-        p.location === here &&
+        (p.kind === "home" ? openHomes.has(p.target) : p.location === here) &&
         (!obj || obj.holder === `${p.kind}:${p.target}`),
     );
   };
@@ -148,6 +158,7 @@ function sourceOptions(work: BdWork, ctx: SystemContext) {
     world: WorldClockStateSchema.parse(ctx.read("world")),
     inventory: InventoryStateSchema.parse(ctx.read("inventory")),
     shards: ShardsStateSchema.parse(ctx.read("shards")),
+    safehouse: ctx.read<SafehouseState>("safehouse"),
   });
 }
 
@@ -295,6 +306,9 @@ export function applyBraindance(
       return fail("该录制作品 id 已存在，请使用新的 workId");
     }
     const here = ctx.read<WorldClockState>("world").location;
+    const contentId = `${RECORDING_ID_PREFIX}${command.workId}`;
+    if (chipContentCatalog(ctx.data, ctx.read<ShardsState>("shards")).has(contentId))
+      return fail("录制作品生成的芯片内容 id 已存在，请更换 workId");
     const passageId = "rec-1";
     const work: BdWork = {
       id: command.workId,
@@ -318,13 +332,12 @@ export function applyBraindance(
     if (command.text) {
       draft.passages[work.id] = { [passageId]: command.text };
     }
-    const contentId = `chip-${command.workId}`;
     const emit: Command[] = [
       {
         type: "shards.register",
         content: {
           id: contentId,
-          title: `原片：${command.title}`,
+          title: `${RECORDING_TITLE_PREFIX}${command.title}`,
           category: "braindance",
           kind: "recording",
           from: "个人超梦录制器",
