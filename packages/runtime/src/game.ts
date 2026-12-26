@@ -874,8 +874,23 @@ export class GameService {
         if (this.deps.hub.running(id)) {
           return { status: 409, body: { error: "这一轮还在生成，等它结束再修复变量", version } };
         }
-        if (!backgroundVersionCompatible(records, request.baseVersion)) {
-          return { status: 409, body: { error: "存档已经更新过，请刷新后再保存", version } };
+        // 修复提交的是整块旧 JSON，不是基于最新世界重新结算的操作。只放行未触及目标的后台追加。
+        if (
+          !backgroundVersionCompatible(records, request.baseVersion) ||
+          records.slice(request.baseVersion).some(
+            (row) =>
+              row.kind === "background" &&
+              row.patches.some(({ path }) => {
+                if (path[0] === "time") return request.time !== undefined;
+                if (path[0] !== "slices" || typeof path[1] !== "string") return true;
+                return Object.hasOwn(request.slices ?? {}, path[1]);
+              }),
+          )
+        ) {
+          return {
+            status: 409,
+            body: { error: "存档已经更新过，请重新打开变量面板再保存", version },
+          };
         }
         const checkpointBlock = await this.checkpointWriteBlock(id, version);
         if (checkpointBlock) return checkpointBlock;
@@ -886,6 +901,15 @@ export class GameService {
             ...(request.slices !== undefined ? { slices: request.slices } : {}),
           });
           validateCurrentWorld(patched.world);
+          // 现实与闪回时间线由回合指令重建；无对应指令的手动切换会让两者永久分叉。
+          if (patched.changedDomains.includes("character")) {
+            const flashback = (w: WorldState) =>
+              characterRules.CharacterStateSchema.parse(stateOf(w, "character")).flashback;
+            if (JSON.stringify(flashback(world)) !== JSON.stringify(flashback(patched.world)))
+              throw new Error(
+                "闪回进度只能通过剧情回合变更，不能直接修改。请在剧情中开始或结束闪回。",
+              );
+          }
           projectState(patched.world, records, runtime.data);
         } catch (error) {
           const message = error instanceof Error ? error.message : String(error);
