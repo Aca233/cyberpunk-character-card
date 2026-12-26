@@ -1,4 +1,4 @@
-import { assertRequestBudget, type LlmRequest, modelJsonBody } from "@cp/core";
+import { assertRequestBudget, hasModelBody, type LlmRequest, modelJsonBody } from "@cp/core";
 import type { Profile } from "../config";
 
 /** 最终序列化边界再次取交集，保护不经过回合构造器的直连任务。 */
@@ -26,6 +26,5 @@ export function checkTextFallback(profile: Profile, request: LlmRequest): boolea
 
 /** 上游也会把思考装进普通 text；拆分后仅剩空白或空代码围栏不能视作成功。 */
 export function hasUsableText(text: string): boolean {
-  const body = modelJsonBody(text);
-  return body.length > 0 && !/^```(?:json)?\s*```$/i.test(body);
+  return hasModelBody(modelJsonBody(text));
 }

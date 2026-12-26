@@ -1,6 +1,7 @@
 import type { LlmMessage } from "../kernel/ports";
 import { planPromptSlots } from "./prompt-slots";
 import { hasSpeechMarks, stripSpeechMarks } from "./speech";
+import { hasModelBody } from "./thought";
 
 /**
  * 酒馆（SillyTavern）聊天补全预设的导入（用户定的）：
@@ -101,6 +102,8 @@ const PRESET_WRAPPER_TAG_RE = /<\/?(?:game|content|hidden|story|body)(?:\s[^>]*)
 const NARRATIVE_HEADING_RE =
   /^(?:[ \t]*#{1,6}[ \t]+(?:正文|故事正文|叙事正文|narrative|content)[ \t]*(?:#{1,6}[ \t]*)?(?:\r?\n|$))+/i;
 
+export const OOC_PREFIX = "【场外回答】";
+
 /**
  * 清理酒馆预设输出里残留的界面 HTML、脚本、AST 追踪、选项/总结元标签与外层壳标签，
  * 避免污染存档正文，也避免把几十 KB 冗余标签或脚本送入第 ④ 步抽取导致超时/断连。
@@ -114,7 +117,10 @@ export function sanitizePresetNarrative(input: string): string {
   out = out.replace(PRESET_WRAPPER_TAG_RE, "");
   // 去掉因剥离块级标签产生的连续空行
   out = out.replace(/\n{3,}/g, "\n\n").trim();
-  return out.replace(NARRATIVE_HEADING_RE, "").trim();
+  out = out.replace(NARRATIVE_HEADING_RE, "").trim();
+  // 保留有效场外回答的协议前缀，但它本身不算回答（包括恢复旧断点时）。
+  const body = out.startsWith(OOC_PREFIX) ? out.slice(OOC_PREFIX.length) : out;
+  return hasModelBody(body) ? out : "";
 }
 
 /** 读预设：条目取 prompt_order 里条目最多的那一份（酒馆里 100001 是默认那份），

@@ -3,7 +3,7 @@ import { StateSplitter } from "../block";
 import { assertRequestBudget, DEFAULT_WINDOW, requestInputTokens } from "../budget";
 import type { NarratedCheckpointData, PreparedCheckpointData } from "../checkpoint";
 import { completeFinish, incompleteFinishDetail, isLengthFinish } from "../completion";
-import { applyPresetRegex, sanitizePresetNarrative } from "../preset";
+import { applyPresetRegex, OOC_PREFIX, sanitizePresetNarrative } from "../preset";
 import { ThoughtStreamSplitter } from "../thought";
 import { generationError, generationInput, type TurnBuilder } from "./builder";
 import {
@@ -63,17 +63,19 @@ export async function runNarrateStage(
   const narrativeStep = b.beginStep("narrate", "生成正文", generationInput(narrativeRequest), {
     estimatedInputTokens: requestInputTokens(narrativeRequest),
   });
-  const emitBodyChunk = (chunk: string) => {
+  const emitBody = (chunk: string) => {
     if (chunk === "") return;
+    b.appendStep(narrativeStep, "output", chunk);
+    deps.onText?.(chunk);
+  };
+  const emitBodyChunk = (chunk: string) => {
+    // 思考中可能讨论交接单/状态块的写法，协议拆分器只能看见思考之外的文本。
     const piece = thoughtSplitter.push(chunk);
     if (piece.thought !== "") {
       deps.onThought?.(piece.thought);
       b.appendStep(narrativeStep, "thought", piece.thought);
     }
-    if (piece.text !== "") {
-      b.appendStep(narrativeStep, "output", piece.text);
-      deps.onText?.(piece.text);
-    }
+    if (piece.text !== "") emitBody(splitter.push(piece.text));
   };
   b.checkAborted();
   deps.onStage?.({
@@ -98,7 +100,7 @@ export async function runNarrateStage(
           deps.onThought?.(event.text);
         }
       } else if (event.type === "text") {
-        emitBodyChunk(splitter.push(event.text));
+        emitBodyChunk(event.text);
       } else if (event.type === "blocked") {
         b.finishStep(narrativeStep, "blocked", { error: event.reason });
         return { kind: "blocked", reason: event.reason };
@@ -127,36 +129,32 @@ export async function runNarrateStage(
     narrativeError = error;
   }
   b.checkAborted();
-  const split = splitter.finish();
-  const { rest, block, ledger } = split;
-  if (rest !== "") emitBodyChunk(rest);
   const thoughtSplit = thoughtSplitter.finish();
   if (thoughtSplit.restThought !== "") {
     deps.onThought?.(thoughtSplit.restThought);
     b.appendStep(narrativeStep, "thought", thoughtSplit.restThought);
   }
-  if (thoughtSplit.restText !== "") {
-    b.appendStep(narrativeStep, "output", thoughtSplit.restText);
-    deps.onText?.(thoughtSplit.restText);
-  }
+  if (thoughtSplit.restText !== "") emitBody(splitter.push(thoughtSplit.restText));
+  const { rest, block, ledger, narrative: rawBody } = splitter.finish();
+  emitBody(rest);
   const mergedThought = [nativeThought.trim(), thoughtSplit.thought]
     .filter((part) => part !== "")
     .join("\n\n");
   const thought = mergedThought !== "" ? mergedThought : undefined;
-  const rawBody = thoughtSplit.body;
   const rawSanitized = sanitizePresetNarrative(rawBody);
-  const OOC_PREFIX = "【场外回答】";
   // 场外控制前缀由模型原始定稿决定，绝不交给用户预设正则增删。
   const rawIsOoc = rawSanitized.startsWith(OOC_PREFIX);
   let narrative: string;
   let wiped = false;
   let regexAltered = false;
-  if (rawIsOoc) {
+  if (!rawSanitized) {
+    narrative = "";
+  } else if (rawIsOoc) {
     const innerRaw = rawSanitized.slice(OOC_PREFIX.length);
     const regexCleaned = preset ? applyPresetRegex(innerRaw, preset).trim() : innerRaw;
     wiped = preset !== null && regexCleaned === "" && innerRaw.trim() !== "";
     const cleanedInner = sanitizePresetNarrative(wiped ? innerRaw : regexCleaned);
-    narrative = cleanedInner ? `${OOC_PREFIX}${cleanedInner}` : OOC_PREFIX;
+    narrative = cleanedInner ? `${OOC_PREFIX}${cleanedInner}` : "";
     regexAltered = preset !== null && !wiped && cleanedInner !== innerRaw.trim();
   } else {
     const regexCleaned = preset ? applyPresetRegex(rawBody, preset).trim() : rawBody;
@@ -169,6 +167,10 @@ export async function runNarrateStage(
     }
     narrative = cleaned;
     regexAltered = preset !== null && !wiped && narrative !== rawSanitized;
+  }
+  if (preset && rawSanitized && !narrative) {
+    wiped = true;
+    narrative = rawSanitized;
   }
   if (wiped) b.notes.push("预设正则会把整段正文清空，这一轮没套正则，用的是原文");
   else if (regexAltered) b.notes.push("正文按预设正则清理过（思维链、标签等）");

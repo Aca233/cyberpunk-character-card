@@ -33,6 +33,12 @@ export function modelJsonBody(text: string): string {
   return text.replace(JSON_STRING_OR_THOUGHT, (match, tag) => (tag ? "" : match)).trim();
 }
 
+/** 思考拆分后，空代码围栏也不是可用回复；流式终态、定稿与断点恢复共用此判断。 */
+export function hasModelBody(text: string): boolean {
+  const body = text.trim();
+  return body !== "" && !/^(?:```(?:json)?\s*```\s*)+$/i.test(body);
+}
+
 function escapeRegExp(text: string): string {
   return text.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 }
