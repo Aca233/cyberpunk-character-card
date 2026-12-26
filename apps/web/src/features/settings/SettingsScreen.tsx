@@ -1,7 +1,7 @@
 import type { PlayerView } from "@cp/core";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useEffect, useState } from "react";
-import { useLocation, useNavigate, useSearchParams } from "react-router";
+import { useBlocker, useLocation, useNavigate, useSearchParams } from "react-router";
 import { api, newRequestId, type TurnContext } from "../../api/client";
 import { useAudioPrefs } from "../../audio";
 import { formatDate } from "../../labels";
@@ -57,7 +57,16 @@ export function SettingsScreen() {
   const location = useLocation();
   const [params, setParams] = useSearchParams();
   const [dirty, setDirty] = useState(false);
-  const [leaving, setLeaving] = useState<Destination | null>(null);
+  // 同一文档内的浏览器前进 / 后退不会触发 beforeunload，和站内切页共用路由拦截。
+  const leaving = useBlocker(
+    ({ historyAction, currentLocation, nextLocation }) =>
+      dirty &&
+      (historyAction === "POP" ||
+        nextLocation.pathname !== currentLocation.pathname ||
+        // 连接表单保存或确认切换后会 replace 同一页的 profile 参数，由子表单自行保护。
+        new URLSearchParams(nextLocation.search).get("tab") !==
+          new URLSearchParams(currentLocation.search).get("tab")),
+  );
   const [themeModalOpen, setThemeModalOpen] = useState(false);
   const activeSaveId = useStory((s) => (s.phase !== "idle" ? s.saveId : null));
   const { open: spoilersOpen } = useSpoilerView();
@@ -119,12 +128,10 @@ export function SettingsScreen() {
     ? `/play/${activeSaveId}`
     : safeBackTarget(location.state, params.get("from"));
   const canReturnBack = backTarget !== null && backTarget !== "/menu";
-  const escTarget: "back" | "menu" = canReturnBack ? "back" : "menu";
   const backLabel = backTarget?.startsWith("/play/") ? "返回游戏" : "返回上一页";
 
-  const go = (target: Destination) => {
-    setDirty(false);
-    setLeaving(null);
+  const requestGo = (target: Destination) => {
+    if (target === tab) return;
     if (target === "back") {
       navigate(backTarget ?? "/menu");
     } else if (target === "menu") {
@@ -140,23 +147,17 @@ export function SettingsScreen() {
       );
     }
   };
-  const requestGo = (target: Destination) => {
-    if (target === tab) return;
-    if (dirty) setLeaving(target);
-    else go(target);
-  };
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       if (e.key !== "Escape" || e.defaultPrevented) return;
       if (document.querySelector('[role="dialog"], [role="alertdialog"]')) return;
       if (e.target instanceof HTMLElement && e.target.closest("input, textarea, select")) return;
-      if (dirty) setLeaving(escTarget);
-      else navigate(canReturnBack ? backTarget : "/menu");
+      navigate(canReturnBack ? backTarget : "/menu");
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, [backTarget, canReturnBack, dirty, escTarget, navigate]);
+  }, [backTarget, canReturnBack, navigate]);
 
   useEffect(() => {
     if (!dirty) return;
@@ -347,16 +348,23 @@ export function SettingsScreen() {
           </div>
         </div>
       </footer>
-      {leaving !== null && (
+      {leaving.state === "blocked" && (
         <Dialog
           title="还有未保存的内容"
-          onClose={() => setLeaving(null)}
+          onClose={leaving.reset}
           actions={
             <>
-              <Button primary onClick={() => setLeaving(null)}>
+              <Button primary onClick={leaving.reset}>
                 继续编辑
               </Button>
-              <Button onClick={() => go(leaving)}>放弃未保存内容</Button>
+              <Button
+                onClick={() => {
+                  setDirty(false);
+                  leaving.proceed();
+                }}
+              >
+                放弃未保存内容
+              </Button>
             </>
           }
         >

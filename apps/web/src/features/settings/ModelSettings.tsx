@@ -1408,9 +1408,10 @@ function ConnectionForm({
   };
   const source = profile ?? copyFrom;
   const [preset, setPreset] = useState<Preset>("relay");
-  const [name, setName] = useState(
-    copyFrom ? copyName(copyFrom.name) : (profile?.name ?? firstName),
+  const [initialName] = useState(() =>
+    copyFrom ? copyName(copyFrom.name) : (profile?.name ?? firstName()),
   );
+  const [name, setName] = useState(initialName);
   const [model, setModel] = useState(source?.model ?? "");
   const [baseUrl, setBaseUrl] = useState(source?.baseUrl ?? "");
   const [key, setKey] = useState("");
@@ -1446,7 +1447,10 @@ function ConnectionForm({
   const baseDefault = PRESETS[preset].baseUrl;
   const edited = !profile
     ? Boolean(
-        model.trim() ||
+        name !== initialName ||
+          contextWindow !== String(source?.contextWindow ?? 128000) ||
+          maxOutput !== (source?.maxOutputTokens?.toString() ?? "") ||
+          model.trim() ||
           key ||
           (baseUrl.trim() !== "" && baseUrl !== baseDefault) ||
           embeddingModel.trim() !== "" ||
@@ -1509,7 +1513,8 @@ function ConnectionForm({
       };
       const samplingPatch = parseSamplingInputs(sampling, currentType, profile);
       Object.assign(patch, samplingPatch);
-      if (comfyWorkflow.trim()) {
+      // 省略字段会保留旧工作流；空字符串明确恢复内置流程。
+      if (comfyWorkflow.trim() || profile?.comfyWorkflow !== undefined || isComfy) {
         patch.comfyWorkflow = comfyWorkflow.trim();
       }
       if (embeddingModel.trim()) {
