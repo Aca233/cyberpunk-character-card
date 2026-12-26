@@ -778,7 +778,11 @@ export function applyNpcBody(
         }
       }
       const swapNote = swapped ? `，换下了 ${swapped}` : "";
-      return { ok: true, notes: npc.met ? [`${npc.name} ${verb} ${def.name}${swapNote}`] : [] };
+      return {
+        ok: true,
+        signals: ["npc.chromeChanged"],
+        notes: npc.met ? [`${npc.name} ${verb} ${def.name}${swapNote}`] : [],
+      };
     }
     case "npcHumanity": {
       const { v } = settle(npc, data, now);

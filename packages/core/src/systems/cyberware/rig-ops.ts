@@ -1,6 +1,7 @@
 import type { Draft } from "immer";
 import type { ApplyOutcome, Command, SystemContext } from "../../kernel/system";
 import { EconomyStateSchema, MONEY_CAP } from "../economy";
+import type { NpcState } from "../npc/schema";
 import {
   applyBodyPatch,
   convertRigToFbc,
@@ -31,6 +32,7 @@ import { type CyberwarePart, type CyberwareState, type Ripperdoc, TRADE_IN_RATE 
 import { serviceWorld } from "./service";
 import { bindRigPart, ensureClinic, releaseRigPart, takeClinicPart } from "./stock";
 import {
+  companionRig,
   fbcAftercare,
   limbChanges,
   majorAftercare,
@@ -157,9 +159,10 @@ function settleRemoved(
   doc: Ripperdoc | undefined,
   now: number,
   source: string,
+  companion?: string,
 ) {
   for (const item of removed) {
-    const part = releaseRigPart(draft, item, now, source);
+    const part = releaseRigPart(draft, item, now, source, companion);
     if (!authorized.has(item.instanceId) || part.condition === "scrapped") continue;
     if (disposition === "sell" && doc) sellToClinic(draft, part, doc, now);
     else if (disposition === "scrap") {
@@ -536,7 +539,16 @@ export function applyRigRemove(
   ctx: SystemContext,
 ): ApplyOutcome {
   const catalog = cyberwareCatalog(ctx.data);
-  const rig = ensureBodyRig(draft, catalog);
+  const companion = command.forNpc ? ctx.read<NpcState>("npc").npcs[command.forNpc] : undefined;
+  if (
+    command.forNpc &&
+    (!command.doc || !companion?.alive || !companion.following || !companion.met)
+  )
+    return { ok: false, reason: "同伴拆卸须在诊所且本人正在同行" };
+  // 同伴只在副本上预演，支付及实物结算通过后由 npcChrome 原子提交同一挂点。
+  const rig = companion
+    ? BodyRigSchema.parse(companionRig(companion, catalog))
+    : ensureBodyRig(draft, catalog);
   const target = rig.items[command.instanceId];
   if (!target) return { ok: false, reason: `未找到已安装义体实例 ${command.instanceId}` };
   const node = rig.nodes[target.nodeId];
@@ -564,6 +576,8 @@ export function applyRigRemove(
     return { ok: false, reason: `欧元不够：拆卸${name}需要 ${fee} 欧元` };
   const res = removeFromRig(rig, command.instanceId);
   if (!res.ok) return res;
+  if (companion && res.removed.some((item) => !catalog.has(item.modelId)))
+    return { ok: false, reason: "连带组件含人物专属未登记型号，无法作为通用散件交付" };
   settleRemoved(
     draft,
     res.removed,
@@ -571,14 +585,27 @@ export function applyRigRemove(
     command.disposition,
     doc,
     ctx.now,
-    doc ? `${doc.name}诊所拆下` : "快拆取下",
+    doc ? `${doc.name}诊所拆下${companion ? `（${companion.name}）` : ""}` : "快拆取下",
+    companion?.id,
   );
-  const emit = limbChanges(rig, res.removed);
+  const emit: Command[] = companion
+    ? [
+        {
+          type: "npcChrome",
+          id: companion.id,
+          action: "remove",
+          cyberware: target.modelId,
+          nodeId: target.nodeId,
+        },
+      ]
+    : limbChanges(rig, res.removed);
   if (fee > 0 && doc) emit.push({ type: "money", delta: -fee, reason: `${doc.name}拆卸${name}` });
   if (receive > 0 && doc)
     emit.push({ type: "money", delta: receive, reason: `${doc.name}回收${name}` });
-  draft.rig = rig;
-  draft.installed = projectInstalledFromRig(rig, catalog);
+  if (!companion) {
+    draft.rig = rig;
+    draft.installed = projectInstalledFromRig(rig, catalog);
+  }
   const surgeryMinutes = visit?.duration ?? 0;
   return {
     ok: true,

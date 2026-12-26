@@ -752,6 +752,8 @@ export const RipperdocDebtSchema = z.object({
 export type RipperdocDebt = z.infer<typeof RipperdocDebtSchema>;
 
 export const CyberwarePartSchema = z.object({
+  /** 同伴挂点：人物装配树重建后按持有人、型号和节点重新定位实例。 */
+  companionNode: z.string().min(1).optional(),
   /** 机体内实物对应的挂载实例；拆卸后解除绑定。 */
   instanceId: z.string().min(1).optional(),
   id: z.string().min(1),

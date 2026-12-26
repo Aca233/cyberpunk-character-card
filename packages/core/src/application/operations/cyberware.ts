@@ -48,6 +48,7 @@ import {
 import { cyberwareStatus } from "../../systems/cyberware/status";
 import {
   ensureClinic,
+  syncCompanionParts,
   takeClinicPart,
   visitClinics,
   withClinicDefinitions,
@@ -137,7 +138,21 @@ export const cyberwareOperations = defineOperationModule<
       if (!doc) return { ok: false, reason: `没有登记义体医生 ${command.doc}` };
       const part = takeClinicPart(draft, doc, command.id, _ctx);
       if (!part) return { ok: false, reason: `${doc.name}的这件义体已无现货` };
-      delete draft.parts[part.id];
+      const npc = _ctx.read<NpcState>("npc").npcs[command.npc];
+      const target = Object.values(npc?.rig?.items ?? {}).find(
+        (item) => item.modelId === command.id && item.nodeId === command.nodeId,
+      );
+      if (
+        !target ||
+        !npc ||
+        Object.values(draft.parts).some(
+          (p) => p.holder === npc.id && p.companionNode === target.nodeId && p.model === command.id,
+        )
+      )
+        return { ok: false, reason: "同伴义体目标挂点缺失或已绑定实物" };
+      part.holder = npc.id;
+      part.instanceId = target.instanceId;
+      part.companionNode = target.nodeId;
       return { ok: true };
     }
     if (command.type === "cyberware.relocateVehicle") {
@@ -271,6 +286,19 @@ export const cyberwareOperations = defineOperationModule<
   events: cyberwareEvents,
   on: {
     "world.arrived": visitClinics,
+    "npc.chromeChanged": (draft, ctx) => {
+      const owners = new Set(
+        Object.values(draft.parts)
+          .filter((p) => p.companionNode)
+          .map((p) => p.holder),
+      );
+      const people = ctx.read<NpcState>("npc").npcs;
+      const catalog = cyberwareCatalog(ctx.data);
+      for (const id of owners) {
+        const person = people[id];
+        if (person) syncCompanionParts(draft, person, catalog);
+      }
+    },
     "npc.died": (draft, ctx) => {
       const people = ctx.read<NpcState>("npc").npcs;
       for (const doc of ripperdocList(ctx.data, draft)) {

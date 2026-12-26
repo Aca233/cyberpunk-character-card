@@ -144,7 +144,7 @@ export function applyWorkshop(
       };
       return { ok: true };
     }
-    if (!part || part.holder === "installed" || part.condition === "scrapped")
+    if (!part || part.holder === "installed" || part.instanceId || part.condition === "scrapped")
       return { ok: false, reason: "这件实物不存在、已安装或已报废" };
     if (
       part.holder.startsWith("service:") &&

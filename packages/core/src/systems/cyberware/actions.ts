@@ -41,6 +41,8 @@ export const BuyCyberwareActionSchema = z.strictObject({
 /** 请义体医生卸下一件（可选折价回收或保留实物进背包；支持同行同伴） */
 export const RemoveCyberwareActionSchema = z.strictObject({
   type: z.literal("removeCyberware"),
+  /** 同伴的同型号多件装配须指定其中一侧。 */
+  nodeId: z.string().min(1).max(64).optional(),
   doc: z.string().min(1).max(100),
   id: z.string().min(1).max(64),
   disposition: z.enum(["sell", "keep"]).optional(),
@@ -179,7 +181,7 @@ function ripperdocCommands(
           ...doc.shelf,
           ...Object.keys(stock),
           ...Object.values(state.parts)
-            .filter((part) => part.holder === doc.id)
+            .filter((part) => part.holder === doc.id && !part.instanceId)
             .map((part) => part.model),
         ]),
       ];
@@ -209,12 +211,18 @@ function ripperdocCommands(
           reason: `在${doc.name}为同行同伴${npc.name}安装${def.name}`,
         });
       }
-      out.push({ type: "cyberware.consumeStock", doc: doc.id, id: action.id });
       out.push({
         type: "npcChrome",
         id: npc.id,
         action: "install",
         cyberware: action.id,
+        nodeId: plan.nodeId,
+      });
+      out.push({
+        type: "cyberware.consumeStock",
+        doc: doc.id,
+        id: action.id,
+        npc: npc.id,
         nodeId: plan.nodeId,
       });
       out.push({
@@ -233,7 +241,7 @@ function ripperdocCommands(
         ...doc.shelf,
         ...Object.keys(stock),
         ...Object.values(state.parts)
-          .filter((part) => part.holder === doc.id)
+          .filter((part) => part.holder === doc.id && !part.instanceId)
           .map((part) => part.model),
       ]),
     ];
@@ -262,21 +270,24 @@ function ripperdocCommands(
       const checked = checkCompanionClinic(world, action.doc, action.forNpc, data, state);
       if (!checked.ok) return checked.reason;
       const { doc, npc } = checked;
-      if (providerBusy(state, checked.provider.id, world.time, doc.serviceMinutes.remove))
-        return `${checked.provider.name}在这个时段已有服务预约`;
-      const chrome = npc.body?.cyberware ?? [];
-      if (!chrome.includes(action.id)) return `${npc.name}没有装着这件义体`;
-      const def = cyberwareCatalog(data).get(action.id);
+      const rig = companionRig(npc, cyberwareCatalog(data));
+      const matches = Object.values(rig.items).filter(
+        (item) => item.modelId === action.id && (!action.nodeId || action.nodeId === item.nodeId),
+      );
+      const target = matches[0];
+      if (!target) return `${npc.name}没有装着指定的义体`;
+      if (matches.length !== 1) return `${npc.name}有多件同款义体，请指定一个挂点拆卸`;
       return [
-        { type: "npcChrome", id: npc.id, action: "remove", cyberware: action.id },
         {
-          type: "world.rest",
-          mode: "none",
-          minutes: doc.serviceMinutes.remove,
-          reason: `在${doc.name}陪同${npc.name}拆除${def?.name ?? "义体"}`,
+          type: "cyberware.rigRemove",
+          doc: doc.id,
+          forNpc: npc.id,
+          instanceId: target.instanceId,
+          disposition: action.disposition ?? "keep",
         },
       ];
     }
+    if (action.nodeId) return "拆卸自身指定挂点请使用挂点拆卸";
     const disp = action.disposition ?? "sell";
     command = {
       type: "cyberware",

@@ -127,7 +127,7 @@ export function ripperdocView({ world, data }: ViewContext) {
         ...doc.shelf,
         ...Object.keys(clinic.stock),
         ...Object.values(state.parts)
-          .filter((part) => part.holder === doc.id)
+          .filter((part) => part.holder === doc.id && !part.instanceId)
           .map((part) => part.model),
       ]),
     ].flatMap((id) => {

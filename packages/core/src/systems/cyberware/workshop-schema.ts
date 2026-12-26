@@ -89,6 +89,8 @@ export type CyberwareRelocateVehicleCommand = z.infer<typeof CyberwareRelocateVe
 /** 诊所面板为同行同伴安装义体时发出：扣减诊所对应现货或散件库存。 */
 export const CyberwareConsumeStockSchema = z.strictObject({
   type: z.literal("cyberware.consumeStock"),
+  npc: z.string().min(1),
+  nodeId: z.string().min(1),
   doc: z.string().min(1),
   id: z.string().min(1),
 });
@@ -134,6 +136,7 @@ export type RigInstallCommand = z.infer<typeof RigInstallCommandSchema>;
 /** 挂点制精确节点拆卸（自动回收派生挂点/节点，支持保留实物/折抵卖出/报废） */
 export const RigRemoveCommandSchema = z.strictObject({
   type: z.literal("cyberware.rigRemove"),
+  forNpc: z.string().min(1).optional(),
   doc: z.string().min(1).optional(),
   instanceId: z.string().min(1),
   disposition: z.enum(["keep", "sell", "scrap"]).default("keep"),

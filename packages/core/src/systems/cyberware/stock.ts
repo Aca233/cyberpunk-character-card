@@ -1,15 +1,18 @@
 import type { Draft } from "immer";
 import type { SystemContext } from "../../kernel/system";
+import type { Npc } from "../npc/schema";
 import { merchantAt, type WorldClockState } from "../world";
 import type { InstalledItem } from "./anatomy/schema";
 import { ripperdocList } from "./apply";
 import {
   type ClinicState,
+  type CyberwareDef,
   type CyberwarePart,
   type CyberwareState,
   CyberwareStateSchema,
   type Ripperdoc,
 } from "./schema";
+import { companionRig } from "./surgery";
 
 /** 未单独指定人员时，诊所 ID 同时作为默认医生的人物身份。 */
 export function initialClinicStaff(doc: Ripperdoc): string[] {
@@ -70,18 +73,43 @@ export function bindRigPart(part: CyberwarePart, item: InstalledItem) {
   part.instanceId = item.instanceId;
 }
 
+/** 其它途径改变人物装配时，实物仍归本人，不能残留旧挂点或转移给玩家。 */
+export function syncCompanionParts(
+  state: CyberwareState,
+  npc: Pick<Npc, "id" | "body" | "rig">,
+  catalog: ReadonlyMap<string, CyberwareDef>,
+) {
+  const bound = Object.values(state.parts).filter((p) => p.holder === npc.id && p.companionNode);
+  if (!bound.length) return;
+  const items = Object.values(companionRig(npc, catalog).items);
+  for (const part of bound) {
+    const item = items.find(
+      (item) => item.nodeId === part.companionNode && item.modelId === part.model,
+    );
+    if (item) part.instanceId = item.instanceId;
+    else {
+      delete part.instanceId;
+      delete part.companionNode;
+    }
+  }
+}
+
 /** 每个拆下的实例只交还一件实物，保留原 id。开局预装件可能只有节点标识或尚无实物记录。 */
 export function releaseRigPart(
   draft: Draft<CyberwareState>,
   item: InstalledItem,
   now: number,
   source: string,
+  companion?: string,
 ): CyberwarePart {
   const installed = Object.values(draft.parts).filter(
-    (part) => part.holder === "installed" && part.model === item.modelId,
+    (part) =>
+      part.holder === (companion ?? "installed") &&
+      part.model === item.modelId &&
+      (!companion || part.companionNode === item.nodeId),
   );
   const original =
-    installed.find((part) => part.instanceId === item.instanceId) ??
+    installed.find((part) => companion || part.instanceId === item.instanceId) ??
     installed.find(
       (part) => !part.instanceId && part.id.startsWith(`body:${item.modelId}:${item.nodeId}:`),
     ) ??
@@ -120,6 +148,7 @@ function clinicParts(
     (part) =>
       part.model === model &&
       part.holder === doc.id &&
+      !part.instanceId &&
       part.condition === "intact" &&
       (part.location === null || merchantAt(data, doc.id, doc.location, part.location)),
   );
