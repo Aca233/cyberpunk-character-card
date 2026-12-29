@@ -1243,6 +1243,19 @@
   letter-spacing: 0.05em;
 }
 
+.emptyMountWrap {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.emptyMountQuickRow {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+  padding-left: 10px;
+}
+
 .emptyMountRow {
   display: flex;
   align-items: center;

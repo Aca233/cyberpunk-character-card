@@ -13,6 +13,7 @@ import {
 import { cyberwareCatalog } from "./apply";
 import { archetypeOf } from "./catalog/archetypes";
 import { compileBodyBriefing } from "./projector";
+import { activeDriveSummary } from "./sandevistan";
 import {
   ARM_SIDE_LABELS,
   BEHAVIOR_CHIP_MODE_LABELS,
@@ -68,13 +69,14 @@ export function bodyRigView({ world, data }: ViewContext) {
     : undefined;
   const telemetry = rigTelemetrySummary(rig, models, world.time);
   const driveWarning = boostWarning(state.boostHistory, world.time);
+  const activeDrive = activeDriveSummary(world, data);
   const briefing = compileBodyBriefing(rig, {
     models,
     humanityStageLabel,
     driveWarning,
     now: world.time,
   });
-  return { rig, telemetry, briefing, driveWarning };
+  return { rig, telemetry, briefing, driveWarning, activeDrive };
 }
 
 export function cyberwarePartsView({ world, data }: ViewContext) {
@@ -182,6 +184,9 @@ export function cyberwareView({ world, data }: ViewContext) {
               label: BEHAVIOR_CHIP_MODE_LABELS[chipMode],
               protocol: chipState?.protocol ?? null,
               memoryGap: chipState?.memoryGap ?? false,
+              safeword: def?.behaviorChip?.safeword ?? null,
+              totalLogs: chipState?.logs.length ?? 0,
+              unreviewedLogs: (chipState?.logs ?? []).filter((l) => l.reviewedAt === null).length,
             }
           : null,
       broken: c.broken === true,

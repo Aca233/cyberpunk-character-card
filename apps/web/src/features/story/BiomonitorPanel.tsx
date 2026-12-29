@@ -926,7 +926,17 @@ export function BiomonitorPanel({
               {humanity.stageLabel} · {neuro.alertCode}
             </span>
             <i aria-hidden="true">·</i>
-            <span>{hacking ? "DECK ONLINE" : sandevistan ? "SANDY READY" : "BASELINE"}</span>
+            <span>
+              {hacking
+                ? hacking.airGapped
+                  ? "DECK AIR-GAPPED"
+                  : "DECK ONLINE"
+                : sandevistan
+                  ? sandevistan.kind === "berserk"
+                    ? "BERSERK READY"
+                    : "SANDY READY"
+                  : "BASELINE"}
+            </span>
           </span>
           <span className={styles.systemsToggleCue}>{systemsOpen ? "收起 ▴" : "展开 ▾"}</span>
         </button>
@@ -1012,7 +1022,15 @@ export function BiomonitorPanel({
               <div className={styles.cardHead}>
                 <span className={styles.cardLabel}>LINK {"//"} 神经外设 · 救援 · 代谢</span>
                 <span className={styles.cardValue}>
-                  {hacking ? "DECK ONLINE" : sandevistan ? "SANDY READY" : "BASELINE"}
+                  {hacking
+                    ? hacking.airGapped
+                      ? "DECK AIR-GAPPED"
+                      : "DECK ONLINE"
+                    : sandevistan
+                      ? sandevistan.kind === "berserk"
+                        ? "BERSERK READY"
+                        : "SANDY READY"
+                      : "BASELINE"}
                 </span>
               </div>
               <div className={styles.subRows}>
@@ -1030,7 +1048,9 @@ export function BiomonitorPanel({
                   <div className={styles.subRow}>
                     <span className={styles.subKey}>{sandevistan.name}</span>
                     <span className={styles.subVal} data-tone="cyan">
-                      加速就绪 · 连启加剧震荡
+                      {sandevistan.kind === "berserk"
+                        ? "狂暴就绪 · 连启引发反噬"
+                        : "加速就绪 · 连启引发反噬"}
                     </span>
                   </div>
                 )}

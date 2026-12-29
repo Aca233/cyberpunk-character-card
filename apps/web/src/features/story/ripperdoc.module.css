@@ -1242,6 +1242,59 @@
   font-variant-numeric: tabular-nums;
 }
 
+.impactOk {
+  margin: 4px 0 0;
+  font-size: 11.5px;
+  font-weight: 600;
+  color: var(--cp-success);
+}
+
+.impactHint {
+  margin: 4px 0 0;
+  font-size: 11.5px;
+  color: var(--cp-cyan);
+}
+
+.fbcTransferBox {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.fbcTransferList {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  padding: 8px 10px;
+  border: 1px solid rgb(94 246 255 / 26%);
+  background: var(--cp-surface-deep);
+}
+
+.fbcTransferHead {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--cp-cyan);
+}
+
+.fbcTransferQuick {
+  display: inline-flex;
+  gap: 6px;
+}
+
+.fbcTransferItem {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  font-size: 12px;
+  color: var(--cp-text);
+  cursor: pointer;
+}
+
 .rigSummaryRight {
   display: flex;
   flex-wrap: wrap;

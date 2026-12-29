@@ -183,40 +183,57 @@ export function BioMonitor({
     readonly tone: "cyan" | "warn" | "bad" | "sandy" | "good" | undefined;
     readonly title: string;
   } = hacking
-    ? {
-        key: hacking.thermal.heat > 0 ? "热负荷" : "接入仓",
-        value:
-          hacking.thermal.heat > 0
-            ? `${hacking.thermal.heat}/${hacking.thermal.maxHeat}`
-            : `${hacking.programs.length}/${hacking.slots} 槽`,
-        tone: deckTone ?? "cyan",
-        title: deckStatusTitle ?? hacking.deckName,
-      }
+    ? hacking.airGapped
+      ? {
+          key: "接入仓",
+          value: "已断网",
+          tone: "warn",
+          title: `${hacking.deckName} · 已开启物理断网（免疫远程黑入，无法无线破解）`,
+        }
+      : {
+          key: hacking.thermal.heat > 0 ? "热负荷" : "接入仓",
+          value:
+            hacking.thermal.heat > 0
+              ? `${hacking.thermal.heat}/${hacking.thermal.maxHeat}`
+              : `${hacking.programs.length}/${hacking.slots} 槽`,
+          tone: deckTone ?? "cyan",
+          title: deckStatusTitle ?? hacking.deckName,
+        }
     : sandevistan
       ? {
           key: "操作系统",
-          value: "斯安威斯坦",
+          value: sandevistan.kind === "berserk" ? "狂暴中枢" : "斯安威斯坦",
           tone: "sandy",
-          title: `斯安威斯坦已装机：${sandevistan.name}`,
+          title: `${sandevistan.kindLabel}已装机：${sandevistan.name}`,
         }
-      : trauma.active
+      : view.bodyRig.activeDrive
         ? {
-            key: "创伤小组",
-            value: trauma.coverage.ok ? trauma.tierLabel : "受阻",
-            tone: trauma.coverage.ok ? "good" : "warn",
-            title: trauma.coverage.ok
-              ? `创伤小组 ${trauma.tierLabel} 保障待命`
-              : `创伤小组救援受阻：${trauma.coverage.why}`,
+            key: view.bodyRig.activeDrive.kind === "berserk" ? "狂暴中枢" : "主驱",
+            value:
+              view.bodyRig.activeDrive.status === "暂不可用"
+                ? `冷却 ${view.bodyRig.activeDrive.cooldownMinutes}分`
+                : view.bodyRig.activeDrive.status,
+            tone: view.bodyRig.activeDrive.status === "暂不可用" ? "warn" : "bad",
+            title: view.bodyRig.activeDrive.reason ?? view.bodyRig.activeDrive.name,
           }
-        : {
-            key: "义体",
-            value: `${installedCyberCount} 件`,
-            tone: brokenCount > 0 ? "bad" : undefined,
-            title:
-              brokenCount > 0
-                ? `已装 ${installedCyberCount} 件义体，另有 ${brokenCount} 件损毁待修`
-                : `当前已装机 ${installedCyberCount} 件义体`,
-          };
+        : trauma.active
+          ? {
+              key: "创伤小组",
+              value: trauma.coverage.ok ? trauma.tierLabel : "受阻",
+              tone: trauma.coverage.ok ? "good" : "warn",
+              title: trauma.coverage.ok
+                ? `创伤小组 ${trauma.tierLabel} 保障待命`
+                : `创伤小组救援受阻：${trauma.coverage.why}`,
+            }
+          : {
+              key: "义体",
+              value: `${installedCyberCount} 件`,
+              tone: brokenCount > 0 ? "bad" : undefined,
+              title:
+                brokenCount > 0
+                  ? `已装 ${installedCyberCount} 件义体，另有 ${brokenCount} 件损毁待修`
+                  : `当前已装机 ${installedCyberCount} 件义体`,
+            };
 
   const neuroTitle = `神经稳态 ${humanity.current}/100 · ${neuro.summary}${
     psychosis.suppressant.until

@@ -288,9 +288,33 @@ export function StoryOverlays({
             onRepair={
               locked
                 ? undefined
-                : async (id, instanceId) => {
+                : async (id, instanceId, part) => {
                     await act(
-                      { type: "repairCyberware", id, instanceId, doc: doc.id },
+                      {
+                        type: "repairCyberware",
+                        id,
+                        doc: doc.id,
+                        ...(instanceId ? { instanceId } : {}),
+                        ...(part ? { part } : {}),
+                      },
+                      "ripperdoc",
+                      true,
+                    );
+                  }
+            }
+            onRemoveCompanion={
+              locked
+                ? undefined
+                : async (forNpc, id, nodeId, disposition) => {
+                    await act(
+                      {
+                        type: "removeCyberware",
+                        doc: doc.id,
+                        forNpc,
+                        id,
+                        nodeId,
+                        disposition,
+                      },
                       "ripperdoc",
                       true,
                     );

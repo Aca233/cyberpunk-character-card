@@ -227,6 +227,28 @@ export function StoryDock({
         }
         onCancelReply={() => story.setDraft({ replyTo: undefined } as Partial<TurnInput>)}
         sandevistan={view.sandevistan}
+        activeDrive={view.bodyRig.activeDrive}
+        coolantCharges={view.bodyRig.telemetry.coolantCharges}
+        onUseCoolant={
+          locked
+            ? undefined
+            : () =>
+                void session.act(
+                  { type: "cyberwareRigConfig", action: "useCoolant" },
+                  "cyberwareRig",
+                  true,
+                )
+        }
+        onSetNetworkMode={
+          locked
+            ? undefined
+            : (mode) =>
+                void session.act(
+                  { type: "cyberwareRigConfig", action: "setNetworkMode", mode },
+                  "cyberwareRig",
+                  true,
+                )
+        }
         hacking={view.hacking}
         hackTargets={hackTargets}
         hasOptics={Boolean(intactEye)}

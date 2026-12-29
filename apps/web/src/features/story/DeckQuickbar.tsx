@@ -166,6 +166,7 @@ export function DeckQuickbar({
   onScanTarget,
   onScanAllTargets,
   onOpenDeckTab,
+  onSetNetworkMode,
   onClose,
 }: {
   readonly hacking: HackingView;
@@ -177,9 +178,11 @@ export function DeckQuickbar({
   readonly onScanTarget?: ((npcId: string) => void) | undefined;
   readonly onScanAllTargets?: (() => void) | undefined;
   readonly onOpenDeckTab?: (() => void) | undefined;
+  readonly onSetNetworkMode?: ((mode: "connected" | "air_gapped") => void) | undefined;
   readonly onClose: () => void;
 }) {
   const isBlackwall = hacking.blackwallCapable;
+  const canHack = hacking.deckOnline && !hacking.airGapped;
   const selected = targets.find((t) => t.key === selectedKey) ?? targets[0] ?? null;
   const thermalSteps = Array.from(
     { length: Math.max(1, hacking.thermal.maxHeat) },
@@ -425,6 +428,31 @@ export function DeckQuickbar({
             )}
           </div>
 
+          {/* 物理断网/接入仓离线拦截条 */}
+          {!canHack && (
+            <div
+              className={styles.overloadWarn}
+              data-level={hacking.airGapped ? "hot" : "critical"}
+              role="status"
+            >
+              <i className={styles.warnDot} aria-hidden="true" />
+              <span style={{ flex: 1 }}>
+                {hacking.airGapped
+                  ? "当前已开启物理断网（air_gapped）：免疫远程黑入，但无法无线破解或接入局域网。"
+                  : (hacking.deckUnavailableReason ?? "接入仓当前离线，无法执行无线破解。")}
+              </span>
+              {hacking.airGapped && onSetNetworkMode && (
+                <button
+                  type="button"
+                  className={styles.scanInlineBtn}
+                  onClick={() => onSetNetworkMode("connected")}
+                >
+                  恢复联网
+                </button>
+              )}
+            </div>
+          )}
+
           {/* 过载预警条 */}
           {overheatedRisk && (
             <div className={styles.overloadWarn} data-level={hacking.thermal.level} role="status">
@@ -481,11 +509,14 @@ export function DeckQuickbar({
                           <button
                             type="button"
                             className={styles.card}
-                            data-tone="breach"
+                            data-tone={!canHack ? "disabled" : "breach"}
+                            disabled={!canHack}
                             title={
-                              selected.kind === "env"
-                                ? "攻破现场局域网与监控节点"
-                                : "捅穿个人黑冰建立立足点，解锁终极神经接管"
+                              !canHack
+                                ? (hacking.deckUnavailableReason ?? "接入仓离线或已物理断网")
+                                : selected.kind === "env"
+                                  ? "攻破现场局域网与监控节点"
+                                  : "捅穿个人黑冰建立立足点，解锁终极神经接管"
                             }
                             onClick={() =>
                               onPickDraft(buildBreachDraft(hacking.deckName, selected))
@@ -513,7 +544,8 @@ export function DeckQuickbar({
                           <button
                             type="button"
                             className={styles.card}
-                            data-tone="control"
+                            data-tone={!canHack ? "disabled" : "control"}
+                            disabled={!canHack}
                             onClick={() =>
                               onPickDraft(buildEnvControlDraft(hacking.deckName, selected))
                             }
@@ -536,13 +568,18 @@ export function DeckQuickbar({
 
                         {visiblePrograms.map((prog) => {
                           const needBreach = prog.requiresFoothold && !selected.breached;
-                          const unavailable = needBreach;
+                          const unavailable = needBreach || !canHack;
                           const tone = programCardTone(prog, unavailable);
-                          const lockHint = needBreach
-                            ? selected.netStatus === "selfIce" || selected.netStatus === "netrunner"
-                              ? "需先破冰建立立足点"
-                              : "需先上传常规破解建立立足点"
-                            : null;
+                          const lockHint = !canHack
+                            ? hacking.airGapped
+                              ? "物理断网中"
+                              : "接入仓离线"
+                            : needBreach
+                              ? selected.netStatus === "selfIce" ||
+                                selected.netStatus === "netrunner"
+                                ? "需先破冰建立立足点"
+                                : "需先上传常规破解建立立足点"
+                              : null;
                           const tooltip = [
                             prog.effect,
                             prog.loadLabel ? `热负荷：${prog.loadLabel}` : null,

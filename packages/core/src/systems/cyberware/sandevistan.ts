@@ -5,7 +5,13 @@ import { ACTIVE_DRIVE_LABELS, type ActiveDriveKind } from "./anatomy/schema";
 import { ensureBodyRig } from "./anatomy/sync";
 import { cyberwareCatalog } from "./apply";
 import { CyberwareStateSchema } from "./schema";
-import { boostWarning, driveKindOf, itemAvailability } from "./telemetry";
+import {
+  boostWarning,
+  driveCooldown,
+  driveKindOf,
+  itemAvailability,
+  recentBoosts,
+} from "./telemetry";
 
 interface ActiveDriveView {
   readonly id: string;
@@ -49,6 +55,46 @@ export function activeDriveStatus(
 
 export function sandevistanOf(world: WorldState, data: Readonly<Record<string, unknown>>) {
   return activeDriveStatus(world, data).drive;
+}
+
+/** 返回当前已装主动主驱的完整可用状态（含冷却与故障原因，供终端与输入栏直接展示） */
+export function activeDriveSummary(world: WorldState, data: Readonly<Record<string, unknown>>) {
+  const parts = cyberwareCatalog(data);
+  const state = CyberwareStateSchema.parse(stateOf(world, "cyberware") ?? {});
+  const rig = ensureBodyRig(state, parts);
+  let fallback: {
+    readonly id: string;
+    readonly name: string;
+    readonly kind: ActiveDriveKind;
+    readonly kindLabel: string;
+    readonly status: "可用" | "受限" | "暂不可用" | "不可用";
+    readonly usable: boolean;
+    readonly reason: string | null;
+    readonly warning: string | null;
+    readonly cooldownMinutes: number;
+    readonly recentUses: number;
+  } | null = null;
+  for (const item of Object.values(rig.items)) {
+    const def = parts.get(item.modelId);
+    const kind = driveKindOf(item.archetypeId, def);
+    if (!def || !kind) continue;
+    const status = itemAvailability(rig, item, undefined, world.time, def);
+    const entry = {
+      id: def.id,
+      name: def.name,
+      kind,
+      kindLabel: ACTIVE_DRIVE_LABELS[kind],
+      status: status.label,
+      usable: status.usable,
+      reason: status.reason,
+      warning: status.usable ? boostWarning(state.boostHistory, world.time) : null,
+      cooldownMinutes: driveCooldown(rig, world.time),
+      recentUses: recentBoosts(state.boostHistory, world.time).length,
+    };
+    if (status.usable) return entry;
+    fallback ??= entry;
+  }
+  return fallback;
 }
 
 /** 能用的主动爆发主驱（斯安威斯坦/狂暴）；没装、冷却或打坏了是 null */

@@ -73,22 +73,70 @@ export function buildMentionItems(view: View): MentionItem[] {
     });
   }
 
-  // 2. 已安装义体（完好优先）
-  for (const cw of view.cyberware) {
-    const badge = cw.broken ? "损毁" : cw.slotLabel;
-    push({
-      key: `cw:${cw.id}`,
-      kind: "cyberware",
-      kindLabel: KIND_LABELS.cyberware,
-      label: cw.name,
-      insertText: cw.name,
-      subtitle: cw.ability ?? `${cw.slotLabel}义体`,
-      badge,
-      priority: cw.broken ? 62 : 88,
-      searchHaystack: [cw.name, cw.slotLabel, cw.ability ?? "", "义体"]
-        .join(" ")
-        .toLocaleLowerCase(),
-    });
+  // 2. 已安装义体（按 BodyRig 实例精确区分左右侧，可用状态同步遥测）
+  const BILATERAL_NODE_LABELS: Readonly<Record<string, string>> = {
+    left_arm: "左上肢",
+    right_arm: "右上肢",
+    left_eye: "左眼",
+    right_eye: "右眼",
+    left_leg: "左下肢",
+    right_leg: "右下肢",
+    extra_arm_l: "左副臂",
+    extra_arm_r: "右副臂",
+  };
+  const rigItems = Object.values(view.bodyRig.rig.items);
+  if (rigItems.length > 0) {
+    const cyberById = new Map(view.cyberware.map((c) => [c.id, c]));
+    for (const inst of rigItems) {
+      const cw = cyberById.get(inst.modelId);
+      const name = cw?.name ?? inst.modelId;
+      const sideLabel = BILATERAL_NODE_LABELS[inst.nodeId];
+      const status = view.bodyRig.telemetry.availability[inst.instanceId];
+      const statusLabel = status?.label ?? "可用";
+      const label = sideLabel ? `${sideLabel} · ${name}` : name;
+      const insertText = sideLabel ? `${sideLabel}的${name}` : name;
+      const badge = statusLabel !== "可用" ? statusLabel : (sideLabel ?? cw?.slotLabel ?? "已装");
+      push({
+        key: `cw:${inst.instanceId}`,
+        kind: "cyberware",
+        kindLabel: KIND_LABELS.cyberware,
+        label,
+        insertText,
+        subtitle:
+          statusLabel !== "可用" && status?.reason
+            ? status.reason
+            : (cw?.ability ?? `${cw?.slotLabel ?? "义体"}`),
+        badge,
+        priority: status?.usable ? 88 : 62,
+        searchHaystack: [
+          name,
+          sideLabel ?? "",
+          cw?.slotLabel ?? "",
+          cw?.ability ?? "",
+          statusLabel,
+          "义体",
+        ]
+          .join(" ")
+          .toLocaleLowerCase(),
+      });
+    }
+  } else {
+    for (const cw of view.cyberware) {
+      const badge = cw.broken ? "损毁" : cw.slotLabel;
+      push({
+        key: `cw:${cw.id}`,
+        kind: "cyberware",
+        kindLabel: KIND_LABELS.cyberware,
+        label: cw.name,
+        insertText: cw.name,
+        subtitle: cw.ability ?? `${cw.slotLabel}义体`,
+        badge,
+        priority: cw.broken ? 62 : 88,
+        searchHaystack: [cw.name, cw.slotLabel, cw.ability ?? "", "义体"]
+          .join(" ")
+          .toLocaleLowerCase(),
+      });
+    }
   }
 
   // 3. 随身物品（武器与关键物品优先）

@@ -1,5 +1,10 @@
 import { archetypeOf, type CyberwareArchetype, findMountCatalogEntry } from "../catalog";
-import { type DerivedHazard, deriveRigHazards, type ModelLookup } from "../telemetry";
+import {
+  coolantCapacity,
+  type DerivedHazard,
+  deriveRigHazards,
+  type ModelLookup,
+} from "../telemetry";
 import { createFbcSubtreeNodes } from "./blueprint";
 import type {
   BodyPatch,
@@ -27,6 +32,8 @@ export interface InstallSpec {
   readonly defects?: readonly ItemDefect[] | undefined;
   /** 仅当空间/独占冲突时明确指定需拆换的旧 instanceId 列表 */
   readonly replaceInstanceIds?: readonly string[] | undefined;
+  /** FBC 全身换壳预演时选定移植的兼容模块 instanceId 列表 */
+  readonly keepModularIds?: readonly string[] | undefined;
 }
 
 export interface InstallPreview {
@@ -142,12 +149,21 @@ function nextInstanceId(rig: BodyRig, modelId: string): string {
 
 /** 只在拆换、战损时收紧余量，修复不会凭空补液。 */
 export function clampCoolant(rig: BodyRig): void {
-  let capacity = 0;
-  for (const item of Object.values(rig.items)) {
-    if (item.integrity !== "disabled" && item.integrity !== "destroyed")
-      capacity += archetypeOf(item.archetypeId)?.coolantBonus ?? 0;
-  }
-  rig.coolantCharges = Math.min(rig.coolantCharges, capacity);
+  rig.coolantCharges = Math.min(rig.coolantCharges, coolantCapacity(rig));
+}
+
+/** 列出可在全身换壳时由玩家选择移植到目标 FBC 机架的兼容模块。 */
+export function fbcTransferableItems(
+  rig: BodyRig,
+  chassisType: Exclude<ChassisType, "human">,
+): InstalledItem[] {
+  const fbcNodes = createFbcSubtreeNodes(chassisType);
+  return Object.values(rig.items).filter((item) => {
+    if (isChassis(item)) return false;
+    const scope = archetypeOf(item.archetypeId)?.carrierScope ?? "modular_transferable";
+    if (scope !== "modular_transferable") return false;
+    return Boolean(fbcNodes[item.nodeId]?.mounts[item.mountId]);
+  });
 }
 
 const CHASSIS_REMOVAL_REASON = "全身义体机架不能单独拆卸，请通过全身换壳手术更换底盘";
@@ -358,7 +374,7 @@ export function previewInstallOnRig(
     const converted = convertRigToFbc(
       sim,
       archetype.fbcChassis as Exclude<ChassisType, "human">,
-      new Set(),
+      new Set(spec.keepModularIds ?? []),
       0,
     );
     return {

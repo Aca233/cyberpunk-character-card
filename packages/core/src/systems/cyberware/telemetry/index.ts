@@ -90,6 +90,15 @@ export function boostWarning(history: readonly number[] | undefined, now: number
   return `再次启动会${uses >= 3 ? "加重" : "引发"}神经反噬，生效后主驱冷却 ${DRIVE_COOLDOWN_MINUTES} 分钟`;
 }
 
+export function coolantCapacity(rig: BodyRig): number {
+  let capacity = 0;
+  for (const item of Object.values(rig.items)) {
+    if (item.integrity !== "disabled" && item.integrity !== "destroyed")
+      capacity += archetypeOf(item.archetypeId)?.coolantBonus ?? 0;
+  }
+  return Math.min(6, capacity);
+}
+
 export function driveCooldown(rig: BodyRig, now?: number) {
   if (rig.driveCooldownUntil === undefined) return 0;
   // 实时视图传入时钟；无时钟的静态查询依赖时间推进时清理到期标记。
@@ -354,6 +363,7 @@ export function rigTelemetrySummary(
     limitedCount: statuses.filter((status) => status.label === "受限").length,
     cooldownMinutes: driveCooldown(rig, now),
     coolantCharges: rig.coolantCharges,
+    coolantCapacity: coolantCapacity(rig),
     hazards,
     nodes: nodeSummaries,
   };

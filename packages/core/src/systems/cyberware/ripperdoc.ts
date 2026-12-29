@@ -3,7 +3,7 @@ import type { ViewContext } from "../../kernel/system";
 import { RARITY_LABELS } from "../economy";
 import type { NpcState } from "../npc/schema";
 import { formatGameTime, merchantAt, WorldClockStateSchema } from "../world";
-import { installConstraints } from "./anatomy/engine";
+import { installConstraints, resolveSurgeryPlan } from "./anatomy/engine";
 import { CYBERWARE_GRADE_LABELS } from "./anatomy/schema";
 import {
   ensureBodyRig,
@@ -24,7 +24,13 @@ import {
   quoteAtClinic,
   removalTerms,
 } from "./quote";
-import { rigTradeIn } from "./rig-ops";
+import {
+  COOLANT_REFILL_PRICE,
+  defectFixFee,
+  INSPECT_DEFECT_FEE,
+  rigPartBuyback,
+  rigTradeIn,
+} from "./rig-ops";
 import {
   CYBERWARE_CATEGORY_LABELS,
   CyberwareStateSchema,
@@ -36,6 +42,7 @@ import {
   SLOT_LABELS,
 } from "./schema";
 import { companionRig, planSingleInstall, providerBusy, surgeryDuration } from "./surgery";
+import { coolantCapacity } from "./telemetry";
 import { bonusText } from "./view";
 
 /** 当前地点开着的义体医生；不在诊所时是 null */
@@ -55,6 +62,8 @@ export function ripperdocView({ world, data }: ViewContext) {
   const companions = Object.values(stateOf<NpcState | undefined>(world, "npc")?.npcs ?? {})
     .filter((npc) => npc.met && npc.following && npc.alive)
     .map((npc) => ({ id: npc.id, rig: companionRig(npc, parts) }));
+  const coolantCap = coolantCapacity(rig);
+  const coolantMissing = Math.max(0, coolantCap - rig.coolantCharges);
   const buyback = Object.fromEntries(
     installed.map(({ id }) => {
       const def = parts.get(id);
@@ -114,6 +123,116 @@ export function ripperdocView({ world, data }: ViewContext) {
         return [[item.instanceId, terms.fee]];
       }),
     ) as Readonly<Record<string, number>>,
+    /** 拆机排雷检测费（固定报价） */
+    inspectDefectFee: INSPECT_DEFECT_FEE,
+    /** 已暴露暗伤根治报价（按装机实例） */
+    defectFixFee: Object.fromEntries(
+      instances.flatMap((inst) => {
+        if (!inst.defects.some((d) => d.revealed)) return [];
+        const def = parts.get(inst.modelId);
+        return [[inst.instanceId, defectFixFee(def?.price ?? 8000)]];
+      }),
+    ) as Readonly<Record<string, number>>,
+    /** 冷却液补充报价 */
+    coolantRefill: {
+      missing: coolantMissing,
+      capacity: coolantCap,
+      unitPrice: COOLANT_REFILL_PRICE,
+      totalPrice: coolantMissing * COOLANT_REFILL_PRICE,
+    },
+    /** 随身自带零件的手术费、回收价与维修报价 */
+    partQuotes: Object.fromEntries(
+      Object.values(state.parts).flatMap((part) => {
+        if (part.holder !== "player") return [];
+        const def = parts.get(part.model);
+        if (!def) return [];
+        const repairQuote =
+          part.condition === "damaged"
+            ? quoteAtClinic(
+                context,
+                { action: "repair", id: part.model, part: part.id },
+                { checkFunds: false },
+              )
+            : null;
+        return [
+          [
+            part.id,
+            {
+              servicePrice: clinicPrices(def, doc, moodFactor).servicePrice,
+              buyback: rigPartBuyback(def.price, part.condition),
+              repairPrice: repairQuote?.ok ? repairQuote.quote.total : null,
+            },
+          ],
+        ];
+      }),
+    ) as Readonly<
+      Record<
+        string,
+        {
+          readonly servicePrice: number;
+          readonly buyback: number;
+          readonly repairPrice: number | null;
+        }
+      >
+    >,
+    /** 同行同伴已装义体及拆卸报价 */
+    companionInstalled: Object.fromEntries(
+      companions.map((comp) => [
+        comp.id,
+        Object.values(comp.rig.items).map((inst) => {
+          const def = parts.get(inst.modelId);
+          const arch = archetypeOf(inst.archetypeId);
+          const node = comp.rig.nodes[inst.nodeId];
+          const mount = node?.mounts[inst.mountId];
+          const broken = inst.integrity === "disabled" || inst.integrity === "destroyed";
+          const removable = inst.mountId !== "chassis_frame" && Boolean(def);
+          const canSell = removable && inst.integrity !== "destroyed";
+          return {
+            instanceId: inst.instanceId,
+            id: inst.modelId,
+            name: def?.name ?? arch?.name ?? inst.modelId,
+            slot: def?.slot ?? ("os" as const),
+            rarity: def?.rarity ?? null,
+            iconic: def?.iconic ?? false,
+            gradeLabel: def
+              ? CYBERWARE_GRADE_LABELS[resolveCyberwareGrade(def)]
+              : CYBERWARE_GRADE_LABELS.commercial,
+            ability: def?.ability ?? arch?.summary ?? null,
+            nodeId: inst.nodeId,
+            nodeLabel: node?.label ?? inst.nodeId,
+            mountLabel: mount?.label ?? inst.mountId,
+            broken,
+            removable,
+            buyback: canSell && def ? tradeInValue(def) : 0,
+            removeFee:
+              removable && def
+                ? removalTerms(def, doc, moodFactor, modularRemoval(comp.rig, inst), false).fee
+                : 0,
+          };
+        }),
+      ]),
+    ) as Readonly<
+      Record<
+        string,
+        ReadonlyArray<{
+          readonly instanceId: string;
+          readonly id: string;
+          readonly name: string;
+          readonly slot: keyof typeof SLOT_LABELS;
+          readonly rarity: string | null;
+          readonly iconic: boolean;
+          readonly gradeLabel: string;
+          readonly ability: string | null;
+          readonly nodeId: string;
+          readonly nodeLabel: string;
+          readonly mountLabel: string;
+          readonly broken: boolean;
+          readonly removable: boolean;
+          readonly buyback: number;
+          readonly removeFee: number;
+        }>
+      >
+    >,
     /** 维修按实例报价，不能借另一侧的完好状态掩盖损坏，报废件不可修。 */
     repair: Object.fromEntries(
       Object.values(state.rig?.items ?? {}).flatMap(({ modelId, instanceId, integrity }) => {
@@ -169,10 +288,17 @@ export function ripperdocView({ world, data }: ViewContext) {
         });
         const replaced = mounted ? [] : blockers;
         const tradeIn = rigTradeIn(price, replaced, (model) => buyback[model] ?? 0);
+        const surgeryMinutes = arch
+          ? surgeryDuration(
+              resolveSurgeryPlan(rig, nodeId, rig.nodes[nodeId]?.mounts[mountId], arch).surgeryTier,
+              doc,
+            )
+          : doc.serviceMinutes.install;
         return {
           nodeId,
           tradeIn,
           net: price - tradeIn,
+          surgeryMinutes,
           locked: mounted ? null : (companionLock ?? (inStock < 1 ? "诊所暂无现货" : block)),
           replaces: replaced.map((b) => parts.get(b.modelId)?.name ?? b.modelId).join("、") || null,
           replacesId: replaced.map((b) => b.modelId).join("、") || null,
@@ -190,6 +316,7 @@ export function ripperdocView({ world, data }: ViewContext) {
           nodeId: defaultNodes[0] ?? "torso",
           tradeIn: 0,
           net: price,
+          surgeryMinutes: doc.serviceMinutes.install,
           locked: "当前身体没有适配挂点",
           replaces: null,
           replacesId: null,

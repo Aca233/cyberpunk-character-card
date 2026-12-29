@@ -134,6 +134,8 @@ const PLACE_ALIASES: Readonly<Record<string, readonly string[]>> = {
   "vik-clinic": ["维克多诊所", "老维的诊所", "老维诊所"],
   afterlife: ["来生"],
   "coyote-cojo": ["野狼"],
+  "megabuilding-h4": ["H4公寓", "H4 公寓", "H4"],
+  arroyo: ["阿罗约", "河谷区"],
   "regina-office": ["瑞吉娜的办公室", "瑞吉娜办公室"],
   "wakako-pachinko": ["和歌子柏青哥店"],
   "kerry-estate": ["克里的别墅", "克里别墅"],
@@ -306,10 +308,15 @@ export function splitSlang(
 }
 
 /** 正文里玩家那一行的写法；旧存档按当时选的输入方式加标记，新输入原样显示 */
-export function formatInput(input: TurnInput): string {
+export function formatInput(input: TurnInput, driveKind?: string): string {
   const text = plainInput(input);
   const reply = input.replyTo !== undefined ? `【回复 #${input.replyTo}】` : "";
-  return `${input.sandevistan ? "【斯安威斯坦】" : ""}${reply}${text}`;
+  const boostTag = input.sandevistan
+    ? driveKind === "berserk"
+      ? "【狂暴】"
+      : "【斯安威斯坦】"
+    : "";
+  return `${boostTag}${reply}${text}`;
 }
 
 function plainInput(input: TurnInput): string {

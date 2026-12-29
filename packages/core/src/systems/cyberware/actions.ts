@@ -55,6 +55,7 @@ export const RigConfigActionSchema = z.strictObject({
   action: z.enum([
     "setNetworkMode",
     "useCoolant",
+    "refillCoolant",
     "juryRig",
     "inspectDefects",
     "fixDefect",
@@ -98,10 +99,11 @@ export const RepayRipperdocActionSchema = z.strictObject({
   doc: z.string().min(1).max(100),
 });
 
-/** 请义体医生修好一件打坏的义体 */
+/** 请义体医生修好一件打坏的义体或随身损坏零件 */
 export const RepairCyberwareActionSchema = z.strictObject({
   type: z.literal("repairCyberware"),
   instanceId: z.string().min(1).max(120).optional(),
+  part: z.string().min(1).max(120).optional(),
   doc: z.string().min(1).max(100),
   id: z.string().min(1).max(64),
 });
@@ -305,6 +307,7 @@ function ripperdocCommands(
       doc: action.doc,
       id: action.id,
       ...(action.instanceId ? { instanceId: action.instanceId } : {}),
+      ...(action.part ? { part: action.part } : {}),
       reason: "玩家选择按显示报价维修",
     };
   } else {

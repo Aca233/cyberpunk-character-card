@@ -102,6 +102,7 @@ export const RigConfigCommandSchema = z.strictObject({
   action: z.enum([
     "setNetworkMode",
     "useCoolant",
+    "refillCoolant",
     "juryRig",
     "inspectDefects",
     "fixDefect",

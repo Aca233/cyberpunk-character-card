@@ -39,7 +39,7 @@ import {
   providerBusy,
   surgeryDuration,
 } from "./surgery";
-import { driveKindOf } from "./telemetry";
+import { coolantCapacity, driveKindOf } from "./telemetry";
 import type {
   RigConfigCommand,
   RigInstallCommand,
@@ -47,8 +47,13 @@ import type {
   RigRemoveCommand,
 } from "./workshop-schema";
 
-const INSPECT_DEFECT_FEE = 500;
+export const INSPECT_DEFECT_FEE = 500;
+export const COOLANT_REFILL_PRICE = 200;
 const FIX_DEFECT_RATE = 0.15;
+
+export function defectFixFee(price: number): number {
+  return Math.max(500, Math.round((price * FIX_DEFECT_RATE) / 100) * 100);
+}
 
 /** 按黑市二手来源生成确定性可排雷暗伤（零 LLM 延迟，触发一次后翻牌可治） */
 function salvagedDefectsFor(modelId: string, name: string): ItemDefect[] {
@@ -209,6 +214,34 @@ export function applyRigConfig(
         signals: ["cyberware.changed"],
       };
     }
+    case "refillCoolant": {
+      if (!command.doc) return { ok: false, reason: "补充冷却液需要在义体医生诊所办理" };
+      const visit = rigClinic(draft, command.doc, ctx, 0);
+      if (!visit.ok) return visit;
+      const { doc } = visit;
+      const cap = coolantCapacity(rig);
+      if (cap <= 0) return { ok: false, reason: "当前未安装支持冷却液槽的散热/机架组件" };
+      const missing = Math.max(0, cap - rig.coolantCharges);
+      if (missing <= 0) return { ok: false, reason: "主驱冷却液已满，无需补充" };
+      const cost = missing * COOLANT_REFILL_PRICE;
+      const eddies = EconomyStateSchema.parse(ctx.read("economy")).eddies;
+      if (eddies < cost) {
+        return { ok: false, reason: `欧元不够：补充 ${missing} 剂冷却液需要 ${cost} 欧元` };
+      }
+      rig.coolantCharges = cap;
+      return {
+        ok: true,
+        emit: [
+          {
+            type: "money",
+            delta: -cost,
+            reason: `${doc.name}补充主驱冷却液（+${missing} 剂）`,
+          },
+        ],
+        notes: [`在${doc.name}补充了 ${missing} 剂冷却液（当前 ${rig.coolantCharges}/${cap}）`],
+        signals: ["cyberware.changed"],
+      };
+    }
     case "juryRig": {
       if (!command.instanceId) return { ok: false, reason: "缺少目标义体实例" };
       const res = applyBodyPatch(rig, {
@@ -266,7 +299,7 @@ export function applyRigConfig(
       if (!visit.ok) return visit;
       const { doc } = visit;
       const def = catalog.get(item.modelId);
-      const fee = Math.max(500, Math.round(((def?.price ?? 8000) * FIX_DEFECT_RATE) / 100) * 100);
+      const fee = defectFixFee(def?.price ?? 8000);
       const eddies = EconomyStateSchema.parse(ctx.read("economy")).eddies;
       if (eddies < fee) return { ok: false, reason: `欧元不够：根治暗伤需要 ${fee} 欧元` };
       const [fixed] = item.defects.splice(idx, 1);

@@ -68,6 +68,10 @@ export function InputBar({
   reply,
   onCancelReply,
   sandevistan,
+  activeDrive,
+  coolantCharges,
+  onUseCoolant,
+  onSetNetworkMode,
   hacking,
   hackTargets,
   hasOptics,
@@ -106,6 +110,28 @@ export function InputBar({
       }
     | null
     | undefined;
+  /** 主动主驱完整状态（含冷却与不可用原因） */
+  readonly activeDrive?:
+    | {
+        readonly id: string;
+        readonly name: string;
+        readonly kind: string;
+        readonly kindLabel: string;
+        readonly status: "可用" | "受限" | "暂不可用" | "不可用";
+        readonly usable: boolean;
+        readonly reason: string | null;
+        readonly warning: string | null;
+        readonly cooldownMinutes: number;
+        readonly recentUses: number;
+      }
+    | null
+    | undefined;
+  /** 可用冷却液剂数 */
+  readonly coolantCharges?: number | undefined;
+  /** 消耗 1 剂冷却液立即解除主驱冷却 */
+  readonly onUseCoolant?: (() => void) | undefined;
+  /** 快捷切换物理断网/联网状态 */
+  readonly onSetNetworkMode?: ((mode: "connected" | "air_gapped") => void) | undefined;
   /** 角色已安装且完好的网络接入仓 */
   readonly hacking?: HackingView | null | undefined;
   /** 当前在场可点选的破解目标 */
@@ -421,6 +447,7 @@ export function InputBar({
           onScanTarget={onScanTarget}
           onScanAllTargets={onScanAllTargets}
           onOpenDeckTab={onOpenDeckTab}
+          onSetNetworkMode={onSetNetworkMode}
           onClose={() => {
             setDeckOpen(false);
             setSelectedTargetKey(null);
@@ -705,7 +732,7 @@ export function InputBar({
 
           <div className={styles.composerFooter}>
             <div className={styles.footerLeft}>
-              {boostAvailable && sandevistan && (
+              {boostAvailable && sandevistan ? (
                 <Button
                   small
                   pressed={boostOn}
@@ -716,7 +743,10 @@ export function InputBar({
                     area.current?.focus();
                   }}
                 >
-                  <span className={styles.boostBtnInner}>
+                  <span
+                    className={styles.boostBtnInner}
+                    title={`${sandevistan.name}（${sandevistan.kind === "berserk" ? "狂暴" : "神经加速"}）${activeDrive?.recentUses ? ` · 近1小时已启 ${activeDrive.recentUses} 次` : ""}`}
+                  >
                     <Asset id="cyber.os" height={12} tint="currentColor" />
                     <span>{sandevistan.name}</span>
                     {sandevistan.warning ? (
@@ -726,7 +756,33 @@ export function InputBar({
                     )}
                   </span>
                 </Button>
-              )}
+              ) : activeDrive ? (
+                <>
+                  <Button small disabled reason={activeDrive.reason ?? activeDrive.status}>
+                    <span
+                      className={styles.boostBtnInner}
+                      title={activeDrive.reason ?? activeDrive.status}
+                    >
+                      <Asset id="cyber.os" height={12} tint="currentColor" />
+                      <span>
+                        {activeDrive.name} ·{" "}
+                        {activeDrive.status === "暂不可用"
+                          ? `冷却 ${activeDrive.cooldownMinutes}分`
+                          : activeDrive.status}
+                      </span>
+                    </span>
+                  </Button>
+                  {activeDrive.status === "暂不可用" &&
+                    (coolantCharges ?? 0) > 0 &&
+                    onUseCoolant && (
+                      <Button small disabled={busy} onClick={() => onUseCoolant()}>
+                        <span title="消耗 1 剂冷却液立即解除主驱冷却（不清除神经反噬记录）">
+                          {`注液冷却 (${coolantCharges})`}
+                        </span>
+                      </Button>
+                    )}
+                </>
+              ) : null}
 
               {deckAvailable && hacking && (
                 <Button small pressed={activeDeckOpen} onClick={toggleDeckOpen}>
@@ -734,6 +790,10 @@ export function InputBar({
                     className={styles.boostBtnInner}
                     title={[
                       `${hacking.deckName} · 热负荷 ${hacking.thermal.label}（${hacking.thermal.heat}/${hacking.thermal.maxHeat}）`,
+                      hacking.airGapped ? "已开启物理断网（无法无线破解）" : null,
+                      !hacking.deckOnline && !hacking.airGapped
+                        ? (hacking.deckUnavailableReason ?? "接入仓当前离线")
+                        : null,
                       hacking.traceAlert
                         ? `反追踪警报：${hacking.traceAlert.target}（${hacking.traceAlert.at}）`
                         : null,
@@ -743,12 +803,20 @@ export function InputBar({
                   >
                     <Asset id="cyber.os" height={12} tint="currentColor" />
                     <span>{hacking.deckName}</span>
-                    {hacking.thermal.heat > 0 && (
-                      <span className={styles.deckBtnMeter} data-level={hacking.thermal.level}>
-                        {hacking.thermal.level === "critical"
-                          ? `过载 ${hacking.thermal.heat}/${hacking.thermal.maxHeat}`
-                          : `${hacking.thermal.heat}/${hacking.thermal.maxHeat}`}
+                    {hacking.airGapped ? (
+                      <span className={styles.deckBtnMeter} data-level="hot">
+                        已断网
                       </span>
+                    ) : !hacking.deckOnline ? (
+                      <span className={styles.deckBtnAlert}>离线</span>
+                    ) : (
+                      hacking.thermal.heat > 0 && (
+                        <span className={styles.deckBtnMeter} data-level={hacking.thermal.level}>
+                          {hacking.thermal.level === "critical"
+                            ? `过载 ${hacking.thermal.heat}/${hacking.thermal.maxHeat}`
+                            : `${hacking.thermal.heat}/${hacking.thermal.maxHeat}`}
+                        </span>
+                      )
                     )}
                     {hacking.traceAlert && <span className={styles.deckBtnAlert}>反追踪</span>}
                   </span>

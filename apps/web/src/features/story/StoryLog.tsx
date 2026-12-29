@@ -984,12 +984,16 @@ const TurnBlock = memo(function TurnBlock({
           data-mode={turn.input.mode}
           data-boost={turn.sandevistan || undefined}
         >
-          {formatInput(turn.input)}
+          {formatInput(turn.input, view.bodyRig.activeDrive?.kind)}
         </p>
       )}
       {turn.sandevistan && (
         <p className={styles.boostLine}>
-          <span>{"SANDEVISTAN // 斯安威斯坦超频"}</span>
+          <span>
+            {view.bodyRig.activeDrive?.kind === "berserk"
+              ? "BERSERK // 狂暴爆发"
+              : "SANDEVISTAN // 斯安威斯坦超频"}
+          </span>
         </p>
       )}
       {turn.episode && (
@@ -1253,7 +1257,7 @@ function LiveTurn({
           data-mode={live.pending.input.mode}
           data-boost={liveBoosting || undefined}
         >
-          {formatInput(live.pending.input)}
+          {formatInput(live.pending.input, view.bodyRig.activeDrive?.kind)}
         </p>
       )}
       {live.pending?.regenerateFrom !== undefined && (
@@ -1261,7 +1265,11 @@ function LiveTurn({
       )}
       {liveBoosting && (
         <p className={styles.boostLine}>
-          <span>{`SANDEVISTAN // ${live.boost?.name ?? "斯安威斯坦"}超频`}</span>
+          <span>
+            {view.bodyRig.activeDrive?.kind === "berserk"
+              ? `BERSERK // ${view.bodyRig.activeDrive.name}爆发`
+              : `SANDEVISTAN // ${live.boost?.name ?? view.bodyRig.activeDrive?.name ?? "斯安威斯坦"}超频`}
+          </span>
         </p>
       )}
       {liveDisplay.thought !== "" && (

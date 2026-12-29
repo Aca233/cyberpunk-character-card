@@ -47,11 +47,13 @@ function mountChoices(rig: cyberwareRules.BodyRig, part: LoosePart) {
 export function LooseMountPicker({
   view,
   part,
+  servicePrice,
   disabled = false,
   onInstall,
 }: {
   readonly view: View;
   readonly part: LoosePart;
+  readonly servicePrice?: number | undefined;
   readonly disabled?: boolean;
   readonly onInstall: (action: RigInstallAction) => void | Promise<void>;
 }) {
@@ -81,8 +83,10 @@ export function LooseMountPicker({
     return <small>{choices[0]?.preview.reason ?? hint ?? "当前身体没有适配挂点"}</small>;
   }
   const needsClinic = !target.modular && !doc;
+  const paidFee = !target.modular && doc && servicePrice !== undefined ? servicePrice : 0;
+  const shortFunds = paidFee > view.money.eddies;
   const install = () => {
-    if (disabled || needsClinic) return;
+    if (disabled || needsClinic || shortFunds) return;
     void onInstall({
       type: "cyberwareRigInstall",
       ...(!target.modular && doc ? { doc: doc.id } : {}),
@@ -134,8 +138,16 @@ export function LooseMountPicker({
       {needsClinic ? (
         <small>外科件须在义体诊所装回</small>
       ) : (
-        <Button small primary disabled={disabled} onClick={install}>
-          {target.modular ? "免手术快装" : "手术装回"}
+        <Button
+          small
+          primary
+          disabled={disabled || shortFunds}
+          reason={shortFunds ? "欧元不够" : undefined}
+          onClick={install}
+        >
+          {target.modular
+            ? "免手术快装"
+            : `手术装回${servicePrice !== undefined ? ` · €$ ${servicePrice.toLocaleString("en-US")}` : ""}`}
         </Button>
       )}
     </>

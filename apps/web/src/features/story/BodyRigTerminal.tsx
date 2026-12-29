@@ -276,6 +276,37 @@ interface FlatItem {
   readonly arch: cyberwareRules.CyberwareArchetype | undefined;
 }
 
+const MAP_VIEW_KEY = "cp.bodyRigMapView";
+
+function readMapView(): MapViewMode {
+  if (typeof localStorage === "undefined") return "holo";
+  try {
+    return localStorage.getItem(MAP_VIEW_KEY) === "tree" ? "tree" : "holo";
+  } catch {
+    return "holo";
+  }
+}
+
+function writeMapView(mode: MapViewMode): void {
+  if (typeof localStorage === "undefined") return;
+  try {
+    localStorage.setItem(MAP_VIEW_KEY, mode);
+  } catch {
+    // 忽略隐私模式或配额受限
+  }
+}
+
+const TWIN_NODES: Readonly<Record<string, string>> = {
+  left_arm: "right_arm",
+  right_arm: "left_arm",
+  left_eye: "right_eye",
+  right_eye: "left_eye",
+  left_leg: "right_leg",
+  right_leg: "left_leg",
+  extra_arm_l: "extra_arm_r",
+  extra_arm_r: "extra_arm_l",
+};
+
 /** 2077 挂点制解剖终端：双翼 11+ 解剖部位全览卡片 + SVG 引线直连全息人体 + 右侧实时挂点检视台 */
 export function BodyRigTerminal({
   view,
@@ -302,7 +333,11 @@ export function BodyRigTerminal({
   readonly onRigRemove?: ((action: RigRemoveAction) => Promise<void>) | undefined;
 }) {
   const { rig, telemetry, briefing } = view.bodyRig;
-  const [mapView, setMapView] = useState<MapViewMode>("holo");
+  const [mapView, setMapViewState] = useState<MapViewMode>(readMapView);
+  const setMapView = (next: MapViewMode) => {
+    setMapViewState(next);
+    writeMapView(next);
+  };
   const [layer, setLayer] = useState<LayerMode>("tissue");
   const [tab, setTab] = useState<InspectorTab>("node");
   const [itemFilter, setItemFilter] = useState<ItemFilter>("all");
@@ -316,7 +351,6 @@ export function BodyRigTerminal({
   });
   const [hoveredNodeId, setHoveredNodeId] = useState<string | null>(null);
   const [expandedCardId, setExpandedCardId] = useState<string | null>(null);
-  const [showControls, setShowControls] = useState(false);
   const [showEmptyMounts, setShowEmptyMounts] = useState(false);
   const [showBriefing, setShowBriefing] = useState(false);
   const [working, setWorking] = useState(false);
@@ -933,6 +967,41 @@ export function BodyRigTerminal({
           {drive && status.usable && view.bodyRig.driveWarning && (
             <div className={styles.defectNote}>{view.bodyRig.driveWarning}</div>
           )}
+          {drive &&
+            view.bodyRig.activeDrive?.id === inst.modelId &&
+            view.bodyRig.activeDrive.recentUses > 0 && (
+              <div className={styles.itemMetaLine}>
+                <span>近 1 小时已启 {view.bodyRig.activeDrive.recentUses} 次</span>
+              </div>
+            )}
+          {info?.behaviorChip && (
+            <div className={styles.itemMetaLine}>
+              <span
+                className={styles.statusBadge}
+                data-tone={
+                  info.behaviorChip.mode === "glitch"
+                    ? "bad"
+                    : info.behaviorChip.mode === "off"
+                      ? undefined
+                      : "warn"
+                }
+              >
+                {info.behaviorChip.protocol
+                  ? `${info.behaviorChip.label}：${info.behaviorChip.protocol}`
+                  : info.behaviorChip.label}
+              </span>
+              {info.behaviorChip.memoryGap && (
+                <span className={styles.statusBadge} data-tone="warn">
+                  记忆断层
+                </span>
+              )}
+              {info.behaviorChip.unreviewedLogs > 0 && (
+                <span className={styles.statusBadge} data-tone="warn">
+                  未读摘要 {info.behaviorChip.unreviewedLogs}
+                </span>
+              )}
+            </div>
+          )}
           {revealedDefects.map((d) => (
             <div key={d.id} className={styles.defectNote}>
               暗伤：{d.description}
@@ -956,12 +1025,140 @@ export function BodyRigTerminal({
                 {drive === "berserk" ? "启动狂暴" : "开启加速"}
               </button>
             )}
-            {drive && status.label === "暂不可用" && !showControls && coolantButton(styles.actBtn)}
+            {drive && status.label === "暂不可用" && coolantButton(styles.actBtn)}
             {isCyberdeck && status.usable && !damaged && onOpenDeck && (
               <button type="button" className={styles.actBtn} data-tone="cyan" onClick={onOpenDeck}>
                 管理快速破解
               </button>
             )}
+            {isCyberdeck && rig.networkMode === "air_gapped" && onRigConfig && (
+              <button
+                type="button"
+                className={styles.actBtn}
+                data-tone="warn"
+                disabled={busy || working}
+                onClick={() =>
+                  void runTask(
+                    () =>
+                      onRigConfig({
+                        type: "cyberwareRigConfig",
+                        action: "setNetworkMode",
+                        mode: "connected",
+                      }),
+                    "已恢复常规联网模式",
+                  )
+                }
+              >
+                恢复联网
+              </button>
+            )}
+            {!damaged &&
+              status.usable &&
+              onActionDraft &&
+              (inst.archetypeId === "cyberarm_heavy" ||
+                inst.archetypeId === "forearm_weapon_module") && (
+                <button
+                  type="button"
+                  className={styles.actBtn}
+                  data-tone="cyan"
+                  onClick={() =>
+                    onActionDraft(
+                      `展开${NODE_SPECS[node.id]?.short ?? node.label}的${name}，准备投入近战或压制目标。`,
+                    )
+                  }
+                >
+                  亮出 / 动用
+                </button>
+              )}
+            {!damaged &&
+              status.usable &&
+              onActionDraft &&
+              (inst.archetypeId === "cybereye_basic" ||
+                inst.archetypeId === "cybereye_tactical" ||
+                inst.archetypeId === "multi_optic_faceplate") && (
+                <button
+                  type="button"
+                  className={styles.actBtn}
+                  data-tone="cyan"
+                  onClick={() =>
+                    onActionDraft(
+                      `启动${NODE_SPECS[node.id]?.short ?? node.label}的${name}扫描周围环境与在场目标的义体与弱点。`,
+                    )
+                  }
+                >
+                  光学扫描
+                </button>
+              )}
+            {!damaged &&
+              status.usable &&
+              onActionDraft &&
+              (inst.archetypeId === "skin_stealth_weave" ||
+                inst.archetypeId === "mimic_faceplate") && (
+                <button
+                  type="button"
+                  className={styles.actBtn}
+                  data-tone="cyan"
+                  onClick={() => onActionDraft(`启动${name}进入隐匿/拟态状态，降低暴露风险。`)}
+                >
+                  启用伪装
+                </button>
+              )}
+            {!damaged &&
+              status.usable &&
+              onActionDraft &&
+              (inst.archetypeId === "cyberleg_anchor" ||
+                inst.archetypeId === "cyberleg_mobility") && (
+                <button
+                  type="button"
+                  className={styles.actBtn}
+                  data-tone="cyan"
+                  onClick={() =>
+                    onActionDraft(
+                      inst.archetypeId === "cyberleg_anchor"
+                        ? `启用${NODE_SPECS[node.id]?.short ?? node.label}的${name}液压锚定地面，稳住身形抗击反冲或发力。`
+                        : `启用${NODE_SPECS[node.id]?.short ?? node.label}的${name}爆发机动，抢占高点或迅速脱离火线。`,
+                    )
+                  }
+                >
+                  {inst.archetypeId === "cyberleg_anchor" ? "液压锚定" : "爆发机动"}
+                </button>
+              )}
+            {info?.behaviorChip &&
+              onActionDraft &&
+              (info.behaviorChip.mode !== "off" ? (
+                <button
+                  type="button"
+                  className={styles.actBtn}
+                  data-tone="warn"
+                  onClick={() =>
+                    onActionDraft(
+                      `中止${name}的当前托管/协议，切回清醒状态${info.behaviorChip?.safeword ? `（安全词：${info.behaviorChip.safeword}）` : ""}。`,
+                    )
+                  }
+                >
+                  切回清醒
+                </button>
+              ) : (
+                <>
+                  {info.behaviorChip.totalLogs > 0 && (
+                    <button
+                      type="button"
+                      className={styles.actBtn}
+                      data-tone="cyan"
+                      onClick={() => onActionDraft(`查阅${name}中留存的设备摘要日志。`)}
+                    >
+                      查阅设备日志
+                    </button>
+                  )}
+                  <button
+                    type="button"
+                    className={styles.actBtn}
+                    onClick={() => onActionDraft(`调用${name}进入托管或刷入行为协议：`)}
+                  >
+                    启用行为芯片
+                  </button>
+                </>
+              ))}
 
             {inst.integrity === "disabled" && onRigConfig && (
               <button
@@ -1068,30 +1265,6 @@ export function BodyRigTerminal({
         </div>
 
         <div className={styles.topActions}>
-          <button
-            type="button"
-            className={styles.tacBtn}
-            data-tone={rig.networkMode === "air_gapped" || cooling ? "warn" : undefined}
-            data-active={showControls}
-            onClick={() => setShowControls((v) => !v)}
-          >
-            {rig.networkMode === "air_gapped"
-              ? "战术控制 · 已断网"
-              : cooling
-                ? `冷却中 · ${telemetry.cooldownMinutes} 分钟`
-                : "战术控制"}
-            {showControls ? " ▴" : " ▾"}
-          </button>
-
-          <Button small primary={Boolean(view.ripperdoc)} onClick={() => openClinic()}>
-            {view.ripperdoc ? `${view.ripperdoc.name} · 手术台` : "需在诊所手术"}
-          </Button>
-        </div>
-      </header>
-
-      {/* 联网、主驱冷却和 AI 简报 */}
-      {showControls && (
-        <div className={styles.tacticalDrawer}>
           {onRigConfig && (
             <button
               type="button"
@@ -1099,6 +1272,11 @@ export function BodyRigTerminal({
               data-tone={rig.networkMode === "air_gapped" ? "warn" : undefined}
               data-active={rig.networkMode === "air_gapped"}
               disabled={busy || working}
+              title={
+                rig.networkMode === "air_gapped"
+                  ? "点击恢复常规联网与智能武器联动"
+                  : "开启物理断网以免疫远程黑入（断开无线破解与智能武器联动）"
+              }
               onClick={() =>
                 void runTask(
                   () =>
@@ -1113,11 +1291,53 @@ export function BodyRigTerminal({
                 )
               }
             >
-              {rig.networkMode === "air_gapped" ? "已物理断网" : "物理断网"}
+              {rig.networkMode === "air_gapped" ? "已断网" : "物理断网"}
             </button>
           )}
 
-          {coolantButton(styles.tacBtn)}
+          {cooling && rig.coolantCharges > 0 && onRigConfig ? (
+            <button
+              type="button"
+              className={styles.tacBtn}
+              data-tone="warn"
+              disabled={busy || working}
+              title="消耗 1 剂冷却液立即解除主驱冷却（不清除神经反噬记录）"
+              onClick={() =>
+                void runTask(
+                  () => onRigConfig({ type: "cyberwareRigConfig", action: "useCoolant" }),
+                  "主驱已冷却，神经反噬风险仍在",
+                )
+              }
+            >
+              注液冷却 ({rig.coolantCharges})
+            </button>
+          ) : telemetry.coolantCapacity > 0 ? (
+            rig.coolantCharges < telemetry.coolantCapacity && view.ripperdoc && onRigConfig ? (
+              <button
+                type="button"
+                className={styles.tacBtn}
+                disabled={busy || working}
+                title={`在${view.ripperdoc.name}补满主驱冷却液`}
+                onClick={() =>
+                  void runTask(
+                    () =>
+                      onRigConfig({
+                        type: "cyberwareRigConfig",
+                        action: "refillCoolant",
+                        doc: view.ripperdoc?.id,
+                      }),
+                    "已补满主驱冷却液",
+                  )
+                }
+              >
+                冷却液 {rig.coolantCharges}/{telemetry.coolantCapacity} · 补液
+              </button>
+            ) : (
+              <span className={styles.statusBadge} title="主驱冷却液余量">
+                冷却液 {rig.coolantCharges}/{telemetry.coolantCapacity}
+              </span>
+            )
+          ) : null}
 
           <button
             type="button"
@@ -1125,10 +1345,14 @@ export function BodyRigTerminal({
             data-active={showBriefing}
             onClick={() => setShowBriefing((v) => !v)}
           >
-            {showBriefing ? "收起 AI 简报" : "查看 AI 简报"}
+            {showBriefing ? "收起简报" : "AI 简报"}
           </button>
+
+          <Button small primary={Boolean(view.ripperdoc)} onClick={() => openClinic()}>
+            {view.ripperdoc ? `${view.ripperdoc.name} · 手术台` : "需在诊所手术"}
+          </Button>
         </div>
-      )}
+      </header>
 
       {/* 操作即时反馈条 */}
       {notice && (
@@ -1434,16 +1658,28 @@ export function BodyRigTerminal({
                       <span className={styles.statusBadge}>骨整合</span>
                     )}
                   </div>
-                  {activeSummary && (
-                    <div className={styles.nodeStats}>
-                      {activeSummary.armorTier !== "none" && (
-                        <span>
-                          护甲:
-                          {ARMOR_TIER_LABELS[activeSummary.armorTier] ?? activeSummary.armorTier}
-                        </span>
-                      )}
-                    </div>
-                  )}
+                  <div className={styles.nodeStats}>
+                    {activeSummary && activeSummary.armorTier !== "none" && (
+                      <span>
+                        护甲:
+                        {ARMOR_TIER_LABELS[activeSummary.armorTier] ?? activeSummary.armorTier}
+                      </span>
+                    )}
+                    {(() => {
+                      const twinId = TWIN_NODES[activeNode.id];
+                      if (!twinId || !rig.nodes[twinId]) return null;
+                      return (
+                        <button
+                          type="button"
+                          className={styles.actBtn}
+                          data-tone="cyan"
+                          onClick={() => selectNode(twinId)}
+                        >
+                          切至{NODE_SPECS[twinId]?.short ?? rig.nodes[twinId].label} ⇄
+                        </button>
+                      );
+                    })()}
+                  </div>
                 </div>
 
                 {activeNodeHazards.map((h) => {
@@ -1482,34 +1718,97 @@ export function BodyRigTerminal({
                       mount.kind === "bay" || mount.kind === "aux"
                         ? `容积 ${used}/${mount.capacity}`
                         : cyberwareRules.MOUNT_KIND_LABELS[mount.kind];
-                    return (
-                      <button
-                        key={`empty-${mount.id}`}
-                        type="button"
-                        className={styles.emptyMountRow}
-                        onClick={() =>
-                          openClinic({
-                            category: clinicCategoryForMount(activeNode.id, mount.id),
+                    const quickParts = onRigInstall
+                      ? view.cyberwareParts.flatMap((part) => {
+                          if (
+                            part.condition !== "intact" ||
+                            part.location !== null ||
+                            part.mountId !== mount.id ||
+                            !part.archetypeId
+                          ) {
+                            return [];
+                          }
+                          if (
+                            !part.allowedNodes.includes("*") &&
+                            !part.allowedNodes.includes(activeNode.id)
+                          ) {
+                            return [];
+                          }
+                          const preview = cyberwareRules.previewInstallOnRig(rig, {
+                            modelId: part.model,
+                            archetypeId: part.archetypeId,
                             nodeId: activeNode.id,
                             mountId: mount.id,
-                          })
-                        }
-                      >
-                        <span className={styles.emptyMountLeft}>
-                          <span className={styles.emptyMountPlus}>+</span>
-                          <span>{mount.label}</span>
-                        </span>
-                        <span className={styles.emptyMountMeta}>
-                          {cyberwareRules.MOUNT_OPERATION_LABELS[mount.operation]} · {capNote}
-                        </span>
-                      </button>
+                            allowedNodes: part.allowedNodes,
+                            volumeCost: part.volumeCost,
+                          });
+                          if (!preview.canInstall) return [];
+                          const isModular = preview.surgeryTier === "modular";
+                          if (!isModular && !view.ripperdoc) return [];
+                          return [{ part, isModular }];
+                        })
+                      : [];
+                    return (
+                      <div key={`empty-${mount.id}`} className={styles.emptyMountWrap}>
+                        <button
+                          type="button"
+                          className={styles.emptyMountRow}
+                          onClick={() =>
+                            openClinic({
+                              category: clinicCategoryForMount(activeNode.id, mount.id),
+                              nodeId: activeNode.id,
+                              mountId: mount.id,
+                            })
+                          }
+                        >
+                          <span className={styles.emptyMountLeft}>
+                            <span className={styles.emptyMountPlus}>+</span>
+                            <span>{mount.label}</span>
+                          </span>
+                          <span className={styles.emptyMountMeta}>
+                            {cyberwareRules.MOUNT_OPERATION_LABELS[mount.operation]} · {capNote}
+                          </span>
+                        </button>
+                        {quickParts.length > 0 && onRigInstall && (
+                          <div className={styles.emptyMountQuickRow}>
+                            {quickParts.map(({ part, isModular }) => (
+                              <button
+                                key={part.id}
+                                type="button"
+                                className={styles.actBtn}
+                                data-tone="cyan"
+                                disabled={busy || working}
+                                onClick={() =>
+                                  void runTask(
+                                    () =>
+                                      onRigInstall({
+                                        type: "cyberwareRigInstall",
+                                        ...(!isModular && view.ripperdoc
+                                          ? { doc: view.ripperdoc.id }
+                                          : {}),
+                                        part: part.id,
+                                        modelId: part.model,
+                                        nodeId: activeNode.id,
+                                        mountId: mount.id,
+                                        disposition: "keep",
+                                      }),
+                                    `已将「${part.name}」装入${activeNode.label}`,
+                                  )
+                                }
+                              >
+                                {isModular ? `快装：${part.name}` : `诊所装回：${part.name}`}
+                              </button>
+                            ))}
+                          </div>
+                        )}
+                      </div>
                     );
                   };
 
                   const openRootMounts = rootMounts.filter(isMountOpen);
                   const extraFbcSlot = activeNode.id === "torso" && rig.chassisType === "human";
                   const openCount = openRootMounts.length + (extraFbcSlot ? 1 : 0);
-                  const emptyVisible = showEmptyMounts;
+                  const emptyVisible = activeNodeItems.length === 0 || showEmptyMounts;
 
                   return (
                     <ul className={styles.mountTree}>
