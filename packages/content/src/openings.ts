@@ -2,9 +2,16 @@ import type { GameOpening } from "@cp/core";
 import {
   EDGERUNNERS_OPENING_ID,
   EDGERUNNERS_START_TIME,
+  edgerunnersAgendas,
   edgerunnersArcs,
   edgerunnersCarryOverIds,
   edgerunnersCarryOverOverrides,
+  edgerunnersExcludedBraindances,
+  edgerunnersExcludedEncounters,
+  edgerunnersExcludedShopItems,
+  edgerunnersFixers,
+  edgerunnersFixerTemperaments,
+  edgerunnersItemOverrides,
   edgerunnersNpcTies,
   edgerunnersTimeline,
 } from "./edgerunners";
@@ -49,7 +56,7 @@ export const openings: readonly GameOpening[] = [
     era: "2076-02",
     startTime: EDGERUNNERS_START_TIME,
     description:
-      "时间拨回 2076 年 2 月。大卫·马丁内斯还在荒坂学院硬撑，曼因小队活跃于圣多明戈与来生之间，法拉第已嗅到军用科技与荒坂的血腥味。你将以自己的身份切入这股风暴——救人、并肩、背叛，还是亲手改写命运，全由你决定。",
+      "时间拨回 2076 年 2 月。大卫·马丁内斯还在荒坂学院硬撑，曼因小队活跃于圣多明戈河谷区与来生之间，法拉第已嗅到军用科技与荒坂的血腥味。你将以自己的身份切入这股风暴——救人、并肩、背叛，还是亲手改写命运，全由你决定。",
     tags: ["剧本", "2076", "边缘行者"],
     location: "afterlife",
     cast: [...edgerunnersNpcs.map((person) => person.id), ...edgerunnersCarryOverIds],
@@ -59,8 +66,16 @@ export const openings: readonly GameOpening[] = [
     npcs: edgerunnersNpcs,
     npcOverrides: edgerunnersCarryOverOverrides,
     npcTies: edgerunnersNpcTies,
-    premise: `这是一场 2076 年 2 月《赛博朋克：边缘行者》（第一季）时代的剧本开局。夜之城距离一年多以后那场席卷巨企的更大风暴还有一段时日，此时街头的焦点在圣多明戈与曼因小队。
-主角不是大卫也不是露西，而是玩家自己的角色；大卫·马丁内斯目前还是在荒坂学院被富家子胜尾欺负、心疼母亲格洛丽亚的十七岁少年，尚未装上那件军用斯安威斯坦；曼因小队（曼因、多莉欧、丽贝卡、皮拉、琪薇、露西、法尔科）正活跃在圣多明戈与来生酒吧一带，中间人法拉第暗中盘算着涉及荒坂田中与“金刚”的大交易。
+    replaceNpcTies: true,
+    fixers: edgerunnersFixers,
+    fixerTemperaments: edgerunnersFixerTemperaments,
+    agendas: edgerunnersAgendas,
+    itemOverrides: edgerunnersItemOverrides,
+    excludedShopItems: edgerunnersExcludedShopItems,
+    excludedBraindances: edgerunnersExcludedBraindances,
+    excludedEncounters: edgerunnersExcludedEncounters,
+    premise: `这是一场 2076 年 2 月《赛博朋克：边缘行者》（第一季）时代的剧本开局。夜之城距离一年多以后那场席卷巨企的更大风暴还有一段时日，此时街头的焦点在圣多明戈（超级摩天楼 H4 与河谷区/阿罗约）与曼因小队。
+主角不是大卫也不是露西，而是玩家自己的角色；大卫·马丁内斯目前还是在荒坂学院被富家子胜尾欺负、心疼母亲格洛丽亚的十七岁少年，尚未装上那件军用斯安威斯坦；曼因小队（曼因、多莉欧、丽贝卡、皮拉、琪薇、露西、法尔科）常驻河谷区安全屋并活跃在来生酒吧一带；独立中间人法拉第正受军用科技暗中委托盯上荒坂高管田中与绝密外骨骼项目「义体金刚」。此时不存在 2077 年的绀碧大厦劫案、德克斯回城、荒魂祭或 Relic 芯片风波，也严禁提及这些未来事件。
 剧本节点只是无人插手时的世界大势：玩家完全可以主动介入、提前警告、拉帮结派、救下原本会死去的人，或走出一条截然不同的路。严禁强塞“必须按动画演”的死板桥段，也不要剧透未来谁会死。
 第一轮直接从玩家当前所在地点的一个具体瞬间切进去：感官噪音、霓虹气味、来生酒客或圣多明戈街头的动静，自然带出一丝 2076 年的街头气息。绝不写干巴巴的背景综述，不要列选项，也不要反问玩家想做什么；玩家的第一句话已经写了在做什么或说什么，就顺着它接着往下推。`,
     gear: [],

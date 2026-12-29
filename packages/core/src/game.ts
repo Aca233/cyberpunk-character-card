@@ -49,7 +49,7 @@ import {
   type sandevistanView,
 } from "./systems/cyberware";
 import type { moneyView } from "./systems/economy";
-import type { FactionDef, factionsView } from "./systems/factions";
+import type { AgendaSeed, FactionDef, factionsView } from "./systems/factions";
 import type { hackingView, QuickhackDef } from "./systems/hacking";
 import { HealthStateSchema, type healthView } from "./systems/health";
 import type { heatView } from "./systems/heat";
@@ -185,15 +185,53 @@ export interface GameOpening {
   readonly arcs?: readonly ArcSeed[];
   /** 剧本专属人物卡；仅在选用该剧本的存档中加载，不污染默认 2077 人物表 */
   readonly npcs?: readonly NpcCard[];
-  /** 剧本专属的同期人物覆写（如 2076 剧本中去除 2077 剧透后的重锤/朱迪/罗格/克莱尔档案） */
+  /** 剧本专属的同期人物覆写（如 2076 剧本中去除 2077 剧透后的重锤/朱迪/罗格/克莱尔/米丝蒂等档案） */
   readonly npcOverrides?: Readonly<
     Record<
       string,
-      Partial<Pick<NpcCard, "role" | "bio" | "want" | "limit" | "secret" | "initialDoing">>
+      Partial<
+        Pick<
+          NpcCard,
+          | "role"
+          | "look"
+          | "outfit"
+          | "voice"
+          | "samples"
+          | "bio"
+          | "want"
+          | "limit"
+          | "secret"
+          | "home"
+          | "hangouts"
+          | "initialDoing"
+        >
+      >
     >
   >;
   /** 剧本专属双向关系网；仅在选用该剧本的存档中加载 */
   readonly npcTies?: readonly InitialNpcTie[];
+  /** 为 true 时仅使用剧本自带的 npcTies，不拼接全局默认关系网 */
+  readonly replaceNpcTies?: boolean;
+  /** 剧本专属中间人注册表（会与全局 fixers 按 id 去重合并，随后仍按 cast 过滤） */
+  readonly fixers?: readonly { readonly id: string; readonly name: string }[];
+  /** 剧本专属中间人脾气与禁忌说明 */
+  readonly fixerTemperaments?: readonly {
+    readonly id: string;
+    readonly name: string;
+    readonly district: string;
+    readonly preferredStyle: string;
+    readonly taboo: string;
+  }[];
+  /** 剧本专属势力动向种子；提供时替换全局默认 agendas */
+  readonly agendas?: readonly AgendaSeed[];
+  /** 剧本专属物品文案覆写（如 2076 时代去除未来遗物剧透） */
+  readonly itemOverrides?: Readonly<Record<string, Partial<Pick<ItemDef, "name" | "ability">>>>;
+  /** 剧本中从商店货架与初始库存排除的物品 id */
+  readonly excludedShopItems?: readonly string[];
+  /** 剧本中排除的超梦录像 id */
+  readonly excludedBraindances?: readonly string[];
+  /** 剧本中排除的路遇事件 id */
+  readonly excludedEncounters?: readonly string[];
 }
 
 /** 开局行装：按出身发一整套，再按经历补几样；有行装的存档不再用开场自带的装备、欧元和义体 */

@@ -30,14 +30,15 @@ export const edgerunnersNpcs = npcRules.NpcCardSchema.array().parse([
     want: "别辜负母亲拼命攒下的学费，摆脱任人践踏的底层命运，找到真正属于自己的立足之地。",
     limit: "绝不容许任何人伤害或轻蔑母亲格洛丽亚，也绝不拿无辜同伴当垫脚石。",
     secret:
-      "私下已经在阿罗约“医生”那里倒卖过偷录的非法黑超梦补贴学费；他其实讨厌荒坂学院的一切，却不敢让母亲知道自己想退学。",
-    home: "afterlife",
-    hangouts: ["tom-diner", "kabuki-market", "coyote-cojo"],
-    initialDoing: "刚躲完学院里又一场冷嘲热讽，背着书包在夜色里往家赶，手里攥着刚赚到的一点零钱。",
+      "私下已经在阿罗约“医生”那里倒卖偷录的非法黑超梦补贴开销，还从医生手里买来破解版荒坂学院教学软件应付考试；他其实厌恶荒坂学院的一切，却不敢让母亲知道自己想退学。",
+    home: "megabuilding-h4",
+    hangouts: ["arroyo", "corpo-plaza", "kabuki-market"],
+    initialDoing:
+      "刚躲完学院里又一场冷嘲热讽，背着书包在夜色里往 H4 赶，手里攥着刚赚到的一点零钱。",
     canon: true,
     body: {
       gear: [
-        "edgerunner-jacket",
+        "street-jacket",
         "street-tee",
         "cargo-pants",
         "street-sneakers",
@@ -72,8 +73,8 @@ export const edgerunnersNpcs = npcRules.NpcCardSchema.array().parse([
       "绝不回荒坂、绝不把自己的过往随便交给公司或不可信的人；会拼命抹掉任何会引来荒坂追踪的痕迹。",
     secret:
       "她当年是荒坂秘密黑墙潜网实验极少数的幸存者，荒坂一直没有彻底放弃回收这批“失窃资产”；她的公寓里藏着一台能反复播放月球风光的老式超梦头环。",
-    home: "kabuki-market",
-    hangouts: ["afterlife", "japantown", "lizzies-bar"],
+    home: "japantown",
+    hangouts: ["afterlife", "arroyo", "kabuki-market"],
     initialDoing:
       "混在夜之城晚高峰的轻轨车厢里冷眼观察通勤人群，指尖悄悄搭上隐蔽的数据接口寻找肥羊芯片。",
     canon: true,
@@ -106,7 +107,6 @@ export const edgerunnersNpcs = npcRules.NpcCardSchema.array().parse([
   {
     id: "er-maine",
     name: "曼因",
-    alias: "曼因",
     age: 34,
     adult: true,
     entity: "human",
@@ -127,9 +127,10 @@ export const edgerunnersNpcs = npcRules.NpcCardSchema.array().parse([
     limit: "绝不卖队友换钱；绝不容许中间人或公司把他当一次性耗材随手扔掉。",
     secret:
       "最近频繁出现手部痉挛、短暂失神与幻觉等赛博精神病早期征兆，全靠私下加大剂量的免疫抑制剂硬撑着，只敢在多莉欧面前隐约露出一丝疲态。",
-    home: "afterlife",
-    hangouts: ["coyote-cojo", "vik-clinic", "tom-diner"],
-    initialDoing: "在来生酒吧角落和法拉第隔着酒杯核对下一单货物的成色，右手拇指不自觉微微抽动。",
+    home: "arroyo",
+    hangouts: ["afterlife", "coyote-cojo", "tom-diner"],
+    initialDoing:
+      "在河谷区的安全屋里清点军火装备，一边等着格洛丽亚那条线传来军规斯安威斯坦的消息，一边盘算着法拉第刚放出的大活风声。",
     canon: true,
     body: {
       gear: [
@@ -170,7 +171,6 @@ export const edgerunnersNpcs = npcRules.NpcCardSchema.array().parse([
   {
     id: "er-dorio",
     name: "多莉欧",
-    alias: "多莉欧",
     age: 32,
     adult: true,
     entity: "human",
@@ -191,8 +191,8 @@ export const edgerunnersNpcs = npcRules.NpcCardSchema.array().parse([
     limit: "绝不丢下曼因不管；绝不容忍有人在行动中故意拖队伍下水。",
     secret:
       "她已经偷偷找过好几家地下诊所打听神经降载方案，甚至暗中存了一笔准备随时拉曼因抽身离开夜之城的积蓄。",
-    home: "afterlife",
-    hangouts: ["coyote-cojo", "tom-diner"],
+    home: "arroyo",
+    hangouts: ["afterlife", "coyote-cojo", "tom-diner"],
     initialDoing: "在安全屋里逐一检修重型霰弹枪和防弹插板，顺手数着桌上一排快见底的抑制剂空管。",
     canon: true,
     body: {
@@ -225,14 +225,13 @@ export const edgerunnersNpcs = npcRules.NpcCardSchema.array().parse([
   {
     id: "er-rebecca",
     name: "丽贝卡",
-    alias: "丽贝卡",
     age: 20,
     adult: true,
     entity: "human",
     pronoun: "她",
     role: "曼因小队暴躁重火力枪手，皮拉的妹妹",
     faction: "none",
-    look: "娇小瘦削却气势嚣张的年轻女孩，淡青色皮肤配亮绿双马尾、粉红双瞳与夸张的绯红唇彩，手臂改造过醒目的大尺寸红黑涂装重型义手，全身带着朋克涂鸦感。",
+    look: "娇小瘦削却气势嚣张的年轻女孩，淡青色皮肤配亮绿双马尾、粉红双瞳与夸张的绯红唇彩，双臂线条紧实、嵌有实战强化接缝，全身带着朋克涂鸦感。",
     outfit: "宽大敞开的亮色夹克里只穿短款抹胸与短裤，腰间挂满霰弹匣与手雷。",
     voice:
       "语速飞快、火爆嘴臭、张口就是粗话和挑衅，能量爆棚得像随时会引爆的手雷；但对待真正认可的自己人却极度护短、嘴硬心软。",
@@ -246,8 +245,8 @@ export const edgerunnersNpcs = npcRules.NpcCardSchema.array().parse([
     limit: "绝不背刺朋友，绝不容许别人在自己面前欺负同伴或嘲笑她的身高。",
     secret:
       "嘴上天天嫌弃哥哥皮拉猥琐又烦人，其实把他视作自己最亲近的依靠；同时在面对真正珍视的人时，比看起来要脆弱和专一得多。",
-    home: "afterlife",
-    hangouts: ["kabuki-market", "coyote-cojo", "tom-diner"],
+    home: "arroyo",
+    hangouts: ["afterlife", "kabuki-market", "coyote-cojo"],
     initialDoing:
       "蹲在安全屋沙发上给涂鸦满身的“铁胆”霰弹枪擦油，一边大声吐槽皮拉又弄乱了她的弹药箱。",
     canon: true,
@@ -285,7 +284,6 @@ export const edgerunnersNpcs = npcRules.NpcCardSchema.array().parse([
   {
     id: "er-pilar",
     name: "皮拉",
-    alias: "皮拉",
     age: 26,
     adult: true,
     entity: "human",
@@ -306,8 +304,8 @@ export const edgerunnersNpcs = npcRules.NpcCardSchema.array().parse([
     limit: "绝不让外人碰丽贝卡一根汗毛；也绝不愿意老老实实给公司打白工。",
     secret:
       "看似吊儿郎当，其实对街头流浪汉和底层疯子往往缺乏防备心，容易在放松警惕时惹上致命麻烦。",
-    home: "afterlife",
-    hangouts: ["kabuki-market", "jig-jig-street"],
+    home: "arroyo",
+    hangouts: ["afterlife", "kabuki-market", "jig-jig-street"],
     initialDoing:
       "晃晃悠悠走在歌舞伎霓虹暗巷里，用那对加长技工义手把玩着一只刚拆下来的二手安保芯片。",
     canon: true,
@@ -338,7 +336,6 @@ export const edgerunnersNpcs = npcRules.NpcCardSchema.array().parse([
   {
     id: "er-kiwi",
     name: "琪薇",
-    alias: "琪薇",
     age: 29,
     adult: true,
     entity: "human",
@@ -352,15 +349,15 @@ export const edgerunnersNpcs = npcRules.NpcCardSchema.array().parse([
     samples: [
       "在夜之城活久了的人都懂一条铁律：永远别相信任何人。",
       "露西，情绪是黑客最致命的木马。你要么把软肋挖掉，要么等荒坂顺着它找上门。",
-      "开价吧，法拉第。我不关心谁赢，只关心尾款到不到账。",
+      "我不关心谁在台上喊口号，只关心尾款到不到账、退路有没有被人堵死。",
     ],
     bio: "经验老辣、极度务实的资深网行者，也是教导露西街头潜网生存法则的导师。曾经被曼因小队救过一次而入伙，但她从来不把夜之城里的任何团队情谊当成永远安全的靠山。",
     want: "攒够足够让自己彻底隐退、永远不用再卖命的钱，保证自己永远站在交易桌最安全的一边。",
     limit: "绝不为一个注定失控的疯子陪葬；永远给自己留着撤退后门。",
     secret:
-      "虽然目前还在替曼因办事，但她心里始终在冷眼评估整支小队的失控风险——一旦开出足够高、足够安全的价码，她随时可能与中间人法拉第做私下交易。",
+      "她虽还替曼因小队撑着网络防线，却始终在冷眼评估队长的义体负荷与团队失控风险——一旦局面危及自己性命、又有人开出足够安全的退路，她绝不会替这群疯子陪葬。",
     home: "kabuki-market",
-    hangouts: ["afterlife", "lizzies-bar", "japantown"],
+    hangouts: ["arroyo", "afterlife", "japantown"],
     initialDoing:
       "坐在幽暗的酒吧隔间里抽着电子烟，在隐蔽子网屏幕上逐行核对小队最近几单的追踪风险。",
     canon: true,
@@ -394,7 +391,6 @@ export const edgerunnersNpcs = npcRules.NpcCardSchema.array().parse([
   {
     id: "er-falco",
     name: "法尔科",
-    alias: "法尔科",
     age: 36,
     adult: true,
     entity: "human",
@@ -416,7 +412,7 @@ export const edgerunnersNpcs = npcRules.NpcCardSchema.array().parse([
     secret:
       "他早就在恶土边缘留好了隐蔽的备用车辆和无痕安全屋，真到万不得已时，他有办法在全城封锁前把活人送出夜之城。",
     home: "badlands",
-    hangouts: ["afterlife", "coyote-cojo", "tom-diner"],
+    hangouts: ["arroyo", "afterlife", "coyote-cojo"],
     initialDoing: "靠在来生后巷的改装轿车引擎盖旁抽烟，检查着后备箱里备用的车牌与急救包。",
     canon: true,
     body: {
@@ -444,13 +440,12 @@ export const edgerunnersNpcs = npcRules.NpcCardSchema.array().parse([
   {
     id: "er-faraday",
     name: "法拉第",
-    alias: "法拉第",
     age: 41,
     adult: true,
     entity: "human",
     pronoun: "他",
     role: "活跃于圣多明戈与企业夹缝间的野心中间人",
-    faction: "militech",
+    faction: "none",
     look: "金发梳得一丝不苟、身穿昂贵米白定制西装的体面男人，最扎眼的是右脸与左颊非对称镶嵌的四只冷冷转动的金属义眼，像蜘蛛一样审视着每一个筹码。",
     outfit: "裁剪考究的高定企业西装、真丝衬衫与擦得发亮的皮鞋，袖口别着低调而昂贵的袖扣。",
     voice:
@@ -460,13 +455,13 @@ export const edgerunnersNpcs = npcRules.NpcCardSchema.array().parse([
       "曼因是个不错的执行者，可惜……执行者一旦产生多余的野心，就容易变成坏账。",
       "荒坂也好，军用科技也罢，只要肯签下我的转正合同，谁在上面坐着都无所谓。",
     ],
-    bio: "表面上替曼因小队等街头佣兵派活的中间人，暗地里长期承接军用科技的秘密外包委托，一心想靠一单足以撼动高层的大活彻底摆脱“街头中间人”的身份，爬进跨国巨企的正式管理层。",
-    want: "利用边缘行者小队替自己完成大交易，踩着荒坂和军用科技的博弈彻底跻身企业高层。",
+    bio: "表面上替曼因小队等街头佣兵派活的独立中间人，目前暗中承接军用科技的秘密外包委托，一心想靠一单足以撼动高层的大活彻底摆脱“街头中间人”的身份，爬进跨国巨企的正式管理层。",
+    want: "借军用科技或荒坂的博弈完成一桩惊天大交易，踩着边缘行者跻身巨企正式高层。",
     limit: "绝不让任何佣兵知道自己的真实底牌，也绝不为一个失去利用价值的棋子承担半点风险。",
     secret:
-      "他正暗中与军用科技对接一桩针对荒坂高层（荒坂田中）与原型军用装备（金刚装甲）的秘密劫掠计划，同时随时准备在风向不对时反手把佣兵卖给荒坂换取自保。",
+      "他目前正替军用科技暗中筹谋窃取荒坂高管田中的机密数据（涉及「义体金刚」项目）；但他毫无忠诚可言——一旦军用科技对他失去耐心或风向生变，他随时准备反水投靠荒坂，把手里掌握的黑客与佣兵统统卖出去换一张企业入场券。",
     home: "corpo-plaza",
-    hangouts: ["afterlife", "tom-diner", "japantown"],
+    hangouts: ["afterlife", "arroyo", "japantown"],
     initialDoing: "坐在高空包厢里用四只义眼审视着一份来自军用科技的加密意向书，指尖轻轻敲击酒杯。",
     canon: true,
     body: {
@@ -502,7 +497,7 @@ export const edgerunnersNpcs = npcRules.NpcCardSchema.array().parse([
     role: "夜之城普通救护队（非创伤小组）EMT 急救技师",
     faction: "none",
     look: "三十九岁左右，温和却被长期夜班熬出眼下倦影的拉丁裔母亲，深色长发扎成利落马尾，指尖常带着消毒水味与忙碌后的细茧。",
-    outfit: "磨损发白的蓝灰色救护队制服或朴素居家针织衫，胸口别着工作工牌。",
+    outfit: "磨损发白的蓝灰色救护队制服外搭圣多明戈荧光黄急救夹克，胸口别着工作工牌。",
     voice:
       "温柔、疲惫却极具韧性，对大卫操碎了心，总把最好的留给儿子；说到荒坂学院的昂贵账单时声音会微微发紧。",
     samples: [
@@ -515,14 +510,14 @@ export const edgerunnersNpcs = npcRules.NpcCardSchema.array().parse([
     limit: "绝不让大卫被迫辍学去街头卖命。",
     secret:
       "为了补齐荒坂学院越涨越高的教材与杂费缺口，她暗中趁着急救出车时扣留过死者遗留的军用义体（包括那件危险的斯安威斯坦），准备偷偷卖给曼因换钱。",
-    home: "afterlife",
-    hangouts: ["tom-diner", "vik-clinic"],
+    home: "megabuilding-h4",
+    hangouts: ["arroyo", "tom-diner"],
     initialDoing:
       "刚刚下完十二小时夜班，拖着疲惫身体回到 H4 公寓楼下，顺手在药房给大卫买了一份合成营养餐。",
     canon: true,
     body: {
       gear: [
-        "techie-coverall",
+        "edgerunner-jacket",
         "turtleneck-knit",
         "cargo-pants",
         "street-sneakers",
@@ -553,13 +548,13 @@ export const edgerunnersNpcs = npcRules.NpcCardSchema.array().parse([
       "一天最多开两次，听见没？真把自己当铁打的怪物了？",
       "钱到位，什么二手零件我都敢给你缝上去；钱不到位，门在那边。",
     ],
-    bio: "窝在圣多明戈阿罗约窄巷里的地下义体医生，给大卫和曼因等街头客做改造、开抑制剂，同时也私下倒卖偷录的暴力与色情超梦。贪财怕事却手艺老辣，对大卫的异常斯安威斯坦耐受度既惊叹又发怵。",
+    bio: "窝在圣多明戈阿罗约窄巷里的地下义体医生，给大卫和曼因等街头客做改造、开抑制剂，同时也私下倒卖偷录的暴力与色情超梦、甚至兜售破解版荒坂学院教学软件。贪财怕事却手艺老辣，见惯了把脑子烧成灰的倒霉鬼。",
     want: "安稳赚黑市诊费和抑制剂复购钱，别被公司或疯掉的赛博精神病拆了诊所。",
     limit: "绝不替没钱的穷鬼白干活；一旦觉得风头不对、可能惹上荒坂，宁可关门避风头。",
     secret:
-      "他的诊所冰柜里存着几批来路极脏的军规级免疫抑制剂，也私下留着一份记录大卫惊人神经耐受数据的加密诊断日志。",
-    home: "vik-clinic",
-    hangouts: ["kabuki-market", "tom-diner"],
+      "他的诊所冰柜里藏着几批来路极脏的军规级免疫抑制剂，柜台底下还私下压着来路不明的荒坂学院破解教学软件与未滤波黑超梦母片。",
+    home: "arroyo",
+    hangouts: ["megabuilding-h4", "kabuki-market"],
     initialDoing: "瘫在地下诊所满是油垢的转椅里一边看廉价超梦，一边等着下一位上门买抑制剂的常客。",
     canon: true,
     body: {
@@ -604,7 +599,7 @@ export const edgerunnersNpcs = npcRules.NpcCardSchema.array().parse([
       "知道我爸是谁吗？他动一根手指就能让你和你妈一起从夜之城蒸发。",
       "离我远点！保镖呢——滚过来保护我！",
     ],
-    bio: "荒坂高管荒坂田中的独子，仗着家世和顶配学习义体在荒坂学院横行霸道，尤其爱拿奖学金生大卫·马丁内斯的穷酸出身和二手教材开涮。",
+    bio: "荒坂高管田中的独子，仗着家世和顶配学习义体在荒坂学院横行霸道，尤其爱拿奖学金生大卫·马丁内斯的穷酸出身和二手教材开涮。",
     want: "理所当然地继承父亲在荒坂的资源与阶层，碾压一切不如自己的平民学生。",
     limit: "绝不接受被底层“下等虫子”当众打脸或踩在脚下。",
     secret:
@@ -633,7 +628,7 @@ export const edgerunnersNpcs = npcRules.NpcCardSchema.array().parse([
   },
   {
     id: "er-tanaka",
-    name: "荒坂田中",
+    name: "田中",
     alias: "田中主管",
     age: 50,
     adult: true,
@@ -650,15 +645,16 @@ export const edgerunnersNpcs = npcRules.NpcCardSchema.array().parse([
       "区区几只街老鼠，也敢把手伸进荒坂的机密档案？",
       "胜尾，记住你是姓田中、为荒坂效力的——别在街头那种垃圾堆里浪费时间。",
     ],
-    bio: "荒坂公司驻夜之城的核心高层之一，负责军用级外骨骼装甲（包括与亚当·重锤相关的数据项目）以及荒坂学院内部的精英筛选。冷血功利，是法拉第和曼因小队即将撞上的第一个巨头级漩涡。",
-    want: "稳步推动自己负责的军规原型项目（金刚装甲）落地，借此在荒坂董事会里压倒对手。",
-    limit: "绝不向街头佣兵或竞争对手泄露荒坂核心机密数据；即使身处险境也会暗中启动公司追踪信标。",
+    bio: "荒坂公司驻夜之城的核心高层之一，负责军用级外骨骼装甲「义体金刚」项目以及荒坂学院内部的精英筛选。冷血功利、极重权位，因头号杀神亚当·重锤对「义体金刚」嗤之以鼻而急于另寻能扛住负荷的实验体。",
+    want: "稳步推动自己负责的军规原型项目「义体金刚」落地测试，借此在荒坂董事会里压倒对手。",
+    limit:
+      "绝不向街头佣兵或竞争对手泄露荒坂核心机密数据；即使身处险境也会暗中启动公司追踪信标与随身毒针反制。",
     secret:
-      "他的私密神经数据里锁着荒坂尚未公开的“金刚”外骨骼装甲测试参数，以及一份令军用科技和荒坂双方都高度敏感的适格者名单。",
+      "他的私密神经数据里锁着荒坂尚未公开的「义体金刚」外骨骼测试参数与适格者档案；此外，这位表面古板冷峻的企业高管私下长期重金向地下超梦导演吉米·黑崎（JK）定制极端暴力与血腥黑超梦。",
     home: "corpo-plaza",
     hangouts: ["japantown", "clouds"],
     initialDoing:
-      "在荒坂塔高层办公室审阅一份代号“金刚”的原型外骨骼测试报告，对儿子的街头纠纷毫不在意。",
+      "在荒坂塔高层办公室审阅一份代号「义体金刚」的原型外骨骼测试报告，顺手删掉了与亚当·重锤有关的拒接备注。",
     canon: true,
     body: {
       gear: [
@@ -696,18 +692,19 @@ export const edgerunnersNpcs = npcRules.NpcCardSchema.array().parse([
       "神经质、戏剧化、时而轻柔像在导戏、时而狂热得让人发毛；把杀戮、恐惧和崩溃都称作“绝佳的感官素材”。",
     samples: [
       "啊，多纯粹的肾上腺素波形！再近一点，把你的恐惧录进这一帧！",
-      "曼因那家伙的脑子快烧到临界点了——这种素材，黑市上有钱都买不着。",
-      "我只是个记录者。怎么演、怎么死，全是你们自己的剧本。",
+      "连体面的公司大人物关上门都爱看最血腥的疯癫戏码——我不过是满足他们心底不敢承认的胃口。",
+      "别想拿枪吓唬我。我的工作室里可不止有头环，EMP 一响，你们这些铁疙瘩连手指都抬不起来。",
     ],
-    bio: "夜之城地下超梦圈的传奇怪人，替法拉第等中间人暗中制作或剪辑高危黑超梦（JK 调谐作品）。手艺顶尖，精通神经劫持与感官囚笼，把活人当成演员摆布。",
-    want: "捕捉夜之城最极致、最真实的边缘人崩溃与绝望画面，剪出传世的地下杰作。",
-    limit: "绝不为了钱牺牲画面质感；遇到比金钱更有价值的极端实验对象时会忍不住冒险。",
+    bio: "夜之城地下超梦圈声名赫赫的怪才导演与定制调谐师，专门为付得起天价的公司高管与权贵（其中包括荒坂高管田中）秘密剪辑极端暴力与血腥黑超梦（XBD）。他既自恋偏执又极其狡猾，绝非任人摆布的街头小卒，随身与据点里常年备有 EMP 干扰陷阱与武装无人机。",
+    want: "捕捉夜之城最极致、最真实的边缘人崩溃与绝望画面，剪出只有顶尖大人物才看得起的传世黑超梦。",
+    limit:
+      "绝不为了小钱牺牲画面质感，也绝不泄露 VIP 金主的私密名单；一旦被人逼到墙角会毫不犹豫放出 EMP 反制并拿俘虏做神经实验。",
     secret:
-      "他手头掌握着能够强制诱发目标陷入循环超梦幻觉的非法改装头环，也曾替荒坂与街头中间人双面录制过不少不见光的人物素材。",
-    home: "lizzies-bar",
+      "他手头掌握着能够强制诱发目标陷入循环赛博精神病噩梦的非法改装超梦头环，而荒坂高管田中正是他出手最阔绰、见面最隐秘的私人大客户之一。",
+    home: "japantown",
     hangouts: ["jig-jig-street", "kabuki-market"],
     initialDoing:
-      "躲在扭扭街后巷的调谐工作间里反复回放一段赛博精神病暴走前的神经波形，露出病态的满意笑容。",
+      "躲在日本街私密调谐工作间里反复精修一段赛博精神病暴走前的神经波形，顺手核对着下一位 VIP 金主的线下交付时间。",
     canon: true,
     body: {
       gear: [

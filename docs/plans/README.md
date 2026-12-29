@@ -35,7 +35,7 @@
 - **城市与经济**：[活源与线索](./city-hustles-and-leads.md) · [货币价值](./eddies-value-design.md) · [商铺、诊所与欠款](./gameplay-polish-and-bindings.md) · [通缉升星节奏](./heat-escalation-pacing.md)
 - **协作与后果**：[跨系统规则](./system-linkages.md) · [搭档作战与分账](./companion-combat-and-job-crew.md) · [战利品与装备交接](./loot-and-companion-gear.md)
 - **搁置构想**：[玩法深度扩展](./gameplay-depth-design.md) · [独立小队系统](./edgerunner-crew-design.md)
-- **角色与关系**：[世界角色库](./world-characters-update.md) · [V 作为 NPC 与可玩角色](./add-v-npc-and-playable.md) · [事实驱动关系](./remove-affinity-fact-driven.md) · [关系类型与编辑](./npc-relations-expansion.md)
+- **角色与关系**：[世界角色库](./world-characters-update.md) · [V 作为 NPC 与可玩角色](./add-v-npc-and-playable.md) · [事实驱动关系](./remove-affinity-fact-driven.md) · [关系类型与编辑](./npc-relations-expansion.md) · [边缘行者剧本修复](./edgerunners-scenario-story-fix.md)
 - **NPC 专项**：[系统审查](./npc-system-audit-fixes.md) · [中间人与人物引用](./fixer-registration-and-person-ref-normalization.md) · [装备与着装](./npc-equipment-update.md) · [预设义体配置](./npc-preset-cyberware-update.md)
 
 ### 装备、创作与工坊

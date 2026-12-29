@@ -2,11 +2,13 @@ import {
   braindances,
   chipContents,
   cyberware,
+  encounters,
   factions,
   gameContent,
   gameData,
   items,
   locations,
+  merchantSites,
   npcs,
   openings,
   ripperdocs,
@@ -146,8 +148,32 @@ export function workshopRuntime(
     ripperdocListings.push({ ripperdoc: "charles-bucks", cyberware: def.id, stock: 2 });
   }
   const seededNpcIds = expanded.flatMap((pack) => pack.seedNpcs);
+  const excludedShopItems = new Set(scenario?.excludedShopItems ?? []);
+  const filteredBaseShops =
+    excludedShopItems.size > 0
+      ? shops.map((shop) => {
+          const shelf = shop.shelf.filter((id) => !excludedShopItems.has(id));
+          const initialStock = shop.initialStock
+            ? Object.fromEntries(
+                Object.entries(shop.initialStock).filter(([id]) => !excludedShopItems.has(id)),
+              )
+            : undefined;
+          const supply = shop.supply?.items
+            ? {
+                ...shop.supply,
+                items: shop.supply.items.filter((id) => !excludedShopItems.has(id)),
+              }
+            : shop.supply;
+          return {
+            ...shop,
+            shelf,
+            ...(initialStock ? { initialStock } : {}),
+            ...(supply ? { supply } : {}),
+          };
+        })
+      : shops;
   const mergedShops = withListings(
-    shops,
+    filteredBaseShops,
     shopListings.map((listing) => ({
       shop: listing.shop,
       item: listing.item,
@@ -179,12 +205,64 @@ export function workshopRuntime(
     ? mergedNpcs.filter((n) => scenarioCastSet.has(n.id))
     : mergedNpcs;
   const mergedNpcTies = scenario?.npcTies
-    ? [...(gameContent.npcTies ?? []), ...scenario.npcTies]
+    ? scenario.replaceNpcTies
+      ? [...scenario.npcTies]
+      : [...(gameContent.npcTies ?? []), ...scenario.npcTies]
     : gameContent.npcTies;
+  const mergedFixers = scenario?.fixers
+    ? [
+        ...(gameContent.fixers ?? []).filter((f) => !scenario.fixers?.some((sf) => sf.id === f.id)),
+        ...scenario.fixers,
+      ]
+    : gameContent.fixers;
+  const baseFixerTemperaments = Array.isArray(gameData.fixerTemperaments)
+    ? (gameData.fixerTemperaments as readonly {
+        readonly id: string;
+        readonly name: string;
+        readonly district: string;
+        readonly preferredStyle: string;
+        readonly taboo: string;
+      }[])
+    : [];
+  const mergedFixerTemperaments = scenario?.fixerTemperaments?.length
+    ? [
+        ...baseFixerTemperaments.filter(
+          (t) => !scenario.fixerTemperaments?.some((st) => st.id === t.id),
+        ),
+        ...scenario.fixerTemperaments,
+      ]
+    : undefined;
   // 若剧本自带个人线种子表，直接替换默认 2077 心事表，杜绝 V/杰克/艾芙琳等跨时代心事混入
   const mergedArcs = scenario?.arcs ?? gameData.arcs;
-  const mergedItems = [...items, ...customItems];
+  const overriddenItems = scenario?.itemOverrides
+    ? items.map((item) => {
+        const patch = scenario.itemOverrides?.[item.id];
+        return patch ? { ...item, ...patch } : item;
+      })
+    : items;
+  const mergedItems = [...overriddenItems, ...customItems];
   const mergedCyberware = [...cyberware, ...customCyberware];
+  const excludedBraindances = new Set(scenario?.excludedBraindances ?? []);
+  const mergedBraindances = [
+    ...braindances.filter((bd) => !excludedBraindances.has(bd.id)),
+    ...customBraindances,
+  ];
+  const mergedMerchantSites =
+    excludedBraindances.size > 0
+      ? merchantSites.map((site) =>
+          site.braindanceWorks?.length
+            ? {
+                ...site,
+                braindanceWorks: site.braindanceWorks.filter((id) => !excludedBraindances.has(id)),
+              }
+            : site,
+        )
+      : undefined;
+  const excludedEncounters = new Set(scenario?.excludedEncounters ?? []);
+  const mergedEncounters =
+    excludedEncounters.size > 0
+      ? encounters.filter((enc) => !excludedEncounters.has(enc.id))
+      : undefined;
   const mergedOpenings = (gameContent.openings ?? []).map((opening) => ({
     ...opening,
     cast: [...new Set([...(opening.cast ?? []), ...seededNpcIds])],
@@ -193,6 +271,7 @@ export function workshopRuntime(
     ...gameContent,
     npcs: mergedNpcs,
     ...(mergedNpcTies ? { npcTies: mergedNpcTies } : {}),
+    ...(mergedFixers ? { fixers: mergedFixers } : {}),
     items: mergedItems,
     cyberware: mergedCyberware,
     shops: mergedShops,
@@ -206,9 +285,13 @@ export function workshopRuntime(
     cyberware: mergedCyberware,
     shops: mergedShops,
     ripperdocs: mergedRipperdocs,
-    braindances: [...braindances, ...customBraindances],
+    braindances: mergedBraindances,
     chipContents: [...chipContents, ...customChipContents],
     modules,
+    ...(mergedMerchantSites ? { merchantSites: mergedMerchantSites } : {}),
+    ...(mergedEncounters ? { encounters: mergedEncounters } : {}),
+    ...(scenario?.agendas ? { agendas: scenario.agendas } : {}),
+    ...(mergedFixerTemperaments ? { fixerTemperaments: mergedFixerTemperaments } : {}),
     ...(scenario?.canonTitle ? { canonTitle: scenario.canonTitle } : {}),
     ...(scenario?.canonTimeline ? { canon: scenario.canonTimeline } : {}),
     ...(mergedArcs ? { arcs: mergedArcs } : {}),

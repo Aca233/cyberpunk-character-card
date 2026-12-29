@@ -3672,7 +3672,7 @@ export const cyberware = cyberwareRules.CyberwareCatalogSchema.parse([
   },
   {
     id: "arasaka-cyberskeleton",
-    name: "荒坂「金刚」反重力外骨骼核",
+    name: "荒坂「义体金刚」反重力外骨骼核",
     slot: "skeleton",
     rarity: "legendary",
     iconic: true,

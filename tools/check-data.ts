@@ -335,6 +335,10 @@ const castIds = new Set<string>([
 ]);
 const scenarioFactionIds = new Set(factions.map((f) => f.id));
 const scenarioCyberwareIds = new Set(cyberware.map((c) => c.id));
+const scenarioDistrictIds = new Set(Object.keys(DISTRICT_CENTERS));
+const braindanceIds = new Set(braindances.map((b) => b.id));
+const encounterIds = new Set(encounters.map((e) => e.id));
+const baseNpcById = new Map(npcs.map((n) => [n.id, n] as const));
 for (const o of openings) {
   const openingCastIds = new Set<string>([
     ...castIds,
@@ -344,9 +348,19 @@ for (const o of openings) {
   if (o.npcs) {
     schema(`剧本 ${o.id} 的 npcs`, npcRules.NpcCardSchema.array(), o.npcs);
     for (const n of o.npcs) {
+      if (n.alias !== undefined && n.alias.trim().toLowerCase() === n.name.trim().toLowerCase()) {
+        errors.push(`剧本 ${o.id} 人物 ${n.id}：alias「${n.alias}」与 name 重复，直接省略 alias`);
+      }
       if (n.home) refs(`剧本 ${o.id} 人物 ${n.id} 的 home`, [n.home], locationIds, "地点");
-      if (n.hangouts)
+      if (n.hangouts) {
         refs(`剧本 ${o.id} 人物 ${n.id} 的 hangouts`, n.hangouts, locationIds, "地点");
+        if (new Set(n.hangouts).size !== n.hangouts.length) {
+          errors.push(`剧本 ${o.id} 人物 ${n.id}：hangouts 包含重复地点`);
+        }
+        if (n.home && n.hangouts.includes(n.home)) {
+          errors.push(`剧本 ${o.id} 人物 ${n.id}：hangouts 不应重复包含 home（${n.home}）`);
+        }
+      }
       if (n.faction && n.faction !== "none") {
         refs(`剧本 ${o.id} 人物 ${n.id} 的 faction`, [n.faction], scenarioFactionIds, "势力");
       }
@@ -365,10 +379,84 @@ for (const o of openings) {
       }
     }
   }
+  if (o.fixers) {
+    refs(
+      `剧本 ${o.id} 的 fixers`,
+      o.fixers.map((f) => f.id),
+      openingCastIds,
+      "人物卡",
+    );
+  }
+  if (o.npcOverrides) {
+    for (const [id, patch] of Object.entries(o.npcOverrides)) {
+      refs(`剧本 ${o.id} 的 npcOverrides`, [id], openingCastIds, "人物卡");
+      const base = baseNpcById.get(id);
+      const home = patch.home ?? base?.home;
+      const hangouts = patch.hangouts ?? base?.hangouts;
+      if (patch.home) refs(`剧本 ${o.id} 覆写 ${id} 的 home`, [patch.home], locationIds, "地点");
+      if (patch.hangouts)
+        refs(`剧本 ${o.id} 覆写 ${id} 的 hangouts`, patch.hangouts, locationIds, "地点");
+      if (hangouts && new Set(hangouts).size !== hangouts.length) {
+        errors.push(`剧本 ${o.id} 覆写 ${id}：hangouts 包含重复地点`);
+      }
+      if (home && hangouts?.includes(home)) {
+        errors.push(`剧本 ${o.id} 覆写 ${id}：hangouts 不应重复包含 home（${home}）`);
+      }
+    }
+  }
   if (o.npcTies) {
     schema(`剧本 ${o.id} 的 npcTies`, npcRules.InitialNpcTieSchema.array(), o.npcTies);
+    const scenarioTiePairs = new Set<string>();
+    const scenarioTieCounts = new Map<string, number>();
     for (const tie of o.npcTies) {
       refs(`剧本 ${o.id} 关系网`, [tie.a, tie.b], openingCastIds, "人物卡");
+      if (tie.a === tie.b) {
+        errors.push(`剧本 ${o.id} 关系网：${tie.a} 不能与自己建立关系`);
+      }
+      const pair = tie.a < tie.b ? `${tie.a}|${tie.b}` : `${tie.b}|${tie.a}`;
+      if (scenarioTiePairs.has(pair)) {
+        errors.push(`剧本 ${o.id} 关系网：重复关系边 ${tie.a} <-> ${tie.b}`);
+      }
+      scenarioTiePairs.add(pair);
+      scenarioTieCounts.set(tie.a, (scenarioTieCounts.get(tie.a) ?? 0) + 1);
+      scenarioTieCounts.set(tie.b, (scenarioTieCounts.get(tie.b) ?? 0) + 1);
+    }
+    for (const [id, count] of scenarioTieCounts) {
+      if (count > npcRules.TIES_KEPT) {
+        errors.push(
+          `剧本 ${o.id} 关系网：${id} 初始关系数 ${count} 超过上限 ${npcRules.TIES_KEPT}`,
+        );
+      }
+    }
+  }
+  if (o.itemOverrides) {
+    refs(`剧本 ${o.id} 的 itemOverrides`, Object.keys(o.itemOverrides), itemIds, "物品");
+  }
+  if (o.excludedShopItems) {
+    refs(`剧本 ${o.id} 的 excludedShopItems`, o.excludedShopItems, itemIds, "物品");
+  }
+  if (o.excludedBraindances) {
+    refs(`剧本 ${o.id} 的 excludedBraindances`, o.excludedBraindances, braindanceIds, "超梦录像");
+  }
+  if (o.excludedEncounters) {
+    refs(`剧本 ${o.id} 的 excludedEncounters`, o.excludedEncounters, encounterIds, "偶遇");
+  }
+  if (o.agendas) {
+    schema(`剧本 ${o.id} 的 agendas`, factionsRules.AgendaCatalogSchema, o.agendas);
+    unique(
+      `剧本 ${o.id} 势力动向`,
+      o.agendas.map((a) => a.id),
+    );
+    for (const a of o.agendas) {
+      refs(`剧本 ${o.id} 势力动向 ${a.id} 的势力`, [a.faction], scenarioFactionIds, "势力");
+      refs(`剧本 ${o.id} 势力动向 ${a.id} 的对头`, a.rivals, scenarioFactionIds, "势力");
+      if (a.rivals.includes(a.faction))
+        errors.push(`剧本 ${o.id} 势力动向 ${a.id}：对头里写了自己`);
+      for (const d of a.districts) {
+        if (!scenarioDistrictIds.has(d))
+          errors.push(`剧本 ${o.id} 势力动向 ${a.id}：城区「${d}」不在 map.ts 的城区表里`);
+      }
+      if (a.canon.length === 0) errors.push(`剧本 ${o.id} 势力动向 ${a.id}：没写参考依据`);
     }
   }
   if (o.canonTimeline) {
@@ -378,6 +466,12 @@ for (const o of openings) {
     schema(`剧本 ${o.id} 的 arcs`, arcRules.ArcCatalogSchema, o.arcs);
     for (const arc of o.arcs) {
       refs(`剧本 ${o.id} 心事 ${arc.npc}`, [arc.npc], openingCastIds, "人物卡");
+      if (arc.refs.length === 0)
+        errors.push(`剧本 ${o.id} 心事 ${arc.npc}：没写参考的原作集数或任务`);
+      for (const c of arc.concerns) {
+        if (!/原作里|本作改编/.test(c.canon))
+          errors.push(`剧本 ${o.id} 心事 ${c.id}：原作结局要写「原作里……」或标本作改编`);
+      }
     }
   }
   for (const j of o.jobs ?? []) {
@@ -791,13 +885,38 @@ for (const o of openings) {
     jobs: baseJobs.map((j) => ({ ...j, twist: `${TWIST_MARK}${j.id}` })),
   };
   planted += probe.jobs.length;
+  const mergedProbeNpcMap = new Map(npcs.map((n) => [n.id, n] as const));
+  if (o.npcOverrides) {
+    for (const [id, patch] of Object.entries(o.npcOverrides)) {
+      const existing = mergedProbeNpcMap.get(id);
+      if (existing) mergedProbeNpcMap.set(id, { ...existing, ...patch });
+    }
+  }
+  for (const n of o.npcs ?? []) mergedProbeNpcMap.set(n.id, n);
+  const mergedProbeFixers = o.fixers
+    ? [
+        ...(gameContent.fixers ?? []).filter((f) => !o.fixers?.some((sf) => sf.id === f.id)),
+        ...o.fixers,
+      ]
+    : gameContent.fixers;
+  const mergedProbeTies = o.npcTies
+    ? o.replaceNpcTies
+      ? [...o.npcTies]
+      : [...(gameContent.npcTies ?? []), ...o.npcTies]
+    : gameContent.npcTies;
   const world = newGameWorld(
     {
       startTime: Date.UTC(2077, 9, 1, 22) / 60000,
       opening: probe.id,
       loadouts: [DEFAULT_LOADOUT],
     },
-    { ...gameContent, openings: [probe] },
+    {
+      ...gameContent,
+      npcs: [...mergedProbeNpcMap.values()],
+      ...(mergedProbeFixers ? { fixers: mergedProbeFixers } : {}),
+      ...(mergedProbeTies ? { npcTies: mergedProbeTies } : {}),
+      openings: [probe],
+    },
   );
   const view = projectState(world, [], gameData);
   const walk = (v: unknown, path: string): void => {

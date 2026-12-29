@@ -60,6 +60,8 @@ const START_HUB_IDS: ReadonlySet<string> = new Set([
   "japantown",
   "corpo-plaza",
   "coyote-cojo",
+  "megabuilding-h4",
+  "arroyo",
   "grand-imperial-mall",
   "dogtown",
   "badlands",

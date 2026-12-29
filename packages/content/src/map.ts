@@ -29,6 +29,10 @@ export const MAP_SPOTS: Readonly<Record<string, MapSpot>> = {
   /** 扭扭街位于日本街和歌子柏青哥店旁（wbr_fixer: 41.4, 42.0） */
   "jig-jig-street": { x: 41.7, y: 42.3, metro: true },
   "coyote-cojo": { x: 33.9, y: 65.4, metro: true },
+  /** 坐标取自 fastTravel.gen.ts std_arr_dataterm_05（超级摩天楼 H4），距沃勒森街地铁站约 365 米 */
+  "megabuilding-h4": { x: 37.6, y: 75.3, metro: true },
+  /** 坐标取自 fastTravel.gen.ts std_arr_dataterm_04（哈格里夫斯街，河谷区/阿罗约） */
+  arroyo: { x: 41.3, y: 68.6, metro: true },
   "corpo-plaza": { x: 32.8, y: 52.8, metro: true },
   "grand-imperial-mall": { x: 19.9, y: 79.6, metro: false },
   /** 狗镇轮廓的中心 */
@@ -56,6 +60,8 @@ export const ROUTE_ALIASES: Readonly<Record<string, string>> = {
   "kerry-estate": "poi:kerry_villa",
   clouds: "ft:wbr_jpn_dataterm_05",
   "jig-jig-street": "poi:wbr_fixer",
+  "megabuilding-h4": "ft:std_arr_dataterm_05",
+  arroyo: "ft:std_arr_dataterm_04",
 };
 
 /** 城区中心：新地点没坐标时先放在这里，玩家可以拖到准确位置 */

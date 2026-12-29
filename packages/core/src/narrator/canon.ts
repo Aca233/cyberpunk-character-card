@@ -34,9 +34,14 @@ export function canonSection(
   const hint = contextHint?.trim() ?? "";
   const ranked = [...live]
     .map((node) => {
+      const whereTokens = node.where
+        .split(/[、,，/／\s]+/)
+        .map((s) => s.trim())
+        .filter((s) => s.length >= 2);
       const hit =
         hint !== "" &&
-        (hint.includes(node.where) ||
+        (whereTokens.some((tok) => hint.includes(tok)) ||
+          hint.includes(node.where) ||
           hint.includes(node.title) ||
           node.hooks.some((h) => h.length >= 4 && hint.includes(h.slice(0, 4))));
       const ongoing = day >= node.fromDay && day <= node.toDay;

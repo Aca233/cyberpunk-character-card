@@ -610,6 +610,8 @@ const LOCATION_BACKDROPS: Readonly<Record<string, AssetId>> = {
   "tom-diner": "backdrop.littleChina",
   japantown: "backdrop.japantown",
   "coyote-cojo": "backdrop.coyoteCojo",
+  "megabuilding-h4": "backdrop.arroyo",
+  arroyo: "backdrop.arroyo",
   "corpo-plaza": "backdrop.corpoPlaza",
   "grand-imperial-mall": "backdrop.grandImperialMall",
   dogtown: "backdrop.dogtown",

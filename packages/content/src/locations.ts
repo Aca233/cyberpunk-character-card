@@ -49,6 +49,18 @@ const table = [
     note: "瓦伦蒂诺帮附近的老街坊酒吧",
   },
   {
+    id: "megabuilding-h4",
+    name: "超级摩天楼 H4",
+    district: "圣多明戈",
+    note: "圣多明戈河谷区（阿罗约）的底层巨构公寓楼，住着大批蓝领工人、技工与底层居民，楼外高架终日车流喧嚣",
+  },
+  {
+    id: "arroyo",
+    name: "河谷区（阿罗约）",
+    district: "圣多明戈",
+    note: "圣多明戈重工业街区，遍布废弃厂房、修车厂、六街帮地盘与窄巷里的地下义体诊所",
+  },
+  {
     id: "corpo-plaza",
     name: "公司广场",
     district: "市政中心",
