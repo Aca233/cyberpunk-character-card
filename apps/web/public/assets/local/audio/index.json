@@ -1,0 +1,146 @@
+{
+  "tier": "demo",
+  "generatedAt": "2026-11-22T14:27:15.408Z",
+  "assets": {
+    "bgm.combat": {
+      "path": "/assets/local/audio/bgm/bgm.combat.mp3",
+      "kind": "bgm",
+      "label": "交火 · 街头混战",
+      "duration": 72.05,
+      "source": "demo"
+    },
+    "bgm.creator": {
+      "path": "/assets/local/audio/bgm/bgm.creator.mp3",
+      "kind": "bgm",
+      "label": "角色档案 · 神经静默",
+      "duration": 359.08,
+      "source": "demo"
+    },
+    "bgm.ending": {
+      "path": "/assets/local/audio/bgm/bgm.ending.mp3",
+      "kind": "bgm",
+      "label": "终章 · 渐远余晖",
+      "duration": 91.06,
+      "source": "demo"
+    },
+    "bgm.explore": {
+      "path": "/assets/local/audio/bgm/bgm.explore.mp3",
+      "kind": "bgm",
+      "label": "夜之城 · 暗夜漫游",
+      "duration": 104.62,
+      "source": "demo"
+    },
+    "bgm.explorePulse": {
+      "path": "/assets/local/audio/bgm/bgm.explorePulse.mp3",
+      "kind": "bgm",
+      "label": "夜之城 · 霓虹脉动",
+      "duration": 104.52,
+      "source": "demo"
+    },
+    "bgm.menu": {
+      "path": "/assets/local/audio/bgm/bgm.menu.mp3",
+      "kind": "bgm",
+      "label": "主菜单 · V（原版主题）",
+      "duration": 154.17,
+      "source": "demo"
+    },
+    "bgm.netrun": {
+      "path": "/assets/local/audio/bgm/bgm.netrun.mp3",
+      "kind": "bgm",
+      "label": "潜网 · 神经边界",
+      "duration": 115.59,
+      "source": "demo"
+    },
+    "bgm.safehouse": {
+      "path": "/assets/local/audio/bgm/bgm.safehouse.mp3",
+      "kind": "bgm",
+      "label": "安全屋 · 霓虹余温",
+      "duration": 150.05,
+      "source": "demo"
+    },
+    "bgm.stealth": {
+      "path": "/assets/local/audio/bgm/bgm.stealth.mp3",
+      "kind": "bgm",
+      "label": "潜入 · 暗影警戒",
+      "duration": 155.04,
+      "source": "demo"
+    },
+    "sfx.boot": {
+      "path": "/assets/local/audio/sfx/sfx.boot.mp3",
+      "kind": "sfx",
+      "label": "系统启动唤醒",
+      "duration": 2.64,
+      "source": "demo"
+    },
+    "sfx.cyberware": {
+      "path": "/assets/local/audio/sfx/sfx.cyberware.mp3",
+      "kind": "sfx",
+      "label": "义体植入校准",
+      "duration": 2.64,
+      "source": "demo"
+    },
+    "sfx.data": {
+      "path": "/assets/local/audio/sfx/sfx.data.mp3",
+      "kind": "sfx",
+      "label": "神经终端发送",
+      "duration": 0.68,
+      "source": "demo"
+    },
+    "sfx.farewell": {
+      "path": "/assets/local/audio/sfx/sfx.farewell.mp3",
+      "kind": "sfx",
+      "label": "终章落幕和弦",
+      "duration": 3.45,
+      "source": "demo"
+    },
+    "sfx.glitch": {
+      "path": "/assets/local/audio/sfx/sfx.glitch.mp3",
+      "kind": "sfx",
+      "label": "神经故障失真",
+      "duration": 1.65,
+      "source": "demo"
+    },
+    "sfx.heartbeat": {
+      "path": "/assets/local/audio/sfx/sfx.heartbeat.mp3",
+      "kind": "sfx",
+      "label": "低频神经脉动",
+      "duration": 0.78,
+      "source": "demo"
+    },
+    "sfx.notify": {
+      "path": "/assets/local/audio/sfx/sfx.notify.mp3",
+      "kind": "sfx",
+      "label": "系统与消息提示",
+      "duration": 1.83,
+      "source": "demo"
+    },
+    "sfx.quest": {
+      "path": "/assets/local/audio/sfx/sfx.quest.mp3",
+      "kind": "sfx",
+      "label": "委托与宿敌结算",
+      "duration": 2.09,
+      "source": "demo"
+    },
+    "sfx.sandevistan": {
+      "path": "/assets/local/audio/sfx/sfx.sandevistan.mp3",
+      "kind": "sfx",
+      "label": "斯安威斯坦启动",
+      "duration": 3.58,
+      "source": "demo"
+    },
+    "sfx.scan": {
+      "path": "/assets/local/audio/sfx/sfx.scan.mp3",
+      "kind": "sfx",
+      "label": "岐路司扫描启动",
+      "duration": 1.44,
+      "source": "demo"
+    },
+    "sfx.warning": {
+      "path": "/assets/local/audio/sfx/sfx.warning.mp3",
+      "kind": "sfx",
+      "label": "危险与交战告警",
+      "duration": 1.46,
+      "source": "demo"
+    }
+  }
+}

@@ -1,0 +1,6250 @@
+{
+  "tier": "demo",
+  "generatedAt": "2026-11-27T10:17:06.714Z",
+  "assets": {
+    "attr.body": {
+      "path": "/assets/local/ui/common/attr.body.png",
+      "width": 100,
+      "height": 100,
+      "scale": 2,
+      "source": "demo"
+    },
+    "attr.cool": {
+      "path": "/assets/local/ui/common/attr.cool.png",
+      "width": 100,
+      "height": 100,
+      "scale": 2,
+      "source": "demo"
+    },
+    "attr.intelligence": {
+      "path": "/assets/local/ui/common/attr.intelligence.png",
+      "width": 100,
+      "height": 100,
+      "scale": 2,
+      "source": "demo"
+    },
+    "attr.reflexes": {
+      "path": "/assets/local/ui/common/attr.reflexes.png",
+      "width": 100,
+      "height": 100,
+      "scale": 2,
+      "source": "demo"
+    },
+    "attr.tech": {
+      "path": "/assets/local/ui/common/attr.tech.png",
+      "width": 100,
+      "height": 100,
+      "scale": 2,
+      "source": "demo"
+    },
+    "backdrop.afterlife": {
+      "path": "/assets/local/ui/backdrop/backdrop.afterlife.webp",
+      "width": 1860,
+      "height": 609,
+      "scale": 2,
+      "source": "demo"
+    },
+    "backdrop.allFoods": {
+      "path": "/assets/local/ui/backdrop/backdrop.allFoods.webp",
+      "width": 1860,
+      "height": 609,
+      "scale": 2,
+      "source": "demo"
+    },
+    "backdrop.arasakaTower": {
+      "path": "/assets/local/ui/backdrop/backdrop.arasakaTower.webp",
+      "width": 1860,
+      "height": 609,
+      "scale": 2,
+      "source": "demo"
+    },
+    "backdrop.arroyo": {
+      "path": "/assets/local/ui/backdrop/backdrop.arroyo.webp",
+      "width": 1860,
+      "height": 609,
+      "scale": 2,
+      "source": "demo"
+    },
+    "backdrop.badlands": {
+      "path": "/assets/local/ui/backdrop/backdrop.badlands.webp",
+      "width": 1860,
+      "height": 609,
+      "scale": 2,
+      "source": "demo"
+    },
+    "backdrop.charterHill": {
+      "path": "/assets/local/ui/backdrop/backdrop.charterHill.webp",
+      "width": 1860,
+      "height": 609,
+      "scale": 2,
+      "source": "demo"
+    },
+    "backdrop.cityCenter": {
+      "path": "/assets/local/ui/backdrop/backdrop.cityCenter.webp",
+      "width": 1860,
+      "height": 609,
+      "scale": 2,
+      "source": "demo"
+    },
+    "backdrop.coastview": {
+      "path": "/assets/local/ui/backdrop/backdrop.coastview.webp",
+      "width": 1860,
+      "height": 609,
+      "scale": 2,
+      "source": "demo"
+    },
+    "backdrop.corpoPlaza": {
+      "path": "/assets/local/ui/backdrop/backdrop.corpoPlaza.webp",
+      "width": 1860,
+      "height": 609,
+      "scale": 2,
+      "source": "demo"
+    },
+    "backdrop.coyoteCojo": {
+      "path": "/assets/local/ui/backdrop/backdrop.coyoteCojo.webp",
+      "width": 1860,
+      "height": 609,
+      "scale": 2,
+      "source": "demo"
+    },
+    "backdrop.dakotaWorkshop": {
+      "path": "/assets/local/ui/backdrop/backdrop.dakotaWorkshop.webp",
+      "width": 1860,
+      "height": 609,
+      "scale": 2,
+      "source": "demo"
+    },
+    "backdrop.dogtown": {
+      "path": "/assets/local/ui/backdrop/backdrop.dogtown.webp",
+      "width": 1920,
+      "height": 1080,
+      "scale": 1,
+      "source": "demo"
+    },
+    "backdrop.dogtownStatue": {
+      "path": "/assets/local/ui/backdrop/backdrop.dogtownStatue.webp",
+      "width": 1920,
+      "height": 800,
+      "scale": 1,
+      "source": "demo"
+    },
+    "backdrop.downtown": {
+      "path": "/assets/local/ui/backdrop/backdrop.downtown.webp",
+      "width": 1860,
+      "height": 609,
+      "scale": 2,
+      "source": "demo"
+    },
+    "backdrop.elCapitan": {
+      "path": "/assets/local/ui/backdrop/backdrop.elCapitan.webp",
+      "width": 1860,
+      "height": 609,
+      "scale": 2,
+      "source": "demo"
+    },
+    "backdrop.glen": {
+      "path": "/assets/local/ui/backdrop/backdrop.glen.webp",
+      "width": 1860,
+      "height": 609,
+      "scale": 2,
+      "source": "demo"
+    },
+    "backdrop.grandImperialMall": {
+      "path": "/assets/local/ui/backdrop/backdrop.grandImperialMall.webp",
+      "width": 1860,
+      "height": 609,
+      "scale": 2,
+      "source": "demo"
+    },
+    "backdrop.heywood": {
+      "path": "/assets/local/ui/backdrop/backdrop.heywood.webp",
+      "width": 1860,
+      "height": 609,
+      "scale": 2,
+      "source": "demo"
+    },
+    "backdrop.japantown": {
+      "path": "/assets/local/ui/backdrop/backdrop.japantown.webp",
+      "width": 1860,
+      "height": 609,
+      "scale": 2,
+      "source": "demo"
+    },
+    "backdrop.jigJigStreet": {
+      "path": "/assets/local/ui/backdrop/backdrop.jigJigStreet.webp",
+      "width": 1860,
+      "height": 609,
+      "scale": 2,
+      "source": "demo"
+    },
+    "backdrop.kabuki": {
+      "path": "/assets/local/ui/backdrop/backdrop.kabuki.webp",
+      "width": 1860,
+      "height": 608,
+      "scale": 2,
+      "source": "demo"
+    },
+    "backdrop.kerryEstate": {
+      "path": "/assets/local/ui/backdrop/backdrop.kerryEstate.webp",
+      "width": 1860,
+      "height": 609,
+      "scale": 2,
+      "source": "demo"
+    },
+    "backdrop.konpekiPlaza": {
+      "path": "/assets/local/ui/backdrop/backdrop.konpekiPlaza.webp",
+      "width": 1860,
+      "height": 609,
+      "scale": 2,
+      "source": "demo"
+    },
+    "backdrop.littleChina": {
+      "path": "/assets/local/ui/backdrop/backdrop.littleChina.webp",
+      "width": 1860,
+      "height": 609,
+      "scale": 2,
+      "source": "demo"
+    },
+    "backdrop.lizziesBar": {
+      "path": "/assets/local/ui/backdrop/backdrop.lizziesBar.webp",
+      "width": 1860,
+      "height": 609,
+      "scale": 2,
+      "source": "demo"
+    },
+    "backdrop.megabuildingH10": {
+      "path": "/assets/local/ui/backdrop/backdrop.megabuildingH10.webp",
+      "width": 1860,
+      "height": 609,
+      "scale": 2,
+      "source": "demo"
+    },
+    "backdrop.ncart": {
+      "path": "/assets/local/ui/backdrop/backdrop.ncart.webp",
+      "width": 1860,
+      "height": 609,
+      "scale": 2,
+      "source": "demo"
+    },
+    "backdrop.nomadCamp": {
+      "path": "/assets/local/ui/backdrop/backdrop.nomadCamp.webp",
+      "width": 1860,
+      "height": 609,
+      "scale": 2,
+      "source": "demo"
+    },
+    "backdrop.northOak": {
+      "path": "/assets/local/ui/backdrop/backdrop.northOak.webp",
+      "width": 1860,
+      "height": 609,
+      "scale": 2,
+      "source": "demo"
+    },
+    "backdrop.northside": {
+      "path": "/assets/local/ui/backdrop/backdrop.northside.webp",
+      "width": 1860,
+      "height": 609,
+      "scale": 2,
+      "source": "demo"
+    },
+    "backdrop.oilFields": {
+      "path": "/assets/local/ui/backdrop/backdrop.oilFields.webp",
+      "width": 1860,
+      "height": 609,
+      "scale": 2,
+      "source": "demo"
+    },
+    "backdrop.pacifica": {
+      "path": "/assets/local/ui/backdrop/backdrop.pacifica.webp",
+      "width": 1860,
+      "height": 609,
+      "scale": 2,
+      "source": "demo"
+    },
+    "backdrop.pacificaChapel": {
+      "path": "/assets/local/ui/backdrop/backdrop.pacificaChapel.webp",
+      "width": 1860,
+      "height": 609,
+      "scale": 2,
+      "source": "demo"
+    },
+    "backdrop.padresDen": {
+      "path": "/assets/local/ui/backdrop/backdrop.padresDen.webp",
+      "width": 1860,
+      "height": 609,
+      "scale": 2,
+      "source": "demo"
+    },
+    "backdrop.ranchoCoronado": {
+      "path": "/assets/local/ui/backdrop/backdrop.ranchoCoronado.webp",
+      "width": 1860,
+      "height": 609,
+      "scale": 2,
+      "source": "demo"
+    },
+    "backdrop.santoDomingo": {
+      "path": "/assets/local/ui/backdrop/backdrop.santoDomingo.webp",
+      "width": 1860,
+      "height": 609,
+      "scale": 2,
+      "source": "demo"
+    },
+    "backdrop.vistaDelRey": {
+      "path": "/assets/local/ui/backdrop/backdrop.vistaDelRey.webp",
+      "width": 1860,
+      "height": 609,
+      "scale": 2,
+      "source": "demo"
+    },
+    "backdrop.wakakoPachinko": {
+      "path": "/assets/local/ui/backdrop/backdrop.wakakoPachinko.webp",
+      "width": 1860,
+      "height": 609,
+      "scale": 2,
+      "source": "demo"
+    },
+    "backdrop.watAwfDay": {
+      "path": "/assets/local/ui/backdrop/backdrop.watAwfDay.webp",
+      "width": 1920,
+      "height": 800,
+      "scale": 1,
+      "source": "demo"
+    },
+    "backdrop.watAwfNight": {
+      "path": "/assets/local/ui/backdrop/backdrop.watAwfNight.webp",
+      "width": 1920,
+      "height": 800,
+      "scale": 1,
+      "source": "demo"
+    },
+    "backdrop.watKabDay": {
+      "path": "/assets/local/ui/backdrop/backdrop.watKabDay.webp",
+      "width": 1920,
+      "height": 800,
+      "scale": 1,
+      "source": "demo"
+    },
+    "backdrop.watKabNight": {
+      "path": "/assets/local/ui/backdrop/backdrop.watKabNight.webp",
+      "width": 1920,
+      "height": 800,
+      "scale": 1,
+      "source": "demo"
+    },
+    "backdrop.watLchDay": {
+      "path": "/assets/local/ui/backdrop/backdrop.watLchDay.webp",
+      "width": 1920,
+      "height": 800,
+      "scale": 1,
+      "source": "demo"
+    },
+    "backdrop.watLchNight": {
+      "path": "/assets/local/ui/backdrop/backdrop.watLchNight.webp",
+      "width": 1920,
+      "height": 800,
+      "scale": 1,
+      "source": "demo"
+    },
+    "backdrop.watNidDay": {
+      "path": "/assets/local/ui/backdrop/backdrop.watNidDay.webp",
+      "width": 1920,
+      "height": 800,
+      "scale": 1,
+      "source": "demo"
+    },
+    "backdrop.watNidNight": {
+      "path": "/assets/local/ui/backdrop/backdrop.watNidNight.webp",
+      "width": 1920,
+      "height": 800,
+      "scale": 1,
+      "source": "demo"
+    },
+    "backdrop.watson": {
+      "path": "/assets/local/ui/backdrop/backdrop.watson.webp",
+      "width": 1860,
+      "height": 609,
+      "scale": 2,
+      "source": "demo"
+    },
+    "backdrop.wellsprings": {
+      "path": "/assets/local/ui/backdrop/backdrop.wellsprings.webp",
+      "width": 1860,
+      "height": 609,
+      "scale": 2,
+      "source": "demo"
+    },
+    "backdrop.westbrook": {
+      "path": "/assets/local/ui/backdrop/backdrop.westbrook.webp",
+      "width": 1860,
+      "height": 609,
+      "scale": 2,
+      "source": "demo"
+    },
+    "backdrop.westWind": {
+      "path": "/assets/local/ui/backdrop/backdrop.westWind.webp",
+      "width": 1860,
+      "height": 609,
+      "scale": 2,
+      "source": "demo"
+    },
+    "braindance.clue": {
+      "path": "/assets/local/ui/braindance/braindance.clue.png",
+      "width": 4,
+      "height": 31,
+      "scale": 2,
+      "source": "demo"
+    },
+    "braindance.frame": {
+      "path": "/assets/local/ui/braindance/braindance.frame.png",
+      "width": 374,
+      "height": 59,
+      "scale": 2,
+      "source": "demo"
+    },
+    "braindance.pause": {
+      "path": "/assets/local/ui/braindance/braindance.pause.png",
+      "width": 21,
+      "height": 21,
+      "scale": 2,
+      "source": "demo"
+    },
+    "braindance.playhead": {
+      "path": "/assets/local/ui/braindance/braindance.playhead.png",
+      "width": 27,
+      "height": 20,
+      "scale": 2,
+      "source": "demo"
+    },
+    "braindance.recording": {
+      "path": "/assets/local/ui/braindance/braindance.recording.png",
+      "width": 71,
+      "height": 71,
+      "scale": 2,
+      "source": "demo"
+    },
+    "braindance.sound": {
+      "path": "/assets/local/ui/braindance/braindance.sound.png",
+      "width": 34,
+      "height": 23,
+      "scale": 2,
+      "source": "demo"
+    },
+    "braindance.soundOn": {
+      "path": "/assets/local/ui/braindance/braindance.soundOn.png",
+      "width": 48,
+      "height": 28,
+      "scale": 2,
+      "source": "demo"
+    },
+    "braindance.thermal": {
+      "path": "/assets/local/ui/braindance/braindance.thermal.png",
+      "width": 34,
+      "height": 23,
+      "scale": 2,
+      "source": "demo"
+    },
+    "braindance.thermalOn": {
+      "path": "/assets/local/ui/braindance/braindance.thermalOn.png",
+      "width": 48,
+      "height": 28,
+      "scale": 2,
+      "source": "demo"
+    },
+    "braindance.timeFrame": {
+      "path": "/assets/local/ui/braindance/braindance.timeFrame.png",
+      "width": 115,
+      "height": 51,
+      "scale": 2,
+      "source": "demo"
+    },
+    "braindance.timeline": {
+      "path": "/assets/local/ui/braindance/braindance.timeline.png",
+      "width": 606,
+      "height": 14,
+      "scale": 2,
+      "source": "demo"
+    },
+    "braindance.visual": {
+      "path": "/assets/local/ui/braindance/braindance.visual.png",
+      "width": 33,
+      "height": 19,
+      "scale": 2,
+      "source": "demo"
+    },
+    "braindance.visualOn": {
+      "path": "/assets/local/ui/braindance/braindance.visualOn.png",
+      "width": 48,
+      "height": 27,
+      "scale": 2,
+      "source": "demo"
+    },
+    "brand.arasaka": {
+      "path": "/assets/local/ui/common/brand.arasaka.png",
+      "width": 182,
+      "height": 181,
+      "scale": 2,
+      "source": "demo"
+    },
+    "brand.biotechnica": {
+      "path": "/assets/local/ui/common/brand.biotechnica.webp",
+      "width": 672,
+      "height": 378,
+      "scale": 2,
+      "source": "demo"
+    },
+    "brand.kangTao": {
+      "path": "/assets/local/ui/common/brand.kangTao.png",
+      "width": 255,
+      "height": 52,
+      "scale": 2,
+      "source": "demo"
+    },
+    "brand.militech": {
+      "path": "/assets/local/ui/common/brand.militech.png",
+      "width": 224,
+      "height": 241,
+      "scale": 2,
+      "source": "demo"
+    },
+    "brand.petrochem": {
+      "path": "/assets/local/ui/common/brand.petrochem.png",
+      "width": 672,
+      "height": 378,
+      "scale": 2,
+      "source": "demo"
+    },
+    "brand.traumaTeam": {
+      "path": "/assets/local/ui/common/brand.traumaTeam.png",
+      "width": 200,
+      "height": 200,
+      "scale": 2,
+      "source": "demo"
+    },
+    "breach.bufferEmpty": {
+      "path": "/assets/local/ui/map/breach.bufferEmpty.png",
+      "width": 64,
+      "height": 64,
+      "scale": 2,
+      "source": "demo"
+    },
+    "breach.bufferOn": {
+      "path": "/assets/local/ui/map/breach.bufferOn.png",
+      "width": 64,
+      "height": 64,
+      "scale": 2,
+      "source": "demo"
+    },
+    "breach.frameBg": {
+      "path": "/assets/local/ui/map/breach.frameBg.png",
+      "width": 82,
+      "height": 595,
+      "scale": 2,
+      "source": "demo"
+    },
+    "breach.frameFg": {
+      "path": "/assets/local/ui/map/breach.frameFg.png",
+      "width": 82,
+      "height": 595,
+      "scale": 2,
+      "source": "demo"
+    },
+    "breach.glow": {
+      "path": "/assets/local/ui/map/breach.glow.png",
+      "width": 259,
+      "height": 263,
+      "scale": 2,
+      "source": "demo"
+    },
+    "check.damageGraze": {
+      "path": "/assets/local/ui/check/check.damageGraze.png",
+      "width": 52,
+      "height": 44,
+      "scale": 2,
+      "source": "demo"
+    },
+    "check.damageHeavy": {
+      "path": "/assets/local/ui/check/check.damageHeavy.png",
+      "width": 135,
+      "height": 147,
+      "scale": 2,
+      "source": "demo"
+    },
+    "check.damageLethal": {
+      "path": "/assets/local/ui/check/check.damageLethal.png",
+      "width": 287,
+      "height": 311,
+      "scale": 2,
+      "source": "demo"
+    },
+    "check.hold.0": {
+      "path": "/assets/local/ui/check/check.hold.0.png",
+      "width": 64,
+      "height": 64,
+      "scale": 2,
+      "source": "demo"
+    },
+    "check.hold.1": {
+      "path": "/assets/local/ui/check/check.hold.1.png",
+      "width": 64,
+      "height": 64,
+      "scale": 2,
+      "source": "demo"
+    },
+    "check.hold.10": {
+      "path": "/assets/local/ui/check/check.hold.10.png",
+      "width": 64,
+      "height": 64,
+      "scale": 2,
+      "source": "demo"
+    },
+    "check.hold.11": {
+      "path": "/assets/local/ui/check/check.hold.11.png",
+      "width": 64,
+      "height": 64,
+      "scale": 2,
+      "source": "demo"
+    },
+    "check.hold.12": {
+      "path": "/assets/local/ui/check/check.hold.12.png",
+      "width": 64,
+      "height": 64,
+      "scale": 2,
+      "source": "demo"
+    },
+    "check.hold.13": {
+      "path": "/assets/local/ui/check/check.hold.13.png",
+      "width": 64,
+      "height": 64,
+      "scale": 2,
+      "source": "demo"
+    },
+    "check.hold.14": {
+      "path": "/assets/local/ui/check/check.hold.14.png",
+      "width": 64,
+      "height": 64,
+      "scale": 2,
+      "source": "demo"
+    },
+    "check.hold.15": {
+      "path": "/assets/local/ui/check/check.hold.15.png",
+      "width": 64,
+      "height": 64,
+      "scale": 2,
+      "source": "demo"
+    },
+    "check.hold.16": {
+      "path": "/assets/local/ui/check/check.hold.16.png",
+      "width": 64,
+      "height": 64,
+      "scale": 2,
+      "source": "demo"
+    },
+    "check.hold.17": {
+      "path": "/assets/local/ui/check/check.hold.17.png",
+      "width": 64,
+      "height": 64,
+      "scale": 2,
+      "source": "demo"
+    },
+    "check.hold.18": {
+      "path": "/assets/local/ui/check/check.hold.18.png",
+      "width": 64,
+      "height": 64,
+      "scale": 2,
+      "source": "demo"
+    },
+    "check.hold.19": {
+      "path": "/assets/local/ui/check/check.hold.19.png",
+      "width": 64,
+      "height": 64,
+      "scale": 2,
+      "source": "demo"
+    },
+    "check.hold.2": {
+      "path": "/assets/local/ui/check/check.hold.2.png",
+      "width": 64,
+      "height": 64,
+      "scale": 2,
+      "source": "demo"
+    },
+    "check.hold.20": {
+      "path": "/assets/local/ui/check/check.hold.20.png",
+      "width": 64,
+      "height": 64,
+      "scale": 2,
+      "source": "demo"
+    },
+    "check.hold.21": {
+      "path": "/assets/local/ui/check/check.hold.21.png",
+      "width": 64,
+      "height": 64,
+      "scale": 2,
+      "source": "demo"
+    },
+    "check.hold.22": {
+      "path": "/assets/local/ui/check/check.hold.22.png",
+      "width": 64,
+      "height": 64,
+      "scale": 2,
+      "source": "demo"
+    },
+    "check.hold.23": {
+      "path": "/assets/local/ui/check/check.hold.23.png",
+      "width": 64,
+      "height": 64,
+      "scale": 2,
+      "source": "demo"
+    },
+    "check.hold.24": {
+      "path": "/assets/local/ui/check/check.hold.24.png",
+      "width": 64,
+      "height": 64,
+      "scale": 2,
+      "source": "demo"
+    },
+    "check.hold.25": {
+      "path": "/assets/local/ui/check/check.hold.25.png",
+      "width": 64,
+      "height": 64,
+      "scale": 2,
+      "source": "demo"
+    },
+    "check.hold.26": {
+      "path": "/assets/local/ui/check/check.hold.26.png",
+      "width": 64,
+      "height": 64,
+      "scale": 2,
+      "source": "demo"
+    },
+    "check.hold.27": {
+      "path": "/assets/local/ui/check/check.hold.27.png",
+      "width": 64,
+      "height": 64,
+      "scale": 2,
+      "source": "demo"
+    },
+    "check.hold.28": {
+      "path": "/assets/local/ui/check/check.hold.28.png",
+      "width": 64,
+      "height": 64,
+      "scale": 2,
+      "source": "demo"
+    },
+    "check.hold.29": {
+      "path": "/assets/local/ui/check/check.hold.29.png",
+      "width": 64,
+      "height": 64,
+      "scale": 2,
+      "source": "demo"
+    },
+    "check.hold.30": {
+      "path": "/assets/local/ui/check/check.hold.30.png",
+      "width": 64,
+      "height": 64,
+      "scale": 2,
+      "source": "demo"
+    },
+    "check.hold.31": {
+      "path": "/assets/local/ui/check/check.hold.31.png",
+      "width": 64,
+      "height": 64,
+      "scale": 2,
+      "source": "demo"
+    },
+    "check.hold.32": {
+      "path": "/assets/local/ui/check/check.hold.32.png",
+      "width": 64,
+      "height": 64,
+      "scale": 2,
+      "source": "demo"
+    },
+    "check.hold.33": {
+      "path": "/assets/local/ui/check/check.hold.33.png",
+      "width": 64,
+      "height": 64,
+      "scale": 2,
+      "source": "demo"
+    },
+    "check.hold.34": {
+      "path": "/assets/local/ui/check/check.hold.34.png",
+      "width": 64,
+      "height": 64,
+      "scale": 2,
+      "source": "demo"
+    },
+    "check.hold.35": {
+      "path": "/assets/local/ui/check/check.hold.35.png",
+      "width": 64,
+      "height": 64,
+      "scale": 2,
+      "source": "demo"
+    },
+    "check.hold.36": {
+      "path": "/assets/local/ui/check/check.hold.36.png",
+      "width": 64,
+      "height": 64,
+      "scale": 2,
+      "source": "demo"
+    },
+    "check.hold.37": {
+      "path": "/assets/local/ui/check/check.hold.37.png",
+      "width": 64,
+      "height": 64,
+      "scale": 2,
+      "source": "demo"
+    },
+    "check.hold.38": {
+      "path": "/assets/local/ui/check/check.hold.38.png",
+      "width": 64,
+      "height": 64,
+      "scale": 2,
+      "source": "demo"
+    },
+    "check.hold.39": {
+      "path": "/assets/local/ui/check/check.hold.39.png",
+      "width": 64,
+      "height": 64,
+      "scale": 2,
+      "source": "demo"
+    },
+    "check.hold.4": {
+      "path": "/assets/local/ui/check/check.hold.4.png",
+      "width": 64,
+      "height": 64,
+      "scale": 2,
+      "source": "demo"
+    },
+    "check.hold.40": {
+      "path": "/assets/local/ui/check/check.hold.40.png",
+      "width": 64,
+      "height": 64,
+      "scale": 2,
+      "source": "demo"
+    },
+    "check.hold.41": {
+      "path": "/assets/local/ui/check/check.hold.41.png",
+      "width": 64,
+      "height": 64,
+      "scale": 2,
+      "source": "demo"
+    },
+    "check.hold.42": {
+      "path": "/assets/local/ui/check/check.hold.42.png",
+      "width": 64,
+      "height": 64,
+      "scale": 2,
+      "source": "demo"
+    },
+    "check.hold.43": {
+      "path": "/assets/local/ui/check/check.hold.43.png",
+      "width": 64,
+      "height": 64,
+      "scale": 2,
+      "source": "demo"
+    },
+    "check.hold.44": {
+      "path": "/assets/local/ui/check/check.hold.44.png",
+      "width": 64,
+      "height": 64,
+      "scale": 2,
+      "source": "demo"
+    },
+    "check.hold.45": {
+      "path": "/assets/local/ui/check/check.hold.45.png",
+      "width": 64,
+      "height": 64,
+      "scale": 2,
+      "source": "demo"
+    },
+    "check.hold.46": {
+      "path": "/assets/local/ui/check/check.hold.46.png",
+      "width": 64,
+      "height": 64,
+      "scale": 2,
+      "source": "demo"
+    },
+    "check.hold.47": {
+      "path": "/assets/local/ui/check/check.hold.47.png",
+      "width": 64,
+      "height": 64,
+      "scale": 2,
+      "source": "demo"
+    },
+    "check.hold.48": {
+      "path": "/assets/local/ui/check/check.hold.48.png",
+      "width": 64,
+      "height": 64,
+      "scale": 2,
+      "source": "demo"
+    },
+    "check.hold.49": {
+      "path": "/assets/local/ui/check/check.hold.49.png",
+      "width": 64,
+      "height": 64,
+      "scale": 2,
+      "source": "demo"
+    },
+    "check.hold.5": {
+      "path": "/assets/local/ui/check/check.hold.5.png",
+      "width": 64,
+      "height": 64,
+      "scale": 2,
+      "source": "demo"
+    },
+    "check.hold.50": {
+      "path": "/assets/local/ui/check/check.hold.50.png",
+      "width": 64,
+      "height": 64,
+      "scale": 2,
+      "source": "demo"
+    },
+    "check.hold.51": {
+      "path": "/assets/local/ui/check/check.hold.51.png",
+      "width": 64,
+      "height": 64,
+      "scale": 2,
+      "source": "demo"
+    },
+    "check.hold.52": {
+      "path": "/assets/local/ui/check/check.hold.52.png",
+      "width": 64,
+      "height": 64,
+      "scale": 2,
+      "source": "demo"
+    },
+    "check.hold.53": {
+      "path": "/assets/local/ui/check/check.hold.53.png",
+      "width": 64,
+      "height": 64,
+      "scale": 2,
+      "source": "demo"
+    },
+    "check.hold.54": {
+      "path": "/assets/local/ui/check/check.hold.54.png",
+      "width": 64,
+      "height": 64,
+      "scale": 2,
+      "source": "demo"
+    },
+    "check.hold.55": {
+      "path": "/assets/local/ui/check/check.hold.55.png",
+      "width": 64,
+      "height": 64,
+      "scale": 2,
+      "source": "demo"
+    },
+    "check.hold.56": {
+      "path": "/assets/local/ui/check/check.hold.56.png",
+      "width": 64,
+      "height": 64,
+      "scale": 2,
+      "source": "demo"
+    },
+    "check.hold.57": {
+      "path": "/assets/local/ui/check/check.hold.57.png",
+      "width": 64,
+      "height": 64,
+      "scale": 2,
+      "source": "demo"
+    },
+    "check.hold.58": {
+      "path": "/assets/local/ui/check/check.hold.58.png",
+      "width": 64,
+      "height": 64,
+      "scale": 2,
+      "source": "demo"
+    },
+    "check.hold.59": {
+      "path": "/assets/local/ui/check/check.hold.59.png",
+      "width": 64,
+      "height": 64,
+      "scale": 2,
+      "source": "demo"
+    },
+    "check.hold.6": {
+      "path": "/assets/local/ui/check/check.hold.6.png",
+      "width": 64,
+      "height": 64,
+      "scale": 2,
+      "source": "demo"
+    },
+    "check.hold.60": {
+      "path": "/assets/local/ui/check/check.hold.60.png",
+      "width": 64,
+      "height": 64,
+      "scale": 2,
+      "source": "demo"
+    },
+    "check.hold.61": {
+      "path": "/assets/local/ui/check/check.hold.61.png",
+      "width": 64,
+      "height": 64,
+      "scale": 2,
+      "source": "demo"
+    },
+    "check.hold.62": {
+      "path": "/assets/local/ui/check/check.hold.62.png",
+      "width": 64,
+      "height": 64,
+      "scale": 2,
+      "source": "demo"
+    },
+    "check.hold.63": {
+      "path": "/assets/local/ui/check/check.hold.63.png",
+      "width": 64,
+      "height": 64,
+      "scale": 2,
+      "source": "demo"
+    },
+    "check.hold.64": {
+      "path": "/assets/local/ui/check/check.hold.64.png",
+      "width": 64,
+      "height": 64,
+      "scale": 2,
+      "source": "demo"
+    },
+    "check.hold.65": {
+      "path": "/assets/local/ui/check/check.hold.65.png",
+      "width": 64,
+      "height": 64,
+      "scale": 2,
+      "source": "demo"
+    },
+    "check.hold.66": {
+      "path": "/assets/local/ui/check/check.hold.66.png",
+      "width": 64,
+      "height": 64,
+      "scale": 2,
+      "source": "demo"
+    },
+    "check.hold.67": {
+      "path": "/assets/local/ui/check/check.hold.67.png",
+      "width": 64,
+      "height": 64,
+      "scale": 2,
+      "source": "demo"
+    },
+    "check.hold.68": {
+      "path": "/assets/local/ui/check/check.hold.68.png",
+      "width": 64,
+      "height": 64,
+      "scale": 2,
+      "source": "demo"
+    },
+    "check.hold.69": {
+      "path": "/assets/local/ui/check/check.hold.69.png",
+      "width": 64,
+      "height": 64,
+      "scale": 2,
+      "source": "demo"
+    },
+    "check.hold.7": {
+      "path": "/assets/local/ui/check/check.hold.7.png",
+      "width": 64,
+      "height": 64,
+      "scale": 2,
+      "source": "demo"
+    },
+    "check.hold.70": {
+      "path": "/assets/local/ui/check/check.hold.70.png",
+      "width": 64,
+      "height": 64,
+      "scale": 2,
+      "source": "demo"
+    },
+    "check.hold.71": {
+      "path": "/assets/local/ui/check/check.hold.71.png",
+      "width": 64,
+      "height": 64,
+      "scale": 2,
+      "source": "demo"
+    },
+    "check.hold.72": {
+      "path": "/assets/local/ui/check/check.hold.72.png",
+      "width": 64,
+      "height": 64,
+      "scale": 2,
+      "source": "demo"
+    },
+    "check.hold.73": {
+      "path": "/assets/local/ui/check/check.hold.73.png",
+      "width": 64,
+      "height": 64,
+      "scale": 2,
+      "source": "demo"
+    },
+    "check.hold.74": {
+      "path": "/assets/local/ui/check/check.hold.74.png",
+      "width": 64,
+      "height": 64,
+      "scale": 2,
+      "source": "demo"
+    },
+    "check.hold.75": {
+      "path": "/assets/local/ui/check/check.hold.75.png",
+      "width": 64,
+      "height": 64,
+      "scale": 2,
+      "source": "demo"
+    },
+    "check.hold.76": {
+      "path": "/assets/local/ui/check/check.hold.76.png",
+      "width": 64,
+      "height": 64,
+      "scale": 2,
+      "source": "demo"
+    },
+    "check.hold.77": {
+      "path": "/assets/local/ui/check/check.hold.77.png",
+      "width": 64,
+      "height": 64,
+      "scale": 2,
+      "source": "demo"
+    },
+    "check.hold.78": {
+      "path": "/assets/local/ui/check/check.hold.78.png",
+      "width": 64,
+      "height": 64,
+      "scale": 2,
+      "source": "demo"
+    },
+    "check.hold.79": {
+      "path": "/assets/local/ui/check/check.hold.79.png",
+      "width": 64,
+      "height": 64,
+      "scale": 2,
+      "source": "demo"
+    },
+    "check.hold.8": {
+      "path": "/assets/local/ui/check/check.hold.8.png",
+      "width": 64,
+      "height": 64,
+      "scale": 2,
+      "source": "demo"
+    },
+    "check.hold.80": {
+      "path": "/assets/local/ui/check/check.hold.80.png",
+      "width": 64,
+      "height": 64,
+      "scale": 2,
+      "source": "demo"
+    },
+    "check.hold.81": {
+      "path": "/assets/local/ui/check/check.hold.81.png",
+      "width": 64,
+      "height": 64,
+      "scale": 2,
+      "source": "demo"
+    },
+    "check.hold.82": {
+      "path": "/assets/local/ui/check/check.hold.82.png",
+      "width": 64,
+      "height": 64,
+      "scale": 2,
+      "source": "demo"
+    },
+    "check.hold.83": {
+      "path": "/assets/local/ui/check/check.hold.83.png",
+      "width": 64,
+      "height": 64,
+      "scale": 2,
+      "source": "demo"
+    },
+    "check.hold.84": {
+      "path": "/assets/local/ui/check/check.hold.84.png",
+      "width": 64,
+      "height": 64,
+      "scale": 2,
+      "source": "demo"
+    },
+    "check.hold.85": {
+      "path": "/assets/local/ui/check/check.hold.85.png",
+      "width": 64,
+      "height": 64,
+      "scale": 2,
+      "source": "demo"
+    },
+    "check.hold.86": {
+      "path": "/assets/local/ui/check/check.hold.86.png",
+      "width": 64,
+      "height": 64,
+      "scale": 2,
+      "source": "demo"
+    },
+    "check.hold.87": {
+      "path": "/assets/local/ui/check/check.hold.87.png",
+      "width": 64,
+      "height": 64,
+      "scale": 2,
+      "source": "demo"
+    },
+    "check.hold.88": {
+      "path": "/assets/local/ui/check/check.hold.88.png",
+      "width": 64,
+      "height": 64,
+      "scale": 2,
+      "source": "demo"
+    },
+    "check.hold.89": {
+      "path": "/assets/local/ui/check/check.hold.89.png",
+      "width": 64,
+      "height": 64,
+      "scale": 2,
+      "source": "demo"
+    },
+    "check.hold.9": {
+      "path": "/assets/local/ui/check/check.hold.9.png",
+      "width": 64,
+      "height": 64,
+      "scale": 2,
+      "source": "demo"
+    },
+    "check.hold.90": {
+      "path": "/assets/local/ui/check/check.hold.90.png",
+      "width": 64,
+      "height": 64,
+      "scale": 2,
+      "source": "demo"
+    },
+    "check.hold.91": {
+      "path": "/assets/local/ui/check/check.hold.91.png",
+      "width": 64,
+      "height": 64,
+      "scale": 2,
+      "source": "demo"
+    },
+    "check.hold.92": {
+      "path": "/assets/local/ui/check/check.hold.92.png",
+      "width": 64,
+      "height": 64,
+      "scale": 2,
+      "source": "demo"
+    },
+    "check.hold.93": {
+      "path": "/assets/local/ui/check/check.hold.93.png",
+      "width": 64,
+      "height": 64,
+      "scale": 2,
+      "source": "demo"
+    },
+    "check.hold.94": {
+      "path": "/assets/local/ui/check/check.hold.94.png",
+      "width": 64,
+      "height": 64,
+      "scale": 2,
+      "source": "demo"
+    },
+    "check.hold.95": {
+      "path": "/assets/local/ui/check/check.hold.95.png",
+      "width": 64,
+      "height": 64,
+      "scale": 2,
+      "source": "demo"
+    },
+    "check.hold.96": {
+      "path": "/assets/local/ui/check/check.hold.96.png",
+      "width": 64,
+      "height": 64,
+      "scale": 2,
+      "source": "demo"
+    },
+    "check.hold.97": {
+      "path": "/assets/local/ui/check/check.hold.97.png",
+      "width": 64,
+      "height": 64,
+      "scale": 2,
+      "source": "demo"
+    },
+    "check.hold.98": {
+      "path": "/assets/local/ui/check/check.hold.98.png",
+      "width": 64,
+      "height": 64,
+      "scale": 2,
+      "source": "demo"
+    },
+    "check.hold.99": {
+      "path": "/assets/local/ui/check/check.hold.99.png",
+      "width": 64,
+      "height": 64,
+      "scale": 2,
+      "source": "demo"
+    },
+    "check.holdKey": {
+      "path": "/assets/local/ui/check/check.holdKey.png",
+      "width": 64,
+      "height": 64,
+      "scale": 2,
+      "source": "demo"
+    },
+    "cursor.arrowFrame": {
+      "path": "/assets/local/ui/cursor/cursor.arrowFrame.png",
+      "width": 60,
+      "height": 58,
+      "scale": 2,
+      "source": "demo"
+    },
+    "cursor.arrowShadow": {
+      "path": "/assets/local/ui/cursor/cursor.arrowShadow.png",
+      "width": 65,
+      "height": 62,
+      "scale": 2,
+      "source": "demo"
+    },
+    "cursor.clickDot": {
+      "path": "/assets/local/ui/cursor/cursor.clickDot.png",
+      "width": 14,
+      "height": 14,
+      "scale": 2,
+      "source": "demo"
+    },
+    "cursor.hand": {
+      "path": "/assets/local/ui/cursor/cursor.hand.png",
+      "width": 64,
+      "height": 63,
+      "scale": 2,
+      "source": "demo"
+    },
+    "cursor.handShadow": {
+      "path": "/assets/local/ui/cursor/cursor.handShadow.png",
+      "width": 69,
+      "height": 67,
+      "scale": 2,
+      "source": "demo"
+    },
+    "cursor.invalidFluff": {
+      "path": "/assets/local/ui/cursor/cursor.invalidFluff.png",
+      "width": 69,
+      "height": 9,
+      "scale": 2,
+      "source": "demo"
+    },
+    "cyber.arms": {
+      "path": "/assets/local/ui/cyberware/cyber.arms.png",
+      "width": 128,
+      "height": 128,
+      "scale": 2,
+      "source": "demo"
+    },
+    "cyber.bodyArms": {
+      "path": "/assets/local/ui/cyberware/cyber.bodyArms.png",
+      "width": 916,
+      "height": 327,
+      "scale": 2,
+      "source": "demo"
+    },
+    "cyber.bodyCirculatory": {
+      "path": "/assets/local/ui/cyberware/cyber.bodyCirculatory.webp",
+      "width": 1089,
+      "height": 1861,
+      "scale": 2,
+      "source": "demo"
+    },
+    "cyber.bodyEyes": {
+      "path": "/assets/local/ui/cyberware/cyber.bodyEyes.png",
+      "width": 189,
+      "height": 219,
+      "scale": 2,
+      "source": "demo"
+    },
+    "cyber.bodyFrontalCortex": {
+      "path": "/assets/local/ui/cyberware/cyber.bodyFrontalCortex.png",
+      "width": 205,
+      "height": 349,
+      "scale": 2,
+      "source": "demo"
+    },
+    "cyber.bodyHands": {
+      "path": "/assets/local/ui/cyberware/cyber.bodyHands.png",
+      "width": 1089,
+      "height": 222,
+      "scale": 2,
+      "source": "demo"
+    },
+    "cyber.bodyImmune": {
+      "path": "/assets/local/ui/cyberware/cyber.bodyImmune.webp",
+      "width": 1089,
+      "height": 1861,
+      "scale": 2,
+      "source": "demo"
+    },
+    "cyber.bodyLegs": {
+      "path": "/assets/local/ui/cyberware/cyber.bodyLegs.webp",
+      "width": 533,
+      "height": 1093,
+      "scale": 2,
+      "source": "demo"
+    },
+    "cyber.bodyNervous": {
+      "path": "/assets/local/ui/cyberware/cyber.bodyNervous.webp",
+      "width": 1090,
+      "height": 1861,
+      "scale": 2,
+      "source": "demo"
+    },
+    "cyber.bodyOs": {
+      "path": "/assets/local/ui/cyberware/cyber.bodyOs.webp",
+      "width": 508,
+      "height": 760,
+      "scale": 2,
+      "source": "demo"
+    },
+    "cyber.bodySkeleton": {
+      "path": "/assets/local/ui/cyberware/cyber.bodySkeleton.webp",
+      "width": 1090,
+      "height": 1861,
+      "scale": 2,
+      "source": "demo"
+    },
+    "cyber.bodySkin": {
+      "path": "/assets/local/ui/cyberware/cyber.bodySkin.webp",
+      "width": 1089,
+      "height": 1861,
+      "scale": 2,
+      "source": "demo"
+    },
+    "cyber.cellFrame": {
+      "path": "/assets/local/ui/cyberware/cyber.cellFrame.png",
+      "width": 191,
+      "height": 194,
+      "scale": 2,
+      "source": "demo"
+    },
+    "cyber.cellLeft": {
+      "path": "/assets/local/ui/cyberware/cyber.cellLeft.png",
+      "width": 22,
+      "height": 194,
+      "scale": 2,
+      "source": "demo"
+    },
+    "cyber.cellRarity": {
+      "path": "/assets/local/ui/cyberware/cyber.cellRarity.png",
+      "width": 23,
+      "height": 194,
+      "scale": 2,
+      "source": "demo"
+    },
+    "cyber.cellShape": {
+      "path": "/assets/local/ui/cyberware/cyber.cellShape.png",
+      "width": 191,
+      "height": 194,
+      "scale": 2,
+      "source": "demo"
+    },
+    "cyber.cellTexture": {
+      "path": "/assets/local/ui/cyberware/cyber.cellTexture.png",
+      "width": 189,
+      "height": 190,
+      "scale": 2,
+      "source": "demo"
+    },
+    "cyber.circulatory": {
+      "path": "/assets/local/ui/cyberware/cyber.circulatory.png",
+      "width": 128,
+      "height": 128,
+      "scale": 2,
+      "source": "demo"
+    },
+    "cyber.disabled": {
+      "path": "/assets/local/ui/cyberware/cyber.disabled.png",
+      "width": 64,
+      "height": 64,
+      "scale": 2,
+      "source": "demo"
+    },
+    "cyber.eyes": {
+      "path": "/assets/local/ui/cyberware/cyber.eyes.png",
+      "width": 128,
+      "height": 128,
+      "scale": 2,
+      "source": "demo"
+    },
+    "cyber.frontalCortex": {
+      "path": "/assets/local/ui/cyberware/cyber.frontalCortex.png",
+      "width": 128,
+      "height": 128,
+      "scale": 2,
+      "source": "demo"
+    },
+    "cyber.gaugeBar": {
+      "path": "/assets/local/ui/cyberware/cyber.gaugeBar.png",
+      "width": 126,
+      "height": 9,
+      "scale": 2,
+      "source": "demo"
+    },
+    "cyber.gaugeBg": {
+      "path": "/assets/local/ui/cyberware/cyber.gaugeBg.png",
+      "width": 245,
+      "height": 973,
+      "scale": 2,
+      "source": "demo"
+    },
+    "cyber.gaugeLabel": {
+      "path": "/assets/local/ui/cyberware/cyber.gaugeLabel.png",
+      "width": 27,
+      "height": 27,
+      "scale": 2,
+      "source": "demo"
+    },
+    "cyber.gaugeLabelStroke": {
+      "path": "/assets/local/ui/cyberware/cyber.gaugeLabelStroke.png",
+      "width": 27,
+      "height": 27,
+      "scale": 2,
+      "source": "demo"
+    },
+    "cyber.gaugeMask": {
+      "path": "/assets/local/ui/cyberware/cyber.gaugeMask.png",
+      "width": 300,
+      "height": 942,
+      "scale": 2,
+      "source": "demo"
+    },
+    "cyber.hands": {
+      "path": "/assets/local/ui/cyberware/cyber.hands.png",
+      "width": 128,
+      "height": 128,
+      "scale": 2,
+      "source": "demo"
+    },
+    "cyber.integumentary": {
+      "path": "/assets/local/ui/cyberware/cyber.integumentary.png",
+      "width": 128,
+      "height": 128,
+      "scale": 2,
+      "source": "demo"
+    },
+    "cyber.legs": {
+      "path": "/assets/local/ui/cyberware/cyber.legs.png",
+      "width": 128,
+      "height": 128,
+      "scale": 2,
+      "source": "demo"
+    },
+    "cyber.nervous": {
+      "path": "/assets/local/ui/cyberware/cyber.nervous.png",
+      "width": 128,
+      "height": 128,
+      "scale": 2,
+      "source": "demo"
+    },
+    "cyber.os": {
+      "path": "/assets/local/ui/cyberware/cyber.os.png",
+      "width": 57,
+      "height": 57,
+      "scale": 2,
+      "source": "demo"
+    },
+    "cyber.skeleton": {
+      "path": "/assets/local/ui/cyberware/cyber.skeleton.png",
+      "width": 128,
+      "height": 128,
+      "scale": 2,
+      "source": "demo"
+    },
+    "cyberArt.adrenalineBooster": {
+      "path": "/assets/local/ui/implants/cyberArt.adrenalineBooster.png",
+      "width": 151,
+      "height": 160,
+      "scale": 2,
+      "source": "demo"
+    },
+    "cyberArt.adrenalineConverter": {
+      "path": "/assets/local/ui/implants/cyberArt.adrenalineConverter.png",
+      "width": 160,
+      "height": 160,
+      "scale": 2,
+      "source": "demo"
+    },
+    "cyberArt.animalsBerserk": {
+      "path": "/assets/local/ui/implants/cyberArt.animalsBerserk.png",
+      "width": 159,
+      "height": 160,
+      "scale": 2,
+      "source": "demo"
+    },
+    "cyberArt.arasakaDeck": {
+      "path": "/assets/local/ui/implants/cyberArt.arasakaDeck.png",
+      "width": 160,
+      "height": 156,
+      "scale": 2,
+      "source": "demo"
+    },
+    "cyberArt.arasakaSandevistan": {
+      "path": "/assets/local/ui/implants/cyberArt.arasakaSandevistan.png",
+      "width": 154,
+      "height": 160,
+      "scale": 2,
+      "source": "demo"
+    },
+    "cyberArt.armRotor": {
+      "path": "/assets/local/ui/implants/cyberArt.armRotor.png",
+      "width": 136,
+      "height": 160,
+      "scale": 2,
+      "source": "demo"
+    },
+    "cyberArt.atomicSensors": {
+      "path": "/assets/local/ui/implants/cyberArt.atomicSensors.png",
+      "width": 160,
+      "height": 160,
+      "scale": 2,
+      "source": "demo"
+    },
+    "cyberArt.ballisticCoprocessor": {
+      "path": "/assets/local/ui/implants/cyberArt.ballisticCoprocessor.png",
+      "width": 148,
+      "height": 160,
+      "scale": 2,
+      "source": "demo"
+    },
+    "cyberArt.bioconductor": {
+      "path": "/assets/local/ui/implants/cyberArt.bioconductor.png",
+      "width": 158,
+      "height": 158,
+      "scale": 2,
+      "source": "demo"
+    },
+    "cyberArt.biodyneBerserk": {
+      "path": "/assets/local/ui/implants/cyberArt.biodyneBerserk.png",
+      "width": 156,
+      "height": 160,
+      "scale": 2,
+      "source": "demo"
+    },
+    "cyberArt.biodyneDeck": {
+      "path": "/assets/local/ui/implants/cyberArt.biodyneDeck.png",
+      "width": 157,
+      "height": 160,
+      "scale": 2,
+      "source": "demo"
+    },
+    "cyberArt.biomonitor": {
+      "path": "/assets/local/ui/implants/cyberArt.biomonitor.png",
+      "width": 160,
+      "height": 153,
+      "scale": 2,
+      "source": "demo"
+    },
+    "cyberArt.bionicJoints": {
+      "path": "/assets/local/ui/implants/cyberArt.bionicJoints.png",
+      "width": 134,
+      "height": 160,
+      "scale": 2,
+      "source": "demo"
+    },
+    "cyberArt.biotechSigma": {
+      "path": "/assets/local/ui/implants/cyberArt.biotechSigma.png",
+      "width": 160,
+      "height": 156,
+      "scale": 2,
+      "source": "demo"
+    },
+    "cyberArt.blackMamba": {
+      "path": "/assets/local/ui/implants/cyberArt.blackMamba.png",
+      "width": 160,
+      "height": 160,
+      "scale": 2,
+      "source": "demo"
+    },
+    "cyberArt.bloodDepleter": {
+      "path": "/assets/local/ui/implants/cyberArt.bloodDepleter.png",
+      "width": 151,
+      "height": 160,
+      "scale": 2,
+      "source": "demo"
+    },
+    "cyberArt.bloodPump": {
+      "path": "/assets/local/ui/implants/cyberArt.bloodPump.png",
+      "width": 160,
+      "height": 150,
+      "scale": 2,
+      "source": "demo"
+    },
+    "cyberArt.burnoutBuffer": {
+      "path": "/assets/local/ui/implants/cyberArt.burnoutBuffer.png",
+      "width": 160,
+      "height": 156,
+      "scale": 2,
+      "source": "demo"
+    },
+    "cyberArt.camilloRamManager": {
+      "path": "/assets/local/ui/implants/cyberArt.camilloRamManager.png",
+      "width": 154,
+      "height": 160,
+      "scale": 2,
+      "source": "demo"
+    },
+    "cyberArt.carapace": {
+      "path": "/assets/local/ui/implants/cyberArt.carapace.png",
+      "width": 160,
+      "height": 157,
+      "scale": 2,
+      "source": "demo"
+    },
+    "cyberArt.chitin": {
+      "path": "/assets/local/ui/implants/cyberArt.chitin.png",
+      "width": 160,
+      "height": 135,
+      "scale": 2,
+      "source": "demo"
+    },
+    "cyberArt.circulatoryMicrogen": {
+      "path": "/assets/local/ui/implants/cyberArt.circulatoryMicrogen.png",
+      "width": 123,
+      "height": 158,
+      "scale": 2,
+      "source": "demo"
+    },
+    "cyberArt.clutchPadding": {
+      "path": "/assets/local/ui/implants/cyberArt.clutchPadding.png",
+      "width": 136,
+      "height": 160,
+      "scale": 2,
+      "source": "demo"
+    },
+    "cyberArt.cogitoLattice": {
+      "path": "/assets/local/ui/implants/cyberArt.cogitoLattice.png",
+      "width": 158,
+      "height": 160,
+      "scale": 2,
+      "source": "demo"
+    },
+    "cyberArt.countershell": {
+      "path": "/assets/local/ui/implants/cyberArt.countershell.png",
+      "width": 160,
+      "height": 124,
+      "scale": 2,
+      "source": "demo"
+    },
+    "cyberArt.defenzikov": {
+      "path": "/assets/local/ui/implants/cyberArt.defenzikov.png",
+      "width": 160,
+      "height": 143,
+      "scale": 2,
+      "source": "demo"
+    },
+    "cyberArt.denseMarrow": {
+      "path": "/assets/local/ui/implants/cyberArt.denseMarrow.png",
+      "width": 160,
+      "height": 160,
+      "scale": 2,
+      "source": "demo"
+    },
+    "cyberArt.dynalarSandevistan": {
+      "path": "/assets/local/ui/implants/cyberArt.dynalarSandevistan.png",
+      "width": 149,
+      "height": 160,
+      "scale": 2,
+      "source": "demo"
+    },
+    "cyberArt.epimorphicSkeleton": {
+      "path": "/assets/local/ui/implants/cyberArt.epimorphicSkeleton.png",
+      "width": 160,
+      "height": 160,
+      "scale": 2,
+      "source": "demo"
+    },
+    "cyberArt.exDisk": {
+      "path": "/assets/local/ui/implants/cyberArt.exDisk.png",
+      "width": 113,
+      "height": 160,
+      "scale": 2,
+      "source": "demo"
+    },
+    "cyberArt.eyesCriticalIconic": {
+      "path": "/assets/local/ui/implants/cyberArt.eyesCriticalIconic.png",
+      "width": 160,
+      "height": 154,
+      "scale": 2,
+      "source": "demo"
+    },
+    "cyberArt.faceplate": {
+      "path": "/assets/local/ui/implants/cyberArt.faceplate.png",
+      "width": 111,
+      "height": 160,
+      "scale": 2,
+      "source": "demo"
+    },
+    "cyberArt.fastAccessMemory": {
+      "path": "/assets/local/ui/implants/cyberArt.fastAccessMemory.png",
+      "width": 157,
+      "height": 160,
+      "scale": 2,
+      "source": "demo"
+    },
+    "cyberArt.feedbackCircuit": {
+      "path": "/assets/local/ui/implants/cyberArt.feedbackCircuit.png",
+      "width": 144,
+      "height": 145,
+      "scale": 2,
+      "source": "demo"
+    },
+    "cyberArt.feenX": {
+      "path": "/assets/local/ui/implants/cyberArt.feenX.png",
+      "width": 160,
+      "height": 159,
+      "scale": 2,
+      "source": "demo"
+    },
+    "cyberArt.fireproofCoating": {
+      "path": "/assets/local/ui/implants/cyberArt.fireproofCoating.png",
+      "width": 160,
+      "height": 160,
+      "scale": 2,
+      "source": "demo"
+    },
+    "cyberArt.fortifiedAnkles": {
+      "path": "/assets/local/ui/implants/cyberArt.fortifiedAnkles.png",
+      "width": 122,
+      "height": 160,
+      "scale": 2,
+      "source": "demo"
+    },
+    "cyberArt.fuyutsukiDeck": {
+      "path": "/assets/local/ui/implants/cyberArt.fuyutsukiDeck.png",
+      "width": 160,
+      "height": 155,
+      "scale": 2,
+      "source": "demo"
+    },
+    "cyberArt.gorillaArms": {
+      "path": "/assets/local/ui/implants/cyberArt.gorillaArms.png",
+      "width": 160,
+      "height": 76,
+      "scale": 2,
+      "source": "demo"
+    },
+    "cyberArt.groundingPlating": {
+      "path": "/assets/local/ui/implants/cyberArt.groundingPlating.png",
+      "width": 160,
+      "height": 160,
+      "scale": 2,
+      "source": "demo"
+    },
+    "cyberArt.handleWrap": {
+      "path": "/assets/local/ui/implants/cyberArt.handleWrap.png",
+      "width": 160,
+      "height": 153,
+      "scale": 2,
+      "source": "demo"
+    },
+    "cyberArt.healOnKill": {
+      "path": "/assets/local/ui/implants/cyberArt.healOnKill.png",
+      "width": 145,
+      "height": 160,
+      "scale": 2,
+      "source": "demo"
+    },
+    "cyberArt.heatBooster": {
+      "path": "/assets/local/ui/implants/cyberArt.heatBooster.png",
+      "width": 160,
+      "height": 160,
+      "scale": 2,
+      "source": "demo"
+    },
+    "cyberArt.holographicCamo": {
+      "path": "/assets/local/ui/implants/cyberArt.holographicCamo.png",
+      "width": 160,
+      "height": 159,
+      "scale": 2,
+      "source": "demo"
+    },
+    "cyberArt.jenkinsTendons": {
+      "path": "/assets/local/ui/implants/cyberArt.jenkinsTendons.png",
+      "width": 142,
+      "height": 160,
+      "scale": 2,
+      "source": "demo"
+    },
+    "cyberArt.kerenzikov": {
+      "path": "/assets/local/ui/implants/cyberArt.kerenzikov.png",
+      "width": 159,
+      "height": 159,
+      "scale": 2,
+      "source": "demo"
+    },
+    "cyberArt.kerenzikovBoost": {
+      "path": "/assets/local/ui/implants/cyberArt.kerenzikovBoost.png",
+      "width": 154,
+      "height": 160,
+      "scale": 2,
+      "source": "demo"
+    },
+    "cyberArt.kineticFrame": {
+      "path": "/assets/local/ui/implants/cyberArt.kineticFrame.png",
+      "width": 158,
+      "height": 158,
+      "scale": 2,
+      "source": "demo"
+    },
+    "cyberArt.kiroshiAlt1": {
+      "path": "/assets/local/ui/implants/cyberArt.kiroshiAlt1.png",
+      "width": 160,
+      "height": 127,
+      "scale": 2,
+      "source": "demo"
+    },
+    "cyberArt.kiroshiAlt2": {
+      "path": "/assets/local/ui/implants/cyberArt.kiroshiAlt2.png",
+      "width": 160,
+      "height": 129,
+      "scale": 2,
+      "source": "demo"
+    },
+    "cyberArt.kiroshiAlt3": {
+      "path": "/assets/local/ui/implants/cyberArt.kiroshiAlt3.png",
+      "width": 160,
+      "height": 129,
+      "scale": 2,
+      "source": "demo"
+    },
+    "cyberArt.kiroshiClairvoyant": {
+      "path": "/assets/local/ui/implants/cyberArt.kiroshiClairvoyant.png",
+      "width": 145,
+      "height": 160,
+      "scale": 2,
+      "source": "demo"
+    },
+    "cyberArt.kiroshiMk1": {
+      "path": "/assets/local/ui/implants/cyberArt.kiroshiMk1.png",
+      "width": 160,
+      "height": 131,
+      "scale": 2,
+      "source": "demo"
+    },
+    "cyberArt.kiroshiMk2": {
+      "path": "/assets/local/ui/implants/cyberArt.kiroshiMk2.png",
+      "width": 160,
+      "height": 150,
+      "scale": 2,
+      "source": "demo"
+    },
+    "cyberArt.kiroshiStalker": {
+      "path": "/assets/local/ui/implants/cyberArt.kiroshiStalker.png",
+      "width": 160,
+      "height": 157,
+      "scale": 2,
+      "source": "demo"
+    },
+    "cyberArt.leeroyLigament": {
+      "path": "/assets/local/ui/implants/cyberArt.leeroyLigament.png",
+      "width": 160,
+      "height": 155,
+      "scale": 2,
+      "source": "demo"
+    },
+    "cyberArt.limbicEnhancement": {
+      "path": "/assets/local/ui/implants/cyberArt.limbicEnhancement.png",
+      "width": 160,
+      "height": 156,
+      "scale": 2,
+      "source": "demo"
+    },
+    "cyberArt.lynxPaws": {
+      "path": "/assets/local/ui/implants/cyberArt.lynxPaws.png",
+      "width": 160,
+      "height": 152,
+      "scale": 2,
+      "source": "demo"
+    },
+    "cyberArt.mantisBlades": {
+      "path": "/assets/local/ui/implants/cyberArt.mantisBlades.png",
+      "width": 160,
+      "height": 81,
+      "scale": 2,
+      "source": "demo"
+    },
+    "cyberArt.mechatronicCore": {
+      "path": "/assets/local/ui/implants/cyberArt.mechatronicCore.png",
+      "width": 139,
+      "height": 160,
+      "scale": 2,
+      "source": "demo"
+    },
+    "cyberArt.metalSkin": {
+      "path": "/assets/local/ui/implants/cyberArt.metalSkin.png",
+      "width": 160,
+      "height": 160,
+      "scale": 2,
+      "source": "demo"
+    },
+    "cyberArt.microgenerator": {
+      "path": "/assets/local/ui/implants/cyberArt.microgenerator.png",
+      "width": 160,
+      "height": 159,
+      "scale": 2,
+      "source": "demo"
+    },
+    "cyberArt.microrotors": {
+      "path": "/assets/local/ui/implants/cyberArt.microrotors.png",
+      "width": 151,
+      "height": 160,
+      "scale": 2,
+      "source": "demo"
+    },
+    "cyberArt.militechApogee": {
+      "path": "/assets/local/ui/implants/cyberArt.militechApogee.png",
+      "width": 150,
+      "height": 160,
+      "scale": 2,
+      "source": "demo"
+    },
+    "cyberArt.militechBerserk": {
+      "path": "/assets/local/ui/implants/cyberArt.militechBerserk.png",
+      "width": 156,
+      "height": 160,
+      "scale": 2,
+      "source": "demo"
+    },
+    "cyberArt.militechCanto": {
+      "path": "/assets/local/ui/implants/cyberArt.militechCanto.png",
+      "width": 152,
+      "height": 160,
+      "scale": 2,
+      "source": "demo"
+    },
+    "cyberArt.militechFalcon": {
+      "path": "/assets/local/ui/implants/cyberArt.militechFalcon.png",
+      "width": 150,
+      "height": 160,
+      "scale": 2,
+      "source": "demo"
+    },
+    "cyberArt.militechParaline": {
+      "path": "/assets/local/ui/implants/cyberArt.militechParaline.png",
+      "width": 160,
+      "height": 157,
+      "scale": 2,
+      "source": "demo"
+    },
+    "cyberArt.monowire": {
+      "path": "/assets/local/ui/implants/cyberArt.monowire.png",
+      "width": 160,
+      "height": 54,
+      "scale": 2,
+      "source": "demo"
+    },
+    "cyberArt.mooreBerserk": {
+      "path": "/assets/local/ui/implants/cyberArt.mooreBerserk.png",
+      "width": 154,
+      "height": 160,
+      "scale": 2,
+      "source": "demo"
+    },
+    "cyberArt.nanoPlating": {
+      "path": "/assets/local/ui/implants/cyberArt.nanoPlating.png",
+      "width": 160,
+      "height": 158,
+      "scale": 2,
+      "source": "demo"
+    },
+    "cyberArt.nanorelays": {
+      "path": "/assets/local/ui/implants/cyberArt.nanorelays.png",
+      "width": 151,
+      "height": 160,
+      "scale": 2,
+      "source": "demo"
+    },
+    "cyberArt.neofiber": {
+      "path": "/assets/local/ui/implants/cyberArt.neofiber.png",
+      "width": 146,
+      "height": 160,
+      "scale": 2,
+      "source": "demo"
+    },
+    "cyberArt.nervousDischarge": {
+      "path": "/assets/local/ui/implants/cyberArt.nervousDischarge.png",
+      "width": 154,
+      "height": 160,
+      "scale": 2,
+      "source": "demo"
+    },
+    "cyberArt.netwatchNetdriver": {
+      "path": "/assets/local/ui/implants/cyberArt.netwatchNetdriver.png",
+      "width": 160,
+      "height": 158,
+      "scale": 2,
+      "source": "demo"
+    },
+    "cyberArt.newtonModule": {
+      "path": "/assets/local/ui/implants/cyberArt.newtonModule.png",
+      "width": 160,
+      "height": 153,
+      "scale": 2,
+      "source": "demo"
+    },
+    "cyberArt.opticalCamo": {
+      "path": "/assets/local/ui/implants/cyberArt.opticalCamo.png",
+      "width": 158,
+      "height": 160,
+      "scale": 2,
+      "source": "demo"
+    },
+    "cyberArt.osCapacityBooster": {
+      "path": "/assets/local/ui/implants/cyberArt.osCapacityBooster.png",
+      "width": 156,
+      "height": 160,
+      "scale": 2,
+      "source": "demo"
+    },
+    "cyberArt.painducer": {
+      "path": "/assets/local/ui/implants/cyberArt.painducer.png",
+      "width": 157,
+      "height": 160,
+      "scale": 2,
+      "source": "demo"
+    },
+    "cyberArt.painEditor": {
+      "path": "/assets/local/ui/implants/cyberArt.painEditor.png",
+      "width": 152,
+      "height": 160,
+      "scale": 2,
+      "source": "demo"
+    },
+    "cyberArt.painReductor": {
+      "path": "/assets/local/ui/implants/cyberArt.painReductor.png",
+      "width": 151,
+      "height": 160,
+      "scale": 2,
+      "source": "demo"
+    },
+    "cyberArt.paraBellum": {
+      "path": "/assets/local/ui/implants/cyberArt.paraBellum.png",
+      "width": 160,
+      "height": 159,
+      "scale": 2,
+      "source": "demo"
+    },
+    "cyberArt.powerGrip": {
+      "path": "/assets/local/ui/implants/cyberArt.powerGrip.png",
+      "width": 154,
+      "height": 160,
+      "scale": 2,
+      "source": "demo"
+    },
+    "cyberArt.projectileLaunchSystem": {
+      "path": "/assets/local/ui/implants/cyberArt.projectileLaunchSystem.png",
+      "width": 160,
+      "height": 66,
+      "scale": 2,
+      "source": "demo"
+    },
+    "cyberArt.proxiShield": {
+      "path": "/assets/local/ui/implants/cyberArt.proxiShield.png",
+      "width": 160,
+      "height": 155,
+      "scale": 2,
+      "source": "demo"
+    },
+    "cyberArt.qiantWarpDancer": {
+      "path": "/assets/local/ui/implants/cyberArt.qiantWarpDancer.png",
+      "width": 145,
+      "height": 160,
+      "scale": 2,
+      "source": "demo"
+    },
+    "cyberArt.quantumTuner": {
+      "path": "/assets/local/ui/implants/cyberArt.quantumTuner.png",
+      "width": 156,
+      "height": 160,
+      "scale": 2,
+      "source": "demo"
+    },
+    "cyberArt.ramRecoup": {
+      "path": "/assets/local/ui/implants/cyberArt.ramRecoup.png",
+      "width": 122,
+      "height": 160,
+      "scale": 2,
+      "source": "demo"
+    },
+    "cyberArt.ramUpgrade": {
+      "path": "/assets/local/ui/implants/cyberArt.ramUpgrade.png",
+      "width": 160,
+      "height": 142,
+      "scale": 2,
+      "source": "demo"
+    },
+    "cyberArt.rangeGuard": {
+      "path": "/assets/local/ui/implants/cyberArt.rangeGuard.png",
+      "width": 158,
+      "height": 160,
+      "scale": 2,
+      "source": "demo"
+    },
+    "cyberArt.ravenMicrocyber": {
+      "path": "/assets/local/ui/implants/cyberArt.ravenMicrocyber.png",
+      "width": 160,
+      "height": 156,
+      "scale": 2,
+      "source": "demo"
+    },
+    "cyberArt.reflexTuner": {
+      "path": "/assets/local/ui/implants/cyberArt.reflexTuner.png",
+      "width": 154,
+      "height": 160,
+      "scale": 2,
+      "source": "demo"
+    },
+    "cyberArt.reinforcedTendons": {
+      "path": "/assets/local/ui/implants/cyberArt.reinforcedTendons.png",
+      "width": 160,
+      "height": 157,
+      "scale": 2,
+      "source": "demo"
+    },
+    "cyberArt.resistancesBooster": {
+      "path": "/assets/local/ui/implants/cyberArt.resistancesBooster.png",
+      "width": 150,
+      "height": 158,
+      "scale": 2,
+      "source": "demo"
+    },
+    "cyberArt.reverseMetabolic": {
+      "path": "/assets/local/ui/implants/cyberArt.reverseMetabolic.png",
+      "width": 158,
+      "height": 159,
+      "scale": 2,
+      "source": "demo"
+    },
+    "cyberArt.reversePowerInductor": {
+      "path": "/assets/local/ui/implants/cyberArt.reversePowerInductor.png",
+      "width": 158,
+      "height": 158,
+      "scale": 2,
+      "source": "demo"
+    },
+    "cyberArt.scarab": {
+      "path": "/assets/local/ui/implants/cyberArt.scarab.png",
+      "width": 160,
+      "height": 159,
+      "scale": 2,
+      "source": "demo"
+    },
+    "cyberArt.scarCoalescer": {
+      "path": "/assets/local/ui/implants/cyberArt.scarCoalescer.png",
+      "width": 155,
+      "height": 160,
+      "scale": 2,
+      "source": "demo"
+    },
+    "cyberArt.secondHeart": {
+      "path": "/assets/local/ui/implants/cyberArt.secondHeart.png",
+      "width": 143,
+      "height": 160,
+      "scale": 2,
+      "source": "demo"
+    },
+    "cyberArt.selfIce": {
+      "path": "/assets/local/ui/implants/cyberArt.selfIce.png",
+      "width": 160,
+      "height": 130,
+      "scale": 2,
+      "source": "demo"
+    },
+    "cyberArt.seochoDeck": {
+      "path": "/assets/local/ui/implants/cyberArt.seochoDeck.png",
+      "width": 160,
+      "height": 157,
+      "scale": 2,
+      "source": "demo"
+    },
+    "cyberArt.shockNAwe": {
+      "path": "/assets/local/ui/implants/cyberArt.shockNAwe.png",
+      "width": 159,
+      "height": 159,
+      "scale": 2,
+      "source": "demo"
+    },
+    "cyberArt.skeletonBoneMarrow": {
+      "path": "/assets/local/ui/implants/cyberArt.skeletonBoneMarrow.png",
+      "width": 160,
+      "height": 160,
+      "scale": 2,
+      "source": "demo"
+    },
+    "cyberArt.skeletonCharge": {
+      "path": "/assets/local/ui/implants/cyberArt.skeletonCharge.png",
+      "width": 160,
+      "height": 160,
+      "scale": 2,
+      "source": "demo"
+    },
+    "cyberArt.skeletonEnhancedTissue": {
+      "path": "/assets/local/ui/implants/cyberArt.skeletonEnhancedTissue.png",
+      "width": 160,
+      "height": 154,
+      "scale": 2,
+      "source": "demo"
+    },
+    "cyberArt.skeletonEsns": {
+      "path": "/assets/local/ui/implants/cyberArt.skeletonEsns.png",
+      "width": 160,
+      "height": 160,
+      "scale": 2,
+      "source": "demo"
+    },
+    "cyberArt.skeletonShock": {
+      "path": "/assets/local/ui/implants/cyberArt.skeletonShock.png",
+      "width": 139,
+      "height": 160,
+      "scale": 2,
+      "source": "demo"
+    },
+    "cyberArt.smartLink": {
+      "path": "/assets/local/ui/implants/cyberArt.smartLink.png",
+      "width": 160,
+      "height": 135,
+      "scale": 2,
+      "source": "demo"
+    },
+    "cyberArt.soundSilencer": {
+      "path": "/assets/local/ui/implants/cyberArt.soundSilencer.png",
+      "width": 160,
+      "height": 160,
+      "scale": 2,
+      "source": "demo"
+    },
+    "cyberArt.stabber": {
+      "path": "/assets/local/ui/implants/cyberArt.stabber.png",
+      "width": 145,
+      "height": 160,
+      "scale": 2,
+      "source": "demo"
+    },
+    "cyberArt.stephensonDeck": {
+      "path": "/assets/local/ui/implants/cyberArt.stephensonDeck.png",
+      "width": 160,
+      "height": 154,
+      "scale": 2,
+      "source": "demo"
+    },
+    "cyberArt.subdermalArmor": {
+      "path": "/assets/local/ui/implants/cyberArt.subdermalArmor.png",
+      "width": 160,
+      "height": 126,
+      "scale": 2,
+      "source": "demo"
+    },
+    "cyberArt.synapticAccelerator": {
+      "path": "/assets/local/ui/implants/cyberArt.synapticAccelerator.png",
+      "width": 114,
+      "height": 160,
+      "scale": 2,
+      "source": "demo"
+    },
+    "cyberArt.synLungs": {
+      "path": "/assets/local/ui/implants/cyberArt.synLungs.png",
+      "width": 160,
+      "height": 158,
+      "scale": 2,
+      "source": "demo"
+    },
+    "cyberArt.tetratronicRippler": {
+      "path": "/assets/local/ui/implants/cyberArt.tetratronicRippler.png",
+      "width": 160,
+      "height": 152,
+      "scale": 2,
+      "source": "demo"
+    },
+    "cyberArt.threatEvac": {
+      "path": "/assets/local/ui/implants/cyberArt.threatEvac.png",
+      "width": 156,
+      "height": 160,
+      "scale": 2,
+      "source": "demo"
+    },
+    "cyberArt.titaniumBones": {
+      "path": "/assets/local/ui/implants/cyberArt.titaniumBones.png",
+      "width": 142,
+      "height": 160,
+      "scale": 2,
+      "source": "demo"
+    },
+    "cyberArt.toxinCleanser": {
+      "path": "/assets/local/ui/implants/cyberArt.toxinCleanser.png",
+      "width": 160,
+      "height": 153,
+      "scale": 2,
+      "source": "demo"
+    },
+    "cyberArt.tygerTattoo": {
+      "path": "/assets/local/ui/implants/cyberArt.tygerTattoo.png",
+      "width": 136,
+      "height": 160,
+      "scale": 2,
+      "source": "demo"
+    },
+    "cyberArt.tyrosineInjector": {
+      "path": "/assets/local/ui/implants/cyberArt.tyrosineInjector.png",
+      "width": 160,
+      "height": 158,
+      "scale": 2,
+      "source": "demo"
+    },
+    "cyberArt.tyrosineV2": {
+      "path": "/assets/local/ui/implants/cyberArt.tyrosineV2.png",
+      "width": 160,
+      "height": 155,
+      "scale": 2,
+      "source": "demo"
+    },
+    "cyberArt.universalBooster": {
+      "path": "/assets/local/ui/implants/cyberArt.universalBooster.png",
+      "width": 157,
+      "height": 148,
+      "scale": 2,
+      "source": "demo"
+    },
+    "cyberArt.visualCortexSupport": {
+      "path": "/assets/local/ui/implants/cyberArt.visualCortexSupport.png",
+      "width": 160,
+      "height": 126,
+      "scale": 2,
+      "source": "demo"
+    },
+    "cyberArt.zetatechBerserk": {
+      "path": "/assets/local/ui/implants/cyberArt.zetatechBerserk.png",
+      "width": 146,
+      "height": 160,
+      "scale": 2,
+      "source": "demo"
+    },
+    "cyberArt.zetatechSandevistan": {
+      "path": "/assets/local/ui/implants/cyberArt.zetatechSandevistan.png",
+      "width": 160,
+      "height": 154,
+      "scale": 2,
+      "source": "demo"
+    },
+    "dialog.iconSlot": {
+      "path": "/assets/local/ui/dialog/dialog.iconSlot.png",
+      "width": 72,
+      "height": 72,
+      "scale": 2,
+      "source": "demo"
+    },
+    "dialog.lineSelect": {
+      "path": "/assets/local/ui/dialog/dialog.lineSelect.png",
+      "width": 480,
+      "height": 72,
+      "scale": 2,
+      "source": "demo"
+    },
+    "dialog.numberSlot": {
+      "path": "/assets/local/ui/dialog/dialog.numberSlot.png",
+      "width": 50,
+      "height": 72,
+      "scale": 2,
+      "source": "demo"
+    },
+    "dialog.skillSelect": {
+      "path": "/assets/local/ui/dialog/dialog.skillSelect.png",
+      "width": 176,
+      "height": 72,
+      "scale": 2,
+      "source": "demo"
+    },
+    "dialog.timer": {
+      "path": "/assets/local/ui/dialog/dialog.timer.png",
+      "width": 512,
+      "height": 28,
+      "scale": 2,
+      "source": "demo"
+    },
+    "district.badlands": {
+      "path": "/assets/local/ui/hud/district.badlands.png",
+      "width": 100,
+      "height": 100,
+      "scale": 2,
+      "source": "demo"
+    },
+    "district.center": {
+      "path": "/assets/local/ui/hud/district.center.png",
+      "width": 111,
+      "height": 93,
+      "scale": 2,
+      "source": "demo"
+    },
+    "district.dogtown": {
+      "path": "/assets/local/ui/hud/district.dogtown.png",
+      "width": 111,
+      "height": 93,
+      "scale": 2,
+      "source": "demo"
+    },
+    "district.domingo": {
+      "path": "/assets/local/ui/hud/district.domingo.png",
+      "width": 100,
+      "height": 100,
+      "scale": 2,
+      "source": "demo"
+    },
+    "district.heywood": {
+      "path": "/assets/local/ui/hud/district.heywood.png",
+      "width": 116,
+      "height": 116,
+      "scale": 2,
+      "source": "demo"
+    },
+    "district.nightcity": {
+      "path": "/assets/local/ui/hud/district.nightcity.png",
+      "width": 75,
+      "height": 119,
+      "scale": 2,
+      "source": "demo"
+    },
+    "district.pacifica": {
+      "path": "/assets/local/ui/hud/district.pacifica.png",
+      "width": 100,
+      "height": 100,
+      "scale": 2,
+      "source": "demo"
+    },
+    "district.watson": {
+      "path": "/assets/local/ui/hud/district.watson.png",
+      "width": 98,
+      "height": 98,
+      "scale": 2,
+      "source": "demo"
+    },
+    "district.westbrook": {
+      "path": "/assets/local/ui/hud/district.westbrook.png",
+      "width": 116,
+      "height": 116,
+      "scale": 2,
+      "source": "demo"
+    },
+    "fluff.attention": {
+      "path": "/assets/local/ui/common/fluff.attention.png",
+      "width": 61,
+      "height": 51,
+      "scale": 2,
+      "source": "demo"
+    },
+    "fluff.attentionFill": {
+      "path": "/assets/local/ui/common/fluff.attentionFill.png",
+      "width": 151,
+      "height": 145,
+      "scale": 2,
+      "source": "demo"
+    },
+    "fluff.cc35": {
+      "path": "/assets/local/ui/common/fluff.cc35.png",
+      "width": 330,
+      "height": 46,
+      "scale": 2,
+      "source": "demo"
+    },
+    "fluff.code": {
+      "path": "/assets/local/ui/common/fluff.code.png",
+      "width": 238,
+      "height": 29,
+      "scale": 2,
+      "source": "demo"
+    },
+    "fluff.protocol": {
+      "path": "/assets/local/ui/common/fluff.protocol.png",
+      "width": 312,
+      "height": 70,
+      "scale": 2,
+      "source": "demo"
+    },
+    "fx.grid": {
+      "path": "/assets/local/ui/common/fx.grid.png",
+      "width": 509,
+      "height": 476,
+      "scale": 2,
+      "source": "demo"
+    },
+    "fx.scanlines": {
+      "path": "/assets/local/ui/common/fx.scanlines.png",
+      "width": 60,
+      "height": 60,
+      "scale": 2,
+      "source": "demo"
+    },
+    "fx.vignette": {
+      "path": "/assets/local/ui/common/fx.vignette.png",
+      "width": 76,
+      "height": 2160,
+      "scale": 2,
+      "source": "demo"
+    },
+    "gang.aldecaldos": {
+      "path": "/assets/local/ui/map/gang.aldecaldos.png",
+      "width": 200,
+      "height": 200,
+      "scale": 2,
+      "source": "demo"
+    },
+    "gang.animals": {
+      "path": "/assets/local/ui/map/gang.animals.png",
+      "width": 200,
+      "height": 200,
+      "scale": 2,
+      "source": "demo"
+    },
+    "gang.barghest": {
+      "path": "/assets/local/ui/map/gang.barghest.png",
+      "width": 200,
+      "height": 200,
+      "scale": 2,
+      "source": "demo"
+    },
+    "gang.maelstrom": {
+      "path": "/assets/local/ui/map/gang.maelstrom.png",
+      "width": 200,
+      "height": 200,
+      "scale": 2,
+      "source": "demo"
+    },
+    "gang.mox": {
+      "path": "/assets/local/ui/map/gang.mox.png",
+      "width": 200,
+      "height": 200,
+      "scale": 2,
+      "source": "demo"
+    },
+    "gang.scavengers": {
+      "path": "/assets/local/ui/map/gang.scavengers.png",
+      "width": 200,
+      "height": 200,
+      "scale": 2,
+      "source": "demo"
+    },
+    "gang.sixthStreet": {
+      "path": "/assets/local/ui/map/gang.sixthStreet.png",
+      "width": 200,
+      "height": 200,
+      "scale": 2,
+      "source": "demo"
+    },
+    "gang.tygerClaws": {
+      "path": "/assets/local/ui/map/gang.tygerClaws.png",
+      "width": 200,
+      "height": 200,
+      "scale": 2,
+      "source": "demo"
+    },
+    "gang.valentinos": {
+      "path": "/assets/local/ui/map/gang.valentinos.png",
+      "width": 200,
+      "height": 200,
+      "scale": 2,
+      "source": "demo"
+    },
+    "gang.voodooBoys": {
+      "path": "/assets/local/ui/map/gang.voodooBoys.png",
+      "width": 200,
+      "height": 200,
+      "scale": 2,
+      "source": "demo"
+    },
+    "gang.wraiths": {
+      "path": "/assets/local/ui/map/gang.wraiths.png",
+      "width": 200,
+      "height": 200,
+      "scale": 2,
+      "source": "demo"
+    },
+    "hud.damageGlow": {
+      "path": "/assets/local/ui/hud/hud.damageGlow.png",
+      "width": 473,
+      "height": 654,
+      "scale": 2,
+      "source": "demo"
+    },
+    "hud.healthbar": {
+      "path": "/assets/local/ui/hud/hud.healthbar.png",
+      "width": 638,
+      "height": 39,
+      "scale": 2,
+      "source": "demo"
+    },
+    "hud.levelFrame": {
+      "path": "/assets/local/ui/hud/hud.levelFrame.png",
+      "width": 64,
+      "height": 64,
+      "scale": 2,
+      "source": "demo"
+    },
+    "hud.ramBar": {
+      "path": "/assets/local/ui/hud/hud.ramBar.png",
+      "width": 6,
+      "height": 19,
+      "scale": 2,
+      "source": "demo"
+    },
+    "hud.slotBg": {
+      "path": "/assets/local/ui/hud/hud.slotBg.png",
+      "width": 82,
+      "height": 75,
+      "scale": 2,
+      "source": "demo"
+    },
+    "hud.slotFg": {
+      "path": "/assets/local/ui/hud/hud.slotFg.png",
+      "width": 82,
+      "height": 75,
+      "scale": 2,
+      "source": "demo"
+    },
+    "hud.zoneFrame": {
+      "path": "/assets/local/ui/hud/hud.zoneFrame.png",
+      "width": 507,
+      "height": 107,
+      "scale": 2,
+      "source": "demo"
+    },
+    "hud.zoneIcon": {
+      "path": "/assets/local/ui/hud/hud.zoneIcon.png",
+      "width": 35,
+      "height": 56,
+      "scale": 2,
+      "source": "demo"
+    },
+    "image.none": {
+      "path": "/assets/local/ui/common/image.none.png",
+      "width": 212,
+      "height": 144,
+      "scale": 2,
+      "source": "demo"
+    },
+    "interaction.aim": {
+      "path": "/assets/local/ui/dialog/interaction.aim.png",
+      "width": 72,
+      "height": 72,
+      "scale": 2,
+      "source": "demo"
+    },
+    "interaction.allow": {
+      "path": "/assets/local/ui/dialog/interaction.allow.png",
+      "width": 72,
+      "height": 72,
+      "scale": 2,
+      "source": "demo"
+    },
+    "interaction.athletics": {
+      "path": "/assets/local/ui/dialog/interaction.athletics.png",
+      "width": 31,
+      "height": 33,
+      "scale": 2,
+      "source": "demo"
+    },
+    "interaction.backOut": {
+      "path": "/assets/local/ui/dialog/interaction.backOut.png",
+      "width": 72,
+      "height": 72,
+      "scale": 2,
+      "source": "demo"
+    },
+    "interaction.distract": {
+      "path": "/assets/local/ui/dialog/interaction.distract.png",
+      "width": 72,
+      "height": 72,
+      "scale": 2,
+      "source": "demo"
+    },
+    "interaction.drawWeapon": {
+      "path": "/assets/local/ui/dialog/interaction.drawWeapon.png",
+      "width": 72,
+      "height": 72,
+      "scale": 2,
+      "source": "demo"
+    },
+    "interaction.engineering": {
+      "path": "/assets/local/ui/dialog/interaction.engineering.png",
+      "width": 38,
+      "height": 33,
+      "scale": 2,
+      "source": "demo"
+    },
+    "interaction.friendly": {
+      "path": "/assets/local/ui/dialog/interaction.friendly.png",
+      "width": 72,
+      "height": 72,
+      "scale": 2,
+      "source": "demo"
+    },
+    "interaction.grenade": {
+      "path": "/assets/local/ui/dialog/interaction.grenade.png",
+      "width": 72,
+      "height": 72,
+      "scale": 2,
+      "source": "demo"
+    },
+    "interaction.hack": {
+      "path": "/assets/local/ui/dialog/interaction.hack.png",
+      "width": 32,
+      "height": 34,
+      "scale": 2,
+      "source": "demo"
+    },
+    "interaction.hideWeapon": {
+      "path": "/assets/local/ui/dialog/interaction.hideWeapon.png",
+      "width": 72,
+      "height": 72,
+      "scale": 2,
+      "source": "demo"
+    },
+    "interaction.hit": {
+      "path": "/assets/local/ui/dialog/interaction.hit.png",
+      "width": 72,
+      "height": 72,
+      "scale": 2,
+      "source": "demo"
+    },
+    "interaction.illegal": {
+      "path": "/assets/local/ui/dialog/interaction.illegal.png",
+      "width": 45,
+      "height": 39,
+      "scale": 2,
+      "source": "demo"
+    },
+    "interaction.jackIn": {
+      "path": "/assets/local/ui/dialog/interaction.jackIn.png",
+      "width": 72,
+      "height": 72,
+      "scale": 2,
+      "source": "demo"
+    },
+    "interaction.netrunner": {
+      "path": "/assets/local/ui/dialog/interaction.netrunner.png",
+      "width": 72,
+      "height": 72,
+      "scale": 2,
+      "source": "demo"
+    },
+    "interaction.scan": {
+      "path": "/assets/local/ui/dialog/interaction.scan.png",
+      "width": 72,
+      "height": 72,
+      "scale": 2,
+      "source": "demo"
+    },
+    "interaction.sit": {
+      "path": "/assets/local/ui/dialog/interaction.sit.png",
+      "width": 72,
+      "height": 72,
+      "scale": 2,
+      "source": "demo"
+    },
+    "interaction.solo": {
+      "path": "/assets/local/ui/dialog/interaction.solo.png",
+      "width": 72,
+      "height": 72,
+      "scale": 2,
+      "source": "demo"
+    },
+    "interaction.takeDown": {
+      "path": "/assets/local/ui/dialog/interaction.takeDown.png",
+      "width": 72,
+      "height": 72,
+      "scale": 2,
+      "source": "demo"
+    },
+    "interaction.talk": {
+      "path": "/assets/local/ui/dialog/interaction.talk.png",
+      "width": 72,
+      "height": 72,
+      "scale": 2,
+      "source": "demo"
+    },
+    "interaction.techie": {
+      "path": "/assets/local/ui/dialog/interaction.techie.png",
+      "width": 72,
+      "height": 72,
+      "scale": 2,
+      "source": "demo"
+    },
+    "interaction.use": {
+      "path": "/assets/local/ui/dialog/interaction.use.png",
+      "width": 72,
+      "height": 72,
+      "scale": 2,
+      "source": "demo"
+    },
+    "interaction.vendor": {
+      "path": "/assets/local/ui/dialog/interaction.vendor.png",
+      "width": 72,
+      "height": 72,
+      "scale": 2,
+      "source": "demo"
+    },
+    "itemArt.adrenalineShot": {
+      "path": "/assets/local/ui/items/itemArt.adrenalineShot.png",
+      "width": 106,
+      "height": 137,
+      "scale": 2,
+      "source": "demo"
+    },
+    "itemArt.aldecaldoRallyJacket": {
+      "path": "/assets/local/ui/items/itemArt.aldecaldoRallyJacket.png",
+      "width": 145,
+      "height": 160,
+      "scale": 2,
+      "source": "demo"
+    },
+    "itemArt.alectoSilencer": {
+      "path": "/assets/local/ui/items/itemArt.alectoSilencer.png",
+      "width": 160,
+      "height": 58,
+      "scale": 2,
+      "source": "demo"
+    },
+    "itemArt.arasakaExecutiveCoat": {
+      "path": "/assets/local/ui/items/itemArt.arasakaExecutiveCoat.png",
+      "width": 103,
+      "height": 160,
+      "scale": 2,
+      "source": "demo"
+    },
+    "itemArt.arasakaKabutoHelm": {
+      "path": "/assets/local/ui/items/itemArt.arasakaKabutoHelm.png",
+      "width": 102,
+      "height": 160,
+      "scale": 2,
+      "source": "demo"
+    },
+    "itemArt.arasakaPlateVest": {
+      "path": "/assets/local/ui/items/itemArt.arasakaPlateVest.png",
+      "width": 144,
+      "height": 160,
+      "scale": 2,
+      "source": "demo"
+    },
+    "itemArt.balaclavaHood": {
+      "path": "/assets/local/ui/items/itemArt.balaclavaHood.png",
+      "width": 96,
+      "height": 160,
+      "scale": 2,
+      "source": "demo"
+    },
+    "itemArt.blackLace": {
+      "path": "/assets/local/ui/items/itemArt.blackLace.png",
+      "width": 105,
+      "height": 160,
+      "scale": 2,
+      "source": "demo"
+    },
+    "itemArt.bounceBack": {
+      "path": "/assets/local/ui/items/itemArt.bounceBack.png",
+      "width": 158,
+      "height": 158,
+      "scale": 2,
+      "source": "demo"
+    },
+    "itemArt.bounceBackMk2": {
+      "path": "/assets/local/ui/items/itemArt.bounceBackMk2.png",
+      "width": 85,
+      "height": 160,
+      "scale": 2,
+      "source": "demo"
+    },
+    "itemArt.cargoPants": {
+      "path": "/assets/local/ui/items/itemArt.cargoPants.png",
+      "width": 69,
+      "height": 160,
+      "scale": 2,
+      "source": "demo"
+    },
+    "itemArt.cetusSilencer": {
+      "path": "/assets/local/ui/items/itemArt.cetusSilencer.png",
+      "width": 160,
+      "height": 70,
+      "scale": 2,
+      "source": "demo"
+    },
+    "itemArt.cigarCase": {
+      "path": "/assets/local/ui/items/itemArt.cigarCase.png",
+      "width": 160,
+      "height": 24,
+      "scale": 2,
+      "source": "demo"
+    },
+    "itemArt.clonedKeycard": {
+      "path": "/assets/local/ui/items/itemArt.clonedKeycard.png",
+      "width": 160,
+      "height": 102,
+      "scale": 2,
+      "source": "demo"
+    },
+    "itemArt.clubDress": {
+      "path": "/assets/local/ui/items/itemArt.clubDress.png",
+      "width": 92,
+      "height": 160,
+      "scale": 2,
+      "source": "demo"
+    },
+    "itemArt.coffee": {
+      "path": "/assets/local/ui/items/itemArt.coffee.png",
+      "width": 112,
+      "height": 70,
+      "scale": 2,
+      "source": "demo"
+    },
+    "itemArt.combatBoots": {
+      "path": "/assets/local/ui/items/itemArt.combatBoots.png",
+      "width": 160,
+      "height": 155,
+      "scale": 2,
+      "source": "demo"
+    },
+    "itemArt.corpoBadge": {
+      "path": "/assets/local/ui/items/itemArt.corpoBadge.png",
+      "width": 160,
+      "height": 102,
+      "scale": 2,
+      "source": "demo"
+    },
+    "itemArt.corpoGlasses": {
+      "path": "/assets/local/ui/items/itemArt.corpoGlasses.png",
+      "width": 160,
+      "height": 45,
+      "scale": 2,
+      "source": "demo"
+    },
+    "itemArt.corpoSmartSpecs": {
+      "path": "/assets/local/ui/items/itemArt.corpoSmartSpecs.png",
+      "width": 160,
+      "height": 25,
+      "scale": 2,
+      "source": "demo"
+    },
+    "itemArt.corpoSuit": {
+      "path": "/assets/local/ui/items/itemArt.corpoSuit.png",
+      "width": 136,
+      "height": 160,
+      "scale": 2,
+      "source": "demo"
+    },
+    "itemArt.dressShoes": {
+      "path": "/assets/local/ui/items/itemArt.dressShoes.png",
+      "width": 160,
+      "height": 51,
+      "scale": 2,
+      "source": "demo"
+    },
+    "itemArt.edgerunnerJacket": {
+      "path": "/assets/local/ui/items/itemArt.edgerunnerJacket.png",
+      "width": 113,
+      "height": 160,
+      "scale": 2,
+      "source": "demo"
+    },
+    "itemArt.emp": {
+      "path": "/assets/local/ui/items/itemArt.emp.png",
+      "width": 144,
+      "height": 158,
+      "scale": 2,
+      "source": "demo"
+    },
+    "itemArt.faradayPouch": {
+      "path": "/assets/local/ui/items/itemArt.faradayPouch.png",
+      "width": 160,
+      "height": 109,
+      "scale": 2,
+      "source": "demo"
+    },
+    "itemArt.fixerFedora": {
+      "path": "/assets/local/ui/items/itemArt.fixerFedora.png",
+      "width": 160,
+      "height": 117,
+      "scale": 2,
+      "source": "demo"
+    },
+    "itemArt.flashbang": {
+      "path": "/assets/local/ui/items/itemArt.flashbang.png",
+      "width": 159,
+      "height": 159,
+      "scale": 2,
+      "source": "demo"
+    },
+    "itemArt.frag": {
+      "path": "/assets/local/ui/items/itemArt.frag.png",
+      "width": 146,
+      "height": 147,
+      "scale": 2,
+      "source": "demo"
+    },
+    "itemArt.gakiScope": {
+      "path": "/assets/local/ui/items/itemArt.gakiScope.png",
+      "width": 160,
+      "height": 98,
+      "scale": 2,
+      "source": "demo"
+    },
+    "itemArt.glassCutter": {
+      "path": "/assets/local/ui/items/itemArt.glassCutter.png",
+      "width": 160,
+      "height": 29,
+      "scale": 2,
+      "source": "demo"
+    },
+    "itemArt.glitter": {
+      "path": "/assets/local/ui/items/itemArt.glitter.png",
+      "width": 105,
+      "height": 160,
+      "scale": 2,
+      "source": "demo"
+    },
+    "itemArt.goldChain": {
+      "path": "/assets/local/ui/items/itemArt.goldChain.png",
+      "width": 145,
+      "height": 160,
+      "scale": 2,
+      "source": "demo"
+    },
+    "itemArt.hawtdawg": {
+      "path": "/assets/local/ui/items/itemArt.hawtdawg.png",
+      "width": 160,
+      "height": 66,
+      "scale": 2,
+      "source": "demo"
+    },
+    "itemArt.hazmatOvercoat": {
+      "path": "/assets/local/ui/items/itemArt.hazmatOvercoat.png",
+      "width": 105,
+      "height": 320,
+      "scale": 2,
+      "source": "demo"
+    },
+    "itemArt.healthBooster": {
+      "path": "/assets/local/ui/items/itemArt.healthBooster.png",
+      "width": 160,
+      "height": 109,
+      "scale": 2,
+      "source": "demo"
+    },
+    "itemArt.heavyBrake": {
+      "path": "/assets/local/ui/items/itemArt.heavyBrake.png",
+      "width": 95,
+      "height": 76,
+      "scale": 2,
+      "source": "demo"
+    },
+    "itemArt.heavyDuffelPack": {
+      "path": "/assets/local/ui/items/itemArt.heavyDuffelPack.png",
+      "width": 160,
+      "height": 121,
+      "scale": 2,
+      "source": "demo"
+    },
+    "itemArt.hemostaticGel": {
+      "path": "/assets/local/ui/items/itemArt.hemostaticGel.png",
+      "width": 85,
+      "height": 160,
+      "scale": 2,
+      "source": "demo"
+    },
+    "itemArt.holoPhone": {
+      "path": "/assets/local/ui/items/itemArt.holoPhone.png",
+      "width": 18,
+      "height": 160,
+      "scale": 2,
+      "source": "demo"
+    },
+    "itemArt.iceBreakerSpike": {
+      "path": "/assets/local/ui/items/itemArt.iceBreakerSpike.png",
+      "width": 69,
+      "height": 145,
+      "scale": 2,
+      "source": "demo"
+    },
+    "itemArt.incendiary": {
+      "path": "/assets/local/ui/items/itemArt.incendiary.png",
+      "width": 158,
+      "height": 158,
+      "scale": 2,
+      "source": "demo"
+    },
+    "itemArt.johnnyAviators": {
+      "path": "/assets/local/ui/items/itemArt.johnnyAviators.png",
+      "width": 160,
+      "height": 57,
+      "scale": 2,
+      "source": "demo"
+    },
+    "itemArt.kanetsuguScope": {
+      "path": "/assets/local/ui/items/itemArt.kanetsuguScope.png",
+      "width": 160,
+      "height": 131,
+      "scale": 2,
+      "source": "demo"
+    },
+    "itemArt.kevlarUndershirt": {
+      "path": "/assets/local/ui/items/itemArt.kevlarUndershirt.png",
+      "width": 104,
+      "height": 160,
+      "scale": 2,
+      "source": "demo"
+    },
+    "itemArt.kimonoHaori": {
+      "path": "/assets/local/ui/items/itemArt.kimonoHaori.png",
+      "width": 142,
+      "height": 160,
+      "scale": 2,
+      "source": "demo"
+    },
+    "itemArt.leatherPants": {
+      "path": "/assets/local/ui/items/itemArt.leatherPants.png",
+      "width": 61,
+      "height": 160,
+      "scale": 2,
+      "source": "demo"
+    },
+    "itemArt.lockpickSet": {
+      "path": "/assets/local/ui/items/itemArt.lockpickSet.png",
+      "width": 158,
+      "height": 137,
+      "scale": 2,
+      "source": "demo"
+    },
+    "itemArt.longTrenchcoat": {
+      "path": "/assets/local/ui/items/itemArt.longTrenchcoat.png",
+      "width": 104,
+      "height": 160,
+      "scale": 2,
+      "source": "demo"
+    },
+    "itemArt.maelstromSpikeVest": {
+      "path": "/assets/local/ui/items/itemArt.maelstromSpikeVest.png",
+      "width": 118,
+      "height": 160,
+      "scale": 2,
+      "source": "demo"
+    },
+    "itemArt.magGrappleKit": {
+      "path": "/assets/local/ui/items/itemArt.magGrappleKit.png",
+      "width": 160,
+      "height": 122,
+      "scale": 2,
+      "source": "demo"
+    },
+    "itemArt.maxdoc": {
+      "path": "/assets/local/ui/items/itemArt.maxdoc.png",
+      "width": 159,
+      "height": 158,
+      "scale": 2,
+      "source": "demo"
+    },
+    "itemArt.maxdocMk2": {
+      "path": "/assets/local/ui/items/itemArt.maxdocMk2.png",
+      "width": 105,
+      "height": 160,
+      "scale": 2,
+      "source": "demo"
+    },
+    "itemArt.maxdocMk3": {
+      "path": "/assets/local/ui/items/itemArt.maxdocMk3.png",
+      "width": 105,
+      "height": 160,
+      "scale": 2,
+      "source": "demo"
+    },
+    "itemArt.maxtacVisorHelmet": {
+      "path": "/assets/local/ui/items/itemArt.maxtacVisorHelmet.png",
+      "width": 109,
+      "height": 160,
+      "scale": 2,
+      "source": "demo"
+    },
+    "itemArt.medKit": {
+      "path": "/assets/local/ui/items/itemArt.medKit.png",
+      "width": 150,
+      "height": 132,
+      "scale": 2,
+      "source": "demo"
+    },
+    "itemArt.militechExoBoots": {
+      "path": "/assets/local/ui/items/itemArt.militechExoBoots.png",
+      "width": 160,
+      "height": 81,
+      "scale": 2,
+      "source": "demo"
+    },
+    "itemArt.militechGasMask": {
+      "path": "/assets/local/ui/items/itemArt.militechGasMask.png",
+      "width": 160,
+      "height": 119,
+      "scale": 2,
+      "source": "demo"
+    },
+    "itemArt.militechHeavyRig": {
+      "path": "/assets/local/ui/items/itemArt.militechHeavyRig.png",
+      "width": 137,
+      "height": 160,
+      "scale": 2,
+      "source": "demo"
+    },
+    "itemArt.milNetrunnerSuit": {
+      "path": "/assets/local/ui/items/itemArt.milNetrunnerSuit.png",
+      "width": 160,
+      "height": 116,
+      "scale": 2,
+      "source": "demo"
+    },
+    "itemArt.mirrorShades": {
+      "path": "/assets/local/ui/items/itemArt.mirrorShades.png",
+      "width": 160,
+      "height": 92,
+      "scale": 2,
+      "source": "demo"
+    },
+    "itemArt.mod": {
+      "path": "/assets/local/ui/items/itemArt.mod.png",
+      "width": 75,
+      "height": 160,
+      "scale": 2,
+      "source": "demo"
+    },
+    "itemArt.modApCore": {
+      "path": "/assets/local/ui/items/itemArt.modApCore.png",
+      "width": 155,
+      "height": 160,
+      "scale": 2,
+      "source": "demo"
+    },
+    "itemArt.modArcCoil": {
+      "path": "/assets/local/ui/items/itemArt.modArcCoil.png",
+      "width": 159,
+      "height": 160,
+      "scale": 2,
+      "source": "demo"
+    },
+    "itemArt.modBigMag": {
+      "path": "/assets/local/ui/items/itemArt.modBigMag.png",
+      "width": 160,
+      "height": 156,
+      "scale": 2,
+      "source": "demo"
+    },
+    "itemArt.modBleedout": {
+      "path": "/assets/local/ui/items/itemArt.modBleedout.png",
+      "width": 160,
+      "height": 145,
+      "scale": 2,
+      "source": "demo"
+    },
+    "itemArt.modEmpRounds": {
+      "path": "/assets/local/ui/items/itemArt.modEmpRounds.png",
+      "width": 160,
+      "height": 139,
+      "scale": 2,
+      "source": "demo"
+    },
+    "itemArt.modKineticWeight": {
+      "path": "/assets/local/ui/items/itemArt.modKineticWeight.png",
+      "width": 160,
+      "height": 140,
+      "scale": 2,
+      "source": "demo"
+    },
+    "itemArt.modKneel": {
+      "path": "/assets/local/ui/items/itemArt.modKneel.png",
+      "width": 160,
+      "height": 159,
+      "scale": 2,
+      "source": "demo"
+    },
+    "itemArt.modParallax": {
+      "path": "/assets/local/ui/items/itemArt.modParallax.png",
+      "width": 159,
+      "height": 160,
+      "scale": 2,
+      "source": "demo"
+    },
+    "itemArt.modPyroRounds": {
+      "path": "/assets/local/ui/items/itemArt.modPyroRounds.png",
+      "width": 159,
+      "height": 160,
+      "scale": 2,
+      "source": "demo"
+    },
+    "itemArt.modQuickReload": {
+      "path": "/assets/local/ui/items/itemArt.modQuickReload.png",
+      "width": 160,
+      "height": 159,
+      "scale": 2,
+      "source": "demo"
+    },
+    "itemArt.modSmartLink": {
+      "path": "/assets/local/ui/items/itemArt.modSmartLink.png",
+      "width": 160,
+      "height": 157,
+      "scale": 2,
+      "source": "demo"
+    },
+    "itemArt.modSmartTarget": {
+      "path": "/assets/local/ui/items/itemArt.modSmartTarget.png",
+      "width": 142,
+      "height": 160,
+      "scale": 2,
+      "source": "demo"
+    },
+    "itemArt.modSwissCheese": {
+      "path": "/assets/local/ui/items/itemArt.modSwissCheese.png",
+      "width": 160,
+      "height": 146,
+      "scale": 2,
+      "source": "demo"
+    },
+    "itemArt.modThermalEdge": {
+      "path": "/assets/local/ui/items/itemArt.modThermalEdge.png",
+      "width": 160,
+      "height": 140,
+      "scale": 2,
+      "source": "demo"
+    },
+    "itemArt.modToxinCoat": {
+      "path": "/assets/local/ui/items/itemArt.modToxinCoat.png",
+      "width": 160,
+      "height": 140,
+      "scale": 2,
+      "source": "demo"
+    },
+    "itemArt.modZeroRecoil": {
+      "path": "/assets/local/ui/items/itemArt.modZeroRecoil.png",
+      "width": 160,
+      "height": 159,
+      "scale": 2,
+      "source": "demo"
+    },
+    "itemArt.moxNeonBolero": {
+      "path": "/assets/local/ui/items/itemArt.moxNeonBolero.png",
+      "width": 146,
+      "height": 160,
+      "scale": 2,
+      "source": "demo"
+    },
+    "itemArt.ncpdBadge": {
+      "path": "/assets/local/ui/items/itemArt.ncpdBadge.png",
+      "width": 135,
+      "height": 139,
+      "scale": 2,
+      "source": "demo"
+    },
+    "itemArt.ncpdPatrolVest": {
+      "path": "/assets/local/ui/items/itemArt.ncpdPatrolVest.png",
+      "width": 108,
+      "height": 320,
+      "scale": 2,
+      "source": "demo"
+    },
+    "itemArt.ncpdRiotHelmet": {
+      "path": "/assets/local/ui/items/itemArt.ncpdRiotHelmet.png",
+      "width": 131,
+      "height": 160,
+      "scale": 2,
+      "source": "demo"
+    },
+    "itemArt.neonPvcJacket": {
+      "path": "/assets/local/ui/items/itemArt.neonPvcJacket.png",
+      "width": 160,
+      "height": 159,
+      "scale": 2,
+      "source": "demo"
+    },
+    "itemArt.netrunnerCoolingCrown": {
+      "path": "/assets/local/ui/items/itemArt.netrunnerCoolingCrown.png",
+      "width": 144,
+      "height": 125,
+      "scale": 2,
+      "source": "demo"
+    },
+    "itemArt.netrunnerGroundBoots": {
+      "path": "/assets/local/ui/items/itemArt.netrunnerGroundBoots.png",
+      "width": 160,
+      "height": 74,
+      "scale": 2,
+      "source": "demo"
+    },
+    "itemArt.netrunnerInfovisor": {
+      "path": "/assets/local/ui/items/itemArt.netrunnerInfovisor.png",
+      "width": 160,
+      "height": 93,
+      "scale": 2,
+      "source": "demo"
+    },
+    "itemArt.netrunnerSuit": {
+      "path": "/assets/local/ui/items/itemArt.netrunnerSuit.png",
+      "width": 65,
+      "height": 160,
+      "scale": 2,
+      "source": "demo"
+    },
+    "itemArt.netrunnerWeavePants": {
+      "path": "/assets/local/ui/items/itemArt.netrunnerWeavePants.png",
+      "width": 70,
+      "height": 160,
+      "scale": 2,
+      "source": "demo"
+    },
+    "itemArt.netwatchTrenchcoat": {
+      "path": "/assets/local/ui/items/itemArt.netwatchTrenchcoat.png",
+      "width": 120,
+      "height": 320,
+      "scale": 2,
+      "source": "demo"
+    },
+    "itemArt.nicola": {
+      "path": "/assets/local/ui/items/itemArt.nicola.png",
+      "width": 123,
+      "height": 160,
+      "scale": 2,
+      "source": "demo"
+    },
+    "itemArt.nomadDuster": {
+      "path": "/assets/local/ui/items/itemArt.nomadDuster.png",
+      "width": 104,
+      "height": 160,
+      "scale": 2,
+      "source": "demo"
+    },
+    "itemArt.nomadHeadwrap": {
+      "path": "/assets/local/ui/items/itemArt.nomadHeadwrap.png",
+      "width": 113,
+      "height": 160,
+      "scale": 2,
+      "source": "demo"
+    },
+    "itemArt.nomadReinforcedPants": {
+      "path": "/assets/local/ui/items/itemArt.nomadReinforcedPants.png",
+      "width": 68,
+      "height": 160,
+      "scale": 2,
+      "source": "demo"
+    },
+    "itemArt.nomadWeldingCap": {
+      "path": "/assets/local/ui/items/itemArt.nomadWeldingCap.png",
+      "width": 110,
+      "height": 160,
+      "scale": 2,
+      "source": "demo"
+    },
+    "itemArt.opticalCloak": {
+      "path": "/assets/local/ui/items/itemArt.opticalCloak.png",
+      "width": 160,
+      "height": 156,
+      "scale": 2,
+      "source": "demo"
+    },
+    "itemArt.opticalScramblerMask": {
+      "path": "/assets/local/ui/items/itemArt.opticalScramblerMask.png",
+      "width": 160,
+      "height": 119,
+      "scale": 2,
+      "source": "demo"
+    },
+    "itemArt.psychoSuppressant": {
+      "path": "/assets/local/ui/items/itemArt.psychoSuppressant.png",
+      "width": 85,
+      "height": 160,
+      "scale": 2,
+      "source": "demo"
+    },
+    "itemArt.rc7Compensator": {
+      "path": "/assets/local/ui/items/itemArt.rc7Compensator.png",
+      "width": 137,
+      "height": 72,
+      "scale": 2,
+      "source": "demo"
+    },
+    "itemArt.realLiquor": {
+      "path": "/assets/local/ui/items/itemArt.realLiquor.png",
+      "width": 117,
+      "height": 160,
+      "scale": 2,
+      "source": "demo"
+    },
+    "itemArt.recon": {
+      "path": "/assets/local/ui/items/itemArt.recon.png",
+      "width": 118,
+      "height": 140,
+      "scale": 2,
+      "source": "demo"
+    },
+    "itemArt.relayBeacon": {
+      "path": "/assets/local/ui/items/itemArt.relayBeacon.png",
+      "width": 160,
+      "height": 78,
+      "scale": 2,
+      "source": "demo"
+    },
+    "itemArt.respiratorMask": {
+      "path": "/assets/local/ui/items/itemArt.respiratorMask.png",
+      "width": 160,
+      "height": 140,
+      "scale": 2,
+      "source": "demo"
+    },
+    "itemArt.rockerStuddedBoots": {
+      "path": "/assets/local/ui/items/itemArt.rockerStuddedBoots.png",
+      "width": 160,
+      "height": 85,
+      "scale": 2,
+      "source": "demo"
+    },
+    "itemArt.rosaryBeads": {
+      "path": "/assets/local/ui/items/itemArt.rosaryBeads.png",
+      "width": 159,
+      "height": 144,
+      "scale": 2,
+      "source": "demo"
+    },
+    "itemArt.saikaScope": {
+      "path": "/assets/local/ui/items/itemArt.saikaScope.png",
+      "width": 160,
+      "height": 104,
+      "scale": 2,
+      "source": "demo"
+    },
+    "itemArt.samuraiJacket": {
+      "path": "/assets/local/ui/items/itemArt.samuraiJacket.png",
+      "width": 148,
+      "height": 160,
+      "scale": 2,
+      "source": "demo"
+    },
+    "itemArt.samuraiTourTee": {
+      "path": "/assets/local/ui/items/itemArt.samuraiTourTee.png",
+      "width": 158,
+      "height": 160,
+      "scale": 2,
+      "source": "demo"
+    },
+    "itemArt.securityUniform": {
+      "path": "/assets/local/ui/items/itemArt.securityUniform.png",
+      "width": 118,
+      "height": 320,
+      "scale": 2,
+      "source": "demo"
+    },
+    "itemArt.shard": {
+      "path": "/assets/local/ui/items/itemArt.shard.png",
+      "width": 160,
+      "height": 14,
+      "scale": 2,
+      "source": "demo"
+    },
+    "itemArt.signalJammer": {
+      "path": "/assets/local/ui/items/itemArt.signalJammer.png",
+      "width": 160,
+      "height": 155,
+      "scale": 2,
+      "source": "demo"
+    },
+    "itemArt.silentStalkerBoots": {
+      "path": "/assets/local/ui/items/itemArt.silentStalkerBoots.png",
+      "width": 160,
+      "height": 51,
+      "scale": 2,
+      "source": "demo"
+    },
+    "itemArt.silkShirt": {
+      "path": "/assets/local/ui/items/itemArt.silkShirt.png",
+      "width": 147,
+      "height": 160,
+      "scale": 2,
+      "source": "demo"
+    },
+    "itemArt.smartOptic": {
+      "path": "/assets/local/ui/items/itemArt.smartOptic.png",
+      "width": 139,
+      "height": 127,
+      "scale": 2,
+      "source": "demo"
+    },
+    "itemArt.smokeGrenade": {
+      "path": "/assets/local/ui/items/itemArt.smokeGrenade.png",
+      "width": 137,
+      "height": 153,
+      "scale": 2,
+      "source": "demo"
+    },
+    "itemArt.sniperSilencer": {
+      "path": "/assets/local/ui/items/itemArt.sniperSilencer.png",
+      "width": 160,
+      "height": 51,
+      "scale": 2,
+      "source": "demo"
+    },
+    "itemArt.soloCompressionTop": {
+      "path": "/assets/local/ui/items/itemArt.soloCompressionTop.png",
+      "width": 158,
+      "height": 160,
+      "scale": 2,
+      "source": "demo"
+    },
+    "itemArt.stealthAssassinCoat": {
+      "path": "/assets/local/ui/items/itemArt.stealthAssassinCoat.png",
+      "width": 120,
+      "height": 320,
+      "scale": 2,
+      "source": "demo"
+    },
+    "itemArt.streetBeanie": {
+      "path": "/assets/local/ui/items/itemArt.streetBeanie.png",
+      "width": 110,
+      "height": 160,
+      "scale": 2,
+      "source": "demo"
+    },
+    "itemArt.streetJacket": {
+      "path": "/assets/local/ui/items/itemArt.streetJacket.png",
+      "width": 147,
+      "height": 160,
+      "scale": 2,
+      "source": "demo"
+    },
+    "itemArt.streetSneakers": {
+      "path": "/assets/local/ui/items/itemArt.streetSneakers.png",
+      "width": 160,
+      "height": 85,
+      "scale": 2,
+      "source": "demo"
+    },
+    "itemArt.streetTee": {
+      "path": "/assets/local/ui/items/itemArt.streetTee.png",
+      "width": 107,
+      "height": 160,
+      "scale": 2,
+      "source": "demo"
+    },
+    "itemArt.strigoiBrake": {
+      "path": "/assets/local/ui/items/itemArt.strigoiBrake.png",
+      "width": 84,
+      "height": 74,
+      "scale": 2,
+      "source": "demo"
+    },
+    "itemArt.strixSilencer": {
+      "path": "/assets/local/ui/items/itemArt.strixSilencer.png",
+      "width": 160,
+      "height": 53,
+      "scale": 2,
+      "source": "demo"
+    },
+    "itemArt.synthCigs": {
+      "path": "/assets/local/ui/items/itemArt.synthCigs.png",
+      "width": 134,
+      "height": 153,
+      "scale": 2,
+      "source": "demo"
+    },
+    "itemArt.tacticalChestRig": {
+      "path": "/assets/local/ui/items/itemArt.tacticalChestRig.png",
+      "width": 105,
+      "height": 157,
+      "scale": 2,
+      "source": "demo"
+    },
+    "itemArt.tacticalHelmet": {
+      "path": "/assets/local/ui/items/itemArt.tacticalHelmet.png",
+      "width": 109,
+      "height": 160,
+      "scale": 2,
+      "source": "demo"
+    },
+    "itemArt.tacticalKneePants": {
+      "path": "/assets/local/ui/items/itemArt.tacticalKneePants.png",
+      "width": 66,
+      "height": 160,
+      "scale": 2,
+      "source": "demo"
+    },
+    "itemArt.tailoredSlacks": {
+      "path": "/assets/local/ui/items/itemArt.tailoredSlacks.png",
+      "width": 62,
+      "height": 160,
+      "scale": 2,
+      "source": "demo"
+    },
+    "itemArt.tarotDeck": {
+      "path": "/assets/local/ui/items/itemArt.tarotDeck.png",
+      "width": 160,
+      "height": 115,
+      "scale": 2,
+      "source": "demo"
+    },
+    "itemArt.techGoggles": {
+      "path": "/assets/local/ui/items/itemArt.techGoggles.png",
+      "width": 160,
+      "height": 80,
+      "scale": 2,
+      "source": "demo"
+    },
+    "itemArt.techieCoverall": {
+      "path": "/assets/local/ui/items/itemArt.techieCoverall.png",
+      "width": 127,
+      "height": 160,
+      "scale": 2,
+      "source": "demo"
+    },
+    "itemArt.thermalMonocular": {
+      "path": "/assets/local/ui/items/itemArt.thermalMonocular.png",
+      "width": 160,
+      "height": 129,
+      "scale": 2,
+      "source": "demo"
+    },
+    "itemArt.thermalScope": {
+      "path": "/assets/local/ui/items/itemArt.thermalScope.png",
+      "width": 160,
+      "height": 72,
+      "scale": 2,
+      "source": "demo"
+    },
+    "itemArt.thermalStealthLiner": {
+      "path": "/assets/local/ui/items/itemArt.thermalStealthLiner.png",
+      "width": 104,
+      "height": 160,
+      "scale": 2,
+      "source": "demo"
+    },
+    "itemArt.thermalTacticalVisor": {
+      "path": "/assets/local/ui/items/itemArt.thermalTacticalVisor.png",
+      "width": 160,
+      "height": 87,
+      "scale": 2,
+      "source": "demo"
+    },
+    "itemArt.toolKit": {
+      "path": "/assets/local/ui/items/itemArt.toolKit.png",
+      "width": 21,
+      "height": 160,
+      "scale": 2,
+      "source": "demo"
+    },
+    "itemArt.traumaResponseArmor": {
+      "path": "/assets/local/ui/items/itemArt.traumaResponseArmor.png",
+      "width": 104,
+      "height": 320,
+      "scale": 2,
+      "source": "demo"
+    },
+    "itemArt.turtleneckKnit": {
+      "path": "/assets/local/ui/items/itemArt.turtleneckKnit.png",
+      "width": 147,
+      "height": 160,
+      "scale": 2,
+      "source": "demo"
+    },
+    "itemArt.tygerBomberJacket": {
+      "path": "/assets/local/ui/items/itemArt.tygerBomberJacket.png",
+      "width": 147,
+      "height": 160,
+      "scale": 2,
+      "source": "demo"
+    },
+    "itemArt.valentinoGoldJacket": {
+      "path": "/assets/local/ui/items/itemArt.valentinoGoldJacket.png",
+      "width": 124,
+      "height": 160,
+      "scale": 2,
+      "source": "demo"
+    },
+    "itemArt.vantageScope": {
+      "path": "/assets/local/ui/items/itemArt.vantageScope.png",
+      "width": 160,
+      "height": 114,
+      "scale": 2,
+      "source": "demo"
+    },
+    "itemArt.weakpointScope": {
+      "path": "/assets/local/ui/items/itemArt.weakpointScope.png",
+      "width": 117,
+      "height": 134,
+      "scale": 2,
+      "source": "demo"
+    },
+    "itemArt.workApron": {
+      "path": "/assets/local/ui/items/itemArt.workApron.png",
+      "width": 47,
+      "height": 160,
+      "scale": 2,
+      "source": "demo"
+    },
+    "itemArt.yorinobuFormalSlacks": {
+      "path": "/assets/local/ui/items/itemArt.yorinobuFormalSlacks.png",
+      "width": 62,
+      "height": 160,
+      "scale": 2,
+      "source": "demo"
+    },
+    "key.1": {
+      "path": "/assets/local/ui/common/key.1.png",
+      "width": 64,
+      "height": 64,
+      "scale": 2,
+      "source": "demo"
+    },
+    "key.2": {
+      "path": "/assets/local/ui/common/key.2.png",
+      "width": 64,
+      "height": 64,
+      "scale": 2,
+      "source": "demo"
+    },
+    "key.3": {
+      "path": "/assets/local/ui/common/key.3.png",
+      "width": 64,
+      "height": 64,
+      "scale": 2,
+      "source": "demo"
+    },
+    "key.4": {
+      "path": "/assets/local/ui/common/key.4.png",
+      "width": 64,
+      "height": 64,
+      "scale": 2,
+      "source": "demo"
+    },
+    "key.b": {
+      "path": "/assets/local/ui/common/key.b.png",
+      "width": 64,
+      "height": 64,
+      "scale": 2,
+      "source": "demo"
+    },
+    "key.d": {
+      "path": "/assets/local/ui/common/key.d.png",
+      "width": 64,
+      "height": 64,
+      "scale": 2,
+      "source": "demo"
+    },
+    "key.e": {
+      "path": "/assets/local/ui/common/key.e.png",
+      "width": 64,
+      "height": 64,
+      "scale": 2,
+      "source": "demo"
+    },
+    "key.enter": {
+      "path": "/assets/local/ui/common/key.enter.png",
+      "width": 64,
+      "height": 64,
+      "scale": 2,
+      "source": "demo"
+    },
+    "key.esc": {
+      "path": "/assets/local/ui/common/key.esc.png",
+      "width": 64,
+      "height": 64,
+      "scale": 2,
+      "source": "demo"
+    },
+    "key.f": {
+      "path": "/assets/local/ui/common/key.f.png",
+      "width": 64,
+      "height": 64,
+      "scale": 2,
+      "source": "demo"
+    },
+    "key.fHold": {
+      "path": "/assets/local/ui/common/key.fHold.png",
+      "width": 64,
+      "height": 64,
+      "scale": 2,
+      "source": "demo"
+    },
+    "key.i": {
+      "path": "/assets/local/ui/common/key.i.png",
+      "width": 64,
+      "height": 64,
+      "scale": 2,
+      "source": "demo"
+    },
+    "key.j": {
+      "path": "/assets/local/ui/common/key.j.png",
+      "width": 64,
+      "height": 64,
+      "scale": 2,
+      "source": "demo"
+    },
+    "key.k": {
+      "path": "/assets/local/ui/common/key.k.png",
+      "width": 64,
+      "height": 64,
+      "scale": 2,
+      "source": "demo"
+    },
+    "key.m": {
+      "path": "/assets/local/ui/common/key.m.png",
+      "width": 64,
+      "height": 64,
+      "scale": 2,
+      "source": "demo"
+    },
+    "key.n": {
+      "path": "/assets/local/ui/common/key.n.png",
+      "width": 64,
+      "height": 64,
+      "scale": 2,
+      "source": "demo"
+    },
+    "key.o": {
+      "path": "/assets/local/ui/common/key.o.png",
+      "width": 64,
+      "height": 64,
+      "scale": 2,
+      "source": "demo"
+    },
+    "key.p": {
+      "path": "/assets/local/ui/common/key.p.png",
+      "width": 64,
+      "height": 64,
+      "scale": 2,
+      "source": "demo"
+    },
+    "key.q": {
+      "path": "/assets/local/ui/common/key.q.png",
+      "width": 64,
+      "height": 64,
+      "scale": 2,
+      "source": "demo"
+    },
+    "key.r": {
+      "path": "/assets/local/ui/common/key.r.png",
+      "width": 64,
+      "height": 64,
+      "scale": 2,
+      "source": "demo"
+    },
+    "key.t": {
+      "path": "/assets/local/ui/common/key.t.png",
+      "width": 64,
+      "height": 64,
+      "scale": 2,
+      "source": "demo"
+    },
+    "key.tab": {
+      "path": "/assets/local/ui/common/key.tab.png",
+      "width": 64,
+      "height": 64,
+      "scale": 2,
+      "source": "demo"
+    },
+    "loading.circle": {
+      "path": "/assets/local/ui/splash/loading.circle.png",
+      "width": 82,
+      "height": 82,
+      "scale": 2,
+      "source": "demo"
+    },
+    "loading.frame": {
+      "path": "/assets/local/ui/splash/loading.frame.png",
+      "width": 102,
+      "height": 102,
+      "scale": 2,
+      "source": "demo"
+    },
+    "map.filterBoxBg": {
+      "path": "/assets/local/ui/map/map.filterBoxBg.png",
+      "width": 29,
+      "height": 32,
+      "scale": 2,
+      "source": "demo"
+    },
+    "map.filterBoxFg": {
+      "path": "/assets/local/ui/map/map.filterBoxFg.png",
+      "width": 29,
+      "height": 32,
+      "scale": 2,
+      "source": "demo"
+    },
+    "map.filterCellBg": {
+      "path": "/assets/local/ui/map/map.filterCellBg.png",
+      "width": 53,
+      "height": 52,
+      "scale": 2,
+      "source": "demo"
+    },
+    "map.filterCellFg": {
+      "path": "/assets/local/ui/map/map.filterCellFg.png",
+      "width": 53,
+      "height": 52,
+      "scale": 2,
+      "source": "demo"
+    },
+    "map.panelBg": {
+      "path": "/assets/local/ui/map/map.panelBg.png",
+      "width": 53,
+      "height": 52,
+      "scale": 2,
+      "source": "demo"
+    },
+    "map.panelFg": {
+      "path": "/assets/local/ui/map/map.panelFg.png",
+      "width": 53,
+      "height": 52,
+      "scale": 2,
+      "source": "demo"
+    },
+    "map.pinDest": {
+      "path": "/assets/local/ui/map/map.pinDest.png",
+      "width": 64,
+      "height": 64,
+      "scale": 2,
+      "source": "demo"
+    },
+    "map.pinPing": {
+      "path": "/assets/local/ui/map/map.pinPing.png",
+      "width": 71,
+      "height": 71,
+      "scale": 2,
+      "source": "demo"
+    },
+    "map.pinPlayer": {
+      "path": "/assets/local/ui/map/map.pinPlayer.png",
+      "width": 51,
+      "height": 46,
+      "scale": 2,
+      "source": "demo"
+    },
+    "map.pinShadow": {
+      "path": "/assets/local/ui/map/map.pinShadow.png",
+      "width": 282,
+      "height": 282,
+      "scale": 2,
+      "source": "demo"
+    },
+    "map.poi.apartment": {
+      "path": "/assets/local/ui/map/map.poi.apartment.png",
+      "width": 64,
+      "height": 64,
+      "scale": 2,
+      "source": "demo"
+    },
+    "map.poi.autofixer": {
+      "path": "/assets/local/ui/map/map.poi.autofixer.png",
+      "width": 64,
+      "height": 64,
+      "scale": 2,
+      "source": "demo"
+    },
+    "map.poi.bar": {
+      "path": "/assets/local/ui/map/map.poi.bar.png",
+      "width": 64,
+      "height": 64,
+      "scale": 2,
+      "source": "demo"
+    },
+    "map.poi.clothes": {
+      "path": "/assets/local/ui/map/map.poi.clothes.png",
+      "width": 64,
+      "height": 64,
+      "scale": 2,
+      "source": "demo"
+    },
+    "map.poi.fixer": {
+      "path": "/assets/local/ui/map/map.poi.fixer.png",
+      "width": 64,
+      "height": 64,
+      "scale": 2,
+      "source": "demo"
+    },
+    "map.poi.food": {
+      "path": "/assets/local/ui/map/map.poi.food.png",
+      "width": 64,
+      "height": 64,
+      "scale": 2,
+      "source": "demo"
+    },
+    "map.poi.gun": {
+      "path": "/assets/local/ui/map/map.poi.gun.png",
+      "width": 64,
+      "height": 64,
+      "scale": 2,
+      "source": "demo"
+    },
+    "map.poi.junk": {
+      "path": "/assets/local/ui/map/map.poi.junk.png",
+      "width": 64,
+      "height": 64,
+      "scale": 2,
+      "source": "demo"
+    },
+    "map.poi.meds": {
+      "path": "/assets/local/ui/map/map.poi.meds.png",
+      "width": 64,
+      "height": 64,
+      "scale": 2,
+      "source": "demo"
+    },
+    "map.poi.melee": {
+      "path": "/assets/local/ui/map/map.poi.melee.png",
+      "width": 64,
+      "height": 64,
+      "scale": 2,
+      "source": "demo"
+    },
+    "map.poi.netrunner": {
+      "path": "/assets/local/ui/map/map.poi.netrunner.png",
+      "width": 64,
+      "height": 64,
+      "scale": 2,
+      "source": "demo"
+    },
+    "map.poi.player": {
+      "path": "/assets/local/ui/map/map.poi.player.png",
+      "width": 64,
+      "height": 64,
+      "scale": 2,
+      "source": "demo"
+    },
+    "map.poi.police": {
+      "path": "/assets/local/ui/map/map.poi.police.png",
+      "width": 64,
+      "height": 64,
+      "scale": 2,
+      "source": "demo"
+    },
+    "map.poi.quest": {
+      "path": "/assets/local/ui/map/map.poi.quest.png",
+      "width": 64,
+      "height": 64,
+      "scale": 2,
+      "source": "demo"
+    },
+    "map.poi.rent": {
+      "path": "/assets/local/ui/map/map.poi.rent.png",
+      "width": 64,
+      "height": 64,
+      "scale": 2,
+      "source": "demo"
+    },
+    "map.poi.ripperdoc": {
+      "path": "/assets/local/ui/map/map.poi.ripperdoc.png",
+      "width": 64,
+      "height": 64,
+      "scale": 2,
+      "source": "demo"
+    },
+    "map.roads": {
+      "path": "/assets/local/ui/map/map.roads.webp",
+      "width": 2048,
+      "height": 2048,
+      "scale": 1,
+      "source": "demo"
+    },
+    "map.shadowSmall": {
+      "path": "/assets/local/ui/map/map.shadowSmall.png",
+      "width": 109,
+      "height": 109,
+      "scale": 2,
+      "source": "demo"
+    },
+    "map.shadowText": {
+      "path": "/assets/local/ui/map/map.shadowText.png",
+      "width": 62,
+      "height": 48,
+      "scale": 2,
+      "source": "demo"
+    },
+    "map.tooltipBg": {
+      "path": "/assets/local/ui/map/map.tooltipBg.png",
+      "width": 98,
+      "height": 89,
+      "scale": 2,
+      "source": "demo"
+    },
+    "map.tooltipFg": {
+      "path": "/assets/local/ui/map/map.tooltipFg.png",
+      "width": 98,
+      "height": 89,
+      "scale": 2,
+      "source": "demo"
+    },
+    "menu.arrowBorder": {
+      "path": "/assets/local/ui/menu/menu.arrowBorder.png",
+      "width": 104,
+      "height": 52,
+      "scale": 2,
+      "source": "demo"
+    },
+    "menu.arrowFill": {
+      "path": "/assets/local/ui/menu/menu.arrowFill.png",
+      "width": 104,
+      "height": 52,
+      "scale": 2,
+      "source": "demo"
+    },
+    "menu.background": {
+      "path": "/assets/local/ui/menu/menu.background.webp",
+      "width": 1172,
+      "height": 2154,
+      "scale": 2,
+      "source": "demo"
+    },
+    "menu.cellBorder": {
+      "path": "/assets/local/ui/menu/menu.cellBorder.png",
+      "width": 871,
+      "height": 762,
+      "scale": 2,
+      "source": "demo"
+    },
+    "menu.cellFill": {
+      "path": "/assets/local/ui/menu/menu.cellFill.png",
+      "width": 863,
+      "height": 752,
+      "scale": 2,
+      "source": "demo"
+    },
+    "menu.header": {
+      "path": "/assets/local/ui/menu/menu.header.png",
+      "width": 1074,
+      "height": 203,
+      "scale": 2,
+      "source": "demo"
+    },
+    "menu.nightCity": {
+      "path": "/assets/local/ui/menu/menu.nightCity.webp",
+      "width": 3840,
+      "height": 2160,
+      "scale": 2,
+      "source": "demo"
+    },
+    "menu.saveSlot": {
+      "path": "/assets/local/ui/menu/menu.saveSlot.png",
+      "width": 90,
+      "height": 50,
+      "scale": 2,
+      "source": "demo"
+    },
+    "menu.scanline": {
+      "path": "/assets/local/ui/menu/menu.scanline.png",
+      "width": 775,
+      "height": 205,
+      "scale": 2,
+      "source": "demo"
+    },
+    "menu.tiled": {
+      "path": "/assets/local/ui/menu/menu.tiled.webp",
+      "width": 904,
+      "height": 500,
+      "scale": 2,
+      "source": "demo"
+    },
+    "notify.attention": {
+      "path": "/assets/local/ui/hud/notify.attention.png",
+      "width": 135,
+      "height": 147,
+      "scale": 2,
+      "source": "demo"
+    },
+    "notify.bracketBg": {
+      "path": "/assets/local/ui/hud/notify.bracketBg.png",
+      "width": 30,
+      "height": 80,
+      "scale": 2,
+      "source": "demo"
+    },
+    "notify.bracketFg": {
+      "path": "/assets/local/ui/hud/notify.bracketFg.png",
+      "width": 30,
+      "height": 80,
+      "scale": 2,
+      "source": "demo"
+    },
+    "notify.cash": {
+      "path": "/assets/local/ui/hud/notify.cash.png",
+      "width": 34,
+      "height": 21,
+      "scale": 2,
+      "source": "demo"
+    },
+    "notify.inventory": {
+      "path": "/assets/local/ui/hud/notify.inventory.png",
+      "width": 55,
+      "height": 55,
+      "scale": 2,
+      "source": "demo"
+    },
+    "notify.itemCellBg": {
+      "path": "/assets/local/ui/hud/notify.itemCellBg.png",
+      "width": 204,
+      "height": 177,
+      "scale": 2,
+      "source": "demo"
+    },
+    "notify.itemCellFg": {
+      "path": "/assets/local/ui/hud/notify.itemCellFg.png",
+      "width": 204,
+      "height": 177,
+      "scale": 2,
+      "source": "demo"
+    },
+    "notify.journal": {
+      "path": "/assets/local/ui/hud/notify.journal.png",
+      "width": 40,
+      "height": 40,
+      "scale": 2,
+      "source": "demo"
+    },
+    "notify.questUpdate": {
+      "path": "/assets/local/ui/hud/notify.questUpdate.png",
+      "width": 14,
+      "height": 24,
+      "scale": 2,
+      "source": "demo"
+    },
+    "notify.streetCred": {
+      "path": "/assets/local/ui/hud/notify.streetCred.png",
+      "width": 159,
+      "height": 159,
+      "scale": 2,
+      "source": "demo"
+    },
+    "notify.warning": {
+      "path": "/assets/local/ui/hud/notify.warning.png",
+      "width": 52,
+      "height": 44,
+      "scale": 2,
+      "source": "demo"
+    },
+    "panel.cellBg": {
+      "path": "/assets/local/ui/common/panel.cellBg.png",
+      "width": 31,
+      "height": 31,
+      "scale": 2,
+      "source": "demo"
+    },
+    "panel.cellFg": {
+      "path": "/assets/local/ui/common/panel.cellFg.png",
+      "width": 31,
+      "height": 31,
+      "scale": 2,
+      "source": "demo"
+    },
+    "panel.frame": {
+      "path": "/assets/local/ui/common/panel.frame.png",
+      "width": 1060,
+      "height": 1560,
+      "scale": 2,
+      "source": "demo"
+    },
+    "panel.glowBottom": {
+      "path": "/assets/local/ui/common/panel.glowBottom.png",
+      "width": 82,
+      "height": 69,
+      "scale": 2,
+      "source": "demo"
+    },
+    "panel.glowLeft": {
+      "path": "/assets/local/ui/common/panel.glowLeft.png",
+      "width": 61,
+      "height": 49,
+      "scale": 2,
+      "source": "demo"
+    },
+    "panel.techFrame": {
+      "path": "/assets/local/ui/common/panel.techFrame.webp",
+      "width": 3840,
+      "height": 2160,
+      "scale": 2,
+      "source": "demo"
+    },
+    "portrait.alex": {
+      "path": "/assets/local/ui/portrait/portrait.alex.png",
+      "width": 450,
+      "height": 450,
+      "scale": 2,
+      "source": "demo"
+    },
+    "portrait.anthonyAnderson": {
+      "path": "/assets/local/ui/portrait/portrait.anthonyAnderson.png",
+      "width": 187,
+      "height": 188,
+      "scale": 2,
+      "source": "demo"
+    },
+    "portrait.anthonyGilchrist": {
+      "path": "/assets/local/ui/portrait/portrait.anthonyGilchrist.png",
+      "width": 450,
+      "height": 450,
+      "scale": 2,
+      "source": "demo"
+    },
+    "portrait.arthurJenkins": {
+      "path": "/assets/local/ui/portrait/portrait.arthurJenkins.png",
+      "width": 450,
+      "height": 450,
+      "scale": 2,
+      "source": "demo"
+    },
+    "portrait.blueMoon": {
+      "path": "/assets/local/ui/portrait/portrait.blueMoon.png",
+      "width": 450,
+      "height": 450,
+      "scale": 2,
+      "source": "demo"
+    },
+    "portrait.brigitte": {
+      "path": "/assets/local/ui/portrait/portrait.brigitte.png",
+      "width": 450,
+      "height": 450,
+      "scale": 2,
+      "source": "demo"
+    },
+    "portrait.bryceMosley": {
+      "path": "/assets/local/ui/portrait/portrait.bryceMosley.png",
+      "width": 450,
+      "height": 450,
+      "scale": 2,
+      "source": "demo"
+    },
+    "portrait.carol": {
+      "path": "/assets/local/ui/portrait/portrait.carol.png",
+      "width": 450,
+      "height": 450,
+      "scale": 2,
+      "source": "demo"
+    },
+    "portrait.cassidy": {
+      "path": "/assets/local/ui/portrait/portrait.cassidy.png",
+      "width": 450,
+      "height": 450,
+      "scale": 2,
+      "source": "demo"
+    },
+    "portrait.cassiusRyder": {
+      "path": "/assets/local/ui/portrait/portrait.cassiusRyder.png",
+      "width": 187,
+      "height": 188,
+      "scale": 2,
+      "source": "demo"
+    },
+    "portrait.changHoonNam": {
+      "path": "/assets/local/ui/portrait/portrait.changHoonNam.png",
+      "width": 450,
+      "height": 450,
+      "scale": 2,
+      "source": "demo"
+    },
+    "portrait.charlesBucks": {
+      "path": "/assets/local/ui/portrait/portrait.charlesBucks.png",
+      "width": 187,
+      "height": 188,
+      "scale": 2,
+      "source": "demo"
+    },
+    "portrait.claire": {
+      "path": "/assets/local/ui/portrait/portrait.claire.png",
+      "width": 450,
+      "height": 450,
+      "scale": 2,
+      "source": "demo"
+    },
+    "portrait.coachFred": {
+      "path": "/assets/local/ui/portrait/portrait.coachFred.png",
+      "width": 450,
+      "height": 450,
+      "scale": 2,
+      "source": "demo"
+    },
+    "portrait.dakota": {
+      "path": "/assets/local/ui/portrait/portrait.dakota.webp",
+      "width": 450,
+      "height": 450,
+      "scale": 2,
+      "source": "demo"
+    },
+    "portrait.delamain": {
+      "path": "/assets/local/ui/portrait/portrait.delamain.png",
+      "width": 450,
+      "height": 450,
+      "scale": 2,
+      "source": "demo"
+    },
+    "portrait.dex": {
+      "path": "/assets/local/ui/portrait/portrait.dex.png",
+      "width": 450,
+      "height": 450,
+      "scale": 2,
+      "source": "demo"
+    },
+    "portrait.dino": {
+      "path": "/assets/local/ui/portrait/portrait.dino.png",
+      "width": 450,
+      "height": 450,
+      "scale": 2,
+      "source": "demo"
+    },
+    "portrait.elCapitan": {
+      "path": "/assets/local/ui/portrait/portrait.elCapitan.png",
+      "width": 450,
+      "height": 450,
+      "scale": 2,
+      "source": "demo"
+    },
+    "portrait.elizabethPeralez": {
+      "path": "/assets/local/ui/portrait/portrait.elizabethPeralez.png",
+      "width": 450,
+      "height": 450,
+      "scale": 2,
+      "source": "demo"
+    },
+    "portrait.emmerick": {
+      "path": "/assets/local/ui/portrait/portrait.emmerick.png",
+      "width": 450,
+      "height": 450,
+      "scale": 2,
+      "source": "demo"
+    },
+    "portrait.evelyn": {
+      "path": "/assets/local/ui/portrait/portrait.evelyn.png",
+      "width": 450,
+      "height": 450,
+      "scale": 2,
+      "source": "demo"
+    },
+    "portrait.faridaNazeri": {
+      "path": "/assets/local/ui/portrait/portrait.faridaNazeri.png",
+      "width": 187,
+      "height": 188,
+      "scale": 2,
+      "source": "demo"
+    },
+    "portrait.fingers": {
+      "path": "/assets/local/ui/portrait/portrait.fingers.png",
+      "width": 187,
+      "height": 188,
+      "scale": 2,
+      "source": "demo"
+    },
+    "portrait.hanako": {
+      "path": "/assets/local/ui/portrait/portrait.hanako.png",
+      "width": 450,
+      "height": 450,
+      "scale": 2,
+      "source": "demo"
+    },
+    "portrait.hansen": {
+      "path": "/assets/local/ui/portrait/portrait.hansen.png",
+      "width": 249,
+      "height": 249,
+      "scale": 2,
+      "source": "demo"
+    },
+    "portrait.jackie": {
+      "path": "/assets/local/ui/portrait/portrait.jackie.png",
+      "width": 450,
+      "height": 450,
+      "scale": 2,
+      "source": "demo"
+    },
+    "portrait.jeffersonPeralez": {
+      "path": "/assets/local/ui/portrait/portrait.jeffersonPeralez.png",
+      "width": 450,
+      "height": 450,
+      "scale": 2,
+      "source": "demo"
+    },
+    "portrait.jossKutcher": {
+      "path": "/assets/local/ui/portrait/portrait.jossKutcher.png",
+      "width": 450,
+      "height": 450,
+      "scale": 2,
+      "source": "demo"
+    },
+    "portrait.judy": {
+      "path": "/assets/local/ui/portrait/portrait.judy.png",
+      "width": 450,
+      "height": 450,
+      "scale": 2,
+      "source": "demo"
+    },
+    "portrait.kerry": {
+      "path": "/assets/local/ui/portrait/portrait.kerry.png",
+      "width": 450,
+      "height": 450,
+      "scale": 2,
+      "source": "demo"
+    },
+    "portrait.kirk": {
+      "path": "/assets/local/ui/portrait/portrait.kirk.png",
+      "width": 450,
+      "height": 450,
+      "scale": 2,
+      "source": "demo"
+    },
+    "portrait.linaMalina": {
+      "path": "/assets/local/ui/portrait/portrait.linaMalina.webp",
+      "width": 450,
+      "height": 450,
+      "scale": 2,
+      "source": "demo"
+    },
+    "portrait.lizzyWizzy": {
+      "path": "/assets/local/ui/portrait/portrait.lizzyWizzy.png",
+      "width": 450,
+      "height": 450,
+      "scale": 2,
+      "source": "demo"
+    },
+    "portrait.mamaWelles": {
+      "path": "/assets/local/ui/portrait/portrait.mamaWelles.png",
+      "width": 450,
+      "height": 450,
+      "scale": 2,
+      "source": "demo"
+    },
+    "portrait.meredith": {
+      "path": "/assets/local/ui/portrait/portrait.meredith.png",
+      "width": 450,
+      "height": 450,
+      "scale": 2,
+      "source": "demo"
+    },
+    "portrait.misty": {
+      "path": "/assets/local/ui/portrait/portrait.misty.png",
+      "width": 450,
+      "height": 450,
+      "scale": 2,
+      "source": "demo"
+    },
+    "portrait.mitch": {
+      "path": "/assets/local/ui/portrait/portrait.mitch.png",
+      "width": 450,
+      "height": 450,
+      "scale": 2,
+      "source": "demo"
+    },
+    "portrait.mrBlueEyes": {
+      "path": "/assets/local/ui/portrait/portrait.mrBlueEyes.png",
+      "width": 450,
+      "height": 450,
+      "scale": 2,
+      "source": "demo"
+    },
+    "portrait.mrHands": {
+      "path": "/assets/local/ui/portrait/portrait.mrHands.png",
+      "width": 187,
+      "height": 188,
+      "scale": 2,
+      "source": "demo"
+    },
+    "portrait.myers": {
+      "path": "/assets/local/ui/portrait/portrait.myers.png",
+      "width": 249,
+      "height": 249,
+      "scale": 2,
+      "source": "demo"
+    },
+    "portrait.nancy": {
+      "path": "/assets/local/ui/portrait/portrait.nancy.png",
+      "width": 450,
+      "height": 450,
+      "scale": 2,
+      "source": "demo"
+    },
+    "portrait.ninaKraviz": {
+      "path": "/assets/local/ui/portrait/portrait.ninaKraviz.png",
+      "width": 187,
+      "height": 188,
+      "scale": 2,
+      "source": "demo"
+    },
+    "portrait.nix": {
+      "path": "/assets/local/ui/portrait/portrait.nix.png",
+      "width": 450,
+      "height": 450,
+      "scale": 2,
+      "source": "demo"
+    },
+    "portrait.ozob": {
+      "path": "/assets/local/ui/portrait/portrait.ozob.png",
+      "width": 450,
+      "height": 450,
+      "scale": 2,
+      "source": "demo"
+    },
+    "portrait.padre": {
+      "path": "/assets/local/ui/portrait/portrait.padre.png",
+      "width": 450,
+      "height": 450,
+      "scale": 2,
+      "source": "demo"
+    },
+    "portrait.panam": {
+      "path": "/assets/local/ui/portrait/portrait.panam.png",
+      "width": 450,
+      "height": 450,
+      "scale": 2,
+      "source": "demo"
+    },
+    "portrait.pepe": {
+      "path": "/assets/local/ui/portrait/portrait.pepe.webp",
+      "width": 450,
+      "height": 450,
+      "scale": 2,
+      "source": "demo"
+    },
+    "portrait.placide": {
+      "path": "/assets/local/ui/portrait/portrait.placide.png",
+      "width": 450,
+      "height": 450,
+      "scale": 2,
+      "source": "demo"
+    },
+    "portrait.purpleForce": {
+      "path": "/assets/local/ui/portrait/portrait.purpleForce.png",
+      "width": 249,
+      "height": 249,
+      "scale": 2,
+      "source": "demo"
+    },
+    "portrait.rachelCasich": {
+      "path": "/assets/local/ui/portrait/portrait.rachelCasich.png",
+      "width": 450,
+      "height": 450,
+      "scale": 2,
+      "source": "demo"
+    },
+    "portrait.redMenace": {
+      "path": "/assets/local/ui/portrait/portrait.redMenace.png",
+      "width": 450,
+      "height": 450,
+      "scale": 2,
+      "source": "demo"
+    },
+    "portrait.reed": {
+      "path": "/assets/local/ui/portrait/portrait.reed.webp",
+      "width": 450,
+      "height": 450,
+      "scale": 2,
+      "source": "demo"
+    },
+    "portrait.regina": {
+      "path": "/assets/local/ui/portrait/portrait.regina.png",
+      "width": 450,
+      "height": 450,
+      "scale": 2,
+      "source": "demo"
+    },
+    "portrait.river": {
+      "path": "/assets/local/ui/portrait/portrait.river.png",
+      "width": 450,
+      "height": 450,
+      "scale": 2,
+      "source": "demo"
+    },
+    "portrait.robertRainwater": {
+      "path": "/assets/local/ui/portrait/portrait.robertRainwater.png",
+      "width": 187,
+      "height": 188,
+      "scale": 2,
+      "source": "demo"
+    },
+    "portrait.rogue": {
+      "path": "/assets/local/ui/portrait/portrait.rogue.png",
+      "width": 249,
+      "height": 249,
+      "scale": 2,
+      "source": "demo"
+    },
+    "portrait.sandraDorsett": {
+      "path": "/assets/local/ui/portrait/portrait.sandraDorsett.png",
+      "width": 450,
+      "height": 450,
+      "scale": 2,
+      "source": "demo"
+    },
+    "portrait.saul": {
+      "path": "/assets/local/ui/portrait/portrait.saul.png",
+      "width": 450,
+      "height": 450,
+      "scale": 2,
+      "source": "demo"
+    },
+    "portrait.scorpion": {
+      "path": "/assets/local/ui/portrait/portrait.scorpion.png",
+      "width": 450,
+      "height": 450,
+      "scale": 2,
+      "source": "demo"
+    },
+    "portrait.smasher": {
+      "path": "/assets/local/ui/portrait/portrait.smasher.png",
+      "width": 249,
+      "height": 249,
+      "scale": 2,
+      "source": "demo"
+    },
+    "portrait.songbird": {
+      "path": "/assets/local/ui/portrait/portrait.songbird.webp",
+      "width": 450,
+      "height": 450,
+      "scale": 2,
+      "source": "demo"
+    },
+    "portrait.takemura": {
+      "path": "/assets/local/ui/portrait/portrait.takemura.png",
+      "width": 450,
+      "height": 450,
+      "scale": 2,
+      "source": "demo"
+    },
+    "portrait.tBug": {
+      "path": "/assets/local/ui/portrait/portrait.tBug.png",
+      "width": 450,
+      "height": 450,
+      "scale": 2,
+      "source": "demo"
+    },
+    "portrait.unknown": {
+      "path": "/assets/local/ui/portrait/portrait.unknown.png",
+      "width": 450,
+      "height": 450,
+      "scale": 2,
+      "source": "demo"
+    },
+    "portrait.viktor": {
+      "path": "/assets/local/ui/portrait/portrait.viktor.png",
+      "width": 450,
+      "height": 450,
+      "scale": 2,
+      "source": "demo"
+    },
+    "portrait.wakako": {
+      "path": "/assets/local/ui/portrait/portrait.wakako.png",
+      "width": 450,
+      "height": 450,
+      "scale": 2,
+      "source": "demo"
+    },
+    "portrait.weyland": {
+      "path": "/assets/local/ui/portrait/portrait.weyland.png",
+      "width": 450,
+      "height": 450,
+      "scale": 2,
+      "source": "demo"
+    },
+    "portrait.wilson": {
+      "path": "/assets/local/ui/portrait/portrait.wilson.png",
+      "width": 450,
+      "height": 450,
+      "scale": 2,
+      "source": "demo"
+    },
+    "portrait.yorinobu": {
+      "path": "/assets/local/ui/portrait/portrait.yorinobu.png",
+      "width": 450,
+      "height": 450,
+      "scale": 2,
+      "source": "demo"
+    },
+    "portrait.zaneJagger": {
+      "path": "/assets/local/ui/portrait/portrait.zaneJagger.png",
+      "width": 450,
+      "height": 450,
+      "scale": 2,
+      "source": "demo"
+    },
+    "qh.cellBg": {
+      "path": "/assets/local/ui/map/qh.cellBg.png",
+      "width": 51,
+      "height": 77,
+      "scale": 2,
+      "source": "demo"
+    },
+    "qh.cellFg": {
+      "path": "/assets/local/ui/map/qh.cellFg.png",
+      "width": 51,
+      "height": 77,
+      "scale": 2,
+      "source": "demo"
+    },
+    "skillcheck.default": {
+      "path": "/assets/local/ui/dialog/skillcheck.default.png",
+      "width": 1,
+      "height": 24,
+      "scale": 2,
+      "source": "demo"
+    },
+    "skillcheck.netrunner": {
+      "path": "/assets/local/ui/dialog/skillcheck.netrunner.png",
+      "width": 30,
+      "height": 40,
+      "scale": 2,
+      "source": "demo"
+    },
+    "skillcheck.solo": {
+      "path": "/assets/local/ui/dialog/skillcheck.solo.png",
+      "width": 30,
+      "height": 40,
+      "scale": 2,
+      "source": "demo"
+    },
+    "skillcheck.techie": {
+      "path": "/assets/local/ui/dialog/skillcheck.techie.png",
+      "width": 30,
+      "height": 40,
+      "scale": 2,
+      "source": "demo"
+    },
+    "splash.line": {
+      "path": "/assets/local/ui/splash/splash.line.png",
+      "width": 34,
+      "height": 14,
+      "scale": 2,
+      "source": "demo"
+    },
+    "splash.logo": {
+      "path": "/assets/local/ui/splash/splash.logo.png",
+      "width": 1126,
+      "height": 233,
+      "scale": 2,
+      "source": "demo"
+    },
+    "splash.logoEn": {
+      "path": "/assets/local/ui/splash/splash.logoEn.png",
+      "width": 1019,
+      "height": 249,
+      "scale": 2,
+      "source": "demo"
+    },
+    "splash.ncLogo": {
+      "path": "/assets/local/ui/splash/splash.ncLogo.png",
+      "width": 35,
+      "height": 20,
+      "scale": 2,
+      "source": "demo"
+    },
+    "status.skull": {
+      "path": "/assets/local/ui/status/status.skull.png",
+      "width": 287,
+      "height": 311,
+      "scale": 2,
+      "source": "demo"
+    },
+    "status.timeCircle": {
+      "path": "/assets/local/ui/status/status.timeCircle.png",
+      "width": 220,
+      "height": 221,
+      "scale": 2,
+      "source": "demo"
+    },
+    "tab.bg": {
+      "path": "/assets/local/ui/common/tab.bg.png",
+      "width": 182,
+      "height": 54,
+      "scale": 2,
+      "source": "demo"
+    },
+    "tab.code": {
+      "path": "/assets/local/ui/common/tab.code.png",
+      "width": 420,
+      "height": 62,
+      "scale": 2,
+      "source": "demo"
+    },
+    "tab.line": {
+      "path": "/assets/local/ui/common/tab.line.png",
+      "width": 1384,
+      "height": 2,
+      "scale": 2,
+      "source": "demo"
+    },
+    "tarot.back": {
+      "path": "/assets/local/ui/menu/tarot.back.png",
+      "width": 334,
+      "height": 666,
+      "scale": 2,
+      "source": "demo"
+    },
+    "tarot.chariot": {
+      "path": "/assets/local/ui/menu/tarot.chariot.webp",
+      "width": 334,
+      "height": 666,
+      "scale": 2,
+      "source": "demo"
+    },
+    "tarot.death": {
+      "path": "/assets/local/ui/menu/tarot.death.png",
+      "width": 335,
+      "height": 666,
+      "scale": 2,
+      "source": "demo"
+    },
+    "tarot.devil": {
+      "path": "/assets/local/ui/menu/tarot.devil.webp",
+      "width": 334,
+      "height": 666,
+      "scale": 2,
+      "source": "demo"
+    },
+    "tarot.emperor": {
+      "path": "/assets/local/ui/menu/tarot.emperor.webp",
+      "width": 334,
+      "height": 666,
+      "scale": 2,
+      "source": "demo"
+    },
+    "tarot.empress": {
+      "path": "/assets/local/ui/menu/tarot.empress.webp",
+      "width": 334,
+      "height": 666,
+      "scale": 2,
+      "source": "demo"
+    },
+    "tarot.fool": {
+      "path": "/assets/local/ui/menu/tarot.fool.webp",
+      "width": 334,
+      "height": 666,
+      "scale": 2,
+      "source": "demo"
+    },
+    "tarot.hangman": {
+      "path": "/assets/local/ui/menu/tarot.hangman.webp",
+      "width": 334,
+      "height": 666,
+      "scale": 2,
+      "source": "demo"
+    },
+    "tarot.hermit": {
+      "path": "/assets/local/ui/menu/tarot.hermit.webp",
+      "width": 334,
+      "height": 666,
+      "scale": 2,
+      "source": "demo"
+    },
+    "tarot.hierophant": {
+      "path": "/assets/local/ui/menu/tarot.hierophant.webp",
+      "width": 334,
+      "height": 666,
+      "scale": 2,
+      "source": "demo"
+    },
+    "tarot.highpriestess": {
+      "path": "/assets/local/ui/menu/tarot.highpriestess.webp",
+      "width": 334,
+      "height": 666,
+      "scale": 2,
+      "source": "demo"
+    },
+    "tarot.judgement": {
+      "path": "/assets/local/ui/menu/tarot.judgement.webp",
+      "width": 334,
+      "height": 666,
+      "scale": 2,
+      "source": "demo"
+    },
+    "tarot.justice": {
+      "path": "/assets/local/ui/menu/tarot.justice.webp",
+      "width": 334,
+      "height": 666,
+      "scale": 2,
+      "source": "demo"
+    },
+    "tarot.lovers": {
+      "path": "/assets/local/ui/menu/tarot.lovers.webp",
+      "width": 334,
+      "height": 666,
+      "scale": 2,
+      "source": "demo"
+    },
+    "tarot.magician": {
+      "path": "/assets/local/ui/menu/tarot.magician.webp",
+      "width": 334,
+      "height": 666,
+      "scale": 2,
+      "source": "demo"
+    },
+    "tarot.moon": {
+      "path": "/assets/local/ui/menu/tarot.moon.webp",
+      "width": 334,
+      "height": 666,
+      "scale": 2,
+      "source": "demo"
+    },
+    "tarot.star": {
+      "path": "/assets/local/ui/menu/tarot.star.webp",
+      "width": 334,
+      "height": 666,
+      "scale": 2,
+      "source": "demo"
+    },
+    "tarot.strength": {
+      "path": "/assets/local/ui/menu/tarot.strength.webp",
+      "width": 334,
+      "height": 666,
+      "scale": 2,
+      "source": "demo"
+    },
+    "tarot.sun": {
+      "path": "/assets/local/ui/menu/tarot.sun.webp",
+      "width": 334,
+      "height": 666,
+      "scale": 2,
+      "source": "demo"
+    },
+    "tarot.temperance": {
+      "path": "/assets/local/ui/menu/tarot.temperance.webp",
+      "width": 334,
+      "height": 666,
+      "scale": 2,
+      "source": "demo"
+    },
+    "tarot.tower": {
+      "path": "/assets/local/ui/menu/tarot.tower.webp",
+      "width": 334,
+      "height": 666,
+      "scale": 2,
+      "source": "demo"
+    },
+    "tarot.wheeloffortune": {
+      "path": "/assets/local/ui/menu/tarot.wheeloffortune.webp",
+      "width": 334,
+      "height": 666,
+      "scale": 2,
+      "source": "demo"
+    },
+    "tarot.world": {
+      "path": "/assets/local/ui/menu/tarot.world.png",
+      "width": 334,
+      "height": 666,
+      "scale": 2,
+      "source": "demo"
+    },
+    "vehicleArt.archNazare": {
+      "path": "/assets/local/ui/vehicles/vehicleArt.archNazare.png",
+      "width": 470,
+      "height": 259,
+      "scale": 2,
+      "source": "demo"
+    },
+    "vehicleArt.chevalierEmperor": {
+      "path": "/assets/local/ui/vehicles/vehicleArt.chevalierEmperor.png",
+      "width": 470,
+      "height": 218,
+      "scale": 2,
+      "source": "demo"
+    },
+    "vehicleArt.chevalierThrax": {
+      "path": "/assets/local/ui/vehicles/vehicleArt.chevalierThrax.png",
+      "width": 470,
+      "height": 152,
+      "scale": 2,
+      "source": "demo"
+    },
+    "vehicleArt.mahirSupron": {
+      "path": "/assets/local/ui/vehicles/vehicleArt.mahirSupron.png",
+      "width": 470,
+      "height": 276,
+      "scale": 2,
+      "source": "demo"
+    },
+    "vehicleArt.makigaiMaimai": {
+      "path": "/assets/local/ui/vehicles/vehicleArt.makigaiMaimai.png",
+      "width": 470,
+      "height": 292,
+      "scale": 2,
+      "source": "demo"
+    },
+    "vehicleArt.mizutaniShion": {
+      "path": "/assets/local/ui/vehicles/vehicleArt.mizutaniShion.png",
+      "width": 484,
+      "height": 173,
+      "scale": 2,
+      "source": "demo"
+    },
+    "vehicleArt.quadraTurboR": {
+      "path": "/assets/local/ui/vehicles/vehicleArt.quadraTurboR.png",
+      "width": 470,
+      "height": 156,
+      "scale": 2,
+      "source": "demo"
+    },
+    "vehicleArt.quadraType66": {
+      "path": "/assets/local/ui/vehicles/vehicleArt.quadraType66.png",
+      "width": 486,
+      "height": 174,
+      "scale": 2,
+      "source": "demo"
+    },
+    "vehicleArt.rayfieldCaliburn": {
+      "path": "/assets/local/ui/vehicles/vehicleArt.rayfieldCaliburn.png",
+      "width": 470,
+      "height": 157,
+      "scale": 2,
+      "source": "demo"
+    },
+    "vehicleArt.thortonColbyPickup": {
+      "path": "/assets/local/ui/vehicles/vehicleArt.thortonColbyPickup.png",
+      "width": 470,
+      "height": 213,
+      "scale": 2,
+      "source": "demo"
+    },
+    "vehicleArt.thortonGalena": {
+      "path": "/assets/local/ui/vehicles/vehicleArt.thortonGalena.png",
+      "width": 470,
+      "height": 200,
+      "scale": 2,
+      "source": "demo"
+    },
+    "vehicleArt.thortonMackinaw": {
+      "path": "/assets/local/ui/vehicles/vehicleArt.thortonMackinaw.png",
+      "width": 470,
+      "height": 214,
+      "scale": 2,
+      "source": "demo"
+    },
+    "vehicleArt.villefortCortes": {
+      "path": "/assets/local/ui/vehicles/vehicleArt.villefortCortes.png",
+      "width": 470,
+      "height": 159,
+      "scale": 2,
+      "source": "demo"
+    },
+    "vehicleArt.yaibaKusanagi": {
+      "path": "/assets/local/ui/vehicles/vehicleArt.yaibaKusanagi.png",
+      "width": 470,
+      "height": 249,
+      "scale": 2,
+      "source": "demo"
+    },
+    "weapon.club": {
+      "path": "/assets/local/ui/hud/weapon.club.png",
+      "width": 81,
+      "height": 11,
+      "scale": 2,
+      "source": "demo"
+    },
+    "weapon.fists": {
+      "path": "/assets/local/ui/hud/weapon.fists.png",
+      "width": 53,
+      "height": 32,
+      "scale": 2,
+      "source": "demo"
+    },
+    "weapon.hammer": {
+      "path": "/assets/local/ui/hud/weapon.hammer.png",
+      "width": 69,
+      "height": 32,
+      "scale": 2,
+      "source": "demo"
+    },
+    "weapon.heavyMachine": {
+      "path": "/assets/local/ui/hud/weapon.heavyMachine.png",
+      "width": 86,
+      "height": 26,
+      "scale": 2,
+      "source": "demo"
+    },
+    "weapon.katana": {
+      "path": "/assets/local/ui/hud/weapon.katana.png",
+      "width": 81,
+      "height": 16,
+      "scale": 2,
+      "source": "demo"
+    },
+    "weapon.knife": {
+      "path": "/assets/local/ui/hud/weapon.knife.png",
+      "width": 70,
+      "height": 15,
+      "scale": 2,
+      "source": "demo"
+    },
+    "weapon.lightMachine": {
+      "path": "/assets/local/ui/hud/weapon.lightMachine.png",
+      "width": 87,
+      "height": 30,
+      "scale": 2,
+      "source": "demo"
+    },
+    "weapon.longBlade": {
+      "path": "/assets/local/ui/hud/weapon.longBlade.png",
+      "width": 82,
+      "height": 17,
+      "scale": 2,
+      "source": "demo"
+    },
+    "weapon.pistol": {
+      "path": "/assets/local/ui/hud/weapon.pistol.png",
+      "width": 63,
+      "height": 43,
+      "scale": 2,
+      "source": "demo"
+    },
+    "weapon.pistolPower": {
+      "path": "/assets/local/ui/hud/weapon.pistolPower.png",
+      "width": 67,
+      "height": 48,
+      "scale": 2,
+      "source": "demo"
+    },
+    "weapon.revolverPower": {
+      "path": "/assets/local/ui/hud/weapon.revolverPower.png",
+      "width": 72,
+      "height": 41,
+      "scale": 2,
+      "source": "demo"
+    },
+    "weapon.revolverTech": {
+      "path": "/assets/local/ui/hud/weapon.revolverTech.png",
+      "width": 74,
+      "height": 41,
+      "scale": 2,
+      "source": "demo"
+    },
+    "weapon.riflePrecision": {
+      "path": "/assets/local/ui/hud/weapon.riflePrecision.png",
+      "width": 100,
+      "height": 30,
+      "scale": 2,
+      "source": "demo"
+    },
+    "weapon.riflePrecisionTech": {
+      "path": "/assets/local/ui/hud/weapon.riflePrecisionTech.png",
+      "width": 100,
+      "height": 25,
+      "scale": 2,
+      "source": "demo"
+    },
+    "weapon.shotgunDoublePower": {
+      "path": "/assets/local/ui/hud/weapon.shotgunDoublePower.png",
+      "width": 97,
+      "height": 25,
+      "scale": 2,
+      "source": "demo"
+    },
+    "weapon.shotgunDoubleSmart": {
+      "path": "/assets/local/ui/hud/weapon.shotgunDoubleSmart.png",
+      "width": 91,
+      "height": 24,
+      "scale": 2,
+      "source": "demo"
+    },
+    "weapon.shotgunDoubleTech": {
+      "path": "/assets/local/ui/hud/weapon.shotgunDoubleTech.png",
+      "width": 103,
+      "height": 30,
+      "scale": 2,
+      "source": "demo"
+    },
+    "weapon.shotgunPower": {
+      "path": "/assets/local/ui/hud/weapon.shotgunPower.png",
+      "width": 90,
+      "height": 19,
+      "scale": 2,
+      "source": "demo"
+    },
+    "weapon.shotgunSmart": {
+      "path": "/assets/local/ui/hud/weapon.shotgunSmart.png",
+      "width": 89,
+      "height": 20,
+      "scale": 2,
+      "source": "demo"
+    },
+    "weapon.smgPower": {
+      "path": "/assets/local/ui/hud/weapon.smgPower.png",
+      "width": 80,
+      "height": 37,
+      "scale": 2,
+      "source": "demo"
+    },
+    "weapon.smgSmart": {
+      "path": "/assets/local/ui/hud/weapon.smgSmart.png",
+      "width": 73,
+      "height": 32,
+      "scale": 2,
+      "source": "demo"
+    },
+    "weapon.sniper": {
+      "path": "/assets/local/ui/hud/weapon.sniper.png",
+      "width": 98,
+      "height": 31,
+      "scale": 2,
+      "source": "demo"
+    },
+    "weapon.sniperSmart": {
+      "path": "/assets/local/ui/hud/weapon.sniperSmart.png",
+      "width": 96,
+      "height": 29,
+      "scale": 2,
+      "source": "demo"
+    },
+    "weaponArt.achilles": {
+      "path": "/assets/local/ui/weapons/weaponArt.achilles.png",
+      "width": 320,
+      "height": 73,
+      "scale": 2,
+      "source": "demo"
+    },
+    "weaponArt.ajax": {
+      "path": "/assets/local/ui/weapons/weaponArt.ajax.png",
+      "width": 320,
+      "height": 119,
+      "scale": 2,
+      "source": "demo"
+    },
+    "weaponArt.ajaxMilSpec": {
+      "path": "/assets/local/ui/weapons/weaponArt.ajaxMilSpec.png",
+      "width": 320,
+      "height": 119,
+      "scale": 2,
+      "source": "demo"
+    },
+    "weaponArt.archangel": {
+      "path": "/assets/local/ui/weapons/weaponArt.archangel.png",
+      "width": 320,
+      "height": 153,
+      "scale": 2,
+      "source": "demo"
+    },
+    "weaponArt.ashura": {
+      "path": "/assets/local/ui/weapons/weaponArt.ashura.png",
+      "width": 320,
+      "height": 81,
+      "scale": 2,
+      "source": "demo"
+    },
+    "weaponArt.baseballBat": {
+      "path": "/assets/local/ui/weapons/weaponArt.baseballBat.png",
+      "width": 320,
+      "height": 23,
+      "scale": 2,
+      "source": "demo"
+    },
+    "weaponArt.baton": {
+      "path": "/assets/local/ui/weapons/weaponArt.baton.png",
+      "width": 320,
+      "height": 23,
+      "scale": 2,
+      "source": "demo"
+    },
+    "weaponArt.baXingChong": {
+      "path": "/assets/local/ui/weapons/weaponArt.baXingChong.png",
+      "width": 320,
+      "height": 86,
+      "scale": 2,
+      "source": "demo"
+    },
+    "weaponArt.breakthrough": {
+      "path": "/assets/local/ui/weapons/weaponArt.breakthrough.png",
+      "width": 320,
+      "height": 74,
+      "scale": 2,
+      "source": "demo"
+    },
+    "weaponArt.burya": {
+      "path": "/assets/local/ui/weapons/weaponArt.burya.png",
+      "width": 314,
+      "height": 160,
+      "scale": 2,
+      "source": "demo"
+    },
+    "weaponArt.butchersCleaver": {
+      "path": "/assets/local/ui/weapons/weaponArt.butchersCleaver.png",
+      "width": 320,
+      "height": 108,
+      "scale": 2,
+      "source": "demo"
+    },
+    "weaponArt.byakko": {
+      "path": "/assets/local/ui/weapons/weaponArt.byakko.png",
+      "width": 320,
+      "height": 31,
+      "scale": 2,
+      "source": "demo"
+    },
+    "weaponArt.carnage": {
+      "path": "/assets/local/ui/weapons/weaponArt.carnage.png",
+      "width": 320,
+      "height": 76,
+      "scale": 2,
+      "source": "demo"
+    },
+    "weaponArt.cattleProd": {
+      "path": "/assets/local/ui/weapons/weaponArt.cattleProd.png",
+      "width": 320,
+      "height": 28,
+      "scale": 2,
+      "source": "demo"
+    },
+    "weaponArt.chao": {
+      "path": "/assets/local/ui/weapons/weaponArt.chao.png",
+      "width": 218,
+      "height": 160,
+      "scale": 2,
+      "source": "demo"
+    },
+    "weaponArt.chaos": {
+      "path": "/assets/local/ui/weapons/weaponArt.chaos.png",
+      "width": 272,
+      "height": 160,
+      "scale": 2,
+      "source": "demo"
+    },
+    "weaponArt.claw": {
+      "path": "/assets/local/ui/weapons/weaponArt.claw.png",
+      "width": 320,
+      "height": 81,
+      "scale": 2,
+      "source": "demo"
+    },
+    "weaponArt.comradesHammer": {
+      "path": "/assets/local/ui/weapons/weaponArt.comradesHammer.png",
+      "width": 314,
+      "height": 160,
+      "scale": 2,
+      "source": "demo"
+    },
+    "weaponArt.copperhead": {
+      "path": "/assets/local/ui/weapons/weaponArt.copperhead.png",
+      "width": 320,
+      "height": 90,
+      "scale": 2,
+      "source": "demo"
+    },
+    "weaponArt.crash": {
+      "path": "/assets/local/ui/weapons/weaponArt.crash.png",
+      "width": 320,
+      "height": 153,
+      "scale": 2,
+      "source": "demo"
+    },
+    "weaponArt.crowbar": {
+      "path": "/assets/local/ui/weapons/weaponArt.crowbar.png",
+      "width": 320,
+      "height": 55,
+      "scale": 2,
+      "source": "demo"
+    },
+    "weaponArt.crusher": {
+      "path": "/assets/local/ui/weapons/weaponArt.crusher.png",
+      "width": 320,
+      "height": 152,
+      "scale": 2,
+      "source": "demo"
+    },
+    "weaponArt.cutOMatic": {
+      "path": "/assets/local/ui/weapons/weaponArt.cutOMatic.png",
+      "width": 320,
+      "height": 64,
+      "scale": 2,
+      "source": "demo"
+    },
+    "weaponArt.defender": {
+      "path": "/assets/local/ui/weapons/weaponArt.defender.png",
+      "width": 320,
+      "height": 95,
+      "scale": 2,
+      "source": "demo"
+    },
+    "weaponArt.defenderMilSpec": {
+      "path": "/assets/local/ui/weapons/weaponArt.defenderMilSpec.png",
+      "width": 320,
+      "height": 95,
+      "scale": 2,
+      "source": "demo"
+    },
+    "weaponArt.dian": {
+      "path": "/assets/local/ui/weapons/weaponArt.dian.png",
+      "width": 320,
+      "height": 157,
+      "scale": 2,
+      "source": "demo"
+    },
+    "weaponArt.doomDoom": {
+      "path": "/assets/local/ui/weapons/weaponArt.doomDoom.png",
+      "width": 320,
+      "height": 156,
+      "scale": 2,
+      "source": "demo"
+    },
+    "weaponArt.dyingNight": {
+      "path": "/assets/local/ui/weapons/weaponArt.dyingNight.png",
+      "width": 280,
+      "height": 160,
+      "scale": 2,
+      "source": "demo"
+    },
+    "weaponArt.erebus": {
+      "path": "/assets/local/ui/weapons/weaponArt.erebus.png",
+      "width": 320,
+      "height": 150,
+      "scale": 2,
+      "source": "demo"
+    },
+    "weaponArt.errata": {
+      "path": "/assets/local/ui/weapons/weaponArt.errata.png",
+      "width": 320,
+      "height": 35,
+      "scale": 2,
+      "source": "demo"
+    },
+    "weaponArt.fenrir": {
+      "path": "/assets/local/ui/weapons/weaponArt.fenrir.png",
+      "width": 320,
+      "height": 149,
+      "scale": 2,
+      "source": "demo"
+    },
+    "weaponArt.gorillaMaul": {
+      "path": "/assets/local/ui/weapons/weaponArt.gorillaMaul.png",
+      "width": 320,
+      "height": 91,
+      "scale": 2,
+      "source": "demo"
+    },
+    "weaponArt.grad": {
+      "path": "/assets/local/ui/weapons/weaponArt.grad.png",
+      "width": 320,
+      "height": 71,
+      "scale": 2,
+      "source": "demo"
+    },
+    "weaponArt.grit": {
+      "path": "/assets/local/ui/weapons/weaponArt.grit.png",
+      "width": 145,
+      "height": 160,
+      "scale": 2,
+      "source": "demo"
+    },
+    "weaponArt.guillotine": {
+      "path": "/assets/local/ui/weapons/weaponArt.guillotine.png",
+      "width": 244,
+      "height": 160,
+      "scale": 2,
+      "source": "demo"
+    },
+    "weaponArt.guts": {
+      "path": "/assets/local/ui/weapons/weaponArt.guts.png",
+      "width": 320,
+      "height": 76,
+      "scale": 2,
+      "source": "demo"
+    },
+    "weaponArt.hercules": {
+      "path": "/assets/local/ui/weapons/weaponArt.hercules.png",
+      "width": 320,
+      "height": 140,
+      "scale": 2,
+      "source": "demo"
+    },
+    "weaponArt.herMajesty": {
+      "path": "/assets/local/ui/weapons/weaponArt.herMajesty.png",
+      "width": 320,
+      "height": 137,
+      "scale": 2,
+      "source": "demo"
+    },
+    "weaponArt.igla": {
+      "path": "/assets/local/ui/weapons/weaponArt.igla.png",
+      "width": 320,
+      "height": 67,
+      "scale": 2,
+      "source": "demo"
+    },
+    "weaponArt.jinchuMaru": {
+      "path": "/assets/local/ui/weapons/weaponArt.jinchuMaru.png",
+      "width": 320,
+      "height": 36,
+      "scale": 2,
+      "source": "demo"
+    },
+    "weaponArt.kaiken": {
+      "path": "/assets/local/ui/weapons/weaponArt.kaiken.png",
+      "width": 320,
+      "height": 62,
+      "scale": 2,
+      "source": "demo"
+    },
+    "weaponArt.kanabo": {
+      "path": "/assets/local/ui/weapons/weaponArt.kanabo.png",
+      "width": 320,
+      "height": 26,
+      "scale": 2,
+      "source": "demo"
+    },
+    "weaponArt.kappa": {
+      "path": "/assets/local/ui/weapons/weaponArt.kappa.png",
+      "width": 253,
+      "height": 160,
+      "scale": 2,
+      "source": "demo"
+    },
+    "weaponArt.katana": {
+      "path": "/assets/local/ui/weapons/weaponArt.katana.png",
+      "width": 320,
+      "height": 31,
+      "scale": 2,
+      "source": "demo"
+    },
+    "weaponArt.kenshin": {
+      "path": "/assets/local/ui/weapons/weaponArt.kenshin.png",
+      "width": 272,
+      "height": 160,
+      "scale": 2,
+      "source": "demo"
+    },
+    "weaponArt.kenshinSpecOps": {
+      "path": "/assets/local/ui/weapons/weaponArt.kenshinSpecOps.png",
+      "width": 272,
+      "height": 160,
+      "scale": 2,
+      "source": "demo"
+    },
+    "weaponArt.knife": {
+      "path": "/assets/local/ui/weapons/weaponArt.knife.png",
+      "width": 320,
+      "height": 63,
+      "scale": 2,
+      "source": "demo"
+    },
+    "weaponArt.knuckles": {
+      "path": "/assets/local/ui/weapons/weaponArt.knuckles.png",
+      "width": 120,
+      "height": 160,
+      "scale": 2,
+      "source": "demo"
+    },
+    "weaponArt.kolac": {
+      "path": "/assets/local/ui/weapons/weaponArt.kolac.png",
+      "width": 320,
+      "height": 97,
+      "scale": 2,
+      "source": "demo"
+    },
+    "weaponArt.kongou": {
+      "path": "/assets/local/ui/weapons/weaponArt.kongou.png",
+      "width": 320,
+      "height": 144,
+      "scale": 2,
+      "source": "demo"
+    },
+    "weaponArt.kukri": {
+      "path": "/assets/local/ui/weapons/weaponArt.kukri.png",
+      "width": 320,
+      "height": 55,
+      "scale": 2,
+      "source": "demo"
+    },
+    "weaponArt.kyubi": {
+      "path": "/assets/local/ui/weapons/weaponArt.kyubi.png",
+      "width": 320,
+      "height": 118,
+      "scale": 2,
+      "source": "demo"
+    },
+    "weaponArt.kyubiModX": {
+      "path": "/assets/local/ui/weapons/weaponArt.kyubiModX.png",
+      "width": 320,
+      "height": 118,
+      "scale": 2,
+      "source": "demo"
+    },
+    "weaponArt.laChingonaDorada": {
+      "path": "/assets/local/ui/weapons/weaponArt.laChingonaDorada.png",
+      "width": 293,
+      "height": 160,
+      "scale": 2,
+      "source": "demo"
+    },
+    "weaponArt.lexington": {
+      "path": "/assets/local/ui/weapons/weaponArt.lexington.png",
+      "width": 243,
+      "height": 160,
+      "scale": 2,
+      "source": "demo"
+    },
+    "weaponArt.liberty": {
+      "path": "/assets/local/ui/weapons/weaponArt.liberty.png",
+      "width": 320,
+      "height": 144,
+      "scale": 2,
+      "source": "demo"
+    },
+    "weaponArt.lizzie": {
+      "path": "/assets/local/ui/weapons/weaponArt.lizzie.png",
+      "width": 200,
+      "height": 160,
+      "scale": 2,
+      "source": "demo"
+    },
+    "weaponArt.ma70": {
+      "path": "/assets/local/ui/weapons/weaponArt.ma70.png",
+      "width": 320,
+      "height": 81,
+      "scale": 2,
+      "source": "demo"
+    },
+    "weaponArt.machete": {
+      "path": "/assets/local/ui/weapons/weaponArt.machete.png",
+      "width": 320,
+      "height": 49,
+      "scale": 2,
+      "source": "demo"
+    },
+    "weaponArt.malorian3516": {
+      "path": "/assets/local/ui/weapons/weaponArt.malorian3516.png",
+      "width": 317,
+      "height": 160,
+      "scale": 2,
+      "source": "demo"
+    },
+    "weaponArt.masamune": {
+      "path": "/assets/local/ui/weapons/weaponArt.masamune.png",
+      "width": 320,
+      "height": 119,
+      "scale": 2,
+      "source": "demo"
+    },
+    "weaponArt.metel": {
+      "path": "/assets/local/ui/weapons/weaponArt.metel.png",
+      "width": 305,
+      "height": 160,
+      "scale": 2,
+      "source": "demo"
+    },
+    "weaponArt.mk31Hmg": {
+      "path": "/assets/local/ui/weapons/weaponArt.mk31Hmg.png",
+      "width": 320,
+      "height": 89,
+      "scale": 2,
+      "source": "demo"
+    },
+    "weaponArt.nekomata": {
+      "path": "/assets/local/ui/weapons/weaponArt.nekomata.png",
+      "width": 320,
+      "height": 77,
+      "scale": 2,
+      "source": "demo"
+    },
+    "weaponArt.neurotoxinKnife": {
+      "path": "/assets/local/ui/weapons/weaponArt.neurotoxinKnife.png",
+      "width": 672,
+      "height": 378,
+      "scale": 2,
+      "source": "demo"
+    },
+    "weaponArt.nova": {
+      "path": "/assets/local/ui/weapons/weaponArt.nova.png",
+      "width": 320,
+      "height": 156,
+      "scale": 2,
+      "source": "demo"
+    },
+    "weaponArt.nowaki": {
+      "path": "/assets/local/ui/weapons/weaponArt.nowaki.png",
+      "width": 672,
+      "height": 378,
+      "scale": 2,
+      "source": "demo"
+    },
+    "weaponArt.nue": {
+      "path": "/assets/local/ui/weapons/weaponArt.nue.png",
+      "width": 248,
+      "height": 160,
+      "scale": 2,
+      "source": "demo"
+    },
+    "weaponArt.ofive": {
+      "path": "/assets/local/ui/weapons/weaponArt.ofive.png",
+      "width": 320,
+      "height": 68,
+      "scale": 2,
+      "source": "demo"
+    },
+    "weaponArt.omaha": {
+      "path": "/assets/local/ui/weapons/weaponArt.omaha.png",
+      "width": 200,
+      "height": 160,
+      "scale": 2,
+      "source": "demo"
+    },
+    "weaponArt.osprey": {
+      "path": "/assets/local/ui/weapons/weaponArt.osprey.png",
+      "width": 320,
+      "height": 89,
+      "scale": 2,
+      "source": "demo"
+    },
+    "weaponArt.overture": {
+      "path": "/assets/local/ui/weapons/weaponArt.overture.png",
+      "width": 320,
+      "height": 153,
+      "scale": 2,
+      "source": "demo"
+    },
+    "weaponArt.overtureHeavy": {
+      "path": "/assets/local/ui/weapons/weaponArt.overtureHeavy.png",
+      "width": 320,
+      "height": 153,
+      "scale": 2,
+      "source": "demo"
+    },
+    "weaponArt.overwatch": {
+      "path": "/assets/local/ui/weapons/weaponArt.overwatch.png",
+      "width": 320,
+      "height": 72,
+      "scale": 2,
+      "source": "demo"
+    },
+    "weaponArt.pipeWrench": {
+      "path": "/assets/local/ui/weapons/weaponArt.pipeWrench.png",
+      "width": 300,
+      "height": 69,
+      "scale": 2,
+      "source": "demo"
+    },
+    "weaponArt.planB": {
+      "path": "/assets/local/ui/weapons/weaponArt.planB.png",
+      "width": 320,
+      "height": 144,
+      "scale": 2,
+      "source": "demo"
+    },
+    "weaponArt.pozhar": {
+      "path": "/assets/local/ui/weapons/weaponArt.pozhar.png",
+      "width": 264,
+      "height": 160,
+      "scale": 2,
+      "source": "demo"
+    },
+    "weaponArt.pride": {
+      "path": "/assets/local/ui/weapons/weaponArt.pride.png",
+      "width": 320,
+      "height": 144,
+      "scale": 2,
+      "source": "demo"
+    },
+    "weaponArt.problemSolver": {
+      "path": "/assets/local/ui/weapons/weaponArt.problemSolver.png",
+      "width": 320,
+      "height": 149,
+      "scale": 2,
+      "source": "demo"
+    },
+    "weaponArt.pulsar": {
+      "path": "/assets/local/ui/weapons/weaponArt.pulsar.png",
+      "width": 260,
+      "height": 160,
+      "scale": 2,
+      "source": "demo"
+    },
+    "weaponArt.punknife": {
+      "path": "/assets/local/ui/weapons/weaponArt.punknife.png",
+      "width": 320,
+      "height": 61,
+      "scale": 2,
+      "source": "demo"
+    },
+    "weaponArt.rasetsu": {
+      "path": "/assets/local/ui/weapons/weaponArt.rasetsu.png",
+      "width": 320,
+      "height": 92,
+      "scale": 2,
+      "source": "demo"
+    },
+    "weaponArt.razor": {
+      "path": "/assets/local/ui/weapons/weaponArt.razor.png",
+      "width": 320,
+      "height": 30,
+      "scale": 2,
+      "source": "demo"
+    },
+    "weaponArt.saratoga": {
+      "path": "/assets/local/ui/weapons/weaponArt.saratoga.png",
+      "width": 320,
+      "height": 149,
+      "scale": 2,
+      "source": "demo"
+    },
+    "weaponArt.satara": {
+      "path": "/assets/local/ui/weapons/weaponArt.satara.png",
+      "width": 320,
+      "height": 73,
+      "scale": 2,
+      "source": "demo"
+    },
+    "weaponArt.satori": {
+      "path": "/assets/local/ui/weapons/weaponArt.satori.png",
+      "width": 320,
+      "height": 26,
+      "scale": 2,
+      "source": "demo"
+    },
+    "weaponArt.senkoh": {
+      "path": "/assets/local/ui/weapons/weaponArt.senkoh.png",
+      "width": 274,
+      "height": 160,
+      "scale": 2,
+      "source": "demo"
+    },
+    "weaponArt.senkohSpec": {
+      "path": "/assets/local/ui/weapons/weaponArt.senkohSpec.png",
+      "width": 274,
+      "height": 160,
+      "scale": 2,
+      "source": "demo"
+    },
+    "weaponArt.shigure": {
+      "path": "/assets/local/ui/weapons/weaponArt.shigure.png",
+      "width": 672,
+      "height": 378,
+      "scale": 2,
+      "source": "demo"
+    },
+    "weaponArt.shingen": {
+      "path": "/assets/local/ui/weapons/weaponArt.shingen.png",
+      "width": 297,
+      "height": 160,
+      "scale": 2,
+      "source": "demo"
+    },
+    "weaponArt.shingenPrototype": {
+      "path": "/assets/local/ui/weapons/weaponArt.shingenPrototype.png",
+      "width": 297,
+      "height": 160,
+      "scale": 2,
+      "source": "demo"
+    },
+    "weaponArt.shingenTac": {
+      "path": "/assets/local/ui/weapons/weaponArt.shingenTac.png",
+      "width": 297,
+      "height": 160,
+      "scale": 2,
+      "source": "demo"
+    },
+    "weaponArt.sidewinder": {
+      "path": "/assets/local/ui/weapons/weaponArt.sidewinder.png",
+      "width": 320,
+      "height": 121,
+      "scale": 2,
+      "source": "demo"
+    },
+    "weaponArt.sirJohn": {
+      "path": "/assets/local/ui/weapons/weaponArt.sirJohn.png",
+      "width": 320,
+      "height": 54,
+      "scale": 2,
+      "source": "demo"
+    },
+    "weaponArt.skippy": {
+      "path": "/assets/local/ui/weapons/weaponArt.skippy.png",
+      "width": 273,
+      "height": 160,
+      "scale": 2,
+      "source": "demo"
+    },
+    "weaponArt.sledgehammer": {
+      "path": "/assets/local/ui/weapons/weaponArt.sledgehammer.png",
+      "width": 320,
+      "height": 91,
+      "scale": 2,
+      "source": "demo"
+    },
+    "weaponArt.sor22": {
+      "path": "/assets/local/ui/weapons/weaponArt.sor22.png",
+      "width": 320,
+      "height": 80,
+      "scale": 2,
+      "source": "demo"
+    },
+    "weaponArt.steelPipe": {
+      "path": "/assets/local/ui/weapons/weaponArt.steelPipe.png",
+      "width": 320,
+      "height": 53,
+      "scale": 2,
+      "source": "demo"
+    },
+    "weaponArt.tactician": {
+      "path": "/assets/local/ui/weapons/weaponArt.tactician.png",
+      "width": 320,
+      "height": 53,
+      "scale": 2,
+      "source": "demo"
+    },
+    "weaponArt.tamayura": {
+      "path": "/assets/local/ui/weapons/weaponArt.tamayura.webp",
+      "width": 672,
+      "height": 378,
+      "scale": 2,
+      "source": "demo"
+    },
+    "weaponArt.thermalKatanaMil": {
+      "path": "/assets/local/ui/weapons/weaponArt.thermalKatanaMil.png",
+      "width": 320,
+      "height": 35,
+      "scale": 2,
+      "source": "demo"
+    },
+    "weaponArt.ticon": {
+      "path": "/assets/local/ui/weapons/weaponArt.ticon.png",
+      "width": 268,
+      "height": 160,
+      "scale": 2,
+      "source": "demo"
+    },
+    "weaponArt.tireIron": {
+      "path": "/assets/local/ui/weapons/weaponArt.tireIron.png",
+      "width": 320,
+      "height": 58,
+      "scale": 2,
+      "source": "demo"
+    },
+    "weaponArt.tomahawk": {
+      "path": "/assets/local/ui/weapons/weaponArt.tomahawk.png",
+      "width": 320,
+      "height": 107,
+      "scale": 2,
+      "source": "demo"
+    },
+    "weaponArt.umbra": {
+      "path": "/assets/local/ui/weapons/weaponArt.umbra.png",
+      "width": 320,
+      "height": 91,
+      "scale": 2,
+      "source": "demo"
+    },
+    "weaponArt.unity": {
+      "path": "/assets/local/ui/weapons/weaponArt.unity.png",
+      "width": 255,
+      "height": 160,
+      "scale": 2,
+      "source": "demo"
+    },
+    "weaponArt.warden": {
+      "path": "/assets/local/ui/weapons/weaponArt.warden.png",
+      "width": 268,
+      "height": 160,
+      "scale": 2,
+      "source": "demo"
+    },
+    "weaponArt.widowMaker": {
+      "path": "/assets/local/ui/weapons/weaponArt.widowMaker.png",
+      "width": 320,
+      "height": 73,
+      "scale": 2,
+      "source": "demo"
+    },
+    "weaponArt.yinglong": {
+      "path": "/assets/local/ui/weapons/weaponArt.yinglong.png",
+      "width": 320,
+      "height": 157,
+      "scale": 2,
+      "source": "demo"
+    },
+    "weaponArt.yukimura": {
+      "path": "/assets/local/ui/weapons/weaponArt.yukimura.png",
+      "width": 273,
+      "height": 160,
+      "scale": 2,
+      "source": "demo"
+    },
+    "weaponArt.zhuo": {
+      "path": "/assets/local/ui/weapons/weaponArt.zhuo.png",
+      "width": 320,
+      "height": 86,
+      "scale": 2,
+      "source": "demo"
+    }
+  }
+}
